@@ -1,0 +1,170 @@
+import { useState, useEffect } from 'react';
+import { Minus, Square, X, Maximize2, PanelLeftDashed } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+
+declare global {
+    interface Window {
+        windowControls: {
+            minimize: () => Promise<void>;
+            maximize: () => Promise<boolean>;
+            close: () => Promise<void>;
+            isMaximized: () => Promise<boolean>;
+            isFocused: () => Promise<boolean>;
+            onFocusChange: (callback: (focused: boolean) => void) => () => void;
+        };
+        platform: {
+            get: () => Promise<string>;
+        };
+    }
+}
+
+interface WindowControlsProps {
+    onSidebarToggle?: () => void;
+}
+
+export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
+    const [isMaximized, setIsMaximized] = useState(false);
+    const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
+    const [isFocused, setIsFocused] = useState(true);
+
+    useEffect(() => {
+        const initializeWindow = async () => {
+            if (window.windowControls) {
+                setIsMaximized(await window.windowControls.isMaximized());
+                setIsFocused(await window.windowControls.isFocused());
+            }
+
+            if (window.platform) {
+                const platformName = await window.platform.get();
+                setPlatform(platformName as 'darwin' | 'win32' | 'linux');
+            }
+        };
+
+        initializeWindow();
+
+        const handleMaximizeChange = () => {
+            if (window.windowControls) {
+                window.windowControls.isMaximized().then(setIsMaximized);
+            }
+        };
+
+        let cleanupFocusListener: (() => void) | undefined;
+        if (window.windowControls && window.windowControls.onFocusChange) {
+            cleanupFocusListener = window.windowControls.onFocusChange(setIsFocused);
+        }
+
+        const interval = setInterval(handleMaximizeChange, 1000);
+
+        return () => {
+            clearInterval(interval);
+            if (cleanupFocusListener) {
+                cleanupFocusListener();
+            }
+        };
+    }, []);
+
+    const handleMinimize = async () => {
+        if (window.windowControls) {
+            await window.windowControls.minimize();
+        }
+    };
+
+    const handleMaximize = async () => {
+        if (window.windowControls) {
+            const maximized = await window.windowControls.maximize();
+            setIsMaximized(maximized);
+        }
+    };
+
+    const handleClose = async () => {
+        if (window.windowControls) {
+            await window.windowControls.close();
+        }
+    };
+
+    const isMac = platform === 'darwin';
+
+    if (isMac) {
+        return (
+            <div className="flex items-center">
+                <button onClick={handleClose} className="flex items-center justify-center w-3 h-3 mr-2 group" title="Close">
+                    <div
+                        className={cn(
+                            'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
+                            isFocused ? 'bg-red-500 group-hover:bg-red-600' : 'bg-gray-400 group-hover:bg-red-500'
+                        )}
+                    >
+                        <X
+                            size={8}
+                            className={cn(
+                                'transition-opacity',
+                                isFocused ? 'text-red-900 opacity-0 group-hover:opacity-100' : 'text-gray-700 opacity-0 group-hover:opacity-100'
+                            )}
+                        />
+                    </div>
+                </button>
+
+                <button onClick={handleMinimize} className="flex items-center justify-center w-3 h-3 mr-2 group" title="Minimize">
+                    <div
+                        className={cn(
+                            'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
+                            isFocused ? 'bg-yellow-500 group-hover:bg-yellow-600' : 'bg-gray-400 group-hover:bg-yellow-500'
+                        )}
+                    >
+                        <Minus
+                            size={8}
+                            className={cn(
+                                'transition-opacity',
+                                isFocused ? 'text-yellow-900 opacity-0 group-hover:opacity-100' : 'text-gray-700 opacity-0 group-hover:opacity-100'
+                            )}
+                        />
+                    </div>
+                </button>
+
+                <button onClick={handleMaximize} className="flex items-center justify-center w-3 h-3 group" title={isMaximized ? 'Restore' : 'Maximize'}>
+                    <div
+                        className={cn(
+                            'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
+                            isFocused ? 'bg-green-500 group-hover:bg-green-600' : 'bg-gray-400 group-hover:bg-green-500'
+                        )}
+                    >
+                        {isMaximized ? (
+                            <Square
+                                size={6}
+                                className={cn(
+                                    'transition-opacity',
+                                    isFocused ? 'text-green-900 opacity-0 group-hover:opacity-100' : 'text-gray-700 opacity-0 group-hover:opacity-100'
+                                )}
+                            />
+                        ) : (
+                            <Maximize2
+                                size={6}
+                                className={cn(
+                                    'transition-opacity',
+                                    isFocused ? 'text-green-900 opacity-0 group-hover:opacity-100' : 'text-gray-700 opacity-0 group-hover:opacity-100'
+                                )}
+                            />
+                        )}
+                    </div>
+                </button>
+
+                {onSidebarToggle && (
+                    <Button variant="ghost" size="sm" onClick={onSidebarToggle} className="ml-2 h-7 w-7 p-0" title="Toggle Sidebar">
+                        <PanelLeftDashed size={14} />
+                    </Button>
+                )}
+            </div>
+        );
+    } else {
+        return (
+            <div className="flex items-center">
+                {onSidebarToggle && (
+                    <Button variant="ghost" size="sm" onClick={onSidebarToggle} className="mr-2 h-7 w-7 p-0" title="Toggle Sidebar">
+                        <PanelLeftDashed size={14} />
+                    </Button>
+                )}
+            </div>
+        );
+    }
+}
