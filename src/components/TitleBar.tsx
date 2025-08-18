@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Minus, X, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useI18n } from '@/lib/useI18n';
 
 declare global {
     interface Window {
@@ -18,7 +19,20 @@ declare global {
     }
 }
 
-export function TitleBar() {
+interface ChatThreadInfo {
+    title: string;
+    messageCount: number;
+    selectedModel?: string;
+    isLoading: boolean;
+}
+
+interface TitleBarProps {
+    chatThreadInfo?: ChatThreadInfo;
+    showBottomShadow?: boolean;
+}
+
+export function TitleBar({ chatThreadInfo, showBottomShadow = false }: TitleBarProps) {
+    const { t } = useI18n();
     const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
 
     useEffect(() => {
@@ -36,35 +50,65 @@ export function TitleBar() {
 
     return (
         <div
-            className={cn('flex items-center h-12 select-none relative z-50', isMac ? 'justify-center' : 'justify-between')}
+            className={cn(
+                'flex items-center h-12 select-none relative z-50 transition-shadow duration-200',
+                isMac ? 'justify-center' : 'justify-between',
+                showBottomShadow && 'shadow-[0_2px_8px_rgba(0,0,0,0.15)] border-b border-border/50'
+            )}
             style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
         >
             {/* macOS style - title centered */}
             {isMac && (
-                <div className="flex-1 text-center">
-                    <h1 className="text-sm font-medium text-foreground">Alma</h1>
+                <div className="flex-1 flex items-center justify-center gap-4">
+                    {chatThreadInfo ? (
+                        <>
+                            <div className="text-center">
+                                <h1 className="text-sm font-medium text-foreground truncate max-w-[200px]">{chatThreadInfo.title}</h1>
+                                <div className="text-xs text-muted-foreground">
+                                    {chatThreadInfo.messageCount} {t('chat.messages')}
+                                </div>
+                            </div>
+                        </>
+                    ) : (
+                        <div className="flex items-center gap-4">
+                            <h1 className="text-sm font-medium text-foreground">{t('app.name')}</h1>
+                        </div>
+                    )}
                 </div>
             )}
 
             {/* Windows/Linux style - title on left, controls on right */}
             {!isMac && (
                 <>
-                    <div className="flex items-center px-4">
-                        <h1 className="text-sm font-medium text-foreground">Alma</h1>
+                    <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
+                        {chatThreadInfo ? (
+                            <>
+                                <div className="min-w-0">
+                                    <h1 className="text-sm font-medium text-foreground truncate">{chatThreadInfo.title}</h1>
+                                    <div className="text-xs text-muted-foreground">
+                                        {chatThreadInfo.messageCount} {t('chat.messages')}
+                                    </div>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="flex items-center gap-4">
+                                <h1 className="text-sm font-medium text-foreground">{t('app.name')}</h1>
+                            </div>
+                        )}
                     </div>
 
                     <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                        <button className="flex items-center justify-center w-12 h-12 hover:bg-muted/60 transition-colors" title="Minimize">
+                        <button className="flex items-center justify-center w-12 h-12 hover:bg-muted/60 transition-colors" title={t('titlebar.minimize')}>
                             <Minus size={16} className="text-muted-foreground hover:text-foreground transition-colors" />
                         </button>
 
-                        <button className="flex items-center justify-center w-12 h-12 hover:bg-muted/60 transition-colors" title="Maximize">
+                        <button className="flex items-center justify-center w-12 h-12 hover:bg-muted/60 transition-colors" title={t('titlebar.maximize')}>
                             <Maximize2 size={14} className="text-muted-foreground hover:text-foreground transition-colors" />
                         </button>
 
                         <button
                             className="flex items-center justify-center w-12 h-12 hover:bg-destructive/90 hover:text-destructive-foreground transition-colors"
-                            title="Close"
+                            title={t('titlebar.close')}
                         >
                             <X size={16} />
                         </button>

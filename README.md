@@ -1,30 +1,167 @@
-# React + TypeScript + Vite
+# Alma - AI Provider Management Desktop App
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A desktop application built with Electron + React + TypeScript, implementing a frontend-backend separation architecture that supports configuration management of multiple LLM providers and OpenAI-compatible API forwarding.
 
-Currently, two official plugins are available:
+## Project Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- 🖥️ **Desktop Application**: Cross-platform desktop app built with Electron 30
+- 🔄 **Frontend-Backend Separation**: Frontend React application + backend Express API server
+- 🤖 **Multi-Provider Support**: Supports multiple AI providers including OpenAI, Anthropic, Google, etc.
+- 🔌 **OpenAI Compatible API**: Provides standard OpenAI-compatible interface
+- 📡 **Streaming Response**: Supports Server-Sent Events (SSE) for real-time streaming chat
+- 🎨 **Modern UI**: Uses Tailwind CSS + shadcn/ui component library
+- 🔧 **TypeScript**: Full-stack TypeScript support with type safety
 
-## Expanding the ESLint configuration
+## Tech Stack
 
-If you are developing a production application, we recommend updating the configuration to enable type aware lint rules:
+### Frontend
 
-- Configure the top-level `parserOptions` property like this:
+- **React 18** - User interface library
+- **TypeScript** - Type safety
+- **React Router v7** - Routing management
+- **Tailwind CSS v4** - Styling framework
+- **shadcn/ui** - Component library
+- **Vite** - Build tool
 
-```js
-export default {
-  // other rules...
-  parserOptions: {
-    ecmaVersion: 'latest',
-    sourceType: 'module',
-    project: ['./tsconfig.json', './tsconfig.node.json'],
-    tsconfigRootDir: __dirname,
-  },
-}
+### Backend
+
+- **Node.js + Express** - API server
+- **Vercel AI SDK** - AI integration (to be implemented)
+- **JSON File Storage** - Provider configuration persistence
+
+### Desktop
+
+- **Electron 30** - Desktop application framework
+- **Custom Title Bar** - Cross-platform unified window experience
+- **IPC Communication** - Communication between main process and renderer process
+
+## Architecture Overview
+
+### Overall Architecture
+
+```
+┌─────────────────┐    ┌─────────────────┐
+│   React Frontend   │────│  Express Backend  │
+│  (Renderer Process) │    │  (Main Process)    │
+└─────────────────┘    └─────────────────┘
+         │                       │
+         │                       │
+    HTTP Requests          AI Provider
+         │                   API Calls
+         │                       │
+┌─────────────────┐    ┌─────────────────┐
+│  Electron Main Process │    │   LLM Providers │
+│   Window Management   │    │ OpenAI/Anthropic│
+└─────────────────┘    └─────────────────┘
 ```
 
-- Replace `plugin:@typescript-eslint/recommended` to `plugin:@typescript-eslint/recommended-type-checked` or `plugin:@typescript-eslint/strict-type-checked`
-- Optionally add `plugin:@typescript-eslint/stylistic-type-checked`
-- Install [eslint-plugin-react](https://github.com/jsx-eslint/eslint-plugin-react) and add `plugin:react/recommended` & `plugin:react/jsx-runtime` to the `extends` list
+### API Design
+
+#### Provider Management
+
+- `GET /api/providers` - Get all provider configurations
+- `POST /api/providers` - Create new provider
+- `PUT /api/providers/:id` - Update provider configuration
+- `DELETE /api/providers/:id` - Delete provider
+
+#### OpenAI Compatible API
+
+- `POST /api/chat/completions` - Chat completion interface (supports streaming response)
+- `GET /api/models` - Get available model list
+
+#### Others
+
+- `GET /api/health` - Health check
+
+## Quick Start
+
+### Environment Requirements
+
+- Node.js 18+
+- pnpm (recommended) or npm
+
+### Install Dependencies
+
+```bash
+pnpm install
+```
+
+### Development Mode
+
+```bash
+pnpm dev
+```
+
+### Build Application
+
+```bash
+pnpm build
+```
+
+### Code Linting
+
+```bash
+pnpm lint
+```
+
+## Usage
+
+### 1. Configure Provider
+
+1. Launch the application
+2. Go to "Providers" page
+3. Click "Add Provider" to add new AI providers
+4. Fill in relevant information (name, type, API Key, model, etc.)
+
+### 2. Start Chatting
+
+1. Go to "Chat" page
+2. Select the model to use
+3. Enter a message to start the conversation
+
+### Supported Provider Types
+
+- **OpenAI**: Supports GPT series models
+- **Anthropic**: Supports Claude series models
+- **Google**: Supports Gemini series models
+- **Custom**: Supports any OpenAI-compatible API
+
+## Project Structure
+
+```
+alma/
+├── electron/              # Electron main process code
+│   ├── main.ts            # Main process entry
+│   ├── preload.ts         # Preload script
+│   └── server.ts          # Express API server
+├── src/                   # React frontend code
+│   ├── components/        # React components
+│   ├── lib/              # Utility libraries
+│   ├── pages/            # Page components
+│   └── App.tsx           # Application entry
+├── dist/                 # Frontend build output
+├── dist-electron/        # Electron build output
+└── release/              # Final packaged output
+```
+
+## Development Roadmap
+
+- [x] Basic architecture setup
+- [x] Provider configuration management
+- [x] OpenAI compatible API framework
+- [x] Streaming response support
+- [x] Basic chat interface
+- [ ] Integrate Vercel AI SDK
+- [ ] Real AI Provider integration
+- [ ] Conversation history management
+- [ ] Advanced configuration options
+- [ ] Import/export configuration
+- [ ] Multi-language support
+
+## License
+
+MIT License
+
+## Recommended Development Environment
+
+- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)

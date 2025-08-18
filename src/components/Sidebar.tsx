@@ -1,7 +1,12 @@
 import * as React from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
+import { CircleX, Cog } from 'lucide-react';
+import { BroadcastMessage, ChatMessage } from '@/lib/chatApi';
+import { useI18n } from '@/lib/useI18n';
+import { useSettings } from '@/components/SettingsProvider';
 
 interface SidebarProps {
     className?: string;
@@ -9,40 +14,62 @@ interface SidebarProps {
     onToggle?: () => void;
     width?: number;
     onWidthChange?: (width: number) => void;
+    onResizingChange?: (isResizing: boolean) => void;
     minWidth?: number;
     maxWidth?: number;
 }
 
-interface SidebarItem {
-    id: string;
-    label: string;
-    icon?: React.ReactNode;
-    onClick?: () => void;
-    active?: boolean;
-}
-
-const sampleItems: SidebarItem[] = [
-    { id: 'home', label: 'Home', active: true },
-    { id: 'projects', label: 'Projects' },
-    { id: 'tasks', label: 'Tasks' },
-    { id: 'settings', label: 'Settings' },
-];
-
-export function Sidebar({ className, collapsed = false, width = 256, onWidthChange, minWidth = 200, maxWidth = 400 }: SidebarProps) {
-    const [items] = React.useState<SidebarItem[]>(sampleItems);
+export function Sidebar({ className, collapsed = false, width, onWidthChange, onResizingChange, minWidth = 200, maxWidth = 400 }: SidebarProps) {
+    const { t } = useI18n();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const { settings } = useSettings();
     const [isResizing, setIsResizing] = React.useState(false);
     const [startX, setStartX] = React.useState(0);
     const [startWidth, setStartWidth] = React.useState(0);
+    const [threads, setThreads] = React.useState<ChatThread[]>([]);
+    const [highlightedThread, setHighlightedThread] = React.useState<string | null>(null);
     const sidebarRef = React.useRef<HTMLDivElement>(null);
+
+    // Use settings width if not provided
+    const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;
+
+    // Listen to chat history changes
+    React.useEffect(() => {
+        const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
+            if (
+                message.type === 'thread_created' ||
+                message.type === 'thread_updated' ||
+                message.type === 'thread_deleted' ||
+                message.type === 'thread_generating'
+            ) {
+                chatThreadManager.getThreads().then(setThreads);
+            }
+
+            // Handle thread focus with highlight animation
+            if (message.type === 'thread_focus' && (message.data as ChatMessage).threadId) {
+                const threadId = (message.data as ChatMessage).threadId;
+                setHighlightedThread(threadId);
+
+                // Clear highlight after animation
+                setTimeout(() => {
+                    setHighlightedThread(null);
+                }, 1500);
+            }
+        });
+        chatThreadManager.getThreads().then(setThreads);
+        return unsubscribe;
+    }, []);
 
     const handleMouseDown = React.useCallback(
         (e: React.MouseEvent) => {
             e.preventDefault();
             setIsResizing(true);
+            onResizingChange?.(true);
             setStartX(e.clientX);
-            setStartWidth(width);
+            setStartWidth(actualWidth);
         },
-        [width]
+        [actualWidth, onResizingChange]
     );
 
     React.useEffect(() => {
@@ -60,6 +87,7 @@ export function Sidebar({ className, collapsed = false, width = 256, onWidthChan
 
         const handleMouseUp = () => {
             setIsResizing(false);
+            onResizingChange?.(false);
         };
 
         if (isResizing) {
@@ -75,9 +103,9 @@ export function Sidebar({ className, collapsed = false, width = 256, onWidthChan
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
         };
-    }, [isResizing, collapsed, minWidth, maxWidth, onWidthChange, startX, startWidth]);
+    }, [isResizing, collapsed, minWidth, maxWidth, onWidthChange, startX, startWidth, onResizingChange]);
 
-    const sidebarStyle = { width };
+    const sidebarStyle = { width: actualWidth };
 
     return (
         <div
@@ -96,27 +124,74 @@ export function Sidebar({ className, collapsed = false, width = 256, onWidthChan
         >
             <div className="h-12 flex items-center bg-transparent relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}></div>
 
-            <div className="flex-1 p-2 space-y-1 relative z-10">
-                {items.map(item => (
-                    <Button
-                        key={item.id}
-                        variant={item.active ? 'secondary' : 'ghost'}
-                        className={cn('w-full justify-start h-10', collapsed && 'justify-center px-0')}
-                        onClick={item.onClick}
-                    >
-                        {item.icon && <span className="shrink-0">{item.icon}</span>}
-                        {!collapsed && <span className="ml-2 truncate">{item.label}</span>}
-                    </Button>
-                ))}
+            <div className="flex-1 p-2 relative z-10 overflow-hidden">
+                {/* Chat history list */}
+                <div className="space-y-1 overflow-y-auto max-h-full">
+                    {threads.map(thread => {
+                        const isActive = location.pathname === `/chat/${thread.id}`;
+                        const isHighlighted = highlightedThread === thread.id;
+                        return (
+                            <div key={thread.id} className={cn('group relative chat-thread-title', isHighlighted && 'highlight')}>
+                                <Button
+                                    variant={isActive ? 'secondary' : 'ghost'}
+                                    className={cn(
+                                        'w-full justify-start h-auto py-2 px-3 pr-8 overflow-hidden transition-all duration-200',
+                                        collapsed && 'justify-center px-2 pr-2'
+                                    )}
+                                    onClick={() => navigate(`/chat/${thread.id}`)}
+                                >
+                                    {!collapsed && (
+                                        <div className="flex-1 text-left w-full">
+                                            <div className={cn('truncate text-sm font-medium transition-all duration-200')}>{thread.title}</div>
+                                            <div className="truncate text-xs text-muted-foreground">{thread.isGenerating ? t('common.loading') : ''}</div>
+                                        </div>
+                                    )}
+                                </Button>
+                                {!collapsed && (
+                                    <button
+                                        className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                        onClick={e => {
+                                            e.stopPropagation();
+                                            if (confirm(t('chat.clearHistory'))) {
+                                                chatThreadManager.deleteThread(thread.id);
+                                                if (isActive) {
+                                                    navigate('/');
+                                                }
+                                            }
+                                        }}
+                                        title={t('common.delete')}
+                                    >
+                                        <CircleX size={14} />
+                                    </button>
+                                )}
+                            </div>
+                        );
+                    })}
+
+                    {threads.length === 0 && !collapsed && (
+                        <div className="text-center text-muted-foreground text-sm py-8">
+                            <p>{t('chat.clearHistory')}</p>
+                            <p className="text-xs mt-1">{t('chat.newChat')}</p>
+                        </div>
+                    )}
+                </div>
             </div>
 
             {!collapsed && (
-                <Card className="m-2 mt-auto relative z-10">
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">Quick Info</CardTitle>
-                    </CardHeader>
-                    <CardContent className="text-xs text-muted-foreground">Welcome to the sidebar!</CardContent>
-                </Card>
+                <div className="p-2">
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="p-0 justify-start"
+                        onClick={() => {
+                            if (window.settingsWindow) {
+                                window.settingsWindow.open().catch(console.error);
+                            }
+                        }}
+                    >
+                        <Cog size={14} />
+                    </Button>
+                </div>
             )}
 
             {!collapsed && (

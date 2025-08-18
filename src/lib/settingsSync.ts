@@ -1,0 +1,108 @@
+import { AppSettings } from './settings';
+
+export interface SettingsBroadcastMessage {
+    type: 'settings_updated';
+    data: AppSettings;
+    timestamp: string;
+}
+
+class SettingsSyncClient {
+    private baseURL: string | null = null;
+    private settingsSyncWs: WebSocket | null = null;
+    private settingsListeners = new Set<(message: SettingsBroadcastMessage) => void>();
+    private reconnectTimeout: NodeJS.Timeout | null = null;
+
+    async initialize(): Promise<void> {
+        if (typeof window !== 'undefined' && window.apiServer) {
+            const info = await window.apiServer.getInfo();
+            this.baseURL = info.baseURL;
+
+            if (this.baseURL) {
+                this.connectSettingsSync();
+            }
+        }
+    }
+
+    private connectSettingsSync() {
+        if (!this.baseURL) return;
+
+        const wsURL = this.baseURL.replace('http://', 'ws://').replace('https://', 'wss://');
+        this.settingsSyncWs = new WebSocket(`${wsURL}/ws/settings`);
+
+        this.settingsSyncWs.onopen = () => {
+            console.log('Settings sync WebSocket connected');
+            // Clear any pending reconnection
+            if (this.reconnectTimeout) {
+                clearTimeout(this.reconnectTimeout);
+                this.reconnectTimeout = null;
+            }
+        };
+
+        this.settingsSyncWs.onmessage = event => {
+            try {
+                const message = JSON.parse(event.data) as SettingsBroadcastMessage;
+                this.handleSettingsSyncMessage(message);
+            } catch (error) {
+                console.error('Settings sync message error:', error);
+            }
+        };
+
+        this.settingsSyncWs.onclose = () => {
+            console.log('Settings sync WebSocket disconnected');
+            // Attempt to reconnect after 3 seconds
+            this.scheduleReconnect();
+        };
+
+        this.settingsSyncWs.onerror = error => {
+            console.error('Settings sync WebSocket error:', error);
+        };
+    }
+
+    private scheduleReconnect() {
+        if (this.reconnectTimeout) return;
+
+        this.reconnectTimeout = setTimeout(() => {
+            console.log('Attempting to reconnect settings sync WebSocket...');
+            this.connectSettingsSync();
+        }, 3000);
+    }
+
+    private handleSettingsSyncMessage(message: SettingsBroadcastMessage) {
+        // Notify settings listeners about changes
+        this.settingsListeners.forEach(listener => {
+            try {
+                listener(message);
+            } catch (error) {
+                console.error('Settings listener error:', error);
+            }
+        });
+    }
+
+    // Event listeners for settings changes
+    addSettingsListener(callback: (message: SettingsBroadcastMessage) => void): () => void {
+        this.settingsListeners.add(callback);
+        return () => {
+            this.settingsListeners.delete(callback);
+        };
+    }
+
+    // Cleanup
+    disconnect() {
+        // Close settings sync WebSocket
+        if (this.settingsSyncWs) {
+            this.settingsSyncWs.close();
+            this.settingsSyncWs = null;
+        }
+
+        // Clear reconnection timeout
+        if (this.reconnectTimeout) {
+            clearTimeout(this.reconnectTimeout);
+            this.reconnectTimeout = null;
+        }
+
+        // Clear listeners
+        this.settingsListeners.clear();
+    }
+}
+
+export const settingsSyncClient = new SettingsSyncClient();

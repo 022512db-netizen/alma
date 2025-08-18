@@ -40,8 +40,105 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 - **Type Safety**: Strict TypeScript configuration with path mapping
 - **Electron IPC**: Main process communicates with renderer via preload script
 
+### AI Provider Management System
+
+This application serves as an AI provider management desktop app that provides unified access to multiple LLM providers:
+
+- **Supported Providers**: OpenAI, Anthropic, Google Gemini, and custom OpenAI-compatible APIs
+- **Provider Configuration**: Stored in SQLite database with CRUD operations via REST API
+- **API Compatibility**: Exposes OpenAI-compatible endpoints for chat completions
+- **Streaming Support**: Real-time streaming responses via Server-Sent Events
+- **Multi-Provider Support**: Route requests to different AI providers based on model selection
+
+### Backend Architecture
+
+- **Express API Server**: Runs in Electron main process on port 3001
+- **Database**: SQLite with Better-SQLite3 and Drizzle ORM
+- **WebSocket Support**: For real-time chat thread synchronization
+- **AI SDK Integration**: Uses Vercel AI SDK (@ai-sdk/\*) for provider integrations
+
+### Database Schema
+
+The application uses SQLite for local data persistence:
+
+- **Provider Configurations**: API keys, base URLs, model settings per provider
+- **Chat Threads**: Conversation sessions with metadata
+- **Chat Messages**: Individual messages within threads
+- **Database Location**: Local file in app data directory
+
+### Custom Window Controls & Cross-Platform UI
+
+- **Custom Title Bar**: Uses `titleBarStyle: 'hidden'` for unified cross-platform window chrome
+- **Platform-Specific Behaviors**:
+    - macOS: Hidden title bar with custom traffic light controls
+    - Windows: Title bar overlay with custom controls
+    - Linux: Standard window controls
+- **IPC Communication**: Window control APIs exposed via preload script (`windowControls`, `platform`)
+- **Focus State Management**: Tracks window focus for UI state changes
+
+### UI Layout System
+
+- **Layout Component**: Central layout wrapper with collapsible sidebar and custom title bar
+- **Responsive Sidebar**: Resizable sidebar (200-500px) with collapse functionality
+- **Window Controls Integration**: Custom controls positioned absolute over content area
+- **Settings Window**: Separate modal window for application configuration
+
 ### Build & Distribution
 
 - Electron Builder configured for cross-platform distribution (Windows NSIS, macOS DMG, Linux AppImage)
 - Development uses Vite dev server with Electron integration
 - Production builds compile TypeScript, bundle with Vite, then package with Electron Builder
+
+### API Endpoints & WebSocket Architecture
+
+The Express API server (port 3001) provides the following key endpoints:
+
+#### Provider Management
+
+- `GET /api/providers` - Get all provider configurations
+- `POST /api/providers` - Create new provider
+- `PUT /api/providers/:id` - Update provider configuration
+- `DELETE /api/providers/:id` - Delete provider
+- `GET /api/providers/:id/models` - Get available models for provider
+- `PUT /api/providers/:id/models` - Update enabled models for provider
+
+#### Chat Thread Management
+
+- `GET /api/threads` - Get all chat threads
+- `GET /api/threads/:id` - Get specific thread with messages
+- `POST /api/threads` - Create new chat thread
+- `PUT /api/threads/:id` - Update thread metadata
+- `DELETE /api/threads/:id` - Delete thread
+
+#### Chat Messages
+
+- `GET /api/threads/:threadId/messages` - Get messages for thread
+- `POST /api/threads/:threadId/messages` - Add message to thread
+- `DELETE /api/messages/:messageId` - Delete specific message
+
+#### AI Chat Completions
+
+- `POST /api/chat/completions` - OpenAI-compatible streaming/non-streaming chat completions
+- `GET /api/models` - Get all available models across providers
+
+#### Settings & Health
+
+- `GET /api/settings` - Get application settings
+- `PUT /api/settings` - Update settings (broadcasts via WebSocket)
+- `POST /api/settings/reset` - Reset settings to defaults
+- `GET /api/health` - API health check
+
+#### WebSocket Endpoints
+
+- `/ws/threads` - Real-time chat thread synchronization and streaming responses
+- `/ws/settings` - Settings synchronization across windows
+- `/ws/providers` - Provider configuration synchronization
+
+### Key Technical Details
+
+- **Database ORM**: Uses Drizzle ORM with Better-SQLite3 for type-safe database operations
+- **Model Format**: Models are referenced as `providerId:modelId` format throughout the app
+- **Streaming Architecture**: Uses Vercel AI SDK's streamText with UIMessage format for real-time chat
+- **Generation Management**: Active generations tracked with AbortController for cancellation
+- **Multi-Window Support**: Separate settings window with IPC communication for window management
+- **Internationalization**: Uses i18next with language detection, supports EN/JA/ZH locales

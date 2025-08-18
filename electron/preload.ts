@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld('ipcRenderer', {
     // ...
 });
 
-// 暴露窗口控制API
+// Expose window control APIs
 contextBridge.exposeInMainWorld('windowControls', {
     minimize: () => ipcRenderer.invoke('window-minimize'),
     maximize: () => ipcRenderer.invoke('window-maximize'),
@@ -36,7 +36,22 @@ contextBridge.exposeInMainWorld('windowControls', {
     },
 });
 
-// 暴露平台信息API
+// Expose platform information API
 contextBridge.exposeInMainWorld('platform', {
     get: () => ipcRenderer.invoke('platform-get'),
+});
+
+// Expose API server information API
+contextBridge.exposeInMainWorld('apiServer', {
+    getInfo: () => ipcRenderer.invoke('api-server-info'),
+});
+
+// Expose settings window API
+contextBridge.exposeInMainWorld('settingsWindow', {
+    open: (initialTab?: string) => ipcRenderer.invoke('settings-window-open', initialTab),
+    close: () => ipcRenderer.invoke('settings-window-close'),
+    onTabChange: (callback: (tab: string) => void) => {
+        ipcRenderer.on('settings-change-tab', (_, tab) => callback(tab));
+        return () => ipcRenderer.removeAllListeners('settings-change-tab');
+    },
 });

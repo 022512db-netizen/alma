@@ -1,17 +1,54 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Routes, Route } from 'react-router-dom';
 import '@/App.css';
 import { Main } from '@/pages/Main';
+import { Chat } from '@/pages/Chat';
+import { SettingsWindow } from '@/pages/SettingsWindow';
 import { Layout } from '@/components/Layout';
+import { ChatLayout } from '@/components/ChatLayout';
+import { SettingsProvider } from '@/components/SettingsProvider';
+import { ProviderProvider } from '@/components/ProviderProvider';
 
 export function App() {
     return (
-        <BrowserRouter>
-            <Layout>
-                <Routes>
-                    <Route path="/" element={<Main />} />
-                    <Route path="/about" element={<h1>About</h1>} />
-                </Routes>
-            </Layout>
-        </BrowserRouter>
+        <SettingsProvider>
+            <ProviderProvider>
+                <HashRouter>
+                    <Routes>
+                        <Route path="/settings" element={<SettingsWindow />} />
+                        <Route
+                            path="*"
+                            element={
+                                <Routes>
+                                    <Route
+                                        path="/"
+                                        element={
+                                            <Layout>
+                                                <Main />
+                                            </Layout>
+                                        }
+                                    />
+                                    <Route
+                                        path="/chat/:threadId"
+                                        element={
+                                            <ChatLayout>
+                                                <Chat />
+                                            </ChatLayout>
+                                        }
+                                    />
+                                    <Route
+                                        path="/chat"
+                                        element={
+                                            <ChatLayout>
+                                                <Chat />
+                                            </ChatLayout>
+                                        }
+                                    />
+                                </Routes>
+                            }
+                        />
+                    </Routes>
+                </HashRouter>
+            </ProviderProvider>
+        </SettingsProvider>
     );
 }

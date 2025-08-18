@@ -1,0 +1,163 @@
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Slider } from '@/components/ui/slider';
+import { AppSettings } from '@/lib/settings';
+import { useI18n } from '@/lib/useI18n';
+
+interface NetworkSettingsProps {
+    settings: AppSettings;
+    onUpdate: (updates: Partial<AppSettings>) => void;
+}
+
+export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
+    const { t } = useI18n();
+    const handleNetworkUpdate = (field: keyof AppSettings['network'], value: boolean | string | number | object) => {
+        onUpdate({
+            network: {
+                ...settings.network,
+                [field]: value,
+            },
+        });
+    };
+
+    const handleProxyUpdate = (field: keyof AppSettings['network']['proxy'], value: boolean | string | number | undefined) => {
+        onUpdate({
+            network: {
+                ...settings.network,
+                proxy: {
+                    ...settings.network.proxy,
+                    [field]: value,
+                },
+            },
+        });
+    };
+
+    return (
+        <div className="space-y-6">
+            {/* Proxy Settings */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.network.proxySettings')}</h3>
+                <div className="space-y-4">
+                    <label className="flex items-center gap-3">
+                        <input
+                            type="checkbox"
+                            checked={settings.network.proxy.enabled}
+                            onChange={e => handleProxyUpdate('enabled', e.target.checked)}
+                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                        />
+                        <span className="text-sm font-medium">{t('settings.network.enableProxy')}</span>
+                    </label>
+
+                    {settings.network.proxy.enabled && (
+                        <div className="space-y-4 border-l-2 border-blue-200 pl-4 ml-2">
+                            <div>
+                                <label className="block text-sm font-medium mb-2">{t('settings.network.proxyType')}</label>
+                                <select
+                                    value={settings.network.proxy.type}
+                                    onChange={e => handleProxyUpdate('type', e.target.value)}
+                                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                >
+                                    <option value="http">HTTP</option>
+                                    <option value="https">HTTPS</option>
+                                    <option value="socks5">SOCKS5</option>
+                                </select>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-medium mb-2">{t('settings.network.proxyServer')}</label>
+                                    <Input
+                                        type="text"
+                                        value={settings.network.proxy.host}
+                                        onChange={e => handleProxyUpdate('host', e.target.value)}
+                                        placeholder="127.0.0.1"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium mb-2">{t('settings.network.port')}</label>
+                                    <Input
+                                        type="number"
+                                        min="1"
+                                        max="65535"
+                                        value={settings.network.proxy.port}
+                                        onChange={e => handleProxyUpdate('port', parseInt(e.target.value))}
+                                        placeholder="8080"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-medium mb-2">{t('settings.network.username')}</label>
+                                    <Input
+                                        type="text"
+                                        value={settings.network.proxy.username || ''}
+                                        onChange={e => handleProxyUpdate('username', e.target.value || undefined)}
+                                        placeholder={t('settings.network.username')}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium mb-2">{t('settings.network.password')}</label>
+                                    <Input
+                                        type="password"
+                                        value={settings.network.proxy.password || ''}
+                                        onChange={e => handleProxyUpdate('password', e.target.value || undefined)}
+                                        placeholder={t('settings.network.password')}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </Card>
+
+            {/* Network Parameters */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.network.networkParameters')}</h3>
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-2">
+                            {t('settings.network.requestTimeout')}: {settings.network.timeout / 1000} {t('settings.network.seconds')}
+                        </label>
+                        <Slider
+                            value={[settings.network.timeout]}
+                            onValueChange={values => handleNetworkUpdate('timeout', values[0])}
+                            min={5000}
+                            max={120000}
+                            step={5000}
+                            className="w-full"
+                        />
+                        <div className="flex justify-between text-xs text-gray-500 mt-1">
+                            <span>5 {t('settings.network.seconds')}</span>
+                            <span>60 {t('settings.network.seconds')}</span>
+                            <span>120 {t('settings.network.seconds')}</span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.network.retryAttempts')}</label>
+                        <Input
+                            type="number"
+                            min="0"
+                            max="10"
+                            value={settings.network.retryAttempts}
+                            onChange={e => handleNetworkUpdate('retryAttempts', parseInt(e.target.value))}
+                        />
+                        <p className="text-xs text-gray-500 mt-1">{t('settings.network.retryAttemptsDesc')}</p>
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.network.customUserAgent')}</label>
+                        <Input
+                            type="text"
+                            value={settings.network.userAgent || ''}
+                            onChange={e => handleNetworkUpdate('userAgent', e.target.value || '')}
+                            placeholder={t('settings.network.customUserAgentPlaceholder')}
+                        />
+                        <p className="text-xs text-gray-500 mt-1">{t('settings.network.customUserAgentDesc')}</p>
+                    </div>
+                </div>
+            </Card>
+        </div>
+    );
+}

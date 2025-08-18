@@ -1,0 +1,1014 @@
+import express from 'express';
+import cors from 'cors';
+import { createOpenAI } from '@ai-sdk/openai';
+import { createAnthropic } from '@ai-sdk/anthropic';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { streamText, generateText, UIMessage, convertToModelMessages, readUIMessageStream } from 'ai';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createServer } from 'http';
+import { databaseService, type Provider } from './database-sqlite';
+
+export class APIServer {
+    private app: express.Application;
+    private server: import('http').Server | null = null;
+    private port: number;
+    private wss: WebSocketServer | null = null;
+    private threadSyncClients = new Set<WebSocket>();
+    private settingsSyncClients = new Set<WebSocket>();
+    private providerSyncClients = new Set<WebSocket>();
+    private activeGenerations = new Map<string, AbortController>();
+
+    constructor(port: number = 3001) {
+        this.port = port;
+        this.app = express();
+        this.setupMiddleware();
+        this.setupRoutes();
+    }
+
+    private setupMiddleware() {
+        this.app.use(cors());
+        // Increase payload size limit for image uploads (50MB)
+        this.app.use(express.json({ limit: '50mb' }));
+        this.app.use(express.urlencoded({ limit: '50mb', extended: true }));
+        this.app.use((req, _res, next) => {
+            console.log(`${new Date().toISOString()} ${req.method} ${req.path}`);
+            next();
+        });
+    }
+
+    private setupRoutes() {
+        // Provider configuration routes
+        this.app.get('/api/providers', this.getProviders.bind(this));
+        this.app.post('/api/providers', this.createProvider.bind(this));
+        this.app.put('/api/providers/:id', this.updateProvider.bind(this));
+        this.app.delete('/api/providers/:id', this.deleteProvider.bind(this));
+
+        // Chat thread routes
+        this.app.get('/api/threads', this.getThreads.bind(this));
+        this.app.get('/api/threads/:id', this.getThread.bind(this));
+        this.app.post('/api/threads', this.createThread.bind(this));
+        this.app.put('/api/threads/:id', this.updateThread.bind(this));
+        this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
+
+        // Chat message routes
+        this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
+        this.app.post('/api/threads/:threadId/messages', this.addMessage.bind(this));
+        this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
+
+        // Settings routes
+        this.app.get('/api/settings', this.getSettings.bind(this));
+        this.app.put('/api/settings', this.updateSettings.bind(this));
+        this.app.post('/api/settings/reset', this.resetSettings.bind(this));
+
+        // Health check
+        this.app.get('/api/health', (_req, res) => {
+            res.json({ status: 'ok', timestamp: new Date().toISOString() });
+        });
+
+        // Models endpoint
+        this.app.get('/api/models', this.getModels.bind(this));
+        this.app.get('/api/providers/:id/models', this.getProviderModels.bind(this));
+        this.app.put('/api/providers/:id/models', this.updateProviderModels.bind(this));
+
+        // Chat completions endpoint
+        this.app.post('/api/chat/completions', this.chatCompletions.bind(this));
+    }
+
+    private async getProviders(_req: express.Request, res: express.Response) {
+        try {
+            const providers = databaseService.getAllProviders();
+            res.json(providers);
+        } catch (error) {
+            console.error('Error loading providers:', error);
+            res.status(500).json({ error: 'Failed to load providers' });
+        }
+    }
+
+    private async createProvider(req: express.Request, res: express.Response) {
+        try {
+            const { name, type, apiKey, baseURL } = req.body;
+
+            if (!name || !type) {
+                return res.status(400).json({ error: 'Missing required fields' });
+            }
+
+            const newProvider = databaseService.createProvider(name, type, apiKey || '', baseURL);
+
+            // Broadcast provider creation to all connected clients
+            this.broadcastProviderSync('provider_created', newProvider);
+
+            res.status(201).json(newProvider);
+        } catch (error) {
+            console.error('Error creating provider:', error);
+            res.status(500).json({ error: 'Failed to create provider' });
+        }
+    }
+
+    private async updateProvider(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            const updatedProvider = databaseService.updateProvider(id, updates);
+
+            if (!updatedProvider) {
+                return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            // Broadcast provider update to all connected clients
+            this.broadcastProviderSync('provider_updated', updatedProvider);
+
+            res.json(updatedProvider);
+        } catch (error) {
+            console.error('Error updating provider:', error);
+            res.status(500).json({ error: 'Failed to update provider' });
+        }
+    }
+
+    private async deleteProvider(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deleteProvider(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            // Broadcast provider deletion to all connected clients
+            this.broadcastProviderSync('provider_deleted', { id });
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting provider:', error);
+            res.status(500).json({ error: 'Failed to delete provider' });
+        }
+    }
+
+    private async getModels(_req: express.Request, res: express.Response) {
+        try {
+            const providersWithModels = databaseService.getAllProviders().filter(provider => provider.enabled);
+
+            const models = providersWithModels.flatMap(provider => {
+                return provider.models.map(model => ({
+                    providerId: provider.id,
+                    providerName: provider.name,
+                    id: model.id,
+                    name: model.name,
+                }));
+            });
+
+            res.json({ data: models });
+        } catch (error) {
+            console.error('Error getting models:', error);
+            res.status(500).json({ error: 'Failed to get models' });
+        }
+    }
+
+    private async getProviderModels(req: express.Request, res: express.Response) {
+        try {
+            const providerId = req.params.id;
+            const provider = databaseService.getProviderById(providerId);
+
+            if (!provider) {
+                return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            let models: string[] = [];
+
+            switch (provider.type) {
+                case 'openai': {
+                    try {
+                        const baseURL = provider.baseURL || 'https://api.openai.com/v1';
+                        const response = await fetch(`${baseURL}/models`, {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching OpenAI models:', error);
+                        models = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
+                    }
+                    break;
+                }
+                case 'anthropic': {
+                    try {
+                        const response = await fetch('https://api.anthropic.com/v1/models', {
+                            headers: {
+                                'x-api-key': provider.apiKey,
+                                'anthropic-version': '2023-06-01',
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching Anthropic models:', error);
+                        // Fallback to known models if API call fails
+                        models = [
+                            // Claude 4 models (latest generation)
+                            'claude-opus-4-1-20250805',
+                            'claude-opus-4-20250514',
+                            'claude-sonnet-4-20250514',
+                            // Claude 3.7 models
+                            'claude-3-7-sonnet-20250219',
+                            // Claude 3.5 models
+                            'claude-3-5-haiku-20241022',
+                            // Claude 3 models
+                            'claude-3-haiku-20240307',
+                            // Model aliases (for convenience)
+                            'claude-opus-4-1',
+                            'claude-opus-4-0',
+                            'claude-sonnet-4-0',
+                            'claude-3-7-sonnet-latest',
+                            'claude-3-5-haiku-latest',
+                        ];
+                    }
+                    break;
+                }
+                case 'google': {
+                    try {
+                        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${provider.apiKey}`);
+                        if (response.ok) {
+                            const data = await response.json();
+                            models = data.models?.map((model: { name: string }) => model.name.replace('models/', '')) || [];
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching Google models:', error);
+                        models = ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'];
+                    }
+                    break;
+                }
+                case 'openrouter': {
+                    try {
+                        const response = await fetch('https://openrouter.ai/api/v1/models', {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching OpenRouter models:', error);
+                        models = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
+                    }
+                    break;
+                }
+                case 'custom': {
+                    try {
+                        if (!provider.baseURL) {
+                            throw new Error('Base URL is required for custom providers');
+                        }
+                        const response = await fetch(`${provider.baseURL}/models`, {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching custom provider models:', error);
+                        models = [];
+                    }
+                    break;
+                }
+                default:
+                    return res.status(400).json({ error: 'Unsupported provider type' });
+            }
+
+            res.json({ data: models });
+        } catch (error) {
+            console.error('Error getting provider models:', error);
+            res.status(500).json({ error: 'Failed to get provider models' });
+        }
+    }
+
+    private async updateProviderModels(req: express.Request, res: express.Response) {
+        try {
+            const providerId = req.params.id;
+            const { models } = req.body;
+
+            if (!models || !Array.isArray(models)) {
+                return res.status(400).json({ error: 'Models array is required' });
+            }
+
+            // Update provider models in database
+            const updatedProvider = databaseService.updateProviderModels(providerId, models);
+
+            if (!updatedProvider) {
+                return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            // Broadcast provider update to all connected clients
+            this.broadcastProviderSync('provider_updated', updatedProvider);
+
+            res.json(updatedProvider);
+        } catch (error) {
+            console.error('Error updating provider models:', error);
+            res.status(500).json({ error: 'Failed to update provider models' });
+        }
+    }
+
+    private getAIModel(provider: Provider, modelId: string) {
+        switch (provider.type) {
+            case 'openai': {
+                const openai = createOpenAI({
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL || undefined,
+                });
+                return openai(modelId);
+            }
+            case 'anthropic': {
+                const anthropic = createAnthropic({
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL || undefined,
+                });
+                return anthropic(modelId);
+            }
+            case 'google': {
+                const google = createGoogleGenerativeAI({
+                    apiKey: provider.apiKey,
+                });
+                return google(modelId);
+            }
+            case 'openrouter': {
+                const openrouter = createOpenRouter({
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL || undefined,
+                });
+                return openrouter(modelId);
+            }
+            case 'custom': {
+                // For custom providers, assume OpenAI-compatible API
+                const openai = createOpenAICompatible({
+                    name: provider.name,
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL!,
+                });
+                return openai(modelId);
+            }
+            default:
+                throw new Error(`Unsupported provider type: ${provider.type}`);
+        }
+    }
+
+    private async chatCompletions(req: express.Request, res: express.Response) {
+        try {
+            const { messages, model, stream = true } = req.body;
+
+            if (!messages || !Array.isArray(messages)) {
+                return res.status(400).json({ error: 'Messages array is required' });
+            }
+
+            if (!model) {
+                return res.status(400).json({ error: 'Model is required' });
+            }
+
+            // Parse model string to get provider ID and model name
+            const [providerId, modelId] = model.split(':', 2);
+            if (!providerId || !modelId) {
+                return res.status(400).json({ error: 'Invalid model format. Expected format: providerId:modelName' });
+            }
+
+            // Load provider configuration
+            const provider = databaseService.getProviderById(providerId);
+
+            if (!provider || !provider.enabled) {
+                return res.status(404).json({ error: 'Provider not found or disabled' });
+            }
+
+            // Verify the model is enabled for this provider
+            const enabledModel = provider.models.find(m => m.id === modelId);
+            if (!enabledModel) {
+                return res.status(400).json({ error: 'Model not found or not enabled for this provider' });
+            }
+
+            // Get AI model instance
+            const aiModel = this.getAIModel(provider, modelId);
+
+            if (stream) {
+                // Set headers for SSE
+                res.writeHead(200, {
+                    'Content-Type': 'text/plain; charset=utf-8',
+                    'Cache-Control': 'no-cache',
+                    Connection: 'keep-alive',
+                    'Access-Control-Allow-Origin': '*',
+                    'Access-Control-Allow-Headers': 'Cache-Control',
+                });
+
+                try {
+                    const convertedMessages = convertToModelMessages(messages);
+
+                    // Use AI SDK to generate streaming response
+                    const result = streamText({
+                        model: aiModel,
+                        messages: convertedMessages,
+                    });
+
+                    const completionId = `chatcmpl-${Date.now()}`;
+                    const choice_index = 0;
+
+                    // Send initial chunk
+                    const initialChunk = {
+                        id: completionId,
+                        object: 'chat.completion.chunk',
+                        created: Math.floor(Date.now() / 1000),
+                        model: modelId,
+                        choices: [
+                            {
+                                index: choice_index,
+                                delta: { role: 'assistant', content: '' },
+                                finish_reason: null,
+                            },
+                        ],
+                    };
+                    res.write(`data: ${JSON.stringify(initialChunk)}\n\n`);
+
+                    // Stream the text chunks
+                    for await (const textPart of result.textStream) {
+                        const responseChunk = {
+                            id: completionId,
+                            object: 'chat.completion.chunk',
+                            created: Math.floor(Date.now() / 1000),
+                            model: modelId,
+                            choices: [
+                                {
+                                    index: choice_index,
+                                    delta: { content: textPart },
+                                    finish_reason: null,
+                                },
+                            ],
+                        };
+                        res.write(`data: ${JSON.stringify(responseChunk)}\n\n`);
+                    }
+
+                    // Send final chunk
+                    const finalChunk = {
+                        id: completionId,
+                        object: 'chat.completion.chunk',
+                        created: Math.floor(Date.now() / 1000),
+                        model: modelId,
+                        choices: [
+                            {
+                                index: choice_index,
+                                delta: {},
+                                finish_reason: 'stop',
+                            },
+                        ],
+                    };
+                    res.write(`data: ${JSON.stringify(finalChunk)}\n\n`);
+                    res.write('data: [DONE]\n\n');
+                    res.end();
+                } catch (streamError) {
+                    console.error('Streaming error:', streamError);
+                    const errorChunk = {
+                        error: {
+                            message: streamError instanceof Error ? streamError.message : 'Streaming failed',
+                            type: 'api_error',
+                        },
+                    };
+                    res.write(`data: ${JSON.stringify(errorChunk)}\n\n`);
+                    res.end();
+                }
+            } else {
+                // Non-streaming response
+                try {
+                    // Convert messages to ensure image support
+                    const convertedMessages = convertToModelMessages(messages);
+
+                    const result = await generateText({
+                        model: aiModel,
+                        messages: convertedMessages,
+                    });
+
+                    const response = {
+                        id: `chatcmpl-${Date.now()}`,
+                        object: 'chat.completion',
+                        created: Math.floor(Date.now() / 1000),
+                        model: modelId,
+                        choices: [
+                            {
+                                index: 0,
+                                message: {
+                                    role: 'assistant',
+                                    content: result.text,
+                                },
+                                finish_reason: 'stop',
+                            },
+                        ],
+                        usage: {
+                            prompt_tokens: result.usage.inputTokens || -1,
+                            completion_tokens: result.usage.outputTokens || -1,
+                            total_tokens: result.usage.totalTokens || -1,
+                        },
+                    };
+
+                    res.json(response);
+                } catch (completionError) {
+                    console.error('Completion error:', completionError);
+                    res.status(500).json({
+                        error: {
+                            message: completionError instanceof Error ? completionError.message : 'Completion failed',
+                            type: 'api_error',
+                            code: 'completion_error',
+                        },
+                    });
+                }
+            }
+        } catch (error) {
+            console.error('Chat completion error:', error);
+            res.status(500).json({
+                error: {
+                    message: error instanceof Error ? error.message : 'Internal server error',
+                    type: 'internal_server_error',
+                    code: 'server_error',
+                },
+            });
+        }
+    }
+
+    // Chat thread CRUD methods
+    private getThreads(_req: express.Request, res: express.Response) {
+        try {
+            const threads = databaseService.getAllThreads();
+            res.json(threads);
+        } catch (error) {
+            console.error('Error getting threads:', error);
+            res.status(500).json({ error: 'Failed to get threads' });
+        }
+    }
+
+    private getThread(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const thread = databaseService.getThreadWithMessages(id);
+            if (!thread) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+            res.json(thread);
+        } catch (error) {
+            console.error('Error getting thread:', error);
+            res.status(500).json({ error: 'Failed to get thread' });
+        }
+    }
+
+    private createThread(req: express.Request, res: express.Response) {
+        try {
+            const { title, model } = req.body;
+            if (!title) {
+                return res.status(400).json({ error: 'Title is required' });
+            }
+
+            const thread = databaseService.createThread(title, model);
+
+            // Notify thread sync clients
+            this.broadcastThreadSync('thread_created', thread);
+
+            res.status(201).json(thread);
+        } catch (error) {
+            console.error('Error creating thread:', error);
+            res.status(500).json({ error: 'Failed to create thread' });
+        }
+    }
+
+    private updateThread(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            const thread = databaseService.updateThread(id, updates);
+            if (!thread) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+
+            // Notify thread sync clients
+            this.broadcastThreadSync('thread_updated', thread);
+
+            res.json(thread);
+        } catch (error) {
+            console.error('Error updating thread:', error);
+            res.status(500).json({ error: 'Failed to update thread' });
+        }
+    }
+
+    private deleteThread(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deleteThread(id);
+            if (!success) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+
+            // Notify thread sync clients
+            this.broadcastThreadSync('thread_deleted', { id });
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting thread:', error);
+            res.status(500).json({ error: 'Failed to delete thread' });
+        }
+    }
+
+    // Chat message CRUD methods
+    private getMessages(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            res.json(messages);
+        } catch (error) {
+            console.error('Error getting messages:', error);
+            res.status(500).json({ error: 'Failed to get messages' });
+        }
+    }
+
+    private addMessage(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const { role, parts } = req.body;
+
+            if (!role || !parts) {
+                return res.status(400).json({ error: 'Role and content are required' });
+            }
+
+            // Create UIMessage format - UIMessage expects structured format
+            const uiMessage: UIMessage = {
+                id: `user-${Date.now()}`,
+                role,
+                parts,
+            };
+
+            const [message] = databaseService.addMessage(threadId, uiMessage);
+
+            this.broadcastThreadSync('message_added', message);
+
+            res.status(201).json(message);
+        } catch (error) {
+            console.error('Error adding message:', error);
+            res.status(500).json({ error: 'Failed to add message' });
+        }
+    }
+
+    private deleteMessage(req: express.Request, res: express.Response) {
+        try {
+            const { messageId } = req.params;
+
+            const success = databaseService.deleteMessage(messageId);
+            if (!success) {
+                return res.status(404).json({ error: 'Message not found' });
+            }
+
+            this.broadcastThreadSync('message_deleted', { id: messageId });
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting message:', error);
+            res.status(500).json({ error: 'Failed to delete message' });
+        }
+    }
+
+    // Settings CRUD methods
+    private getSettings(_req: express.Request, res: express.Response) {
+        try {
+            const settings = databaseService.getSettings();
+            if (!settings) {
+                // Return empty settings object if none exist
+                return res.json({});
+            }
+
+            // Parse the settings JSON and return
+            const settingsData = JSON.parse(settings.settingsData);
+            res.json(settingsData);
+        } catch (error) {
+            console.error('Error getting settings:', error);
+            res.status(500).json({ error: 'Failed to get settings' });
+        }
+    }
+
+    private updateSettings(req: express.Request, res: express.Response) {
+        try {
+            const settingsData = req.body;
+
+            if (!settingsData || typeof settingsData !== 'object') {
+                return res.status(400).json({ error: 'Invalid settings data' });
+            }
+
+            // Save settings as JSON string
+            const settingsJson = JSON.stringify(settingsData);
+            const savedSettings = databaseService.saveSettings(settingsJson);
+
+            // Return the parsed settings
+            const result = JSON.parse(savedSettings.settingsData);
+
+            // Broadcast settings update to all connected clients
+            this.broadcastSettingsSync('settings_updated', result);
+
+            res.json(result);
+        } catch (error) {
+            console.error('Error updating settings:', error);
+            res.status(500).json({ error: 'Failed to update settings' });
+        }
+    }
+
+    private resetSettings(_req: express.Request, res: express.Response) {
+        try {
+            const success = databaseService.resetSettings();
+            if (!success) {
+                return res.status(404).json({ error: 'No settings found to reset' });
+            }
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error resetting settings:', error);
+            res.status(500).json({ error: 'Failed to reset settings' });
+        }
+    }
+
+    // WebSocket broadcast methods
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private broadcastThreadSync(type: string, data: any) {
+        const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        this.threadSyncClients.forEach(client => {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
+        });
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private broadcastSettingsSync(type: string, data: any) {
+        const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        this.settingsSyncClients.forEach(client => {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
+        });
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private broadcastProviderSync(type: string, data: any) {
+        const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        this.providerSyncClients.forEach(client => {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
+        });
+    }
+
+    // Setup WebSocket server
+    private setupWebSocket() {
+        if (!this.server) return;
+
+        this.wss = new WebSocketServer({ server: this.server });
+
+        this.wss.on('connection', (ws, req) => {
+            const url = new URL(req.url || '', `http://${req.headers.host}`);
+            const path = url.pathname;
+
+            if (path === '/ws/threads') {
+                // Thread sync WebSocket
+                this.threadSyncClients.add(ws);
+                console.log('Thread sync client connected');
+
+                ws.on('message', async data => {
+                    try {
+                        const payload = JSON.parse(data.toString());
+                        if (payload.type === 'generate_response') {
+                            const { threadId, model, messages } = payload.data;
+                            await this.generateChatResponse(threadId, model, messages);
+                        } else if (payload.type === 'stop_generation') {
+                            const { threadId } = payload.data;
+                            this.stopGeneration(threadId);
+                        }
+                    } catch (error) {
+                        console.error('WebSocket message error:', error);
+                        ws.send(
+                            JSON.stringify({
+                                type: 'error',
+                                data: { error: 'Invalid message format' },
+                                timestamp: new Date().toISOString(),
+                            })
+                        );
+                    }
+                });
+                ws.on('close', () => {
+                    this.threadSyncClients.delete(ws);
+                    console.log('Thread sync client disconnected');
+                });
+            } else if (path === '/ws/settings') {
+                // Settings sync WebSocket
+                this.settingsSyncClients.add(ws);
+                console.log('Settings sync client connected');
+
+                ws.on('close', () => {
+                    this.settingsSyncClients.delete(ws);
+                    console.log('Settings sync client disconnected');
+                });
+            } else if (path === '/ws/providers') {
+                // Provider sync WebSocket
+                this.providerSyncClients.add(ws);
+                console.log('Provider sync client connected');
+
+                ws.on('close', () => {
+                    this.providerSyncClients.delete(ws);
+                    console.log('Provider sync client disconnected');
+                });
+            }
+
+            ws.on('error', error => {
+                console.error('WebSocket error:', error);
+            });
+        });
+    }
+
+    // Stop generation for a specific thread
+    stopGeneration(threadId: string) {
+        const abortController = this.activeGenerations.get(threadId);
+        if (abortController) {
+            abortController.abort();
+            this.activeGenerations.delete(threadId);
+
+            // Set thread as not generating
+            databaseService.updateThread(threadId, { isGenerating: false });
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+
+            console.log(`Generation stopped for thread: ${threadId}`);
+        }
+    }
+
+    // WebSocket-based chat generation
+    async generateChatResponse(threadId: string, model: string, messages: UIMessage[]) {
+        // Convert messages to ensure image support
+        console.log('Original messages:', JSON.stringify(messages, null, 2));
+        const modelMessages = convertToModelMessages(messages);
+        console.log('Converted messages:', JSON.stringify(modelMessages, null, 2));
+
+        // Create abort controller for this generation
+        const abortController = new AbortController();
+        this.activeGenerations.set(threadId, abortController);
+
+        try {
+            // Set thread as generating
+            databaseService.updateThread(threadId, { isGenerating: true });
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true });
+
+            // Parse model string to get provider ID and model name
+            const [providerId, modelId] = model.split(':', 2);
+            if (!providerId || !modelId) {
+                throw new Error('Invalid model format. Expected format: providerId:modelName');
+            }
+
+            // Load provider configuration
+            const provider = databaseService.getProviderById(providerId);
+
+            if (!provider || !provider.enabled) {
+                throw new Error('Provider not found or disabled');
+            }
+
+            // Verify the model is enabled for this provider
+            const enabledModel = provider.models.find(m => m.id === modelId);
+            if (!enabledModel) {
+                throw new Error('Model not found or not enabled for this provider');
+            }
+
+            // Get AI model instance
+            const aiModel = this.getAIModel(provider, modelId);
+
+            // Stream the response with abort controller
+            const result = streamText({
+                model: aiModel,
+                messages: modelMessages,
+                abortSignal: abortController.signal,
+            });
+
+            const uiMessageId = databaseService.generateId();
+            let prevIsReasoning = false;
+            for await (const uiMessage of readUIMessageStream({
+                stream: result.toUIMessageStream(),
+            })) {
+                if (!uiMessage.id) {
+                    uiMessage.id = uiMessageId;
+                }
+                const [message, exists] = databaseService.addMessage(threadId, uiMessage);
+                let m = message;
+                const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
+                if (!isReasoning && prevIsReasoning) {
+                    const createdAt = new Date(message.timestamp);
+                    // If reasoning is no longer active, update the message metadata
+                    m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
+                }
+                prevIsReasoning = isReasoning;
+                if (!exists) {
+                    this.broadcastThreadSync('message_added', m);
+                } else {
+                    this.broadcastThreadSync('message_streaming', m);
+                }
+            }
+
+            // Clean up and set thread as not generating
+            this.activeGenerations.delete(threadId);
+            databaseService.updateThread(threadId, { isGenerating: false });
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+        } catch (error) {
+            console.error('Chat generation error:', error);
+
+            // Clean up
+            this.activeGenerations.delete(threadId);
+
+            // Set thread as not generating
+            databaseService.updateThread(threadId, { isGenerating: false });
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+
+            // Only broadcast error if it's not an abort error
+            if (error instanceof Error && error.name !== 'AbortError') {
+                this.broadcastThreadSync('generation_error', {
+                    error: error.message,
+                });
+            }
+        }
+    }
+
+    async start(): Promise<number> {
+        // Initialize database first
+        await databaseService.initialize();
+
+        return new Promise((resolve, reject) => {
+            this.server = createServer(this.app);
+
+            this.server.listen(this.port, () => {
+                console.log(`API server started on http://localhost:${this.port}`);
+                this.setupWebSocket();
+                resolve(this.port);
+            });
+
+            this.server.on('error', (error: NodeJS.ErrnoException) => {
+                if (error.code === 'EADDRINUSE') {
+                    // Try next port if current one is in use
+                    this.port++;
+                    this.start().then(resolve).catch(reject);
+                } else {
+                    reject(error);
+                }
+            });
+        });
+    }
+
+    async stop(): Promise<void> {
+        // Stop all active generations
+        for (const [threadId, abortController] of this.activeGenerations) {
+            abortController.abort();
+            console.log(`Stopped generation for thread: ${threadId}`);
+        }
+        this.activeGenerations.clear();
+
+        // Close WebSocket connections
+        if (this.wss) {
+            this.wss.clients.forEach(client => {
+                client.terminate();
+            });
+            this.wss.close();
+        }
+
+        // Close database
+        databaseService.close();
+
+        if (this.server) {
+            return new Promise(resolve => {
+                this.server!.close(() => {
+                    console.log('API server stopped');
+                    resolve();
+                });
+            });
+        }
+    }
+
+    getPort(): number {
+        return this.port;
+    }
+}

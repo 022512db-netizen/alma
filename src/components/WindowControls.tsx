@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Minus, Square, X, Maximize2, PanelLeftDashed } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useI18n } from '@/lib/useI18n';
 
 declare global {
     interface Window {
@@ -24,6 +25,7 @@ interface WindowControlsProps {
 }
 
 export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
+    const { t } = useI18n();
     const [isMaximized, setIsMaximized] = useState(false);
     const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
     const [isFocused, setIsFocused] = useState(true);
@@ -88,7 +90,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
     if (isMac) {
         return (
             <div className="flex items-center">
-                <button onClick={handleClose} className="flex items-center justify-center w-3 h-3 mr-2 group" title="Close">
+                <button onClick={handleClose} className="flex items-center justify-center w-3 h-3 mr-2 group" title={t('windowControls.close')}>
                     <div
                         className={cn(
                             'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
@@ -105,7 +107,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                     </div>
                 </button>
 
-                <button onClick={handleMinimize} className="flex items-center justify-center w-3 h-3 mr-2 group" title="Minimize">
+                <button onClick={handleMinimize} className="flex items-center justify-center w-3 h-3 mr-2 group" title={t('windowControls.minimize')}>
                     <div
                         className={cn(
                             'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
@@ -122,7 +124,11 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                     </div>
                 </button>
 
-                <button onClick={handleMaximize} className="flex items-center justify-center w-3 h-3 group" title={isMaximized ? 'Restore' : 'Maximize'}>
+                <button
+                    onClick={handleMaximize}
+                    className="flex items-center justify-center w-3 h-3 group"
+                    title={isMaximized ? t('windowControls.restore') : t('windowControls.maximize')}
+                >
                     <div
                         className={cn(
                             'w-3 h-3 rounded-full transition-colors flex items-center justify-center',
@@ -150,7 +156,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                 </button>
 
                 {onSidebarToggle && (
-                    <Button variant="ghost" size="sm" onClick={onSidebarToggle} className="ml-2 h-7 w-7 p-0" title="Toggle Sidebar">
+                    <Button variant="ghost" size="sm" onClick={onSidebarToggle} className="ml-2 h-7 w-7 p-0" title={t('sidebar.toggle')}>
                         <PanelLeftDashed size={14} />
                     </Button>
                 )}
@@ -160,7 +166,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
         return (
             <div className="flex items-center">
                 {onSidebarToggle && (
-                    <Button variant="ghost" size="sm" onClick={onSidebarToggle} className="mr-2 h-7 w-7 p-0" title="Toggle Sidebar">
+                    <Button variant="ghost" size="sm" onClick={onSidebarToggle} className="mr-2 h-7 w-7 p-0" title={t('sidebar.toggle')}>
                         <PanelLeftDashed size={14} />
                     </Button>
                 )}

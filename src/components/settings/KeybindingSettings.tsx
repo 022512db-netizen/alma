@@ -1,0 +1,158 @@
+import React, { useState } from 'react';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { AppSettings } from '@/lib/settings';
+import { RotateCcw } from 'lucide-react';
+import { useI18n } from '@/lib/useI18n';
+
+interface KeybindingSettingsProps {
+    settings: AppSettings;
+    onUpdate: (updates: Partial<AppSettings>) => void;
+}
+
+interface KeybindingConfig {
+    id: keyof AppSettings['keybindings'];
+    label: string;
+    description: string;
+    defaultValue: string;
+}
+
+export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsProps) {
+    const { t } = useI18n();
+    const [recordingKey, setRecordingKey] = useState<string | null>(null);
+    const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
+
+    // Get platform information
+    React.useEffect(() => {
+        const initializePlatform = async () => {
+            if (window.platform) {
+                const platformName = await window.platform.get();
+                setPlatform(platformName as 'darwin' | 'win32' | 'linux');
+            }
+        };
+        initializePlatform();
+    }, []);
+
+    const keybindingConfigs: KeybindingConfig[] = [
+        {
+            id: 'newChatThread',
+            label: t('settings.keybindings.newChatThread.label'),
+            description: t('settings.keybindings.newChatThread.description'),
+            defaultValue: platform === 'darwin' ? 'Cmd+N' : 'Ctrl+N',
+        },
+    ];
+
+    const handleKeybindingUpdate = (key: keyof AppSettings['keybindings'], value: string) => {
+        onUpdate({
+            keybindings: {
+                ...settings.keybindings,
+                [key]: value,
+            },
+        });
+    };
+
+    const handleKeyRecord = (keybindingId: string) => {
+        setRecordingKey(keybindingId);
+    };
+
+    const handleKeyDown = (event: React.KeyboardEvent, keybindingId: keyof AppSettings['keybindings']) => {
+        if (recordingKey !== keybindingId) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        // Handle Escape key to cancel recording
+        if (event.key === 'Escape') {
+            setRecordingKey(null);
+            return;
+        }
+
+        const modifiers = [];
+        if (event.metaKey) modifiers.push('Cmd');
+        if (event.ctrlKey) modifiers.push('Ctrl');
+        if (event.altKey) modifiers.push('Alt');
+        if (event.shiftKey) modifiers.push('Shift');
+
+        // Normalize key names
+        let key = event.key;
+        if (key === ' ') key = 'Space';
+        else if (key.length === 1) key = key.toUpperCase();
+
+        // Don't record modifier keys alone
+        if (['Meta', 'Control', 'Alt', 'Shift'].includes(key)) return;
+
+        const keybinding = modifiers.length > 0 ? `${modifiers.join('+')}+${key}` : key;
+
+        handleKeybindingUpdate(keybindingId, keybinding);
+        setRecordingKey(null);
+    };
+
+    const handleReset = (keybindingId: keyof AppSettings['keybindings']) => {
+        const config = keybindingConfigs.find(c => c.id === keybindingId);
+        if (config) {
+            handleKeybindingUpdate(keybindingId, config.defaultValue);
+        }
+    };
+
+    const handleResetAll = () => {
+        if (confirm(t('settings.keybindings.resetKeybindingConfirm'))) {
+            const defaultKeybindings: AppSettings['keybindings'] = {
+                newChatThread: platform === 'darwin' ? 'Cmd+N' : 'Ctrl+N',
+            };
+            onUpdate({ keybindings: defaultKeybindings });
+        }
+    };
+
+    return (
+        <div className="space-y-6">
+            {/* Header */}
+            <div className="flex items-center justify-end">
+                <Button variant="outline" size="sm" onClick={handleResetAll}>
+                    <RotateCcw size={16} className="mr-2" />
+                    {t('settings.keybindings.resetAll')}
+                </Button>
+            </div>
+
+            {/* Keybinding configurations */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.keybindings.shortcuts')}</h3>
+                <div className="space-y-4">
+                    {keybindingConfigs.map(config => (
+                        <div key={config.id} className="flex items-center justify-between p-4 border rounded-lg">
+                            <div className="flex-1">
+                                <h4 className="font-medium">{config.label}</h4>
+                                <p className="text-sm text-gray-500">{config.description}</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={recordingKey === config.id ? t('settings.keybindings.pressKeys') : settings.keybindings[config.id]}
+                                    readOnly
+                                    onClick={() => handleKeyRecord(config.id)}
+                                    onKeyDown={e => handleKeyDown(e, config.id)}
+                                    onBlur={() => setRecordingKey(null)}
+                                    className={`w-32 text-center cursor-pointer ${recordingKey === config.id ? 'border-blue-500 bg-blue-50' : ''}`}
+                                    placeholder={t('settings.keybindings.clickToRecord')}
+                                />
+                                <Button variant="ghost" size="sm" onClick={() => handleReset(config.id)} className="text-gray-500 hover:text-gray-700">
+                                    <RotateCcw size={14} />
+                                </Button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </Card>
+
+            {/* Usage notes */}
+            <Card className="p-4 bg-blue-50 border-blue-200">
+                <h4 className="font-medium text-blue-900 mb-2">{t('settings.keybindings.tips.title')}</h4>
+                <ul className="text-sm text-blue-800 space-y-1">
+                    <li>• {t('settings.keybindings.tips.clickField')}</li>
+                    <li>• {t('settings.keybindings.tips.useModifiers')}</li>
+                    <li>• {t('settings.keybindings.tips.escapeToCancel')}</li>
+                    <li>• {t('settings.keybindings.tips.systemShortcuts')}</li>
+                </ul>
+            </Card>
+        </div>
+    );
+}
