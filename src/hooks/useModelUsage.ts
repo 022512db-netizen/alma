@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
-import { settingsManager } from './settings';
-import { ModelWithProvider } from './api';
+import { settingsManager } from '@/lib/settings';
+import { ModelWithProvider } from '@/services';
 
 export function useModelUsage() {
     const recordModelUsage = useCallback(async (modelId: string) => {

@@ -2,7 +2,7 @@
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/lib/settings';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 interface AdvancedSettingsProps {
     settings: AppSettings;

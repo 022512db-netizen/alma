@@ -1,5 +1,5 @@
 import { FileUIPart, TextUIPart, UIMessage } from 'ai';
-import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage } from './chatApi';
+import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage } from '@/services';
 
 export type { ChatThread, ChatMessage, ChatThreadWithMessages };
 

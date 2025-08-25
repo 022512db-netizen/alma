@@ -154,4 +154,4 @@ export const getPlatformDefaultKeybindings = (platform?: string): AppSettings['k
 };
 
 // Re-export the API-based settings manager
-export { apiSettingsManager as settingsManager } from './settings-api';
+export { apiSettingsManager as settingsManager } from '@/services';

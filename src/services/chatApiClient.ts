@@ -13,7 +13,7 @@ export interface BroadcastMessage {
         | 'message_streaming'
         | 'generation_error';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: any;
+    data: ChatThread | ChatMessage | { id: string } | { threadId: string; error: string } | any;
     timestamp: string;
 }
 

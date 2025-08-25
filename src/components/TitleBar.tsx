@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Minus, X, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 declare global {
     interface Window {

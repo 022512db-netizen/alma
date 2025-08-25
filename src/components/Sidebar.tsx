@@ -4,8 +4,8 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { CircleX, Cog } from 'lucide-react';
-import { BroadcastMessage, ChatMessage } from '@/lib/chatApi';
-import { useI18n } from '@/lib/useI18n';
+import { BroadcastMessage, ChatMessage } from '@/services';
+import { useI18n } from '@/hooks';
 import { useSettings } from '@/components/SettingsProvider';
 
 interface SidebarProps {

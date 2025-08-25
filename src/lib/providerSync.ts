@@ -1,4 +1,4 @@
-import { ProviderConfig } from './api';
+import { ProviderConfig } from '@/services';
 
 export interface ProviderBroadcastMessage {
     type: 'provider_created' | 'provider_updated' | 'provider_deleted';

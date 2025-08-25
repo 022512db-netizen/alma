@@ -1,5 +1,5 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 export function LanguageSwitcher() {
     const { t, getCurrentLanguage, getSupportedLanguages, changeLanguage } = useI18n();

@@ -1,6 +1,6 @@
 import React, { createContext, useContext } from 'react';
-import { ProviderConfig } from '@/lib/api';
-import { useProviders } from '@/lib/useProviders';
+import { ProviderConfig } from '@/services';
+import { useProviders } from '@/hooks';
 
 interface ProviderContextType {
     providers: ProviderConfig[];

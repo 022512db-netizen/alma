@@ -8,7 +8,7 @@ import { NetworkSettings } from '@/components/settings/NetworkSettings';
 import { NewProvidersSettings } from '@/components/settings/NewProvidersSettings';
 import { KeybindingSettings } from '@/components/settings/KeybindingSettings';
 import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard } from 'lucide-react';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 type SettingsTab = {
     id: string;

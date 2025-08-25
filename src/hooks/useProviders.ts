@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
-import { apiClient, ProviderConfig } from './api';
-import { providerSyncClient } from './providerSync';
+import { apiClient, ProviderConfig } from '@/services';
+import { providerSyncClient } from '@/lib/providerSync';
 
 export function useProviders() {
     const [providers, setProviders] = useState<ProviderConfig[]>([]);

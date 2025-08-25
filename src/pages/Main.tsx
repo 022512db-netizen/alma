@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 export function Main() {
     const { t } = useI18n();

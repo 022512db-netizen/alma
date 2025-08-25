@@ -1,5 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { AppSettings } from './settings';
+import { AppSettings } from '@/lib/settings';
 
 // Default settings - defined here to avoid circular dependency
 const defaultSettings: AppSettings = {
@@ -64,7 +63,7 @@ const defaultSettings: AppSettings = {
     },
 };
 
-class SettingsAPIService {
+export class SettingsAPIService {
     private baseURL: string | null = null;
 
     async initialize(): Promise<void> {
@@ -155,6 +154,7 @@ class SettingsAPIService {
     private deepMerge(target: AppSettings, source: Partial<AppSettings>): AppSettings {
         const result = JSON.parse(JSON.stringify(target)) as AppSettings;
 
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const merge = (obj1: any, obj2: any): any => {
             for (const key in obj2) {
                 if (obj2[key] && typeof obj2[key] === 'object' && !Array.isArray(obj2[key])) {
@@ -182,7 +182,7 @@ export class APISettingsManager {
 
         // Initialize settings sync client
         if (typeof window !== 'undefined') {
-            import('./settingsSync').then(({ settingsSyncClient }) => {
+            import('@/lib/settingsSync').then(({ settingsSyncClient }) => {
                 settingsSyncClient.initialize();
 
                 // Listen for settings changes from other windows
@@ -287,7 +287,8 @@ export class APISettingsManager {
     private deepMerge(target: AppSettings, source: Partial<AppSettings>): AppSettings {
         const result = JSON.parse(JSON.stringify(target)) as AppSettings;
 
-        const merge = (obj1: any, obj2: any): any => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const merge = (obj1: Record<string, any>, obj2: Record<string, any>): Record<string, any> => {
             for (const key in obj2) {
                 if (obj2[key] && typeof obj2[key] === 'object' && !Array.isArray(obj2[key])) {
                     obj1[key] = merge(obj1[key] || {}, obj2[key]);
@@ -298,7 +299,7 @@ export class APISettingsManager {
             return obj1;
         };
 
-        return merge(result, source);
+        return merge(result, source) as AppSettings;
     }
 
     // Validate settings format (same as original)
@@ -321,6 +322,8 @@ export class APISettingsManager {
         return validated;
     }
 }
+
+export const settingsApiService = new SettingsAPIService();
 
 // Export the new API-based settings manager instance
 export const apiSettingsManager = new APISettingsManager();

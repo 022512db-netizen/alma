@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useLayoutEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
-import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages } from '@/lib/newChatThreads';
-import { BroadcastMessage } from '@/lib/chatApi';
-import { useI18n } from '@/lib/useI18n';
+import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread } from '@/lib/newChatThreads';
+import { BroadcastMessage } from '@/services';
+import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { XIcon } from 'lucide-react';
 import {
@@ -18,7 +18,7 @@ import {
     PromptInputToolbar,
     PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
-import { ModelWithProvider } from '@/lib/api';
+import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart } from 'ai';
 
 // Per-thread state storage
@@ -179,10 +179,12 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type === 'thread_generating') {
-                if (message.data.id !== threadId) return;
-                handleIsLoadingChange(message.data.isGenerating);
+                const threadData = message.data as ChatThread;
+                if (threadData.id !== threadId) return;
+                handleIsLoadingChange(threadData.isGenerating);
             } else if (message.type === 'generation_error') {
-                console.error('Generation error:', message.data.error);
+                const errorData = message.data as { error: string };
+                console.error('Generation error:', errorData.error);
             }
         });
 

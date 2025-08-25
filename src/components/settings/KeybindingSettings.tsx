@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AppSettings } from '@/lib/settings';
 import { RotateCcw } from 'lucide-react';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 interface KeybindingSettingsProps {
     settings: AppSettings;

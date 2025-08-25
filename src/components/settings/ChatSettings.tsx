@@ -2,7 +2,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { AppSettings } from '@/lib/settings';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 interface ChatSettingsProps {
     settings: AppSettings;

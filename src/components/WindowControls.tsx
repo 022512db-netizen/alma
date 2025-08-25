@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Minus, Square, X, Maximize2, PanelLeftDashed } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 declare global {
     interface Window {

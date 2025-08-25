@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { AppSettings, settingsManager } from './settings';
-import { settingsSyncClient } from './settingsSync';
+import { AppSettings, settingsManager } from '@/lib/settings';
+import { settingsSyncClient } from '@/lib/settingsSync';
 
 export function useSettingsSync() {
     const [settings, setSettings] = useState<AppSettings>();

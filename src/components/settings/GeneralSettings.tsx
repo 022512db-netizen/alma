@@ -2,7 +2,7 @@ import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AppSettings } from '@/lib/settings';
 import { LaptopMinimal, Moon, Sun } from 'lucide-react';
-import { useI18n } from '@/lib/useI18n';
+import { useI18n } from '@/hooks';
 
 interface GeneralSettingsProps {
     settings: AppSettings;

@@ -204,5 +204,3 @@ class APIClient {
 }
 
 export const apiClient = new APIClient();
-
-// Global types for window extensions

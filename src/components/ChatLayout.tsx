@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
-import { apiClient, ModelWithProvider } from '@/lib/api';
-import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages } from '@/lib/newChatThreads';
-import { BroadcastMessage } from '@/lib/chatApi';
+import { apiClient, ModelWithProvider } from '@/services';
+import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
+import { BroadcastMessage } from '@/services';
 import { useSettings } from '@/components/SettingsProvider';
 import { useProviderContext } from '@/components/ProviderProvider';
-import { useModelUsage } from '@/lib/useModelUsage';
+import { useModelUsage } from '@/hooks';
 
 interface ChatLayoutProps {
     children: React.ReactNode;
@@ -78,33 +78,35 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type === 'thread_updated') {
-                if (message.data.id !== threadId) return;
+                const threadData = message.data as ChatThread;
+                if (threadData.id !== threadId) return;
                 setCurrentThread(prevThread => {
                     if (prevThread) {
                         return {
                             ...prevThread,
-                            ...message.data,
+                            ...threadData,
                         };
                     }
                     return prevThread;
                 });
             } else if (message.type === 'message_added' || message.type === 'message_updated' || message.type === 'message_streaming') {
-                if (message.data.threadId !== threadId) return;
+                const messageData = message.data as ChatMessage;
+                if (messageData.threadId !== threadId) return;
 
                 setCurrentThread(prevThread => {
                     if (prevThread) {
                         const updatedThread = { ...prevThread };
                         if (message.type === 'message_streaming') {
-                            const index = updatedThread.messages.findIndex(m => m.id === message.data.id);
+                            const index = updatedThread.messages.findIndex(m => m.id === messageData.id);
                             if (index !== -1) {
-                                updatedThread.messages[index] = message.data;
+                                updatedThread.messages[index] = messageData;
                             }
                         } else {
-                            const index = updatedThread.messages.findIndex(m => m.id === message.data.id);
+                            const index = updatedThread.messages.findIndex(m => m.id === messageData.id);
                             if (index !== -1) {
-                                updatedThread.messages[index] = message.data;
+                                updatedThread.messages[index] = messageData;
                             } else {
-                                updatedThread.messages.push(message.data);
+                                updatedThread.messages.push(messageData);
                             }
                         }
                         return updatedThread;

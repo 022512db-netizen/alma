@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatThreadWithMessages } from '@/lib/chatApi';
+import type { ChatMessage, ChatThreadWithMessages } from '@/services';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';

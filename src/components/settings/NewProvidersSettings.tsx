@@ -6,8 +6,8 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { apiClient, ProviderConfig, ProviderModel } from '@/lib/api';
-import { useI18n } from '@/lib/useI18n';
+import { apiClient, ProviderConfig, ProviderModel } from '@/services';
+import { useI18n } from '@/hooks';
 import { useProviderContext } from '@/components/ProviderProvider';
 import { Search, Trash2, RefreshCw, Eye, EyeOff, Edit, ChevronDown, ChevronUp } from 'lucide-react';
 
