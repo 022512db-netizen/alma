@@ -1,0 +1,106 @@
+import useSWR from 'swr';
+import { useEffect } from 'react';
+import { AppSettings } from '@/types';
+import { settingsApiService } from '@/services/settingsApiService';
+import { settingsSyncClient } from '@/lib/settingsSync';
+import i18n from '@/lib/i18n';
+
+// Custom hook that combines SWR for settings management with WebSocket sync
+export function useSettings() {
+    const {
+        data: settings,
+        error,
+        isLoading,
+        mutate,
+    } = useSWR('/api/settings', async () => await settingsApiService.loadSettings(), {
+        revalidateOnFocus: false,
+        revalidateOnReconnect: true,
+    });
+
+    useEffect(() => {
+        if (settings?.general?.language) {
+            i18n.changeLanguage(settings.general.language);
+        }
+    }, [settings?.general?.language]);
+
+    // Setup WebSocket synchronization
+    useEffect(() => {
+        // Initialize settings sync client
+        settingsSyncClient.initialize();
+
+        // Listen for settings changes from WebSocket
+        const unsubscribeWs = settingsSyncClient.addSettingsListener(message => {
+            if (message.type === 'settings_updated') {
+                // Update SWR cache with synchronized settings
+                mutate(message.data, false);
+            }
+        });
+
+        return () => {
+            unsubscribeWs();
+        };
+    }, [mutate]);
+
+    const updateSettings = async (updates: Partial<AppSettings> | AppSettings) => {
+        if (!settings) throw new Error('Settings not loaded');
+
+        // If updates is a complete AppSettings object, use it directly; otherwise merge
+        const updatedSettings = { ...settings, ...updates };
+
+        // Optimistic update
+        mutate(updatedSettings, false);
+
+        try {
+            // Save to backend
+            const savedSettings = await settingsApiService.saveSettings(updatedSettings);
+
+            // Update SWR cache with server response
+            mutate(savedSettings, false);
+
+            return savedSettings;
+        } catch (error) {
+            // Revert optimistic update on error
+            mutate(settings, false);
+            throw error;
+        }
+    };
+
+    const resetSettings = async () => {
+        try {
+            const defaultSettings = await settingsApiService.resetSettings();
+            mutate(defaultSettings, false);
+            return defaultSettings;
+        } catch (error) {
+            console.error('Failed to reset settings:', error);
+            throw error;
+        }
+    };
+
+    const exportSettings = (): string => {
+        if (!settings) throw new Error('Settings not loaded');
+        return JSON.stringify(settings, null, 2);
+    };
+
+    const importSettings = async (settingsJson: string): Promise<void> => {
+        try {
+            const importedSettings = JSON.parse(settingsJson);
+            // Save imported settings
+            const savedSettings = await settingsApiService.saveSettings(importedSettings);
+            mutate(savedSettings, false);
+        } catch (error) {
+            console.error('Failed to import settings:', error);
+            throw new Error('Invalid settings file format');
+        }
+    };
+
+    return {
+        settings,
+        isLoading,
+        error,
+        updateSettings,
+        resetSettings,
+        exportSettings,
+        importSettings,
+        mutate, // Expose mutate for manual cache updates
+    };
+}

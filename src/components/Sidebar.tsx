@@ -2,11 +2,9 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { CircleX, Cog } from 'lucide-react';
-import { BroadcastMessage, ChatMessage } from '@/services';
-import { useI18n } from '@/hooks';
-import { useSettings } from '@/components/SettingsProvider';
+import { useI18n, useSettings, useThreads } from '@/hooks';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface SidebarProps {
     className?: string;
@@ -24,44 +22,17 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const navigate = useNavigate();
     const location = useLocation();
     const { settings } = useSettings();
-    const [isResizing, setIsResizing] = React.useState(false);
-    const [startX, setStartX] = React.useState(0);
-    const [startWidth, setStartWidth] = React.useState(0);
-    const [threads, setThreads] = React.useState<ChatThread[]>([]);
-    const [highlightedThread, setHighlightedThread] = React.useState<string | null>(null);
-    const sidebarRef = React.useRef<HTMLDivElement>(null);
+    const { threads, highlightedThread, deleteThread } = useThreads();
+    const [isResizing, setIsResizing] = useState(false);
+    const [startX, setStartX] = useState(0);
+    const [startWidth, setStartWidth] = useState(0);
+    const [isSettingsClicked, setIsSettingsClicked] = useState(false);
+    const sidebarRef = useRef<HTMLDivElement>(null);
 
     // Use settings width if not provided
     const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;
 
-    // Listen to chat history changes
-    React.useEffect(() => {
-        const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
-            if (
-                message.type === 'thread_created' ||
-                message.type === 'thread_updated' ||
-                message.type === 'thread_deleted' ||
-                message.type === 'thread_generating'
-            ) {
-                chatThreadManager.getThreads().then(setThreads);
-            }
-
-            // Handle thread focus with highlight animation
-            if (message.type === 'thread_focus' && (message.data as ChatMessage).threadId) {
-                const threadId = (message.data as ChatMessage).threadId;
-                setHighlightedThread(threadId);
-
-                // Clear highlight after animation
-                setTimeout(() => {
-                    setHighlightedThread(null);
-                }, 1500);
-            }
-        });
-        chatThreadManager.getThreads().then(setThreads);
-        return unsubscribe;
-    }, []);
-
-    const handleMouseDown = React.useCallback(
+    const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
             e.preventDefault();
             setIsResizing(true);
@@ -72,7 +43,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         [actualWidth, onResizingChange]
     );
 
-    React.useEffect(() => {
+    useEffect(() => {
         const handleMouseMove = (e: MouseEvent) => {
             if (!isResizing || collapsed) return;
 
@@ -111,10 +82,15 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         <div
             ref={sidebarRef}
             className={cn(
-                'm-2 bg-background/95 backdrop-blur-sm rounded-[14px] shadow-lg flex flex-col relative overflow-hidden h-[calc(100vh-1rem)]',
-                'border border-white/30',
-                'before:absolute before:inset-0 before:rounded-[14px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none',
+                // Container: restore light mode background
+                'm-2 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[14px] shadow-lg flex flex-col relative overflow-hidden h-[calc(100vh-1rem)]',
+                // Subtle bright edge to mimic macOS liquid glass
+                'border border-white/30 dark:border-white/20',
+                // Highlight edge gradients (restored for dark mode as well)
+                'before:absolute before:inset-0 before:rounded-[14px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden',
                 'after:absolute after:top-0 after:left-0 after:w-[1px] after:h-full after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none',
+                // Slightly dim the highlight only in dark mode
+                'dark:after:from-white/30 dark:after:via-white/5',
                 'transition-opacity duration-500 ease-in-out',
                 !isResizing && !collapsed && 'transition-all duration-300',
                 collapsed && 'opacity-0 pointer-events-none',
@@ -131,7 +107,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         const isActive = location.pathname === `/chat/${thread.id}`;
                         const isHighlighted = highlightedThread === thread.id;
                         return (
-                            <div key={thread.id} className={cn('group relative chat-thread-title', isHighlighted && 'highlight')}>
+                            <div key={thread.id} className={cn('group relative fleeting', isHighlighted && 'highlight')}>
                                 <Button
                                     variant={isActive ? 'secondary' : 'ghost'}
                                     className={cn(
@@ -152,12 +128,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                         className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
                                         onClick={e => {
                                             e.stopPropagation();
-                                            if (confirm(t('chat.clearHistory'))) {
-                                                chatThreadManager.deleteThread(thread.id);
-                                                if (isActive) {
-                                                    navigate('/');
-                                                }
-                                            }
+                                            deleteThread(thread.id, isActive);
                                         }}
                                         title={t('common.delete')}
                                     >
@@ -184,12 +155,14 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         size="sm"
                         className="p-0 justify-start"
                         onClick={() => {
+                            setIsSettingsClicked(true);
+                            setTimeout(() => setIsSettingsClicked(false), 300);
                             if (window.settingsWindow) {
                                 window.settingsWindow.open().catch(console.error);
                             }
                         }}
                     >
-                        <Cog size={14} />
+                        <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
                     </Button>
                 </div>
             )}

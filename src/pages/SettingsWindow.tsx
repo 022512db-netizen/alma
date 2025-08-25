@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { settingsManager, AppSettings } from '@/lib/settings';
+import { AppSettings } from '@/types';
 import { GeneralSettings } from '@/components/settings/GeneralSettings';
 import { ChatSettings } from '@/components/settings/ChatSettings';
 import { UISettings } from '@/components/settings/UISettings';
@@ -8,7 +8,7 @@ import { NetworkSettings } from '@/components/settings/NetworkSettings';
 import { NewProvidersSettings } from '@/components/settings/NewProvidersSettings';
 import { KeybindingSettings } from '@/components/settings/KeybindingSettings';
 import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard } from 'lucide-react';
-import { useI18n } from '@/hooks';
+import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
     id: string;
@@ -59,21 +59,20 @@ export function SettingsWindow() {
         },
     ];
     const [activeTab, setActiveTab] = useState('general');
-    const [settings, setSettings] = useState<AppSettings>();
+    const [localSettings, setLocalSettings] = useState<AppSettings>();
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
-    const [isLoading, setIsLoading] = useState(true);
 
-    // Listen to settings changes
+    // Use the new jotai + SWR settings hook
+    const { settings, isLoading, updateSettings: saveSettings, resetSettings: performReset, exportSettings, importSettings } = useSettings();
+
+    // Sync settings when loaded
     useEffect(() => {
-        const unsubscribe = settingsManager.addListener(newSettings => {
-            setSettings(newSettings);
+        if (settings) {
+            setLocalSettings(settings);
             setHasUnsavedChanges(false);
-            setIsLoading(false);
-        });
-
-        return unsubscribe;
-    }, []);
+        }
+    }, [settings]);
 
     // Listen for tab change requests from main process
     useEffect(() => {
@@ -86,27 +85,18 @@ export function SettingsWindow() {
         }
     }, []);
 
-    // Load settings asynchronously on initialization
-    useEffect(() => {
-        (async () => {
-            const settings = await settingsManager.getSettings();
-            setSettings(settings);
-            setIsLoading(false);
-        })();
-    }, []);
-
     const handleSettingsUpdate = (updates: Partial<AppSettings>) => {
-        if (!settings) return;
-        const newSettings = { ...settings, ...updates };
-        setSettings(newSettings);
+        if (!localSettings) return;
+        const newSettings = { ...localSettings, ...updates };
+        setLocalSettings(newSettings);
         setHasUnsavedChanges(true);
     };
 
     const handleSave = async () => {
-        if (!settings) return;
+        if (!localSettings) return;
         try {
             setIsSaving(true);
-            await settingsManager.updateSettings(settings);
+            await saveSettings(localSettings);
             setHasUnsavedChanges(false);
         } catch (error) {
             console.error('Failed to save settings:', error);
@@ -119,7 +109,7 @@ export function SettingsWindow() {
     const handleReset = async () => {
         if (confirm(t('settings.resetConfirm'))) {
             try {
-                await settingsManager.resetSettings();
+                await performReset();
                 setHasUnsavedChanges(false);
             } catch (error) {
                 console.error('Failed to reset settings:', error);
@@ -130,7 +120,7 @@ export function SettingsWindow() {
 
     const handleExport = () => {
         try {
-            const settingsJson = settingsManager.exportSettings();
+            const settingsJson = exportSettings();
             const blob = new Blob([settingsJson], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
 
@@ -157,7 +147,7 @@ export function SettingsWindow() {
 
             try {
                 const text = await file.text();
-                await settingsManager.importSettings(text);
+                await importSettings(text);
                 setHasUnsavedChanges(false);
             } catch (error) {
                 console.error('Failed to import settings:', error);
@@ -189,11 +179,17 @@ export function SettingsWindow() {
     const ActiveComponent = activeTabConfig?.component;
 
     return (
-        <div className="h-screen bg-background flex">
-            {/* Sidebar */}
-            <div className="w-64 min-w-[256px] max-w-[256px] bg-gray-50 border-r border-gray-200 flex flex-col shrink-0">
-                <div className="px-6 pt-12 pb-6 border-b border-gray-200" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-                    <h1 className="text-lg font-semibold">{t('settings.title')}</h1>
+        <div className="settings-shell h-screen bg-slate-100 dark:bg-background flex relative rounded-xl overflow-hidden">
+            {/* Sidebar (match main window visual style) */}
+            <div
+                className="m-2 w-64 min-w-[256px] max-w-[256px] flex flex-col shrink-0 relative overflow-hidden h-[calc(100vh-1rem)]
+                bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[14px] shadow-lg
+                border border-white/30 dark:border-white/20
+                before:absolute before:inset-0 before:rounded-[14px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden
+                after:absolute after:top-0 after:left-0 after:w-[1px] after:h-full after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:from-white/30 dark:after:via-white/5"
+            >
+                <div className="px-6 pt-12 pb-6 border-b border-border" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                    <h1 className="text-lg font-semibold text-sidebar-foreground">{t('settings.title')}</h1>
                 </div>
 
                 {/* Navigation menu */}
@@ -203,7 +199,9 @@ export function SettingsWindow() {
                             key={tab.id}
                             onClick={() => setActiveTab(tab.id)}
                             className={`w-full flex items-center gap-3 px-6 py-3 text-left transition-colors ${
-                                activeTab === tab.id ? 'bg-seiji-50 text-seiji-600 border-r-2 border-seiji-600' : 'text-gray-700 hover:bg-gray-100'
+                                activeTab === tab.id
+                                    ? 'bg-seiji-50 text-seiji-700 border-r-2 border-seiji-500 dark:bg-seiji-900 dark:text-seiji-200 dark:border-seiji-400'
+                                    : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
                             }`}
                         >
                             <span className="text-lg">{tab.icon}</span>
@@ -213,23 +211,28 @@ export function SettingsWindow() {
                 </div>
 
                 {/* Bottom action buttons */}
-                <div className="border-t border-gray-200 p-4 space-y-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                <div className="border-t border-border p-4 space-y-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Button variant="outline" size="sm" onClick={handleImport} className="w-full">
                         {t('settings.importSettings')}
                     </Button>
                     <Button variant="outline" size="sm" onClick={handleExport} className="w-full">
                         {t('settings.exportSettings')}
                     </Button>
-                    <Button variant="outline" size="sm" onClick={handleReset} className="w-full text-red-600 hover:text-red-700 hover:bg-red-50">
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleReset}
+                        className="w-full text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950"
+                    >
                         {t('settings.resetSettings')}
                     </Button>
                 </div>
             </div>
 
-            {/* Main content area */}
+            {/* Main content area (same background as main) */}
             <div className="flex-1 flex flex-col">
                 {/* Content header */}
-                <div className="border-b border-gray-200 px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+                <div className="border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                     <div className="flex items-center justify-between">
                         <div>
                             <h2 className="text-lg font-semibold flex items-center gap-2">
@@ -251,21 +254,21 @@ export function SettingsWindow() {
                     {isLoading ? (
                         <div className="flex items-center justify-center h-full">
                             <div className="text-center">
-                                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
-                                <p className="text-gray-600">{t('settings.loadingSettings')}</p>
+                                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+                                <p className="text-muted-foreground">{t('settings.loadingSettings')}</p>
                             </div>
                         </div>
                     ) : (
-                        ActiveComponent && settings && <ActiveComponent settings={settings} onUpdate={handleSettingsUpdate} />
+                        ActiveComponent && localSettings && <ActiveComponent settings={localSettings} onUpdate={handleSettingsUpdate} />
                     )}
                 </div>
 
                 {/* Bottom action bar */}
                 <div
-                    className="border-t border-gray-200 px-6 py-4 flex items-center justify-between"
+                    className="border-t border-border px-6 py-4 flex items-center justify-between"
                     style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 >
-                    <div className="text-sm text-gray-500">{hasUnsavedChanges ? t('settings.unsavedChanges') : t('settings.allSaved')}</div>
+                    <div className="text-sm text-muted-foreground">{hasUnsavedChanges ? t('settings.unsavedChanges') : t('settings.allSaved')}</div>
                     <div className="flex gap-3">
                         <Button variant="outline" onClick={handleCloseWindow} disabled={isSaving}>
                             {hasUnsavedChanges ? t('common.cancel') : t('common.close')}

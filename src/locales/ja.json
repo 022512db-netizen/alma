@@ -79,7 +79,9 @@
         "generationError": "生成エラー",
         "stopGeneration": "生成を停止",
         "compose": "作成",
-        "aiAvatarLabel": "A"
+        "aiAvatarLabel": "A",
+        "aiThinking": "考え中...",
+        "followBottom": "下に向かう"
     },
     "settings": {
         "title": "設定",
@@ -125,6 +127,8 @@
         "interface": "インターフェース",
         "responseSettings": "応答設定",
         "historySettings": "履歴設定",
+        "soundEffects": "サウンドエフェクト",
+        "preview": "プレビュー",
         "enableStreamingResponse": "ストリーミング応答を有効化",
         "enableMarkdownRendering": "Markdownレンダリングを有効化",
         "autoSaveChatHistory": "チャット履歴を自動保存",

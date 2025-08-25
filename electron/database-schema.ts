@@ -4,6 +4,11 @@ import { UIMessage } from 'ai';
 
 export interface ChatMessageMetadata {
     reasoningDuration?: number;
+    // Versioning/UI metadata (computed when reading)
+    slotId?: string;
+    depth?: number;
+    versionIndex?: number;
+    versionCount?: number;
 }
 
 export const chatThreads = sqliteTable('chat_threads', {
@@ -22,6 +27,12 @@ export const chatMessages = sqliteTable('chat_messages', {
     threadId: text('thread_id')
         .notNull()
         .references(() => chatThreads.id, { onDelete: 'cascade' }),
+    // Message graph fields
+    parentId: text('parent_id'),
+    // A logical slot grouping all versions of the same position in a thread
+    slotId: text('slot_id'),
+    // Depth from the start of the conversation (root = 0)
+    depth: integer('depth').default(0).notNull(),
     message: text('message', { mode: 'json' }).$type<UIMessage>().notNull(),
     timestamp: text('timestamp').notNull(),
     metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().notNull(),

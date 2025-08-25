@@ -1,7 +1,7 @@
 {
     "app": {
         "name": "Alma",
-        "description": "AI Provider Management Desktop Application"
+        "description": "An elegant desktop for AI provider orchestration"
     },
     "navigation": {
         "main": "Home",
@@ -79,7 +79,9 @@
         "generationError": "Generation error",
         "stopGeneration": "Stop Generation",
         "compose": "Compose",
-        "aiAvatarLabel": "A"
+        "aiAvatarLabel": "A",
+        "aiThinking": "Thinking...",
+        "followBottom": "Follow bottom"
     },
     "settings": {
         "title": "Settings",
@@ -103,6 +105,11 @@
             "closeToTray": "Close to system tray",
             "trayDescription": "When enabled, clicking the close button will hide the app to system tray instead of exiting"
         },
+        "quickChat": {
+            "title": "Quick Chat",
+            "hideOnBlur": "Hide quick chat on blur",
+            "hideOnBlurDesc": "When enabled, the quick chat window hides automatically when it loses focus"
+        },
         "openWindow": "Open Settings Window",
         "dataSecure": "All settings are saved locally in real-time. Your data is completely private and secure.",
         "unsavedChanges": "Unsaved changes",
@@ -125,6 +132,8 @@
         "interface": "Interface",
         "responseSettings": "Response Settings",
         "historySettings": "History Settings",
+        "soundEffects": "Sound Effects",
+        "preview": "Preview",
         "enableStreamingResponse": "Enable Streaming Response",
         "enableMarkdownRendering": "Enable Markdown Rendering",
         "autoSaveChatHistory": "Auto Save Chat History",

@@ -1,4 +1,4 @@
-import { AppSettings } from './settings';
+import { AppSettings } from '@/types';
 
 export interface SettingsBroadcastMessage {
     type: 'settings_updated';

@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
-import { ImageIcon, Loader2Icon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
+import { ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, KeyboardEventHandler, ChangeEvent } from 'react';
 import { Children, forwardRef, useRef } from 'react';
 
@@ -18,10 +18,11 @@ export const PromptInput = ({ className, ...props }: PromptInputProps) => (
 export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     minHeight?: number;
     maxHeight?: number;
+    onImagePaste?: (file: File, dataUrl: string) => void;
 };
 
 export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTextareaProps>(
-    ({ onChange, className, placeholder = 'What would you like to know?', ...props }, ref) => {
+    ({ onChange, className, placeholder = 'What would you like to know?', onImagePaste, ...props }, ref) => {
         const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = e => {
             if (e.key === 'Enter') {
                 // Don't submit if IME composition is in progress
@@ -43,6 +44,28 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
             }
         };
 
+        const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+            const items = e.clipboardData?.items;
+            if (!items || !onImagePaste) return;
+
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                if (item.type.startsWith('image/')) {
+                    e.preventDefault();
+                    const file = item.getAsFile();
+                    if (file) {
+                        const reader = new FileReader();
+                        reader.onload = event => {
+                            const dataUrl = event.target?.result as string;
+                            onImagePaste(file, dataUrl);
+                        };
+                        reader.readAsDataURL(file);
+                    }
+                    break;
+                }
+            }
+        };
+
         return (
             <Textarea
                 ref={ref}
@@ -57,6 +80,7 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
                     onChange?.(e);
                 }}
                 onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
                 placeholder={placeholder}
                 {...props}
             />
@@ -145,13 +169,23 @@ export type PromptInputModelSelectValueProps = ComponentProps<typeof SelectValue
 
 export const PromptInputModelSelectValue = ({ className, ...props }: PromptInputModelSelectValueProps) => <SelectValue className={cn(className)} {...props} />;
 
+export type PromptInputFileUploadProps = {
+    onFileSelect?: (file: File, dataUrl?: string, mediaType?: string) => void;
+    className?: string;
+    disabled?: boolean;
+    accept?: string;
+    maxSizeInMB?: number;
+};
+
+// Legacy alias for backward compatibility
 export type PromptInputImageUploadProps = {
     onImageSelect?: (file: File, dataUrl: string) => void;
     className?: string;
     disabled?: boolean;
 };
 
-export const PromptInputImageUpload = ({ onImageSelect, className, disabled }: PromptInputImageUploadProps) => {
+// General file upload component
+export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accept = '*/*', maxSizeInMB = 10 }: PromptInputFileUploadProps) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const compressImage = (file: File, maxWidth = 1024, maxHeight = 1024, quality = 0.8): Promise<string> => {
@@ -185,23 +219,88 @@ export const PromptInputImageUpload = ({ onImageSelect, className, disabled }: P
         });
     };
 
+    const readFileAsDataUrl = (file: File): Promise<string> => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = e => resolve(e.target?.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
+    };
+
+    const readFileAsText = (file: File): Promise<string> => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = e => resolve((e.target?.result as string) ?? '');
+            reader.onerror = reject;
+            reader.readAsText(file);
+        });
+    };
+
+    const getFileMediaType = (file: File): string => {
+        // Return the actual MIME type for AI SDK compatibility
+        if (file.type) {
+            return file.type;
+        }
+
+        // Fallback based on file extension
+        const ext = file.name.toLowerCase().split('.').pop();
+        switch (ext) {
+            case 'txt':
+                return 'text/plain';
+            case 'md':
+                return 'text/markdown';
+            case 'json':
+                return 'application/json';
+            case 'csv':
+                return 'text/csv';
+            case 'pdf':
+                return 'application/pdf';
+            case 'doc':
+                return 'application/msword';
+            case 'docx':
+                return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            default:
+                return 'application/octet-stream';
+        }
+    };
+
     const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
-        if (file && file.type.startsWith('image/')) {
-            try {
-                const compressedDataUrl = await compressImage(file);
-                onImageSelect?.(file, compressedDataUrl);
-            } catch (error) {
-                console.error('Error compressing image:', error);
-                // Fallback to original file
-                const reader = new FileReader();
-                reader.onload = e => {
-                    const dataUrl = e.target?.result as string;
-                    onImageSelect?.(file, dataUrl);
-                };
-                reader.readAsDataURL(file);
-            }
+        if (!file) return;
+
+        // Check file size
+        const maxSizeInBytes = maxSizeInMB * 1024 * 1024;
+        if (file.size > maxSizeInBytes) {
+            alert(`File size exceeds ${maxSizeInMB}MB limit`);
+            event.target.value = '';
+            return;
         }
+
+        try {
+            let dataUrl: string | undefined;
+            const mediaType = getFileMediaType(file);
+
+            if (file.type.startsWith('image/')) {
+                // Compress images
+                dataUrl = await compressImage(file);
+            } else if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
+                // For text files, read as text and create percent-encoded data URL (not base64)
+                const text = await readFileAsText(file);
+                const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
+                dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
+            } else {
+                // For other files (PDF, etc.), create data URL
+                dataUrl = await readFileAsDataUrl(file);
+            }
+
+            onFileSelect?.(file, dataUrl, mediaType);
+        } catch (error) {
+            console.error('Error processing file:', error);
+            // Fallback without data URL
+            onFileSelect?.(file, undefined, getFileMediaType(file));
+        }
+
         // Reset the input so the same file can be selected again
         event.target.value = '';
     };
@@ -210,18 +309,38 @@ export const PromptInputImageUpload = ({ onImageSelect, className, disabled }: P
         fileInputRef.current?.click();
     };
 
+    const isImageOnly = accept === 'image/*';
+
     return (
         <>
-            <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+            <input ref={fileInputRef} type="file" accept={accept} onChange={handleFileChange} className="hidden" />
             <PromptInputButton
                 onClick={handleClick}
                 disabled={disabled}
                 className={cn('text-muted-foreground hover:text-foreground', className)}
                 variant="ghost"
                 size="icon"
+                title={isImageOnly ? 'Upload Image' : 'Upload File'}
             >
-                <ImageIcon className="size-4" />
+                {isImageOnly ? <ImageIcon className="size-4" /> : <PaperclipIcon className="size-4" />}
             </PromptInputButton>
         </>
+    );
+};
+
+// Legacy component for backward compatibility
+export const PromptInputImageUpload = ({ onImageSelect, className, disabled }: PromptInputImageUploadProps) => {
+    return (
+        <PromptInputFileUpload
+            onFileSelect={(file, dataUrl) => {
+                if (file.type.startsWith('image/') && dataUrl) {
+                    onImageSelect?.(file, dataUrl);
+                }
+            }}
+            className={className}
+            disabled={disabled}
+            accept="image/*"
+            maxSizeInMB={10}
+        />
     );
 };

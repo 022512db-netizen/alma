@@ -53,6 +53,8 @@ function SelectContent({ className, children, position = 'popper', ...props }: R
                         'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
                     className
                 )}
+                // Ensure overlays remain interactive over Electron drag regions (quick chat header)
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 position={position}
                 {...props}
             >

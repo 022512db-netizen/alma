@@ -1,14 +1,15 @@
-import { AppSettings } from '@/lib/settings';
+import { AppSettings } from '@/types';
 
 // Default settings - defined here to avoid circular dependency
 const defaultSettings: AppSettings = {
     general: {
-        language: 'en-US',
+        language: 'en',
         theme: 'system',
         autoStart: false,
         minimizeToTray: true,
         closeToTray: false,
         startMinimized: false,
+        quickChatHideOnBlur: false,
     },
     chat: {
         defaultModel: '',
@@ -20,6 +21,13 @@ const defaultSettings: AppSettings = {
         showTokenUsage: true,
         enableMarkdown: true,
         modelUsageHistory: {},
+        soundEffects: {
+            enabled: true,
+            volume: 0.3,
+            pitch: 1.0,
+            speed: 1.0,
+            style: 'animalese',
+        },
     },
     ui: {
         fontSize: 'medium',
@@ -60,6 +68,8 @@ const defaultSettings: AppSettings = {
     },
     keybindings: {
         newChatThread: 'Ctrl+N',
+        quickChat: 'Ctrl+Shift+Space',
+        searchThreads: 'Ctrl+F',
     },
 };
 
@@ -94,15 +104,21 @@ export class SettingsAPIService {
 
             // If empty response, return default settings
             if (Object.keys(settings).length === 0) {
-                return { ...defaultSettings };
+                return this.migrateFromLocalStorage({ ...defaultSettings });
             }
 
             // Merge with default settings to ensure all fields exist
-            return this.deepMerge(defaultSettings, settings);
+            const mergedSettings = this.deepMerge(defaultSettings, settings);
+            // Sanitize deprecated sound styles to supported ones
+            const style = mergedSettings.chat?.soundEffects?.style;
+            if (style !== 'animalese' && style !== 'soft') {
+                mergedSettings.chat.soundEffects.style = 'animalese';
+            }
+            return this.migrateFromLocalStorage(mergedSettings);
         } catch (error) {
             console.error('Failed to load settings from API:', error);
             // Return default settings on error
-            return { ...defaultSettings };
+            return this.migrateFromLocalStorage({ ...defaultSettings });
         }
     }
 
@@ -168,162 +184,37 @@ export class SettingsAPIService {
 
         return merge(result, source);
     }
-}
 
-// New settings manager class that uses the API
-export class APISettingsManager {
-    private settings: AppSettings | undefined;
-    private listeners: Array<(settings: AppSettings) => void> = [];
-    private apiService: SettingsAPIService;
-
-    constructor() {
-        this.apiService = new SettingsAPIService();
-        this.loadSettings();
-
-        // Initialize settings sync client
-        if (typeof window !== 'undefined') {
-            import('@/lib/settingsSync').then(({ settingsSyncClient }) => {
-                settingsSyncClient.initialize();
-
-                // Listen for settings changes from other windows
-                settingsSyncClient.addSettingsListener(message => {
-                    if (message.type === 'settings_updated') {
-                        this.settings = message.data;
-                        this.notifyListeners();
-                    }
-                });
-            });
-        }
-    }
-
-    // Load settings from API
-    async loadSettings(): Promise<AppSettings> {
-        this.settings = await this.apiService.loadSettings();
-        this.notifyListeners();
-        return this.settings!;
-    }
-
-    // Save settings to API
-    async saveSettings(): Promise<void> {
+    // Migrate sound settings from localStorage to AppSettings
+    private migrateFromLocalStorage(settings: AppSettings): AppSettings {
         try {
-            const savedSettings = await this.apiService.saveSettings(await this.getSettings());
-            this.settings = savedSettings;
-            this.notifyListeners();
-        } catch (error) {
-            console.error('Failed to save settings:', error);
-            throw error;
-        }
-    }
+            const storedConfig = localStorage.getItem('typing-sound-config');
+            if (storedConfig) {
+                const soundConfig = JSON.parse(storedConfig);
 
-    // Get current settings
-    async getSettings(): Promise<AppSettings> {
-        if (!this.settings) {
-            return await this.loadSettings();
-        }
-        return this.settings;
-    }
+                // Migrate old localStorage sound config to settings
+                // Coerce legacy styles to supported set
+                const allowedStyles = new Set(['animalese', 'soft']);
+                const migratedStyle = allowedStyles.has(soundConfig.style) ? soundConfig.style : 'animalese';
+                settings.chat.soundEffects = {
+                    enabled: soundConfig.enabled ?? defaultSettings.chat.soundEffects.enabled,
+                    volume: soundConfig.volume ?? defaultSettings.chat.soundEffects.volume,
+                    pitch: soundConfig.pitch ?? defaultSettings.chat.soundEffects.pitch,
+                    speed: soundConfig.speed ?? defaultSettings.chat.soundEffects.speed,
+                    style: migratedStyle,
+                };
 
-    // Update settings and save
-    async updateSettings(updates: Partial<AppSettings>): Promise<void> {
-        this.settings = this.deepMerge(await this.getSettings(), updates);
-        await this.saveSettings();
-    }
+                // Remove old localStorage entry
+                localStorage.removeItem('typing-sound-config');
 
-    // Reset settings
-    async resetSettings(): Promise<void> {
-        try {
-            this.settings = await this.apiService.resetSettings();
-            this.notifyListeners();
-        } catch (error) {
-            console.error('Failed to reset settings:', error);
-            throw error;
-        }
-    }
-
-    // Export settings
-    exportSettings(): string {
-        return JSON.stringify(this.settings, null, 2);
-    }
-
-    // Import settings
-    async importSettings(settingsJson: string): Promise<void> {
-        try {
-            const importedSettings = JSON.parse(settingsJson);
-            // Validate settings structure
-            const validatedSettings = this.validateSettings(importedSettings);
-            this.settings = validatedSettings;
-            await this.saveSettings();
-        } catch (error) {
-            console.error('Failed to import settings:', error);
-            throw new Error('Invalid settings file format');
-        }
-    }
-
-    // Add settings change listener
-    addListener(callback: (settings: AppSettings) => void): () => void {
-        this.listeners.push(callback);
-        return () => {
-            const index = this.listeners.indexOf(callback);
-            if (index > -1) {
-                this.listeners.splice(index, 1);
+                console.log('Migrated sound effects settings from localStorage to AppSettings');
             }
-        };
-    }
-
-    // Notify listeners
-    private notifyListeners(): void {
-        this.getSettings().then(settings => {
-            this.listeners.forEach(callback => {
-                try {
-                    callback(settings);
-                } catch (error) {
-                    console.error('Settings listener error:', error);
-                }
-            });
-        });
-    }
-
-    // Deep merge utility
-    private deepMerge(target: AppSettings, source: Partial<AppSettings>): AppSettings {
-        const result = JSON.parse(JSON.stringify(target)) as AppSettings;
-
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const merge = (obj1: Record<string, any>, obj2: Record<string, any>): Record<string, any> => {
-            for (const key in obj2) {
-                if (obj2[key] && typeof obj2[key] === 'object' && !Array.isArray(obj2[key])) {
-                    obj1[key] = merge(obj1[key] || {}, obj2[key]);
-                } else {
-                    obj1[key] = obj2[key];
-                }
-            }
-            return obj1;
-        };
-
-        return merge(result, source) as AppSettings;
-    }
-
-    // Validate settings format (same as original)
-    private validateSettings(settings: unknown): AppSettings {
-        if (!settings || typeof settings !== 'object') {
-            return { ...defaultSettings };
+        } catch (error) {
+            console.warn('Failed to migrate sound settings from localStorage:', error);
         }
 
-        const validated = this.deepMerge(defaultSettings, settings as Partial<AppSettings>);
-
-        // Ensure critical fields have correct types
-        if (typeof validated.general.language !== 'string') {
-            validated.general.language = defaultSettings.general.language;
-        }
-
-        if (typeof validated.chat.temperature !== 'number' || validated.chat.temperature < 0 || validated.chat.temperature > 2) {
-            validated.chat.temperature = defaultSettings.chat.temperature;
-        }
-
-        return validated;
+        return settings;
     }
 }
 
 export const settingsApiService = new SettingsAPIService();
-
-// Export the new API-based settings manager instance
-export const apiSettingsManager = new APISettingsManager();

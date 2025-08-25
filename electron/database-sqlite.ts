@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/* eslint-disable no-empty */
 import Database from 'better-sqlite3';
 import path from 'path';
 import { app } from 'electron';
@@ -73,6 +75,9 @@ export class DatabaseService {
             CREATE TABLE IF NOT EXISTS chat_messages (
                 id TEXT PRIMARY KEY,
                 thread_id TEXT NOT NULL,
+                parent_id TEXT,
+                slot_id TEXT,
+                depth INTEGER NOT NULL DEFAULT 0,
                 message TEXT NOT NULL,
                 timestamp TEXT NOT NULL,
                 metadata TEXT NOT NULL,
@@ -108,6 +113,9 @@ export class DatabaseService {
         const createIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
             'CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON chat_messages(timestamp)',
+            'CREATE INDEX IF NOT EXISTS idx_messages_parent_id ON chat_messages(parent_id)',
+            'CREATE INDEX IF NOT EXISTS idx_messages_slot_id ON chat_messages(slot_id)',
+            'CREATE INDEX IF NOT EXISTS idx_messages_depth ON chat_messages(depth)',
             'CREATE INDEX IF NOT EXISTS idx_threads_updated_at ON chat_threads(updated_at)',
             'CREATE INDEX IF NOT EXISTS idx_providers_type ON providers(type)',
             'CREATE INDEX IF NOT EXISTS idx_providers_enabled ON providers(enabled)',
@@ -118,6 +126,17 @@ export class DatabaseService {
         this.sqlite.exec(createSettingsTable);
         this.sqlite.exec(createProvidersTable);
         createIndexes.forEach(index => this.sqlite!.exec(index));
+
+        // Best-effort lightweight migrations for existing DBs
+        try {
+            this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN parent_id TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN slot_id TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN depth INTEGER NOT NULL DEFAULT 0');
+        } catch {}
     }
 
     // Chat Threads CRUD
@@ -152,23 +171,57 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        const result = this.db
-            .select()
-            .from(chatThreads)
-            .leftJoin(chatMessages, eq(chatThreads.id, chatMessages.threadId))
-            .where(eq(chatThreads.id, id))
-            .orderBy(asc(chatMessages.timestamp))
-            .all();
+        const thread = this.db.select().from(chatThreads).where(eq(chatThreads.id, id)).get();
+        if (!thread) return undefined;
 
-        if (result.length === 0) return undefined;
+        // Determine active path from metadata or initialize
+        let activePath: string[] = [];
+        const metadata = (thread.metadata || {}) as any;
+        if (Array.isArray(metadata.activePath) && metadata.activePath.length > 0) {
+            activePath = metadata.activePath;
+        } else {
+            // Fallback: linearize by timestamp order
+            const linear = this.db.select().from(chatMessages).where(eq(chatMessages.threadId, id)).orderBy(asc(chatMessages.timestamp)).all();
+            activePath = linear.map(m => m.id);
+            // Save back for future use
+            const newMeta = { ...(thread.metadata || {}), activePath } as any;
+            this.updateThread(thread.id, { metadata: newMeta });
+        }
 
-        const thread = result[0].chat_threads;
-        const messages = result.map(row => row.chat_messages).filter((msg): msg is ChatMessage => msg !== null);
+        // Fetch only messages in the active path
+        const all = this.db.select().from(chatMessages).where(eq(chatMessages.threadId, id)).orderBy(asc(chatMessages.timestamp)).all();
+        const mapById = new Map<string, ChatMessage>(all.map(m => [m.id, m]));
+        const messages: ChatMessage[] = [];
+        for (const mid of activePath) {
+            const m = mapById.get(mid);
+            if (m) messages.push(m);
+        }
 
-        return {
-            ...thread,
-            messages,
-        };
+        // Enrich metadata for version UI: slotId/depth/versionIndex/versionCount
+        const bySlot = new Map<string, ChatMessage[]>();
+        for (const m of all) {
+            const slot = m.slotId || m.id;
+            if (!bySlot.has(slot)) bySlot.set(slot, []);
+            bySlot.get(slot)!.push(m);
+        }
+        for (const [, siblings] of bySlot) {
+            siblings.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        }
+        for (const m of messages) {
+            const slot = m.slotId || m.id;
+            const siblings = bySlot.get(slot) || [m];
+            const idx = siblings.findIndex(s => s.id === m.id);
+            const meta = (m.metadata || {}) as any;
+            m.metadata = {
+                ...meta,
+                slotId: slot,
+                depth: typeof m.depth === 'number' ? m.depth : messages.indexOf(m),
+                versionIndex: idx === -1 ? 0 : idx,
+                versionCount: siblings.length,
+            };
+        }
+
+        return { ...thread, messages };
     }
 
     createThread(title: string, model?: string): ChatThread {
@@ -232,7 +285,11 @@ export class DatabaseService {
         return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(asc(chatMessages.timestamp)).all();
     }
 
-    addMessage(threadId: string, uiMesssage: UIMessage): [ChatMessage, boolean] {
+    addMessage(
+        threadId: string,
+        uiMesssage: UIMessage,
+        options?: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean }
+    ): [ChatMessage, boolean] {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -254,12 +311,25 @@ export class DatabaseService {
             metadata: {},
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
+            parentId: options?.parentId ?? null,
+            slotId: options?.slotId ?? messageId,
+            depth: options?.depth ?? 0,
         };
 
         const result = this.db.insert(chatMessages).values(newMessage).returning().get();
 
         // Update thread's updated_at timestamp
         this.db.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, threadId)).run();
+
+        // Append to active path if requested (used for normal sends and retries)
+        if (options?.appendToActivePath) {
+            const thread = this.getThreadById(threadId)!;
+            const meta = (thread.metadata || {}) as any;
+            const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
+            activePath.push(result.id);
+            const newMeta = { ...meta, activePath };
+            this.updateThread(threadId, { metadata: newMeta });
+        }
 
         return [result, false];
     }
@@ -315,6 +385,51 @@ export class DatabaseService {
         }
 
         return false;
+    }
+
+    // --- Conversation branching helpers ---
+    /**
+     * Truncate activePath at the position of target message, saving its tail under savedTails[targetId].
+     * Returns the index where it was truncated and the new activePath after truncation.
+     */
+    beginReplaceAtSlot(threadId: string, targetMessageId: string): { index: number; activePath: string[] } {
+        const thread = this.getThreadById(threadId);
+        if (!thread) throw new Error('Thread not found');
+        const meta = (thread.metadata || {}) as any;
+        const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
+        const idx = activePath.indexOf(targetMessageId);
+        if (idx === -1) {
+            // If not in active path, no-op
+            return { index: -1, activePath };
+        }
+        const tail = activePath.slice(idx + 1);
+        const savedTails = { ...(meta.savedTails || {}) } as Record<string, string[]>;
+        savedTails[targetMessageId] = tail;
+        const newActive = activePath.slice(0, idx);
+        const newMeta = { ...meta, activePath: newActive, savedTails };
+        this.updateThread(threadId, { metadata: newMeta });
+        return { index: idx, activePath: newActive };
+    }
+
+    /**
+     * Select a different version for the same slot, restoring its saved tail if available.
+     */
+    selectVersion(threadId: string, currentMessageId: string, newMessageId: string): string[] {
+        const thread = this.getThreadById(threadId);
+        if (!thread) throw new Error('Thread not found');
+        const meta = (thread.metadata || {}) as any;
+        const activePath: string[] = Array.isArray(meta.activePath) ? [...meta.activePath] : [];
+        const idx = activePath.indexOf(currentMessageId);
+        if (idx === -1) return activePath;
+        const savedTails = { ...(meta.savedTails || {}) } as Record<string, string[]>;
+        // Save current tail for current message
+        const currentTail = activePath.slice(idx + 1);
+        savedTails[currentMessageId] = currentTail;
+        const restoredTail = Array.isArray(savedTails[newMessageId]) ? savedTails[newMessageId] : [];
+        const newActive = [...activePath.slice(0, idx), newMessageId, ...restoredTail];
+        const newMeta = { ...meta, activePath: newActive, savedTails };
+        this.updateThread(threadId, { metadata: newMeta });
+        return newActive;
     }
 
     // Providers CRUD

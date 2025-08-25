@@ -1,0 +1,45 @@
+import { FileUIPart, TextUIPart, UIMessage } from 'ai';
+import { ChatMessageMetadata } from 'electron/database-schema';
+
+export interface BroadcastMessage {
+    type:
+        | 'thread_created'
+        | 'thread_updated'
+        | 'thread_deleted'
+        | 'thread_generating'
+        | 'thread_focus'
+        | 'message_added'
+        | 'message_updated'
+        | 'message_streaming'
+        | 'message_deleted'
+        | 'generation_error';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    data: ChatThread | ChatMessage | { id: string } | { threadId: string; error: string } | any;
+    timestamp: string;
+}
+
+export interface ChatMessage {
+    id: string;
+    threadId: string;
+    message: UIMessage;
+    timestamp: string;
+    metadata: ChatMessageMetadata;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface ChatThread {
+    id: string;
+    title: string;
+    model?: string;
+    isGenerating: boolean;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface ChatThreadWithMessages extends ChatThread {
+    messages: ChatMessage[];
+}
+
+// Re-export UI types from ai package for convenience
+export type { FileUIPart, TextUIPart, UIMessage };

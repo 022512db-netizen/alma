@@ -1,7 +1,8 @@
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { AppSettings } from '@/lib/settings';
+import { Checkbox } from '@/components/ui/checkbox';
+import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 
 interface DataSettingsProps {
@@ -60,12 +61,7 @@ export function DataSettings({ settings, onUpdate }: DataSettingsProps) {
                 <h3 className="text-lg font-medium mb-4">{t('settings.data.backupSettings')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
-                        <input
-                            type="checkbox"
-                            checked={settings.data.enableBackup}
-                            onChange={e => handleDataUpdate('enableBackup', e.target.checked)}
-                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                        />
+                        <Checkbox checked={settings.data.enableBackup} onCheckedChange={checked => handleDataUpdate('enableBackup', checked)} />
                         <span className="text-sm font-medium">{t('settings.data.enableAutomaticBackup')}</span>
                     </label>
 
@@ -108,12 +104,7 @@ export function DataSettings({ settings, onUpdate }: DataSettingsProps) {
                 </h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
-                        <input
-                            type="checkbox"
-                            checked={settings.data.enableSync}
-                            onChange={e => handleDataUpdate('enableSync', e.target.checked)}
-                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                        />
+                        <Checkbox checked={settings.data.enableSync} onCheckedChange={checked => handleDataUpdate('enableSync', checked)} />
                         <span className="text-sm font-medium">{t('settings.data.enableCloudSync')}</span>
                     </label>
                     <p className="text-xs text-gray-500 ml-7">{t('settings.data.enableCloudSyncDesc')}</p>

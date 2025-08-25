@@ -1,49 +1,5 @@
-import { FileUIPart, TextUIPart, UIMessage } from 'ai';
-import { ChatMessageMetadata } from 'electron/database-schema';
-
-export interface BroadcastMessage {
-    type:
-        | 'thread_created'
-        | 'thread_updated'
-        | 'thread_deleted'
-        | 'thread_generating'
-        | 'thread_focus'
-        | 'message_added'
-        | 'message_updated'
-        | 'message_streaming'
-        | 'generation_error';
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: ChatThread | ChatMessage | { id: string } | { threadId: string; error: string } | any;
-    timestamp: string;
-}
-
-export interface ChatMessage {
-    id: string;
-    threadId: string;
-    message: UIMessage;
-    timestamp: string;
-    metadata: ChatMessageMetadata;
-    createdAt: string;
-    updatedAt: string;
-}
-
-export interface ChatThread {
-    id: string;
-    title: string;
-    model?: string;
-    isGenerating: boolean;
-    createdAt: string;
-    updatedAt: string;
-}
-
-export interface ChatThreadWithMessages extends ChatThread {
-    messages: ChatMessage[];
-}
-
-export interface APIServerInfo {
-    port: number | null;
-    baseURL: string | null;
-}
+import { UIMessage } from 'ai';
+import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, APIServerInfo, FileUIPart, TextUIPart } from '@/types';
 
 class ChatAPIClient {
     private baseURL: string | null = null;
@@ -163,10 +119,15 @@ class ChatAPIClient {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/messages`);
     }
 
-    async addMessage(threadId: string, role: 'user' | 'assistant' | 'system', parts: Array<TextUIPart | FileUIPart>): Promise<ChatMessage> {
+    async addMessage(
+        threadId: string,
+        role: 'user' | 'assistant' | 'system',
+        parts: Array<TextUIPart | FileUIPart>,
+        options?: { replaceMessageId?: string }
+    ): Promise<ChatMessage> {
         return this.request<ChatMessage>(`/api/threads/${threadId}/messages`, {
             method: 'POST',
-            body: JSON.stringify({ role, parts }),
+            body: JSON.stringify({ role, parts, replaceMessageId: options?.replaceMessageId }),
         });
     }
 
@@ -177,18 +138,25 @@ class ChatAPIClient {
     }
 
     // Chat generation via WebSocket
-    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>) {
+    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>, options?: { retryOfMessageId?: string }) {
         const ws = this.threadSyncWs;
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(
                 JSON.stringify({
                     type: 'generate_response',
-                    data: { threadId, model, messages },
+                    data: { threadId, model, messages, retryOfMessageId: options?.retryOfMessageId },
                 })
             );
         } else {
             throw new Error('WebSocket connection not available');
         }
+    }
+
+    async switchMessageVersion(messageId: string, direction: 'prev' | 'next'): Promise<{ activePath: string[] }> {
+        return this.request<{ activePath: string[] }>(`/api/messages/${messageId}/switch-version`, {
+            method: 'POST',
+            body: JSON.stringify({ direction }),
+        });
     }
 
     // Stop generation via WebSocket

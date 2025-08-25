@@ -1,0 +1,100 @@
+// Application settings type definitions
+export interface AppSettings {
+    // General settings
+    general: {
+        language: 'zh' | 'en';
+        theme: 'light' | 'dark' | 'system';
+        autoStart: boolean;
+        minimizeToTray: boolean;
+        closeToTray: boolean;
+        startMinimized: boolean;
+        // Quick chat behavior
+        quickChatHideOnBlur: boolean;
+    };
+
+    // Chat settings
+    chat: {
+        defaultModel: string;
+        temperature: number;
+        maxTokens: number;
+        streamResponse: boolean;
+        autoSaveHistory: boolean;
+        historyRetentionDays: number;
+        showTokenUsage: boolean;
+        enableMarkdown: boolean;
+        modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
+        soundEffects: {
+            enabled: boolean;
+            volume: number;
+            pitch: number;
+            speed: number;
+            style: 'soft' | 'animalese';
+        };
+    };
+
+    // UI settings
+    ui: {
+        fontSize: 'small' | 'medium' | 'large';
+        density: 'compact' | 'comfortable' | 'spacious';
+        sidebarWidth: number;
+        showLineNumbers: boolean;
+        wordWrap: boolean;
+        showMinimap: boolean;
+    };
+
+    // Network settings
+    network: {
+        proxy: {
+            enabled: boolean;
+            type: 'http' | 'https' | 'socks5';
+            host: string;
+            port: number;
+            username?: string;
+            password?: string;
+        };
+        timeout: number;
+        retryAttempts: number;
+        userAgent?: string;
+    };
+
+    // Data settings
+    data: {
+        dataPath: string;
+        enableBackup: boolean;
+        backupInterval: 'daily' | 'weekly' | 'monthly';
+        maxBackups: number;
+        enableSync: boolean;
+        syncProvider?: 'icloud' | 'dropbox' | 'google-drive';
+    };
+
+    // Security settings
+    security: {
+        encryptApiKeys: boolean;
+        requirePassword: boolean;
+        sessionTimeout: number; // minutes
+        enableLogging: boolean;
+        logLevel: 'error' | 'warn' | 'info' | 'debug';
+    };
+
+    // Advanced settings
+    advanced: {
+        enableExperimentalFeatures: boolean;
+        debugMode: boolean;
+        developerMode: boolean;
+        customCss?: string;
+        customJs?: string;
+    };
+
+    // Keybinding settings
+    keybindings: {
+        newChatThread: string;
+        quickChat: string;
+        searchThreads: string;
+    };
+}
+
+// Re-export API types
+export type { ModelWithProvider, ProviderModel, ProviderConfig, APIChatMessage, ChatCompletionRequest, APIServerInfo } from './api';
+
+// Re-export Chat types
+export type { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, FileUIPart, TextUIPart, UIMessage } from './chat';

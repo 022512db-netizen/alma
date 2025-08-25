@@ -146,15 +146,71 @@
     }
 }
 
-.chat-thread-title {
+/* Settings window: cards closer to main bg (light mode only) */
+:root:not(.dark) .settings-shell {
+    /* Fallback for older engines: a bit more contrast than background */
+    --card: #f5f8fc;
+    /* Increase contrast slightly vs main background */
+    --card: color-mix(in oklch, #f1f5f9 92%, white 8%);
+}
+
+/* Code block wrapping styles */
+@layer components {
+    /* Streamdown code blocks */
+    .markdown pre {
+        white-space: pre-wrap !important;
+        word-wrap: break-word !important;
+        overflow-wrap: break-word !important;
+    }
+
+    .markdown pre code {
+        white-space: pre-wrap !important;
+        word-wrap: break-word !important;
+        overflow-wrap: break-word !important;
+    }
+
+    /* React Syntax Highlighter */
+    .react-syntax-highlighter {
+        white-space: pre-wrap !important;
+        word-wrap: break-word !important;
+        overflow-wrap: break-word !important;
+    }
+
+    .react-syntax-highlighter code {
+        white-space: pre-wrap !important;
+        word-wrap: break-word !important;
+        overflow-wrap: break-word !important;
+    }
+
+    /* Generic code block fallback */
+    code {
+        white-space: pre-wrap !important;
+        word-wrap: break-word !important;
+        overflow-wrap: break-word !important;
+    }
+
+    pre {
+        white-space: pre-wrap !important;
+        word-wrap: break-word !important;
+        overflow-wrap: break-word !important;
+    }
+}
+
+@keyframes fleetingAnimation {
+    0% {
+        mask-position: 100%;
+    }
+    100% {
+        mask-position: 0%;
+    }
+}
+
+.fleeting {
     mask-image: linear-gradient(60deg, black 25%, rgba(0, 0, 0, 0.2) 50%, black 75%);
     mask-size: 400%;
     mask-position: 100%;
 }
 
-.chat-thread-title.highlight {
-    transition:
-        mask-position 1s ease,
-        -webkit-mask-position 1s ease;
-    mask-position: 0;
+.fleeting.highlight {
+    animation: fleetingAnimation 1s ease infinite;
 }

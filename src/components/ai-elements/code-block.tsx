@@ -38,6 +38,9 @@ export const CodeBlock = ({ code, language, showLineNumbers = false, className, 
                         fontSize: '0.875rem',
                         background: 'hsl(var(--background))',
                         color: 'hsl(var(--foreground))',
+                        whiteSpace: 'pre-wrap',
+                        wordWrap: 'break-word',
+                        overflowWrap: 'break-word',
                     }}
                     language={language}
                     lineNumberStyle={{
@@ -61,6 +64,9 @@ export const CodeBlock = ({ code, language, showLineNumbers = false, className, 
                         fontSize: '0.875rem',
                         background: 'hsl(var(--background))',
                         color: 'hsl(var(--foreground))',
+                        whiteSpace: 'pre-wrap',
+                        wordWrap: 'break-word',
+                        overflowWrap: 'break-word',
                     }}
                     language={language}
                     lineNumberStyle={{

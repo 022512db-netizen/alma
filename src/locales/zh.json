@@ -1,7 +1,7 @@
 {
     "app": {
         "name": "Alma",
-        "description": "AI 提供商管理桌面应用"
+        "description": "优雅的 AI 提供商编排桌面应用"
     },
     "navigation": {
         "main": "主页",
@@ -79,7 +79,9 @@
         "generationError": "生成错误",
         "stopGeneration": "停止生成",
         "compose": "撰写",
-        "aiAvatarLabel": "A"
+        "aiAvatarLabel": "A",
+        "aiThinking": "思考中...",
+        "followBottom": "跟随底部"
     },
     "settings": {
         "title": "设置",
@@ -103,6 +105,11 @@
             "closeToTray": "关闭到系统托盘",
             "trayDescription": "启用时，点击关闭按钮将隐藏应用到系统托盘而不是退出"
         },
+        "quickChat": {
+            "title": "快速对话",
+            "hideOnBlur": "失焦时自动隐藏",
+            "hideOnBlurDesc": "开启后，Quick Chat 窗口在失去焦点时会自动隐藏"
+        },
         "openWindow": "打开设置窗口",
         "dataSecure": "所有设置都会实时保存到本地，您的数据完全私密和安全。",
         "unsavedChanges": "未保存的更改",
@@ -125,6 +132,8 @@
         "interface": "界面",
         "responseSettings": "响应设置",
         "historySettings": "历史设置",
+        "soundEffects": "音效",
+        "preview": "试听",
         "enableStreamingResponse": "启用流式响应",
         "enableMarkdownRendering": "启用 Markdown 渲染",
         "autoSaveChatHistory": "自动保存聊天历史",

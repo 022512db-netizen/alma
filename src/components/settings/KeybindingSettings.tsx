@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { AppSettings } from '@/lib/settings';
+import { AppSettings } from '@/types';
 import { RotateCcw } from 'lucide-react';
 import { useI18n } from '@/hooks';
 
@@ -41,15 +41,36 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             description: t('settings.keybindings.newChatThread.description'),
             defaultValue: platform === 'darwin' ? 'Cmd+N' : 'Ctrl+N',
         },
+        {
+            id: 'quickChat',
+            label: 'Quick Chat',
+            description: 'Open quick chat overlay window',
+            defaultValue: platform === 'darwin' ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
+        },
+        {
+            id: 'searchThreads',
+            label: 'Open Search',
+            description: 'Open thread search modal',
+            defaultValue: platform === 'darwin' ? 'Cmd+F' : 'Ctrl+F',
+        },
     ];
 
-    const handleKeybindingUpdate = (key: keyof AppSettings['keybindings'], value: string) => {
+    const handleKeybindingUpdate = async (key: keyof AppSettings['keybindings'], value: string) => {
         onUpdate({
             keybindings: {
                 ...settings.keybindings,
                 [key]: value,
             },
         });
+
+        // Apply the shortcut change immediately for quick chat
+        if (key === 'quickChat' && window.quickChatWindow) {
+            try {
+                await window.quickChatWindow.updateShortcut(value);
+            } catch (error) {
+                console.error('Failed to update quick chat shortcut:', error);
+            }
+        }
     };
 
     const handleKeyRecord = (keybindingId: string) => {
@@ -99,6 +120,8 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
         if (confirm(t('settings.keybindings.resetKeybindingConfirm'))) {
             const defaultKeybindings: AppSettings['keybindings'] = {
                 newChatThread: platform === 'darwin' ? 'Cmd+N' : 'Ctrl+N',
+                quickChat: platform === 'darwin' ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
+                searchThreads: platform === 'darwin' ? 'Cmd+F' : 'Ctrl+F',
             };
             onUpdate({ keybindings: defaultKeybindings });
         }

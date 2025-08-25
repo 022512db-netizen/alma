@@ -1,4 +1,4 @@
-import { settingsManager } from './settings';
+import { AppSettings } from '@/types';
 
 export interface KeyBinding {
     key: string;
@@ -80,22 +80,27 @@ class KeybindingManager {
     }
 
     // Register keybindings from settings
-    async registerFromSettings() {
-        const settings = await settingsManager.getSettings();
-
+    async registerFromSettings(keybindings: AppSettings['keybindings']) {
         // Register new chat thread shortcut
-        if (settings.keybindings.newChatThread) {
-            this.register(settings.keybindings.newChatThread, () => {
+        if (keybindings.newChatThread) {
+            this.register(keybindings.newChatThread, () => {
                 // Dispatch a custom event that components can listen to
                 window.dispatchEvent(new CustomEvent('app:newChatThread'));
+            });
+        }
+
+        // Register search threads modal shortcut
+        if (keybindings.searchThreads) {
+            this.register(keybindings.searchThreads, () => {
+                window.dispatchEvent(new CustomEvent('app:openSearchModal'));
             });
         }
     }
 
     // Update keybindings when settings change
-    updateFromSettings() {
+    updateFromSettings(keybindings: AppSettings['keybindings']) {
         this.clear();
-        this.registerFromSettings();
+        this.registerFromSettings(keybindings);
     }
 
     destroy() {

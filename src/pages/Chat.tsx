@@ -1,13 +1,14 @@
-import { useState, useEffect, useRef, useLayoutEffect, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
 import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
-import { XIcon } from 'lucide-react';
+import { TypingIndicator } from '@/components/TypingIndicator';
+import { ArrowDown, XIcon } from 'lucide-react';
 import {
     PromptInput,
-    PromptInputImageUpload,
+    PromptInputFileUpload,
     PromptInputModelSelect,
     PromptInputModelSelectContent,
     PromptInputModelSelectItem,
@@ -20,6 +21,7 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart } from 'ai';
+import { Button } from '@/components/ui/button';
 
 // Per-thread state storage
 const threadStates = new Map<
@@ -27,7 +29,7 @@ const threadStates = new Map<
     {
         input: string;
         isLoading: boolean;
-        attachedImages: Array<{ file: File; dataUrl: string }>;
+        attachedFiles: Array<{ file: File; dataUrl?: string; mediaType?: string }>;
     }
 >();
 
@@ -39,18 +41,31 @@ interface ChatProps {
     isLoading?: boolean;
     setIsLoading?: (loading: boolean) => void;
     loadModels?: () => void;
-    onScrollChange?: (showShadow: boolean) => void;
+    onShowShadowChange?: (showShadow: boolean) => void;
 }
 
-export function Chat({ models, setSelectedModel, currentThread, selectedModel = '', setIsLoading = () => {}, onScrollChange }: ChatProps) {
+export function Chat({ models, setSelectedModel, currentThread, selectedModel = '', setIsLoading = () => {}, onShowShadowChange }: ChatProps) {
     const { t } = useI18n();
     const { threadId } = useParams<{ threadId: string }>();
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
-    const [attachedImages, setAttachedImages] = useState<Array<{ file: File; dataUrl: string }>>([]);
+    const [attachedFiles, setAttachedFiles] = useState<Array<{ file: File; dataUrl?: string; mediaType?: string }>>([]);
+    const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
+    const [inputHeight, setInputHeight] = useState(0);
     const messagesEndRef = useRef<HTMLDivElement>(null);
+    const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<HTMLTextAreaElement>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
+    const inputContainerRef = useRef<HTMLDivElement>(null);
+    const [followBottom, setFollowBottom] = useState(true);
+
+    useEffect(() => {
+        const messagesContainer = messagesContainerRef.current;
+        if (!messagesContainer) return;
+        const isNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight <= 80;
+        setFollowBottom(isNearBottom);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentThread?.id, messagesContainerRef.current]);
 
     // Get or initialize thread state
     const getThreadState = useCallback((id: string) => {
@@ -58,7 +73,7 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
             threadStates.set(id, {
                 input: '',
                 isLoading: false,
-                attachedImages: [],
+                attachedFiles: [],
             });
         }
         return threadStates.get(id)!;
@@ -66,7 +81,7 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
 
     // Save thread state
     const saveThreadState = useCallback(
-        (id: string, state: Partial<{ input: string; isLoading: boolean; attachedImages: Array<{ file: File; dataUrl: string }> }>) => {
+        (id: string, state: Partial<{ input: string; isLoading: boolean; attachedFiles: Array<{ file: File; dataUrl?: string; mediaType?: string }> }>) => {
             const currentState = getThreadState(id);
             threadStates.set(id, { ...currentState, ...state });
         },
@@ -79,11 +94,11 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
             const state = getThreadState(threadId);
             setInput(state.input);
             setLocalIsLoading(state.isLoading);
-            setAttachedImages(state.attachedImages);
+            setAttachedFiles(state.attachedFiles);
         } else {
             setInput('');
             setLocalIsLoading(false);
-            setAttachedImages([]);
+            setAttachedFiles([]);
         }
     }, [threadId, getThreadState]);
 
@@ -112,28 +127,29 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
         [threadId, saveThreadState]
     );
 
-    // Handle image upload
-    const handleImageSelect = useCallback(
-        (file: File, dataUrl: string) => {
-            const newImages = [...attachedImages, { file, dataUrl }];
-            setAttachedImages(newImages);
+    // Handle file upload
+    const handleFileSelect = useCallback(
+        (file: File, dataUrl?: string, mediaType?: string) => {
+            const actualMediaType = mediaType || file.type || 'application/octet-stream';
+            const newFiles = [...attachedFiles, { file, dataUrl, mediaType: actualMediaType }];
+            setAttachedFiles(newFiles);
             if (threadId) {
-                saveThreadState(threadId, { attachedImages: newImages });
+                saveThreadState(threadId, { attachedFiles: newFiles });
             }
         },
-        [attachedImages, threadId, saveThreadState]
+        [attachedFiles, threadId, saveThreadState]
     );
 
-    // Handle image removal
-    const handleRemoveImage = useCallback(
+    // Handle file removal
+    const handleRemoveFile = useCallback(
         (index: number) => {
-            const newImages = attachedImages.filter((_, i) => i !== index);
-            setAttachedImages(newImages);
+            const newFiles = attachedFiles.filter((_, i) => i !== index);
+            setAttachedFiles(newFiles);
             if (threadId) {
-                saveThreadState(threadId, { attachedImages: newImages });
+                saveThreadState(threadId, { attachedFiles: newFiles });
             }
         },
-        [attachedImages, threadId, saveThreadState]
+        [attachedFiles, threadId, saveThreadState]
     );
 
     // Handle loading state changes and save to thread state
@@ -148,31 +164,47 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
         [threadId, setIsLoading, saveThreadState]
     );
 
-    let lastMessageContentLength = 0;
-    if (currentThread?.messages?.length) {
-        const lastMessage = currentThread.messages[currentThread.messages.length - 1].message;
-        const textPart = lastMessage.parts?.find(part => part.type === 'text');
-        lastMessageContentLength = textPart && textPart.type === 'text' ? (textPart.text || '').length : 0;
-    }
+    useEffect(() => {
+        const inputContainer = inputContainerRef.current;
+        if (!inputContainer) return;
 
-    useLayoutEffect(() => {
-        scrollToBottom();
-    }, [lastMessageContentLength]);
+        const height = inputContainer.getBoundingClientRect().height;
+        setInputHeight(height);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [inputContainerRef.current]);
+
+    // Monitor input container height
+    useEffect(() => {
+        const inputContainer = inputContainerRef.current;
+        if (!inputContainer) return;
+
+        const resizeObserver = new ResizeObserver(entries => {
+            for (const entry of entries) {
+                setInputHeight(entry.contentRect.height);
+            }
+        });
+
+        resizeObserver.observe(inputContainer);
+        return () => resizeObserver.disconnect();
+    }, []);
 
     // Listen to message container scroll
     useEffect(() => {
         const messagesContainer = messagesContainerRef.current;
-        if (!messagesContainer || !onScrollChange) return;
+        if (!messagesContainer) return;
 
         const handleScroll = () => {
-            const scrollTop = messagesContainer.scrollTop;
-            const shouldShowShadow = scrollTop > 10;
-            onScrollChange(shouldShowShadow);
+            // Auto-follow only when user is near the bottom
+            const isNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight <= 80;
+            setFollowBottom(isNearBottom);
+            const shouldShowShadow = messagesContainer.scrollTop > 10;
+            onShowShadowChange?.(shouldShowShadow);
         };
 
         messagesContainer.addEventListener('scroll', handleScroll, { passive: true });
         return () => messagesContainer.removeEventListener('scroll', handleScroll);
-    }, [onScrollChange]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [onShowShadowChange, messagesContainerRef.current]);
 
     useEffect(() => {
         if (!threadId) return;
@@ -197,6 +229,22 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
 
+    // Monitor messages container height changes (for Markdown rendering completion)
+    // Observe content height changes (e.g., streaming tokens, images loading)
+    useEffect(() => {
+        const contentEl = messagesContentRef.current;
+        if (!contentEl) return;
+
+        const resizeObserver = new ResizeObserver(() => {
+            if (followBottom) {
+                scrollToBottom();
+            }
+        });
+
+        resizeObserver.observe(contentEl);
+        return () => resizeObserver.disconnect();
+    }, [followBottom]);
+
     const sendMessage = async () => {
         if (!currentThread) return;
 
@@ -212,7 +260,7 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
             }
         }
 
-        if ((!input.trim() && attachedImages.length === 0) || !selectedModel) return;
+        if ((!input.trim() && attachedFiles.length === 0) || !selectedModel) return;
 
         // Create content parts for text and images
         const contentParts: Array<TextUIPart | FileUIPart> = [];
@@ -224,13 +272,17 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
             });
         }
 
-        // Add image parts
-        for (const image of attachedImages) {
-            contentParts.push({
+        // Add file parts as FileUIPart (do not flatten)
+        for (const attachment of attachedFiles) {
+            if (!attachment.dataUrl) continue;
+            const mt = attachment.mediaType || 'application/octet-stream';
+            const filePart: FileUIPart = {
                 type: 'file',
-                mediaType: 'image',
-                url: image.dataUrl,
-            });
+                mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                url: attachment.dataUrl,
+                filename: attachment.file.name,
+            };
+            contentParts.push(filePart);
         }
 
         const userMessage = {
@@ -239,9 +291,9 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
         };
 
         handleInputChange('');
-        setAttachedImages([]);
+        setAttachedFiles([]);
         if (threadId) {
-            saveThreadState(threadId, { attachedImages: [] });
+            saveThreadState(threadId, { attachedFiles: [] });
         }
         handleIsLoadingChange(true);
 
@@ -253,8 +305,14 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
         }, 0);
 
         try {
-            // Add user message
-            await chatThreadManager.addMessage(currentThread.id, userMessage);
+            // Ensure we follow bottom when sending and streaming
+            setFollowBottom(true);
+
+            // Add user message (append or replace existing slot when editing)
+            await chatThreadManager.addMessage(currentThread.id, userMessage, {
+                replaceMessageId: editingTargetId ?? undefined,
+            });
+            setEditingTargetId(null);
 
             // Get updated thread messages
             const updatedThread = await chatThreadManager.getThread(currentThread.id);
@@ -301,23 +359,74 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
     }
 
     return (
-        <div className="flex flex-col h-full p-4 pt-0">
-            <div ref={messagesContainerRef} className="flex-1 overflow-y-auto mb-4 space-y-4">
-                {currentThread.messages.map(message => (
-                    <ChatMessageCard key={message.id} currentThread={currentThread} message={message} isLoading={localIsLoading} />
-                ))}
-                <div ref={messagesEndRef} />
+        <div className="flex flex-col h-full p-4 pt-0 min-w-0 relative">
+            <div ref={messagesContainerRef} className="flex-1 overflow-y-auto overflow-x-hidden mb-4 min-w-0">
+                <div ref={messagesContentRef} className="space-y-4">
+                    {currentThread.messages.map(message => (
+                        <ChatMessageCard
+                            key={message.id}
+                            currentThread={currentThread}
+                            message={message}
+                            isLoading={localIsLoading}
+                            selectedModel={selectedModel}
+                            onEditRequest={(text, messageId) => {
+                                handleInputChange(text);
+                                setEditingTargetId(messageId);
+                                // Focus input for editing
+                                setTimeout(() => {
+                                    textAreaRef.current?.focus();
+                                    // Move caret to end
+                                    const el = textAreaRef.current;
+                                    if (el) {
+                                        const len = el.value.length;
+                                        el.setSelectionRange(len, len);
+                                    }
+                                }, 0);
+                            }}
+                        />
+                    ))}
+                    {localIsLoading &&
+                        currentThread.messages &&
+                        currentThread.messages.length > 0 &&
+                        currentThread.messages[currentThread.messages.length - 1].message.role === 'user' && <TypingIndicator />}
+                    <div ref={messagesEndRef} />
+                </div>
             </div>
 
-            <div className="relative w-full">
-                {/* Image previews */}
-                {attachedImages.length > 0 && (
+            {!followBottom && (
+                <Button
+                    onClick={() => {
+                        setFollowBottom(true);
+                        scrollToBottom();
+                    }}
+                    title={t('chat.followBottom')}
+                    size="icon"
+                    variant="outline"
+                    className="scroll-to-bottom-button absolute w-8 h-8 rounded-full left-1/2 -translate-x-1/2 z-10 shadow-lg hover:scale-110 transition-transform duration-200 opacity-50 hover:opacity-40"
+                    style={{ bottom: `${inputHeight + 16}px` }}
+                >
+                    <ArrowDown />
+                </Button>
+            )}
+
+            <div ref={inputContainerRef} className="relative w-full">
+                {/* File previews */}
+                {attachedFiles.length > 0 && (
                     <div className="mb-4 flex flex-wrap gap-2">
-                        {attachedImages.map((image, index) => (
+                        {attachedFiles.map((attachment, index) => (
                             <div key={index} className="relative">
-                                <img src={image.dataUrl} alt={`Upload ${index + 1}`} className="w-24 h-24 object-cover rounded-lg border" />
+                                {attachment.mediaType?.startsWith('image/') && attachment.dataUrl ? (
+                                    <img src={attachment.dataUrl} alt={`Upload ${index + 1}`} className="w-24 h-24 object-cover rounded-lg border" />
+                                ) : (
+                                    <div className="w-24 h-24 bg-muted border rounded-lg flex flex-col items-center justify-center p-2">
+                                        <span className="text-xs text-muted-foreground text-center truncate w-full">
+                                            {attachment.file.name.split('.').pop()?.toUpperCase() || 'FILE'}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground mt-1 truncate w-full text-center">{attachment.file.name}</span>
+                                    </div>
+                                )}
                                 <button
-                                    onClick={() => handleRemoveImage(index)}
+                                    onClick={() => handleRemoveFile(index)}
                                     className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center hover:bg-red-600"
                                 >
                                     <XIcon className="w-4 h-4" />
@@ -338,12 +447,18 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
                         ref={textAreaRef}
                         value={input}
                         onChange={e => handleInputChange(e.target.value)}
+                        onImagePaste={(file, dataUrl) => handleFileSelect(file, dataUrl, file.type || 'image/png')}
                         placeholder={t('chat.typing')}
                         disabled={!selectedModel}
                     />
                     <PromptInputToolbar>
                         <PromptInputTools>
-                            <PromptInputImageUpload onImageSelect={handleImageSelect} disabled={!selectedModel || localIsLoading} />
+                            <PromptInputFileUpload
+                                onFileSelect={handleFileSelect}
+                                disabled={!selectedModel || localIsLoading}
+                                accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
+                                maxSizeInMB={10}
+                            />
                             <PromptInputModelSelect
                                 onValueChange={value => {
                                     setSelectedModel?.(value);
@@ -362,7 +477,11 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
                                 </PromptInputModelSelectContent>
                             </PromptInputModelSelect>
                         </PromptInputTools>
-                        <PromptInputSubmit className="absolute right-1 bottom-1" status={localIsLoading ? 'streaming' : 'ready'} />
+                        <PromptInputSubmit
+                            className="absolute right-1 bottom-1 rounded-full"
+                            status={localIsLoading ? 'streaming' : 'ready'}
+                            disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
+                        />
                     </PromptInputToolbar>
                 </PromptInput>
             </div>

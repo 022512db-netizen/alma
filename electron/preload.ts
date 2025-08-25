@@ -55,3 +55,21 @@ contextBridge.exposeInMainWorld('settingsWindow', {
         return () => ipcRenderer.removeAllListeners('settings-change-tab');
     },
 });
+
+// Expose quick chat window API
+contextBridge.exposeInMainWorld('quickChatWindow', {
+    toggle: () => ipcRenderer.invoke('quick-chat-window-toggle'),
+    close: () => ipcRenderer.invoke('quick-chat-window-close'),
+    expand: (threadId?: string) => ipcRenderer.invoke('quick-chat-window-expand', threadId),
+    updateShortcut: (shortcut: string) => ipcRenderer.invoke('update-quick-chat-shortcut', shortcut),
+    initializeShortcut: (shortcut?: string) => ipcRenderer.invoke('initialize-quick-chat-shortcut', shortcut),
+    onFocusInput: (callback: () => void) => {
+        ipcRenderer.on('quick-chat-focus-input', callback);
+        return () => ipcRenderer.removeAllListeners('quick-chat-focus-input');
+    },
+});
+
+// Expose system file operations API
+contextBridge.exposeInMainWorld('systemFile', {
+    openInPreview: (filePath: string) => ipcRenderer.invoke('open-in-system-preview', filePath),
+});

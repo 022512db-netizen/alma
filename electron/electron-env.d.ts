@@ -43,4 +43,15 @@ interface Window {
         close: () => Promise<void>;
         onTabChange: (callback: (tab: string) => void) => () => void;
     };
+    quickChatWindow: {
+        toggle: () => Promise<string>;
+        close: () => Promise<void>;
+        expand: (threadId?: string) => Promise<string>;
+        updateShortcut: (shortcut: string) => Promise<boolean>;
+        initializeShortcut: (shortcut?: string) => Promise<boolean>;
+        onFocusInput: (callback: () => void) => () => void;
+    };
+    systemFile: {
+        openInPreview: (filePath: string) => Promise<boolean>;
+    };
 }

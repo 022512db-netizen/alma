@@ -1,4 +1,6 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell } from 'electron';
+import fs from 'fs';
+import os from 'os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { APIServer } from './server';
@@ -25,7 +27,9 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, 
 
 let win: BrowserWindow | null;
 let settingsWin: BrowserWindow | null = null;
+let quickChatWin: BrowserWindow | null = null;
 let apiServer: APIServer;
+let currentQuickChatShortcut: string | null = null;
 
 function createWindow() {
     win = new BrowserWindow({
@@ -85,6 +89,9 @@ function createWindow() {
 // explicitly with Cmd + Q.
 app.on('window-all-closed', async () => {
     if (process.platform !== 'darwin') {
+        // Unregister all global shortcuts
+        globalShortcut.unregisterAll();
+
         // Stop API server
         if (apiServer) {
             await apiServer.stop();
@@ -162,10 +169,10 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     }
 
     settingsWin = new BrowserWindow({
-        width: 1000,
-        height: 700,
-        minWidth: 800,
-        minHeight: 600,
+        width: 1200,
+        height: 840,
+        minWidth: 900,
+        minHeight: 640,
         title: 'Settings',
         parent: win || undefined,
         modal: false,
@@ -215,6 +222,241 @@ ipcMain.handle('settings-window-close', () => {
     }
 });
 
+// Quick chat window management
+function createQuickChatWindow() {
+    if (quickChatWin && !quickChatWin.isDestroyed()) {
+        quickChatWin.focus();
+        return;
+    }
+
+    const primaryDisplay = screen.getPrimaryDisplay();
+    const { width: screenWidth, height: screenHeight } = primaryDisplay.workAreaSize;
+
+    // Window dimensions for quick chat
+    const windowWidth = 600;
+    const windowHeight = 400;
+
+    // Position in center-bottom of screen
+    const x = Math.round((screenWidth - windowWidth) / 2);
+    const y = Math.round(screenHeight * 0.7); // 70% down from top
+
+    quickChatWin = new BrowserWindow({
+        width: windowWidth,
+        height: windowHeight,
+        x,
+        y,
+        resizable: true,
+        movable: true,
+        minimizable: false,
+        maximizable: false,
+        closable: true,
+        alwaysOnTop: true,
+        skipTaskbar: true,
+        frame: false,
+        transparent: true,
+        hasShadow: true,
+        roundedCorners: true,
+        fullscreenable: false,
+        type: process.platform === 'darwin' ? 'panel' : undefined,
+        // Prevents focus stealing on macOS and Windows
+        focusable: true,
+        show: false, // Don't show immediately
+        webPreferences: {
+            preload: path.join(__dirname, 'preload.mjs'),
+            nodeIntegration: false,
+            contextIsolation: true,
+        },
+    });
+
+    // Load the quick chat page
+    if (VITE_DEV_SERVER_URL) {
+        quickChatWin.loadURL(VITE_DEV_SERVER_URL + '#/quick-chat');
+    } else {
+        quickChatWin.loadFile(path.join(RENDERER_DIST, 'index.html'), {
+            hash: '#/quick-chat',
+        });
+    }
+
+    // Show window after load to prevent flashing
+    quickChatWin.once('ready-to-show', () => {
+        if (quickChatWin && !quickChatWin.isDestroyed()) {
+            quickChatWin.show();
+            // Auto-focus the input field
+            quickChatWin.webContents.send('quick-chat-focus-input');
+        }
+    });
+
+    // Handle window blur - hide when clicking outside
+    quickChatWin.on('blur', () => {
+        if (quickChatWin && !quickChatWin.isDestroyed()) {
+            quickChatWin.hide();
+        }
+    });
+
+    // Clean up reference when window is closed
+    quickChatWin.on('closed', () => {
+        quickChatWin = null;
+    });
+
+    // Open DevTools in development mode
+    if (VITE_DEV_SERVER_URL) {
+        quickChatWin.webContents.openDevTools({ mode: 'detach' });
+    }
+
+    // Debug: log when navigation completes
+    quickChatWin.webContents.on('did-finish-load', () => {
+        console.log('Quick chat window finished loading');
+    });
+
+    quickChatWin.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
+        console.error('Quick chat window failed to load:', errorCode, errorDescription);
+    });
+}
+
+// Quick chat window IPC handlers
+ipcMain.handle('quick-chat-window-toggle', () => {
+    if (quickChatWin && !quickChatWin.isDestroyed()) {
+        if (quickChatWin.isVisible()) {
+            quickChatWin.hide();
+            return 'hidden';
+        } else {
+            quickChatWin.show();
+            quickChatWin.focus();
+            quickChatWin.webContents.send('quick-chat-focus-input');
+            return 'shown';
+        }
+    } else {
+        createQuickChatWindow();
+        return 'created';
+    }
+});
+
+ipcMain.handle('quick-chat-window-close', () => {
+    if (quickChatWin && !quickChatWin.isDestroyed()) {
+        quickChatWin.close();
+    }
+});
+
+ipcMain.handle('quick-chat-window-expand', (_, threadId?: string) => {
+    if (quickChatWin && !quickChatWin.isDestroyed()) {
+        // Hide quick chat window
+        quickChatWin.hide();
+
+        // Show or focus main window
+        if (win && !win.isDestroyed()) {
+            if (win.isMinimized()) {
+                win.restore();
+            }
+            win.show();
+            win.focus();
+
+            // Navigate to the thread if provided
+            if (threadId) {
+                win.webContents.send('navigate-to-thread', threadId);
+            }
+
+            return 'expanded';
+        }
+    }
+    return 'failed';
+});
+
+// Quick chat shortcut management
+function registerQuickChatShortcut(shortcut: string) {
+    // Unregister existing shortcut if any
+    if (currentQuickChatShortcut) {
+        globalShortcut.unregister(currentQuickChatShortcut);
+    }
+
+    // Register new shortcut
+    try {
+        const success = globalShortcut.register(shortcut, () => {
+            if (quickChatWin && !quickChatWin.isDestroyed()) {
+                if (quickChatWin.isVisible()) {
+                    quickChatWin.hide();
+                } else {
+                    quickChatWin.show();
+                    quickChatWin.focus();
+                    quickChatWin.webContents.send('quick-chat-focus-input');
+                }
+            } else {
+                createQuickChatWindow();
+            }
+        });
+
+        if (success) {
+            currentQuickChatShortcut = shortcut;
+            console.log(`Registered quick chat shortcut: ${shortcut}`);
+        } else {
+            console.error(`Failed to register shortcut: ${shortcut}`);
+        }
+    } catch (error) {
+        console.error(`Error registering shortcut ${shortcut}:`, error);
+    }
+}
+
+function getDefaultQuickChatShortcut(): string {
+    return process.platform === 'darwin' ? 'Command+Shift+Space' : 'Ctrl+Shift+Space';
+}
+
+// IPC handler for updating quick chat shortcut
+ipcMain.handle('update-quick-chat-shortcut', (_, shortcut: string) => {
+    registerQuickChatShortcut(shortcut);
+    return true;
+});
+
+// IPC handler for initializing quick chat shortcut from settings
+ipcMain.handle('initialize-quick-chat-shortcut', (_, shortcut?: string) => {
+    const actualShortcut = shortcut || getDefaultQuickChatShortcut();
+    registerQuickChatShortcut(actualShortcut);
+    return true;
+});
+
+// Open file in system's default application IPC handler
+ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
+    try {
+        console.log('Attempting to open:', filePath);
+
+        // Handle base64 data URLs
+        if (filePath.startsWith('data:image/')) {
+            const matches = filePath.match(/^data:image\/([a-zA-Z]*);base64,(.*)$/);
+            if (matches) {
+                const extension = matches[1] || 'png';
+                const base64Data = matches[2];
+
+                // Create temporary file
+                const tempDir = os.tmpdir();
+                const tempFileName = `temp_image_${Date.now()}.${extension}`;
+                const tempFilePath = path.join(tempDir, tempFileName);
+
+                // Write base64 data to temporary file
+                const buffer = Buffer.from(base64Data, 'base64');
+                fs.writeFileSync(tempFilePath, buffer);
+
+                // Open the temporary file
+                await shell.openPath(tempFilePath);
+
+                console.log('Successfully opened temp file:', tempFilePath);
+                return true;
+            }
+        }
+
+        // If it's a regular URL, open it in the default browser
+        if (filePath.startsWith('http://') || filePath.startsWith('https://')) {
+            await shell.openExternal(filePath);
+        } else {
+            // If it's a local file path, open it with the default application
+            await shell.openPath(filePath);
+        }
+
+        console.log('Successfully opened:', filePath);
+        return true;
+    } catch (error) {
+        console.error('Failed to open file in system preview:', error);
+        return false;
+    }
+});
+
 app.whenReady().then(async () => {
     // Start API server
     apiServer = new APIServer();
@@ -229,4 +471,14 @@ app.whenReady().then(async () => {
     }
 
     createWindow();
+
+    // Register default quick chat shortcut
+    const defaultShortcut = getDefaultQuickChatShortcut();
+    registerQuickChatShortcut(defaultShortcut);
+});
+
+// Clean up on app quit
+app.on('before-quit', () => {
+    // Unregister all global shortcuts
+    globalShortcut.unregisterAll();
 });

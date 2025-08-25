@@ -1,5 +1,11 @@
 // Export all hooks
-export { useProviders } from './useProviders';
-export { useSettingsSync } from './useSettingsSync';
+export { useProvidersWithSync } from './useProvidersWithSync';
+export { useSettings } from './useSettings';
 export { useI18n } from './useI18n';
 export { useModelUsage } from './useModelUsage';
+export { useThreads } from './useThreads';
+export { useHealth } from './useHealth';
+export { useModels } from './useModels';
+export { useProviderModels } from './useProviderModels';
+export { useProviders } from './useProviders';
+export { useModelsWithSync } from './useModelsWithSync';

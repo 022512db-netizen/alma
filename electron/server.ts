@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import express from 'express';
 import cors from 'cors';
 import { createOpenAI } from '@ai-sdk/openai';
@@ -5,7 +6,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { streamText, generateText, UIMessage, convertToModelMessages, readUIMessageStream } from 'ai';
+import { streamText, generateText, UIMessage, convertToModelMessages, readUIMessageStream, ModelMessage, FilePart, UserContent } from 'ai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider } from './database-sqlite';
@@ -25,6 +26,27 @@ export class APIServer {
         this.app = express();
         this.setupMiddleware();
         this.setupRoutes();
+    }
+
+    // Compute and attach version metadata for a single message so UI can show 1/3 toggles during streaming
+    private enrichMessageForBroadcast(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
+        try {
+            const all = databaseService.getMessagesByThreadId(message.threadId);
+            const slot = message.slotId || message.id;
+            const siblings = all.filter(m => (m.slotId || m.id) === slot).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            const idx = siblings.findIndex(s => s.id === message.id);
+            const meta = (message.metadata || {}) as any;
+            message.metadata = {
+                ...meta,
+                slotId: slot,
+                depth: typeof message.depth === 'number' ? message.depth : 0,
+                versionIndex: idx === -1 ? 0 : idx,
+                versionCount: siblings.length,
+            };
+        } catch (e) {
+            // Ignore enrichment errors; send original message
+        }
+        return message;
     }
 
     private setupMiddleware() {
@@ -55,6 +77,7 @@ export class APIServer {
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
         this.app.post('/api/threads/:threadId/messages', this.addMessage.bind(this));
+        this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
 
         // Settings routes
@@ -380,6 +403,46 @@ export class APIServer {
         }
     }
 
+    // Provider-agnostic improvement for text files: if a model message contains a file
+    // with mediaType 'text/plain' and the data is a Data URL string, decode it to raw text.
+    // This keeps the 'file' semantics while ensuring providers that expect plain text get text data.
+    private decodeTextFileDataUrls(modelMessages: ModelMessage[]): ModelMessage[] {
+        const decodeDataUrl = (dataUrl: string): string | undefined => {
+            try {
+                if (!dataUrl.startsWith('data:')) return undefined;
+                const comma = dataUrl.indexOf(',');
+                if (comma < 0) return undefined;
+                const header = dataUrl.slice(0, comma);
+                const payload = dataUrl.slice(comma + 1);
+                const isBase64 = /;base64/i.test(header);
+                return isBase64 ? Buffer.from(payload, 'base64').toString('utf-8') : decodeURIComponent(payload);
+            } catch {
+                return undefined;
+            }
+        };
+
+        return modelMessages.map(mm => {
+            if (!mm || !Array.isArray(mm.content)) return mm;
+            if (mm.role !== 'user') return mm;
+            const content = mm.content.map((part: UserContent[number]) => {
+                if (typeof part === 'string') return part;
+                if (part.type !== 'file') return part;
+                const isTextLike = (mt?: string) => !!mt && (mt === 'application/json' || mt.startsWith('text/') || /\+json$/.test(mt));
+                if (part?.type === 'file' && isTextLike(part.mediaType) && typeof part.data === 'string' && part.data.startsWith('data:')) {
+                    const decoded = decodeDataUrl(part.data);
+                    if (decoded != null) {
+                        // normalize to text/plain to maximize provider compatibility
+                        return { ...part, mediaType: 'text/plain', data: decoded } as FilePart;
+                    }
+                }
+                return part;
+            }) as UserContent;
+            return { ...mm, content };
+        });
+    }
+
+    // Removed provider-specific patching; normalization above is provider-agnostic.
+
     private async chatCompletions(req: express.Request, res: express.Response) {
         try {
             const { messages, model, stream = true } = req.body;
@@ -425,7 +488,8 @@ export class APIServer {
                 });
 
                 try {
-                    const convertedMessages = convertToModelMessages(messages);
+                    let convertedMessages = convertToModelMessages(messages);
+                    convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
 
                     // Use AI SDK to generate streaming response
                     const result = streamText({
@@ -502,7 +566,8 @@ export class APIServer {
                 // Non-streaming response
                 try {
                     // Convert messages to ensure image support
-                    const convertedMessages = convertToModelMessages(messages);
+                    let convertedMessages = convertToModelMessages(messages);
+                    convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
 
                     const result = await generateText({
                         model: aiModel,
@@ -652,7 +717,17 @@ export class APIServer {
     private addMessage(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
-            const { role, parts } = req.body;
+            const { role, parts, replaceMessageId } = req.body as {
+                role: 'user' | 'assistant' | 'system';
+                parts: UIMessage['parts'];
+                replaceMessageId?: string | null;
+            };
+
+            console.log('=== ADD MESSAGE DEBUG ===');
+            console.log('Thread ID:', threadId);
+            console.log('Role:', role);
+            console.log('Parts count:', parts?.length);
+            console.log('Parts:', JSON.stringify(parts, null, 2));
 
             if (!role || !parts) {
                 return res.status(400).json({ error: 'Role and content are required' });
@@ -665,9 +740,38 @@ export class APIServer {
                 parts,
             };
 
-            const [message] = databaseService.addMessage(threadId, uiMessage);
+            let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
+                appendToActivePath: true,
+            };
 
-            this.broadcastThreadSync('message_added', message);
+            if (replaceMessageId) {
+                const target = databaseService.getMessageById(replaceMessageId);
+                if (!target) {
+                    return res.status(404).json({ error: 'Target message not found' });
+                }
+                databaseService.beginReplaceAtSlot(threadId, replaceMessageId);
+                this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+                insertOptions = {
+                    parentId: target.parentId ?? null,
+                    slotId: target.slotId ?? target.id,
+                    depth: typeof target.depth === 'number' ? target.depth : null,
+                    appendToActivePath: true,
+                };
+            } else {
+                const thread = databaseService.getThreadById(threadId);
+                const meta = (thread?.metadata || {}) as any;
+                const activePath: string[] = Array.isArray(meta.activePath) ? meta.activePath : [];
+                insertOptions = {
+                    parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                    slotId: null,
+                    depth: activePath.length,
+                    appendToActivePath: true,
+                };
+            }
+
+            const [message] = databaseService.addMessage(threadId, uiMessage, insertOptions);
+
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(message));
 
             res.status(201).json(message);
         } catch (error) {
@@ -691,6 +795,34 @@ export class APIServer {
         } catch (error) {
             console.error('Error deleting message:', error);
             res.status(500).json({ error: 'Failed to delete message' });
+        }
+    }
+
+    private switchMessageVersion(req: express.Request, res: express.Response) {
+        try {
+            const { messageId } = req.params;
+            const { direction, toMessageId } = (req.body || {}) as { direction?: 'prev' | 'next'; toMessageId?: string };
+            const current = databaseService.getMessageById(messageId);
+            if (!current) return res.status(404).json({ error: 'Message not found' });
+            const threadId = current.threadId;
+            let targetId = toMessageId || '';
+            if (!targetId) {
+                const slotId = current.slotId || current.id;
+                const siblings = databaseService
+                    .getMessagesByThreadId(threadId)
+                    .filter(m => (m.slotId || m.id) === slotId)
+                    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+                const idx = siblings.findIndex(m => m.id === current.id);
+                if (idx === -1) return res.status(400).json({ error: 'Current message not among siblings' });
+                if (direction === 'prev') targetId = siblings[(idx - 1 + siblings.length) % siblings.length].id;
+                else targetId = siblings[(idx + 1) % siblings.length].id;
+            }
+            const newActive = databaseService.selectVersion(threadId, current.id, targetId);
+            this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+            res.json({ activePath: newActive });
+        } catch (error) {
+            console.error('Error switching message version:', error);
+            res.status(500).json({ error: 'Failed to switch version' });
         }
     }
 
@@ -800,8 +932,8 @@ export class APIServer {
                     try {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
-                            const { threadId, model, messages } = payload.data;
-                            await this.generateChatResponse(threadId, model, messages);
+                            const { threadId, model, messages, retryOfMessageId } = payload.data;
+                            await this.generateChatResponse(threadId, model, messages, { retryOfMessageId });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
                             this.stopGeneration(threadId);
@@ -863,11 +995,35 @@ export class APIServer {
     }
 
     // WebSocket-based chat generation
-    async generateChatResponse(threadId: string, model: string, messages: UIMessage[]) {
-        // Convert messages to ensure image support
-        console.log('Original messages:', JSON.stringify(messages, null, 2));
-        const modelMessages = convertToModelMessages(messages);
-        console.log('Converted messages:', JSON.stringify(modelMessages, null, 2));
+    async generateChatResponse(threadId: string, model: string, messages: UIMessage[], opts?: { retryOfMessageId?: string | null }) {
+        console.log('=== GENERATE CHAT RESPONSE DEBUG ===');
+        console.log('Thread ID:', threadId);
+        console.log('Model:', model);
+        console.log('Messages count:', messages.length);
+        console.log('Messages:', JSON.stringify(messages, null, 2));
+
+        // Parse model string to get provider ID and model name (needed before conversion for normalization)
+        const [providerId, modelId] = model.split(':', 2);
+        if (!providerId || !modelId) {
+            throw new Error('Invalid model format. Expected format: providerId:modelName');
+        }
+
+        // Load provider configuration
+        const provider = databaseService.getProviderById(providerId);
+        if (!provider || !provider.enabled) {
+            throw new Error('Provider not found or disabled');
+        }
+
+        // Verify the model is enabled for this provider
+        const enabledModel = provider.models.find(m => m.id === modelId);
+        if (!enabledModel) {
+            throw new Error('Model not found or not enabled for this provider');
+        }
+
+        // Normalize then convert messages to ensure image support
+        let modelMessages = convertToModelMessages(messages);
+        modelMessages = this.decodeTextFileDataUrls(modelMessages);
+        console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
 
         // Create abort controller for this generation
         const abortController = new AbortController();
@@ -878,33 +1034,46 @@ export class APIServer {
             databaseService.updateThread(threadId, { isGenerating: true });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true });
 
-            // Parse model string to get provider ID and model name
-            const [providerId, modelId] = model.split(':', 2);
-            if (!providerId || !modelId) {
-                throw new Error('Invalid model format. Expected format: providerId:modelName');
-            }
-
-            // Load provider configuration
-            const provider = databaseService.getProviderById(providerId);
-
-            if (!provider || !provider.enabled) {
-                throw new Error('Provider not found or disabled');
-            }
-
-            // Verify the model is enabled for this provider
-            const enabledModel = provider.models.find(m => m.id === modelId);
-            if (!enabledModel) {
-                throw new Error('Model not found or not enabled for this provider');
-            }
-
             // Get AI model instance
             const aiModel = this.getAIModel(provider, modelId);
+
+            // Compute insertion options for the assistant message (parent/slot/depth)
+            let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
+                appendToActivePath: true,
+            };
+            if (opts?.retryOfMessageId) {
+                const target = databaseService.getMessageById(opts.retryOfMessageId);
+                if (!target) throw new Error('Target message for retry not found');
+                databaseService.beginReplaceAtSlot(threadId, target.id);
+                this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+                insertOptions = {
+                    parentId: target.parentId ?? null,
+                    slotId: target.slotId ?? target.id,
+                    depth: typeof target.depth === 'number' ? target.depth : null,
+                    appendToActivePath: true,
+                };
+            } else {
+                const thread = databaseService.getThreadById(threadId);
+                const meta = (thread?.metadata || {}) as any;
+                const activePath: string[] = Array.isArray(meta.activePath) ? meta.activePath : [];
+                insertOptions = {
+                    parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                    slotId: null,
+                    depth: activePath.length,
+                    appendToActivePath: true,
+                };
+            }
 
             // Stream the response with abort controller
             const result = streamText({
                 model: aiModel,
                 messages: modelMessages,
                 abortSignal: abortController.signal,
+                providerOptions: {
+                    google: {
+                        responseModalities: ['TEXT', 'IMAGE'],
+                    },
+                },
             });
 
             const uiMessageId = databaseService.generateId();
@@ -915,7 +1084,7 @@ export class APIServer {
                 if (!uiMessage.id) {
                     uiMessage.id = uiMessageId;
                 }
-                const [message, exists] = databaseService.addMessage(threadId, uiMessage);
+                const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
                 let m = message;
                 const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
                 if (!isReasoning && prevIsReasoning) {
@@ -925,9 +1094,9 @@ export class APIServer {
                 }
                 prevIsReasoning = isReasoning;
                 if (!exists) {
-                    this.broadcastThreadSync('message_added', m);
+                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(m));
                 } else {
-                    this.broadcastThreadSync('message_streaming', m);
+                    this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
                 }
             }
 

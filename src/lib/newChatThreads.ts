@@ -163,9 +163,21 @@ class NewChatThreadManager {
     }
 
     // Message management
-    async addMessage(threadId: string, message: { role: 'user'; parts: Array<TextUIPart | FileUIPart> }): Promise<ChatMessage | undefined> {
+    async addMessage(
+        threadId: string,
+        message: { role: 'user'; parts: Array<TextUIPart | FileUIPart> },
+        options?: { replaceMessageId?: string }
+    ): Promise<ChatMessage | undefined> {
         try {
-            const newMessage = await chatApiClient.addMessage(threadId, message.role, message.parts);
+            console.log('=== FRONTEND ADD MESSAGE DEBUG ===');
+            console.log('Thread ID:', threadId);
+            console.log('Message role:', message.role);
+            console.log('Message parts count:', message.parts.length);
+            console.log('Message parts:', JSON.stringify(message.parts, null, 2));
+
+            const newMessage = await chatApiClient.addMessage(threadId, message.role, message.parts, {
+                replaceMessageId: options?.replaceMessageId,
+            });
 
             // Auto-generate title for first user message
             if (message.role === 'user') {
@@ -190,6 +202,12 @@ class NewChatThreadManager {
     async deleteMessage(messageId: string): Promise<boolean> {
         try {
             await chatApiClient.deleteMessage(messageId);
+            // Notify listeners so UI can update immediately
+            this.notifyListeners({
+                type: 'message_deleted',
+                data: { id: messageId },
+                timestamp: new Date().toISOString(),
+            });
             return true;
         } catch (error) {
             console.error('Failed to delete message:', error);
@@ -198,11 +216,20 @@ class NewChatThreadManager {
     }
 
     // Chat generation
-    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>): Promise<void> {
+    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>, options?: { retryOfMessageId?: string }): Promise<void> {
         try {
-            await chatApiClient.generateResponse(threadId, model, messages);
+            await chatApiClient.generateResponse(threadId, model, messages, options);
         } catch (error) {
             console.error('Failed to generate response:', error);
+            throw error;
+        }
+    }
+
+    async switchMessageVersion(messageId: string, direction: 'prev' | 'next'): Promise<void> {
+        try {
+            await chatApiClient.switchMessageVersion(messageId, direction);
+        } catch (error) {
+            console.error('Failed to switch message version:', error);
             throw error;
         }
     }

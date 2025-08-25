@@ -1,5 +1,7 @@
 import { Card } from '@/components/ui/card';
-import { AppSettings } from '@/lib/settings';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Slider } from '@/components/ui/slider';
+import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 
 interface UISettingsProps {
@@ -37,13 +39,13 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                                     onClick={() => handleUIUpdate('fontSize', size.value)}
                                     className={`p-3 border rounded-lg text-center transition-all ${
                                         settings.ui.fontSize === size.value
-                                            ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                            : 'border-gray-200 hover:border-gray-300'
+                                            ? 'border-seiji-500 bg-seiji-50 text-seiji-700 dark:border-seiji-400 dark:bg-seiji-900 dark:text-seiji-200'
+                                            : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
                                     }`}
                                     style={{ fontSize: size.size }}
                                 >
                                     <div className="font-medium">{size.label}</div>
-                                    <div className="text-xs text-gray-500 mt-1">{size.size}</div>
+                                    <div className="text-xs text-muted-foreground mt-1">{size.size}</div>
                                 </button>
                             ))}
                         </div>
@@ -68,12 +70,12 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                                     onClick={() => handleUIUpdate('density', density.value)}
                                     className={`p-3 border rounded-lg text-center transition-all ${
                                         settings.ui.density === density.value
-                                            ? 'border-blue-500 bg-blue-50 text-blue-700'
-                                            : 'border-gray-200 hover:border-gray-300'
+                                            ? 'border-seiji-500 bg-seiji-50 text-seiji-700 dark:border-seiji-400 dark:bg-seiji-900 dark:text-seiji-200'
+                                            : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
                                     }`}
                                 >
                                     <div className="font-medium">{density.label}</div>
-                                    <div className="text-xs text-gray-500 mt-1">{density.desc}</div>
+                                    <div className="text-xs text-muted-foreground mt-1">{density.desc}</div>
                                 </button>
                             ))}
                         </div>
@@ -83,16 +85,15 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                         <label className="block text-sm font-medium mb-2">
                             {t('settings.ui.sidebarWidth')}: {settings.ui.sidebarWidth}px
                         </label>
-                        <input
-                            type="range"
-                            min="200"
-                            max="400"
-                            step="10"
-                            value={settings.ui.sidebarWidth}
-                            onChange={e => handleUIUpdate('sidebarWidth', parseInt(e.target.value))}
+                        <Slider
+                            min={200}
+                            max={400}
+                            step={10}
+                            value={[settings.ui.sidebarWidth]}
+                            onValueChange={values => handleUIUpdate('sidebarWidth', values[0])}
                             className="w-full"
                         />
-                        <div className="flex justify-between text-xs text-gray-500 mt-1">
+                        <div className="flex justify-between text-xs text-muted-foreground mt-1">
                             <span>200px</span>
                             <span>300px</span>
                             <span>400px</span>
@@ -106,37 +107,22 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.editorSettings')}</h3>
                 <div className="space-y-4">
                     <label className="flex items-center gap-3">
-                        <input
-                            type="checkbox"
-                            checked={settings.ui.showLineNumbers}
-                            onChange={e => handleUIUpdate('showLineNumbers', e.target.checked)}
-                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                        />
+                        <Checkbox checked={settings.ui.showLineNumbers} onCheckedChange={checked => handleUIUpdate('showLineNumbers', checked)} />
                         <span className="text-sm font-medium">{t('settings.ui.showLineNumbers')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.ui.showLineNumbersDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.showLineNumbersDesc')}</p>
 
                     <label className="flex items-center gap-3">
-                        <input
-                            type="checkbox"
-                            checked={settings.ui.wordWrap}
-                            onChange={e => handleUIUpdate('wordWrap', e.target.checked)}
-                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                        />
+                        <Checkbox checked={settings.ui.wordWrap} onCheckedChange={checked => handleUIUpdate('wordWrap', checked)} />
                         <span className="text-sm font-medium">{t('settings.ui.wordWrap')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.ui.wordWrapDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.wordWrapDesc')}</p>
 
                     <label className="flex items-center gap-3">
-                        <input
-                            type="checkbox"
-                            checked={settings.ui.showMinimap}
-                            onChange={e => handleUIUpdate('showMinimap', e.target.checked)}
-                            className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                        />
+                        <Checkbox checked={settings.ui.showMinimap} onCheckedChange={checked => handleUIUpdate('showMinimap', checked)} />
                         <span className="text-sm font-medium">{t('settings.ui.showMinimap')}</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">{t('settings.ui.showMinimapDesc')}</p>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.showMinimapDesc')}</p>
                 </div>
             </Card>
         </div>

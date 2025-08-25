@@ -5,14 +5,14 @@ import { Sidebar } from '@/components/Sidebar';
 import { WindowControls } from '@/components/WindowControls';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { PanelLeftDashed, SquarePen } from 'lucide-react';
+import { PanelLeftDashed, SquarePen, Search as SearchIcon } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useI18n } from '@/hooks';
-import { useSettings } from '@/components/SettingsProvider';
+import { useI18n, useSettings, useThreads } from '@/hooks';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
 import { getPlatformDefaultKeybindings } from '@/lib/settings';
 import { useCallback, useEffect, useState } from 'react';
+import { ThreadSearchModal } from '@/components/ThreadSearchModal';
 
 interface ChatThreadInfo {
     title: string;
@@ -34,11 +34,30 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
     const { t } = useI18n();
     const navigate = useNavigate();
     const { settings, updateSettings } = useSettings();
+    const { threads } = useThreads();
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-    const [sidebarWidth, setSidebarWidth] = useState<number>(0);
+    const [sidebarWidth, setSidebarWidth] = useState<number>(settings?.ui?.sidebarWidth || 0);
     const [isResizing, setIsResizing] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
 
     const toggleSidebar = () => setSidebarCollapsed(!sidebarCollapsed);
+
+    // Listen for navigation events from quick chat
+    useEffect(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const handleNavigateToThread = (_: any, navigateThreadId: string) => {
+            if (navigateThreadId) {
+                navigate(`/chat/${navigateThreadId}`);
+            }
+        };
+
+        if (window.ipcRenderer) {
+            window.ipcRenderer.on('navigate-to-thread', handleNavigateToThread);
+            return () => {
+                window.ipcRenderer.off('navigate-to-thread', handleNavigateToThread);
+            };
+        }
+    }, [navigate]);
 
     // Update sidebar width when settings change
     useEffect(() => {
@@ -84,7 +103,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                 setPlatform(platformName as 'darwin' | 'win32' | 'linux');
 
                 // Update default keybinding based on platform if it's still the generic default
-                if (settings?.keybindings?.newChatThread && settings.keybindings.newChatThread === 'Ctrl+N') {
+                if (settings?.keybindings?.newChatThread === 'Ctrl+N' || settings?.keybindings?.searchThreads === 'Ctrl+F') {
                     const platformDefaults = getPlatformDefaultKeybindings(platformName);
                     updateSettings({
                         keybindings: platformDefaults,
@@ -96,34 +115,46 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
         initializePlatform();
     }, [settings?.keybindings?.newChatThread, updateSettings]);
 
-    // Setup keybindings
     useEffect(() => {
-        // Initialize keybindings from settings
-        keybindingManager.registerFromSettings();
-
         // Listen for new chat thread shortcut
         const handleNewChatThread = () => {
             handleWriteClick();
         };
 
+        const handleOpenSearchModal = () => {
+            setSearchOpen(true);
+        };
+
         window.addEventListener('app:newChatThread', handleNewChatThread);
+        window.addEventListener('app:openSearchModal', handleOpenSearchModal);
 
         return () => {
             window.removeEventListener('app:newChatThread', handleNewChatThread);
+            window.removeEventListener('app:openSearchModal', handleOpenSearchModal);
         };
     }, [handleWriteClick]);
 
-    // Update keybindings when settings change
+    // Initialize and update keybindings when settings change
     useEffect(() => {
-        keybindingManager.updateFromSettings();
+        if (settings?.keybindings) {
+            keybindingManager.updateFromSettings(settings.keybindings);
+
+            // Initialize or update quick chat shortcut
+            if (window.quickChatWindow) {
+                const shortcut = settings.keybindings.quickChat;
+                window.quickChatWindow.initializeShortcut(shortcut).catch(error => {
+                    console.error('Failed to initialize quick chat shortcut:', error);
+                });
+            }
+        }
     }, [settings?.keybindings]);
 
     const isMac = platform === 'darwin';
 
     return (
-        <div className="h-screen bg-slate-100 dark:bg-slate-900 flex relative rounded-xl overflow-hidden">
+        <div className="h-screen bg-slate-100 dark:bg-background flex relative rounded-xl overflow-hidden">
             {/* Sidebar fixed positioning, does not occupy layout space */}
-            <div className="absolute left-0 top-0 h-screen z-10" style={{ width: sidebarWidth }}>
+            <div className="absolute left-0 top-0 h-screen z-10" style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}>
                 <Sidebar
                     collapsed={sidebarCollapsed}
                     onToggle={toggleSidebar}
@@ -136,13 +167,16 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
             </div>
 
             {/* Right area: titlebar above (without control buttons), content below */}
-            <div className="flex-1 flex flex-col transition-all duration-500 ease-in-out" style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 6 }}>
+            <div
+                className="flex-1 flex flex-col transition-all duration-500 ease-in-out min-w-0"
+                style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 6 }}
+            >
                 <div className="overflow-hidden h-12 relative ml-2 mr-2">
                     <div className="absolute inset-0 -bottom-2">
                         <TitleBar chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} />
                     </div>
                 </div>
-                <div className="flex-1 overflow-auto">{children}</div>
+                <div className="flex-1 overflow-auto min-w-0">{children}</div>
             </div>
 
             {/* Window controls fixed at top-left corner, highest z-level */}
@@ -157,7 +191,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                 className={`fixed h-12 flex items-center gap-1 z-[100] pointer-events-none ${!isResizing ? 'transition-all duration-500 ease-in-out' : ''}`}
                 style={{
                     top: '4px',
-                    left: sidebarCollapsed ? (isMac ? '80px' : '0px') : `${sidebarWidth - 80}px`,
+                    left: sidebarCollapsed ? (isMac ? '100px' : '0px') : `${sidebarWidth - 100}px`,
                     paddingLeft: '8px',
                     paddingRight: '8px',
                 }}
@@ -172,6 +206,22 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                     >
                         <PanelLeftDashed size={14} className={`transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`} />
                     </Button>
+                </div>
+                <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setSearchOpen(true)}
+                                className="h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
+                                title="Search"
+                            >
+                                <SearchIcon size={14} />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="left">Search threads</TooltipContent>
+                    </Tooltip>
                 </div>
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Tooltip>
@@ -196,6 +246,9 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                     </Tooltip>
                 </div>
             </div>
+
+            {/* Thread search modal */}
+            <ThreadSearchModal open={searchOpen} onOpenChange={setSearchOpen} threads={threads} />
         </div>
     );
 }

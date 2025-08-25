@@ -1,0 +1,574 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useI18n, useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
+import {
+    PromptInput,
+    PromptInputFileUpload,
+    PromptInputModelSelect,
+    PromptInputModelSelectContent,
+    PromptInputModelSelectItem,
+    PromptInputModelSelectTrigger,
+    PromptInputModelSelectValue,
+    PromptInputSubmit,
+    PromptInputTextarea,
+    PromptInputToolbar,
+    PromptInputTools,
+} from '@/components/ai-elements/prompt-input';
+import { Button } from '@/components/ui/button';
+import { ExpandIcon, XIcon, PlusIcon, ArrowDown } from 'lucide-react';
+import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread } from '@/lib/newChatThreads';
+import { ChatMessageCard } from '@/components/ChatMessageCard';
+import { TypingIndicator } from '@/components/TypingIndicator';
+import { FileUIPart, TextUIPart } from 'ai';
+import { keybindingManager } from '@/lib/keybindings';
+
+export function QuickChat() {
+    const { t } = useI18n();
+    const [input, setInput] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+    const { recordModelUsage } = useModelUsage();
+    const { models } = useModelsWithSync();
+    const { settings } = useSettings();
+    const [selectedModel, setSelectedModel] = useState<string>('');
+    const [attachedFiles, setAttachedFiles] = useState<Array<{ file: File; dataUrl?: string; mediaType?: string }>>([]);
+    const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
+    const textAreaRef = useRef<HTMLTextAreaElement>(null);
+    const messagesEndRef = useRef<HTMLDivElement>(null);
+    const messagesContainerRef = useRef<HTMLDivElement>(null);
+    const messagesContentRef = useRef<HTMLDivElement>(null);
+    const [followBottom, setFollowBottom] = useState(false);
+    const [hasOverflow, setHasOverflow] = useState(false);
+    // threshold was used previously; keep logic strict to 1px now
+    const [isModelSelectOpen, setIsModelSelectOpen] = useState(false);
+    const suppressBlurHideRef = useRef(false);
+    const inputContainerRef = useRef<HTMLDivElement>(null);
+    const [inputHeight, setInputHeight] = useState(0);
+
+    const handleModelSelect = useCallback(
+        (modelId: string) => {
+            setSelectedModel(modelId);
+            recordModelUsage(modelId);
+        },
+        [recordModelUsage]
+    );
+
+    // Keep track of whether user is near bottom; resume follow when they return
+    useEffect(() => {
+        const el = messagesContainerRef.current;
+        if (!el) return;
+
+        const lastTop = { current: el.scrollTop } as { current: number };
+        const handleScroll = () => {
+            const top = el.scrollTop;
+            const atBottom = el.scrollHeight - top - el.clientHeight <= 1; // strict bottom
+            const delta = top - lastTop.current;
+            lastTop.current = top;
+
+            // If user scrolls up at all, disable follow immediately
+            if (delta < 0) {
+                setFollowBottom(false);
+            } else if (atBottom) {
+                // Only re-enable follow when truly at bottom
+                setFollowBottom(true);
+            }
+
+            setHasOverflow(el.scrollHeight - el.clientHeight > 2);
+        };
+
+        el.addEventListener('scroll', handleScroll, { passive: true });
+        // Initialize overflow only; don't change followBottom on mount
+        setHasOverflow(el.scrollHeight - el.clientHeight > 2);
+        return () => el.removeEventListener('scroll', handleScroll);
+    }, []);
+
+    // Helper to scroll to the absolute bottom (only on explicit action)
+    const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+        const el = messagesContainerRef.current;
+        if (!el) return;
+        // Use scrollTo to guarantee bottom, then ensure via sentinel
+        el.scrollTo({ top: el.scrollHeight, behavior });
+        messagesEndRef.current?.scrollIntoView({ behavior });
+    }, []);
+
+    // Observe content height changes (streaming tokens, images load) to keep following
+    // Only trigger auto-scroll during active generation, not during normal browsing
+    useEffect(() => {
+        const contentEl = messagesContentRef.current;
+        if (!contentEl) return;
+
+        const ro = new ResizeObserver(() => {
+            const el = messagesContainerRef.current;
+            if (!el) return;
+            setHasOverflow(el.scrollHeight - el.clientHeight > 2);
+            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
+            setFollowBottom(atBottom);
+        });
+        ro.observe(contentEl);
+        return () => ro.disconnect();
+    }, []);
+
+    // Track input container height to position the follow-bottom button
+    useEffect(() => {
+        const el = inputContainerRef.current;
+        if (!el) return;
+
+        const measure = () => setInputHeight(el.getBoundingClientRect().height);
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
+    // Listen for thread updates via WebSocket
+    useEffect(() => {
+        if (!currentThread) return;
+
+        const cleanup = chatThreadManager.addListener(message => {
+            if (message.type === 'thread_generating') {
+                const threadData = message.data as ChatThread;
+                if (threadData.id !== currentThread.id) return;
+                setIsLoading(threadData.isGenerating);
+            } else if (message.type === 'generation_error') {
+                const errorData = message.data as { error: string };
+                console.error('Generation error:', errorData.error);
+                setIsLoading(false);
+            } else if (message.type === 'message_deleted') {
+                setCurrentThread(prev => {
+                    if (!prev) return prev;
+                    return { ...prev, messages: prev.messages.filter(m => m.id !== (message.data as { id: string }).id) };
+                });
+            }
+        });
+
+        // Also periodically refresh thread data to get new messages
+        const refreshInterval = setInterval(async () => {
+            try {
+                const updatedThread = await chatThreadManager.getThread(currentThread.id);
+                if (updatedThread) {
+                    setCurrentThread(updatedThread);
+                }
+            } catch (error) {
+                console.error('Failed to refresh thread:', error);
+            }
+        }, 1000);
+
+        return () => {
+            cleanup();
+            clearInterval(refreshInterval);
+        };
+    }, [currentThread?.id, currentThread]);
+
+    useEffect(() => {
+        if (models.length > 0 && !selectedModel) {
+            const firstModel = `${models[0].providerId}:${models[0].id}`;
+            handleModelSelect(firstModel);
+            console.log('Auto-selected model:', firstModel);
+        } else if (models.length === 0) {
+            console.warn('No models available');
+        }
+    }, [handleModelSelect, models, selectedModel]);
+
+    // Focus input when window shows
+    useEffect(() => {
+        const cleanup = window.quickChatWindow?.onFocusInput(() => {
+            setTimeout(() => {
+                if (textAreaRef.current) {
+                    textAreaRef.current.focus();
+                    textAreaRef.current.select();
+                }
+            }, 200);
+        });
+
+        // Initial focus - more aggressive
+        const focusTimer = setTimeout(() => {
+            if (textAreaRef.current) {
+                textAreaRef.current.focus();
+                textAreaRef.current.select();
+            }
+        }, 300);
+
+        // Additional focus attempts
+        const focusInterval = setInterval(() => {
+            if (textAreaRef.current && document.activeElement !== textAreaRef.current) {
+                textAreaRef.current.focus();
+            }
+        }, 500);
+
+        // Clean up after 3 seconds
+        const cleanupTimer = setTimeout(() => {
+            clearInterval(focusInterval);
+        }, 3000);
+
+        return () => {
+            cleanup?.();
+            clearTimeout(focusTimer);
+            clearTimeout(cleanupTimer);
+            clearInterval(focusInterval);
+        };
+    }, []);
+
+    // Handle keyboard shortcuts
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            // Close on Escape
+            if (e.key === 'Escape') {
+                window.quickChatWindow?.close();
+                return;
+            }
+
+            // Toggle on Ctrl/Cmd+Shift+Space
+            const isShortcut = e.key === ' ' && e.shiftKey && (e.ctrlKey || e.metaKey);
+            if (isShortcut) {
+                e.preventDefault();
+                window.quickChatWindow?.close();
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, []);
+
+    // Optionally hide on window blur based on settings
+    useEffect(() => {
+        if (!settings?.general?.quickChatHideOnBlur) return;
+        const handleBlur = () => {
+            if (suppressBlurHideRef.current) return;
+            if (isModelSelectOpen) return;
+            // Hide the quick chat window when it loses focus
+            window.quickChatWindow?.toggle().catch(() => void 0);
+        };
+        window.addEventListener('blur', handleBlur);
+        return () => window.removeEventListener('blur', handleBlur);
+    }, [settings?.general?.quickChatHideOnBlur, isModelSelectOpen]);
+
+    const handleFileSelect = (file: File, dataUrl?: string, mediaType?: string) => {
+        const actualMediaType = mediaType || file.type || 'application/octet-stream';
+        setAttachedFiles(prev => [...prev, { file, dataUrl, mediaType: actualMediaType }]);
+    };
+
+    const handleRemoveFile = (index: number) => {
+        setAttachedFiles(prev => prev.filter((_, i) => i !== index));
+    };
+
+    const handleExpand = async (threadId?: string) => {
+        try {
+            suppressBlurHideRef.current = true;
+            return await window.quickChatWindow?.expand(threadId);
+        } catch (error) {
+            console.error('Failed to expand window:', error);
+            return 'failed';
+        } finally {
+            setTimeout(() => (suppressBlurHideRef.current = false), 600);
+        }
+    };
+
+    const handleClose = async () => {
+        try {
+            suppressBlurHideRef.current = true;
+            await window.quickChatWindow?.close();
+        } catch (error) {
+            console.error('Failed to close window:', error);
+        } finally {
+            setTimeout(() => (suppressBlurHideRef.current = false), 600);
+        }
+    };
+
+    const handleNewChat = useCallback(async () => {
+        // Clear current thread and UI state - don't create a new thread yet
+        setCurrentThread(null);
+        setInput('');
+        setAttachedFiles([]);
+
+        // Focus input for new conversation
+        setTimeout(() => {
+            if (textAreaRef.current) {
+                textAreaRef.current.focus();
+            }
+        }, 100);
+    }, []);
+
+    // Initialize keybinding manager for quick chat window
+    useEffect(() => {
+        if (settings?.keybindings) {
+            keybindingManager.updateFromSettings(settings.keybindings);
+        }
+    }, [settings?.keybindings]);
+
+    // Listen for new chat thread shortcut
+    useEffect(() => {
+        const handleNewChatThread = () => {
+            handleNewChat();
+        };
+
+        window.addEventListener('app:newChatThread', handleNewChatThread);
+
+        return () => {
+            window.removeEventListener('app:newChatThread', handleNewChatThread);
+        };
+    }, [handleNewChat]);
+
+    const sendMessage = async () => {
+        if ((!input.trim() && attachedFiles.length === 0) || !selectedModel) return;
+
+        // Create thread if it doesn't exist yet (lazy creation)
+        let threadToUse = currentThread;
+        if (!threadToUse) {
+            try {
+                const thread = await chatThreadManager.createThread();
+                threadToUse = {
+                    ...thread,
+                    messages: [],
+                };
+                setCurrentThread(threadToUse);
+            } catch (error) {
+                console.error('Failed to create thread:', error);
+                return;
+            }
+        }
+
+        // Create content parts for text and images
+        const contentParts: Array<TextUIPart | FileUIPart> = [];
+
+        if (input.trim()) {
+            contentParts.push({
+                type: 'text',
+                text: input.trim(),
+            });
+        }
+
+        // Add file parts as FileUIPart (do not flatten)
+        for (const attachment of attachedFiles) {
+            console.log('Processing attachment:', {
+                name: attachment.file.name,
+                mediaType: attachment.mediaType,
+                hasDataUrl: !!attachment.dataUrl,
+                dataUrlLength: attachment.dataUrl?.length,
+            });
+
+            if (!attachment.dataUrl) {
+                console.warn('Attachment has no dataUrl:', attachment.file.name);
+                continue;
+            }
+
+            const mt = attachment.mediaType || 'application/octet-stream';
+            const filePart: FileUIPart = {
+                type: 'file',
+                mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                url: attachment.dataUrl,
+                filename: attachment.file.name,
+            };
+            console.log('Adding file part:', filePart);
+            contentParts.push(filePart);
+        }
+
+        const userMessage = {
+            role: 'user' as const,
+            parts: contentParts,
+        };
+
+        // Clear input and images immediately for better UX
+        setInput('');
+        setAttachedFiles([]);
+        setIsLoading(true);
+        // Do not change followBottom automatically here
+
+        try {
+            // Add user message
+            await chatThreadManager.addMessage(threadToUse.id, userMessage);
+
+            // Get updated thread messages immediately
+            const updatedThread = await chatThreadManager.getThread(threadToUse.id);
+            if (updatedThread) {
+                setCurrentThread(updatedThread);
+            }
+
+            // Generate response
+            await chatThreadManager.generateResponse(threadToUse.id, selectedModel, updatedThread?.messages.map(msg => msg.message) || []);
+
+            // Keep focus on input for continued conversation
+            setTimeout(() => {
+                if (textAreaRef.current) {
+                    textAreaRef.current.focus();
+                }
+            }, 100);
+        } catch (error) {
+            console.error('Quick chat error:', error);
+            setIsLoading(false);
+        }
+    };
+
+    return (
+        <div className="h-screen w-screen bg-background/95 backdrop-blur-sm border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col relative">
+            {/* Header with controls - Fixed at top */}
+            <div
+                className="flex items-center justify-between px-3 py-2 bg-background/50 flex-shrink-0"
+                style={{ WebkitAppRegion: isModelSelectOpen ? 'no-drag' : 'drag' } as React.CSSProperties}
+            >
+                <span className="text-sm font-medium text-muted-foreground">Quick Chat</span>
+                <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={handleNewChat} title="New chat">
+                        <PlusIcon className="h-3 w-3" />
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleExpand(currentThread?.id)} title="Expand to main window">
+                        <ExpandIcon className="h-3 w-3" />
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={handleClose} title="Close (Esc)">
+                        <XIcon className="h-3 w-3" />
+                    </Button>
+                </div>
+            </div>
+
+            {/* Messages area - Scrollable middle section */}
+            <div className="flex-1 min-h-0 overflow-hidden">
+                {currentThread && currentThread.messages && currentThread.messages.length > 0 ? (
+                    <div className="h-full overflow-y-auto overflow-x-hidden px-2 py-2" ref={messagesContainerRef}>
+                        <div ref={messagesContentRef} className="space-y-2">
+                            {currentThread.messages.map(message => (
+                                <ChatMessageCard
+                                    key={message.id}
+                                    currentThread={currentThread}
+                                    message={message}
+                                    isLoading={isLoading}
+                                    selectedModel={selectedModel}
+                                    onEditRequest={text => {
+                                        setInput(text);
+                                        // Focus input for editing
+                                        setTimeout(() => {
+                                            if (textAreaRef.current) {
+                                                textAreaRef.current.focus();
+                                                const len = textAreaRef.current.value.length;
+                                                textAreaRef.current.setSelectionRange(len, len);
+                                            }
+                                        }, 0);
+                                    }}
+                                />
+                            ))}
+                            {isLoading &&
+                                currentThread.messages.length > 0 &&
+                                currentThread.messages[currentThread.messages.length - 1].message.role === 'user' && <TypingIndicator />}
+                            <div ref={messagesEndRef} />
+                        </div>
+                    </div>
+                ) : (
+                    <div className="h-full flex items-center justify-center">
+                        <div className="text-center text-muted-foreground">
+                            <p className="text-sm">Start a conversation...</p>
+                        </div>
+                    </div>
+                )}
+            </div>
+
+            {/* Scroll-to-bottom floater */}
+            {hasOverflow && !followBottom && (
+                <Button
+                    onClick={() => {
+                        setFollowBottom(true);
+                        scrollToBottom('smooth');
+                    }}
+                    title="Scroll to bottom"
+                    size="icon"
+                    variant="outline"
+                    className="absolute w-8 h-8 rounded-full left-1/2 -translate-x-1/2 z-10 shadow-lg hover:scale-110 transition-transform duration-200 opacity-50 hover:opacity-40"
+                    style={{ bottom: `${inputHeight + 12}px` }}
+                >
+                    <ArrowDown className="w-4 h-4" />
+                </Button>
+            )}
+
+            {/* Input area - Always fixed at bottom */}
+            <div className="flex-shrink-0 bg-background/50" ref={inputContainerRef}>
+                {/* File previews */}
+                {attachedFiles.length > 0 && (
+                    <div className="p-2 pb-0">
+                        <div className="flex flex-wrap gap-2">
+                            {attachedFiles.map((attachment, index) => (
+                                <div key={index} className="relative">
+                                    {attachment.mediaType?.startsWith('image/') && attachment.dataUrl ? (
+                                        <img src={attachment.dataUrl} alt={`Upload ${index + 1}`} className="w-12 h-12 object-cover rounded border" />
+                                    ) : (
+                                        <div className="w-12 h-12 bg-muted border rounded flex items-center justify-center">
+                                            <span className="text-xs text-muted-foreground truncate p-1">
+                                                {attachment.file.name.split('.').pop()?.toUpperCase() || 'FILE'}
+                                            </span>
+                                        </div>
+                                    )}
+                                    <button
+                                        onClick={() => handleRemoveFile(index)}
+                                        className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full w-4 h-4 flex items-center justify-center hover:bg-destructive/90"
+                                    >
+                                        <XIcon className="w-2 h-2" />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Input form */}
+                <div className="p-2">
+                    <PromptInput
+                        onSubmit={e => {
+                            e.preventDefault();
+                            sendMessage();
+                        }}
+                        className="bg-transparent"
+                    >
+                        <PromptInputTextarea
+                            ref={textAreaRef}
+                            value={input}
+                            onChange={e => setInput(e.target.value)}
+                            onImagePaste={(file, dataUrl) => handleFileSelect(file, dataUrl, file.type || 'image/png')}
+                            placeholder={
+                                models.length === 0
+                                    ? 'No models available. Please configure providers first.'
+                                    : selectedModel
+                                      ? t('chat.typing')
+                                      : 'Please select a model first...'
+                            }
+                            disabled={!selectedModel || models.length === 0}
+                            className="min-h-[3rem] max-h-[4rem] text-sm resize-none"
+                        />
+                        <PromptInputToolbar className="px-2 py-1">
+                            <PromptInputTools className="gap-1">
+                                <PromptInputFileUpload
+                                    onFileSelect={handleFileSelect}
+                                    disabled={!selectedModel || isLoading}
+                                    className="h-7 w-7"
+                                    accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
+                                    maxSizeInMB={10}
+                                />
+                                <PromptInputModelSelect
+                                    onValueChange={handleModelSelect}
+                                    value={selectedModel}
+                                    open={isModelSelectOpen}
+                                    onOpenChange={setIsModelSelectOpen}
+                                >
+                                    <PromptInputModelSelectTrigger className="h-7 text-xs min-w-[120px]">
+                                        <PromptInputModelSelectValue placeholder="Select model..." />
+                                    </PromptInputModelSelectTrigger>
+                                    <PromptInputModelSelectContent>
+                                        {Array.isArray(models) && models.length > 0 ? (
+                                            models.map(model => (
+                                                <PromptInputModelSelectItem key={`${model.providerId}:${model.id}`} value={`${model.providerId}:${model.id}`}>
+                                                    {model.providerName} - {model.name}
+                                                </PromptInputModelSelectItem>
+                                            ))
+                                        ) : (
+                                            <PromptInputModelSelectItem value="no-models" disabled>
+                                                No models available
+                                            </PromptInputModelSelectItem>
+                                        )}
+                                    </PromptInputModelSelectContent>
+                                </PromptInputModelSelect>
+                            </PromptInputTools>
+                            <PromptInputSubmit
+                                className="h-7 w-7"
+                                status={isLoading ? 'streaming' : 'ready'}
+                                disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
+                            />
+                        </PromptInputToolbar>
+                    </PromptInput>
+                </div>
+            </div>
+        </div>
+    );
+}

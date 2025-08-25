@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { apiClient, ProviderConfig, ProviderModel } from '@/services';
 import { useI18n } from '@/hooks';
-import { useProviderContext } from '@/components/ProviderProvider';
+import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { Search, Trash2, RefreshCw, Eye, EyeOff, Edit, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface ProviderWithModels extends ProviderConfig {
@@ -54,7 +54,7 @@ const PREDEFINED_PROVIDERS = [
 
 export function NewProvidersSettings() {
     const { t } = useI18n();
-    const { providers: rawProviders } = useProviderContext();
+    const { providers: rawProviders } = useProvidersWithSync();
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('openai');
     const [showCustomDialog, setShowCustomDialog] = useState(false);
@@ -116,13 +116,27 @@ export function NewProvidersSettings() {
             return transformedProviders;
         });
 
-        // Auto-load models for providers that have API keys
+        // Auto-load models for providers that have API keys and are enabled
         missingAvailabelModelsProviders.forEach(provider => {
             if (provider.apiKey && provider.enabled) {
                 loadProviderModels(provider.id);
             }
         });
     }, [rawProviders, loadProviderModels]);
+
+    // Auto-refresh models when switching to a provider tab
+    useEffect(() => {
+        const predefinedProvider = PREDEFINED_PROVIDERS.find(p => p.id === activeTab);
+        if (predefinedProvider) {
+            const provider = providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
+            if (provider && provider.apiKey && provider.enabled && !provider.isLoadingModels) {
+                // Only refresh if we don't have models or if the models might be stale
+                if (provider.availableModels.length === 0) {
+                    loadProviderModels(provider.id);
+                }
+            }
+        }
+    }, [activeTab, providers, loadProviderModels]);
 
     const getProviderForPredefined = (predefinedProvider: (typeof PREDEFINED_PROVIDERS)[number]) => {
         return providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
@@ -131,6 +145,13 @@ export function NewProvidersSettings() {
     const handleProviderToggle = async (providerId: string, enabled: boolean) => {
         try {
             await apiClient.updateProvider(providerId, { enabled });
+            // Auto-load models when provider is enabled
+            if (enabled) {
+                const provider = providers.find(p => p.id === providerId);
+                if (provider && provider.apiKey) {
+                    await loadProviderModels(providerId);
+                }
+            }
         } catch (error) {
             console.error('Failed to toggle provider:', error);
         }
