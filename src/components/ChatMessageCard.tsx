@@ -5,7 +5,8 @@ import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-e
 import { Button } from '@/components/ui/button';
 import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FileUIPart, ReasoningUIPart, TextUIPart } from 'ai';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -23,6 +24,14 @@ function isFilePart(part: unknown): part is FileUIPart {
 function isReasoningPart(part: unknown): part is ReasoningUIPart {
     return isRecord(part) && part.type === 'reasoning';
 }
+
+type MenuPosition = {
+    top: number;
+    left?: number;
+    right?: number;
+};
+
+const hiddenMenuPosition: MenuPosition = { top: -9999, left: -9999 };
 
 function ChatMessageContent({ message, isLoading }: { message: ChatMessage; isLoading: boolean }) {
     // Check if this is the last message and if it's streaming
@@ -180,6 +189,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
     const [menuDirection, setMenuDirection] = useState<'up' | 'down'>('down');
     const menuRef = useRef<HTMLDivElement>(null);
     const anchorRef = useRef<HTMLDivElement>(null);
+    const [menuPosition, setMenuPosition] = useState<MenuPosition>(hiddenMenuPosition);
 
     // Copy animation states
     const [copySuccess, setCopySuccess] = useState(false);
@@ -196,30 +206,45 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
         return () => document.removeEventListener('mousedown', onDocClick);
     }, [menuOpen]);
 
-    useEffect(() => {
-        if (!menuOpen) return;
-        const computeDirection = () => {
-            const el = anchorRef.current;
-            if (!el) return;
-            const rect = el.getBoundingClientRect();
+    useLayoutEffect(() => {
+        if (!menuOpen) {
+            setMenuPosition(hiddenMenuPosition);
+            return;
+        }
+
+        const updatePosition = () => {
+            const anchorEl = anchorRef.current;
+            if (!anchorEl) return;
+
+            const rect = anchorEl.getBoundingClientRect();
+            const menuHeight = menuRef.current?.offsetHeight ?? 180;
+            const gap = 8;
             const spaceBelow = window.innerHeight - rect.bottom;
             const spaceAbove = rect.top;
-            const estimatedMenuHeight = 160; // px, conservative estimate
-            if (spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow) {
-                setMenuDirection('up');
+            const shouldOpenUp = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+            const direction: 'up' | 'down' = shouldOpenUp ? 'up' : 'down';
+            setMenuDirection(direction);
+
+            const rawTop = direction === 'up' ? rect.top - menuHeight - gap : rect.bottom + gap;
+            const minTop = gap;
+            const maxTop = Math.max(gap, window.innerHeight - menuHeight - gap);
+            const safeTop = Math.min(Math.max(rawTop, minTop), maxTop);
+
+            if (isUser) {
+                setMenuPosition({ top: safeTop, right: Math.max(gap, window.innerWidth - rect.right) });
             } else {
-                setMenuDirection('down');
+                setMenuPosition({ top: safeTop, left: Math.max(gap, rect.left) });
             }
         };
-        computeDirection();
-        const onResize = () => computeDirection();
-        window.addEventListener('resize', onResize);
-        window.addEventListener('scroll', onResize, true);
+
+        updatePosition();
+        window.addEventListener('resize', updatePosition);
+        window.addEventListener('scroll', updatePosition, true);
         return () => {
-            window.removeEventListener('resize', onResize);
-            window.removeEventListener('scroll', onResize, true);
+            window.removeEventListener('resize', updatePosition);
+            window.removeEventListener('scroll', updatePosition, true);
         };
-    }, [menuOpen]);
+    }, [menuOpen, isUser]);
 
     const markdownText = (message.message.parts || [])
         .map(p => {
@@ -387,76 +412,80 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                             <MoreHorizontal className="w-3.5 h-3.5" />
                         </Button>
 
-                        {menuOpen && (
-                            <div
-                                ref={menuRef}
-                                role="menu"
-                                className={`absolute z-[100] min-w-[200px] ${isUser ? 'right-0' : 'left-0'} overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-neutral-900/60 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.15)] text-[13px] text-foreground ${
-                                    menuDirection === 'up' ? 'bottom-full mb-2' : 'top-full mt-2'
-                                }`}
-                                onClick={e => e.stopPropagation()}
-                            >
-                                <button
-                                    role="menuitem"
-                                    className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
-                                        copyMarkdownSuccess ? 'text-green-600 dark:text-green-400' : ''
+                        {menuOpen &&
+                            typeof document !== 'undefined' &&
+                            createPortal(
+                                <div
+                                    ref={menuRef}
+                                    role="menu"
+                                    style={menuPosition}
+                                    className={`fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-neutral-900/60 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.15)] text-[13px] text-foreground ${
+                                        menuDirection === 'up' ? 'origin-bottom' : 'origin-top'
                                     }`}
-                                    onClick={async () => {
-                                        try {
-                                            await navigator.clipboard.writeText(markdownText);
-                                            setCopyMarkdownSuccess(true);
-                                            setTimeout(() => {
-                                                setCopyMarkdownSuccess(false);
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    <button
+                                        role="menuitem"
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
+                                            copyMarkdownSuccess ? 'text-green-600 dark:text-green-400' : ''
+                                        }`}
+                                        onClick={async () => {
+                                            try {
+                                                await navigator.clipboard.writeText(markdownText);
+                                                setCopyMarkdownSuccess(true);
+                                                setTimeout(() => {
+                                                    setCopyMarkdownSuccess(false);
+                                                    setMenuOpen(false);
+                                                }, 800);
+                                            } catch (err) {
+                                                console.error('Copy markdown failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        {copyMarkdownSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
+                                        Copy as Markdown
+                                    </button>
+                                    <button
+                                        role="menuitem"
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
+                                            copyPlainSuccess ? 'text-green-600 dark:text-green-400' : ''
+                                        }`}
+                                        onClick={async () => {
+                                            try {
+                                                const text = markdownToPlain(markdownText);
+                                                await navigator.clipboard.writeText(text);
+                                                setCopyPlainSuccess(true);
+                                                setTimeout(() => {
+                                                    setCopyPlainSuccess(false);
+                                                    setMenuOpen(false);
+                                                }, 800);
+                                            } catch (err) {
+                                                console.error('Copy text failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        {copyPlainSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
+                                        Copy as Plain Text
+                                    </button>
+                                    <div className="my-1 h-px bg-black/10 dark:bg-white/10" />
+                                    <button
+                                        role="menuitem"
+                                        className="w-full text-left px-3 h-8 leading-8 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                                        onClick={async () => {
+                                            try {
+                                                await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
+                                                await chatThreadManager.deleteMessage(message.id);
                                                 setMenuOpen(false);
-                                            }, 800);
-                                        } catch (err) {
-                                            console.error('Copy markdown failed:', err);
-                                        }
-                                    }}
-                                >
-                                    {copyMarkdownSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
-                                    Copy as Markdown
-                                </button>
-                                <button
-                                    role="menuitem"
-                                    className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
-                                        copyPlainSuccess ? 'text-green-600 dark:text-green-400' : ''
-                                    }`}
-                                    onClick={async () => {
-                                        try {
-                                            const text = markdownToPlain(markdownText);
-                                            await navigator.clipboard.writeText(text);
-                                            setCopyPlainSuccess(true);
-                                            setTimeout(() => {
-                                                setCopyPlainSuccess(false);
-                                                setMenuOpen(false);
-                                            }, 800);
-                                        } catch (err) {
-                                            console.error('Copy text failed:', err);
-                                        }
-                                    }}
-                                >
-                                    {copyPlainSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
-                                    Copy as Plain Text
-                                </button>
-                                <div className="my-1 h-px bg-black/10 dark:bg-white/10" />
-                                <button
-                                    role="menuitem"
-                                    className="w-full text-left px-3 h-8 leading-8 text-red-600 dark:text-red-400 hover:bg-red-500/10"
-                                    onClick={async () => {
-                                        try {
-                                            await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-                                            await chatThreadManager.deleteMessage(message.id);
-                                            setMenuOpen(false);
-                                        } catch (err) {
-                                            console.error('Delete message failed:', err);
-                                        }
-                                    }}
-                                >
-                                    Delete Message
-                                </button>
-                            </div>
-                        )}
+                                            } catch (err) {
+                                                console.error('Delete message failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        Delete Message
+                                    </button>
+                                </div>,
+                                document.body
+                            )}
                     </div>
                 </div>
             </div>
