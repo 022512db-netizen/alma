@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
 import { useI18n } from '@/hooks';
@@ -47,6 +47,7 @@ interface ChatProps {
 export function Chat({ models, setSelectedModel, currentThread, selectedModel = '', setIsLoading = () => {}, onShowShadowChange }: ChatProps) {
     const { t } = useI18n();
     const { threadId } = useParams<{ threadId: string }>();
+    const navigate = useNavigate();
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
     const [attachedFiles, setAttachedFiles] = useState<Array<{ file: File; dataUrl?: string; mediaType?: string }>>([]);
@@ -125,6 +126,21 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
             }
         },
         [threadId, saveThreadState]
+    );
+
+    const handleBranchRequest = useCallback(
+        async (messageId: string) => {
+            if (!currentThread) return;
+            try {
+                const newThread = await chatThreadManager.branchThreadFromMessage(currentThread, messageId);
+                if (newThread) {
+                    navigate(`/chat/${newThread.id}`);
+                }
+            } catch (error) {
+                console.error('Failed to create branch:', error);
+            }
+        },
+        [currentThread, navigate]
     );
 
     // Handle file upload
@@ -383,6 +399,7 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
                                     }
                                 }, 0);
                             }}
+                            onBranchRequest={handleBranchRequest}
                         />
                     ))}
                     {localIsLoading &&

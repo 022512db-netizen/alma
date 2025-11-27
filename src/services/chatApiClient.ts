@@ -1,5 +1,4 @@
-import { UIMessage } from 'ai';
-import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, APIServerInfo, FileUIPart, TextUIPart } from '@/types';
+import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, APIServerInfo, UIMessage } from '@/types';
 
 class ChatAPIClient {
     private baseURL: string | null = null;
@@ -122,7 +121,7 @@ class ChatAPIClient {
     async addMessage(
         threadId: string,
         role: 'user' | 'assistant' | 'system',
-        parts: Array<TextUIPart | FileUIPart>,
+        parts: UIMessage['parts'],
         options?: { replaceMessageId?: string }
     ): Promise<ChatMessage> {
         return this.request<ChatMessage>(`/api/threads/${threadId}/messages`, {

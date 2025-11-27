@@ -3,7 +3,7 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Button } from '@/components/ui/button';
-import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon } from 'lucide-react';
+import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -168,9 +168,10 @@ interface ChatMessageProps {
     isLoading: boolean;
     selectedModel?: string;
     onEditRequest?: (text: string, messageId: string) => void;
+    onBranchRequest?: (messageId: string) => Promise<void> | void;
 }
 
-export function ChatMessageCard({ currentThread, message, isLoading, selectedModel, onEditRequest }: ChatMessageProps) {
+export function ChatMessageCard({ currentThread, message, isLoading, selectedModel, onEditRequest, onBranchRequest }: ChatMessageProps) {
     // Determine if this message is currently streaming
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
@@ -195,6 +196,8 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
     const [copySuccess, setCopySuccess] = useState(false);
     const [copyMarkdownSuccess, setCopyMarkdownSuccess] = useState(false);
     const [copyPlainSuccess, setCopyPlainSuccess] = useState(false);
+    const [branching, setBranching] = useState(false);
+    const [branchSuccess, setBranchSuccess] = useState(false);
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
             if (!menuRef.current) return;
@@ -467,6 +470,38 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                         {copyPlainSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
                                         Copy as Plain Text
                                     </button>
+                                    {onBranchRequest && (
+                                        <button
+                                            role="menuitem"
+                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
+                                                branchSuccess ? 'text-green-600 dark:text-green-400' : ''
+                                            } ${branching ? 'opacity-70 cursor-not-allowed' : ''}`}
+                                            disabled={branching}
+                                            onClick={async () => {
+                                                if (!onBranchRequest) return;
+                                                setBranching(true);
+                                                try {
+                                                    await onBranchRequest(message.id);
+                                                    setBranchSuccess(true);
+                                                    setTimeout(() => {
+                                                        setBranchSuccess(false);
+                                                        setMenuOpen(false);
+                                                    }, 800);
+                                                } catch (err) {
+                                                    console.error('Create branch failed:', err);
+                                                } finally {
+                                                    setBranching(false);
+                                                }
+                                            }}
+                                        >
+                                            {branchSuccess ? (
+                                                <Check className="w-3.5 h-3.5 flex-shrink-0" />
+                                            ) : (
+                                                <GitBranch className="w-3.5 h-3.5 flex-shrink-0" />
+                                            )}
+                                            {branchSuccess ? 'Branch Created' : branching ? 'Creating Branch…' : 'Create Branch'}
+                                        </button>
+                                    )}
                                     <div className="my-1 h-px bg-black/10 dark:bg-white/10" />
                                     <button
                                         role="menuitem"
