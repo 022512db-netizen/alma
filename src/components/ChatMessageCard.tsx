@@ -168,7 +168,7 @@ interface ChatMessageProps {
     message: ChatMessage;
     isLoading: boolean;
     selectedModel?: string;
-    onEditRequest?: (text: string, messageId: string) => void;
+    onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
 }
 
@@ -354,7 +354,11 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                 e.stopPropagation();
                                 // Move user text content into input for editing
                                 if (onEditRequest) {
-                                    onEditRequest(plainText, message.id);
+                                    onEditRequest({
+                                        text: plainText,
+                                        messageId: message.id,
+                                        fileParts: (message.message.parts || []).filter(isFilePart),
+                                    });
                                 }
                             }}
                         >

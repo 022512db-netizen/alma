@@ -22,6 +22,7 @@ import {
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
+import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 
 // Per-thread state storage
 const threadStates = new Map<
@@ -29,7 +30,7 @@ const threadStates = new Map<
     {
         input: string;
         isLoading: boolean;
-        attachedFiles: Array<{ file: File; dataUrl?: string; mediaType?: string }>;
+        attachedFiles: AttachmentDraft[];
     }
 >();
 
@@ -50,7 +51,7 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
     const navigate = useNavigate();
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
-    const [attachedFiles, setAttachedFiles] = useState<Array<{ file: File; dataUrl?: string; mediaType?: string }>>([]);
+    const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [inputHeight, setInputHeight] = useState(0);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -82,7 +83,7 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
 
     // Save thread state
     const saveThreadState = useCallback(
-        (id: string, state: Partial<{ input: string; isLoading: boolean; attachedFiles: Array<{ file: File; dataUrl?: string; mediaType?: string }> }>) => {
+        (id: string, state: Partial<{ input: string; isLoading: boolean; attachedFiles: AttachmentDraft[] }>) => {
             const currentState = getThreadState(id);
             threadStates.set(id, { ...currentState, ...state });
         },
@@ -385,9 +386,16 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
                             message={message}
                             isLoading={localIsLoading}
                             selectedModel={selectedModel}
-                            onEditRequest={(text, messageId) => {
+                            onEditRequest={({ text, messageId, fileParts }) => {
                                 handleInputChange(text);
                                 setEditingTargetId(messageId);
+
+                                const restoredAttachments = filePartsToAttachments(fileParts ?? []);
+                                setAttachedFiles(restoredAttachments);
+                                if (threadId) {
+                                    saveThreadState(threadId, { attachedFiles: restoredAttachments });
+                                }
+
                                 // Focus input for editing
                                 setTimeout(() => {
                                     textAreaRef.current?.focus();

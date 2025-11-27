@@ -20,6 +20,7 @@ import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { FileUIPart, TextUIPart } from 'ai';
 import { keybindingManager } from '@/lib/keybindings';
+import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 
 export function QuickChat() {
     const { t } = useI18n();
@@ -29,7 +30,7 @@ export function QuickChat() {
     const { models } = useModelsWithSync();
     const { settings } = useSettings();
     const [selectedModel, setSelectedModel] = useState<string>('');
-    const [attachedFiles, setAttachedFiles] = useState<Array<{ file: File; dataUrl?: string; mediaType?: string }>>([]);
+    const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
     const textAreaRef = useRef<HTMLTextAreaElement>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -433,8 +434,9 @@ export function QuickChat() {
                                     message={message}
                                     isLoading={isLoading}
                                     selectedModel={selectedModel}
-                                    onEditRequest={text => {
+                                    onEditRequest={({ text, fileParts }) => {
                                         setInput(text);
+                                        setAttachedFiles(filePartsToAttachments(fileParts ?? []));
                                         // Focus input for editing
                                         setTimeout(() => {
                                             if (textAreaRef.current) {
