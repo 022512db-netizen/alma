@@ -56,7 +56,6 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
             });
         });
         setIndexMap(next);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, threads]);
 
     // Handle mount/unmount animation and focus

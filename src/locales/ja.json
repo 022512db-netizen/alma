@@ -81,7 +81,21 @@
         "compose": "作成",
         "aiAvatarLabel": "A",
         "aiThinking": "考え中...",
-        "followBottom": "下に向かう"
+        "followBottom": "下に向かう",
+        "messageMenu": {
+            "copy": "コピー",
+            "copyAsMarkdown": "Markdown でコピー",
+            "copyAsPlainText": "プレーンテキストでコピー",
+            "regenerate": "再生成",
+            "regenerateDisabled": "再生成（無効）",
+            "more": "その他",
+            "previousVersion": "前のバージョン",
+            "nextVersion": "次のバージョン",
+            "branchCreated": "ブランチを作成しました",
+            "creatingBranch": "ブランチを作成中…",
+            "createBranch": "ブランチを作成",
+            "deleteMessage": "メッセージを削除"
+        }
     },
     "settings": {
         "title": "設定",

@@ -1,15 +1,6 @@
-import { createContext, useContext, useEffect } from 'react';
+import { useEffect } from 'react';
 import { useSettings } from '@/hooks/useSettings';
-
-export type Theme = 'light' | 'dark' | 'system';
-
-interface ThemeContextType {
-    theme: Theme;
-    effectiveTheme: 'light' | 'dark';
-    setTheme: (theme: Theme) => void;
-}
-
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+import { ThemeContext, Theme, ThemeContextType } from './theme-context';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const { settings, updateSettings } = useSettings();
@@ -72,12 +63,4 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
 
     return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
-}
-
-export function useTheme() {
-    const context = useContext(ThemeContext);
-    if (context === undefined) {
-        throw new Error('useTheme must be used within a ThemeProvider');
-    }
-    return context;
 }

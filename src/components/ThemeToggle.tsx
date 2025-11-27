@@ -1,8 +1,7 @@
 import { Moon, Sun, LaptopMinimal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { useTheme } from '@/contexts/ThemeContext';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { useI18n } from '@/hooks';
+import { useI18n, useTheme } from '@/hooks';
 
 export function ThemeToggle() {
     const { theme, effectiveTheme, setTheme } = useTheme();

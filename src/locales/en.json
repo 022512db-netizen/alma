@@ -81,7 +81,21 @@
         "compose": "Compose",
         "aiAvatarLabel": "A",
         "aiThinking": "Thinking...",
-        "followBottom": "Follow bottom"
+        "followBottom": "Follow bottom",
+        "messageMenu": {
+            "copy": "Copy",
+            "copyAsMarkdown": "Copy as Markdown",
+            "copyAsPlainText": "Copy as Plain Text",
+            "regenerate": "Regenerate",
+            "regenerateDisabled": "Regenerate (disabled)",
+            "more": "More",
+            "previousVersion": "Previous version",
+            "nextVersion": "Next version",
+            "branchCreated": "Branch Created",
+            "creatingBranch": "Creating Branch…",
+            "createBranch": "Create Branch",
+            "deleteMessage": "Delete Message"
+        }
     },
     "settings": {
         "title": "Settings",

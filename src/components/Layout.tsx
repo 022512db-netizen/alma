@@ -113,7 +113,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
         };
 
         initializePlatform();
-    }, [settings?.keybindings?.newChatThread, updateSettings]);
+    }, [settings?.keybindings?.newChatThread, settings?.keybindings?.searchThreads, updateSettings]);
 
     useEffect(() => {
         // Listen for new chat thread shortcut

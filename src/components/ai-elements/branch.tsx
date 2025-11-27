@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import type { UIMessage } from 'ai';
 import { ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, ReactElement } from 'react';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 type BranchContextType = {
     currentBranch: number;
@@ -72,14 +72,14 @@ export type BranchMessagesProps = HTMLAttributes<HTMLDivElement>;
 
 export const BranchMessages = ({ children, ...props }: BranchMessagesProps) => {
     const { currentBranch, setBranches, branches } = useBranch();
-    const childrenArray = Array.isArray(children) ? children : [children];
+    const childrenArray = useMemo(() => (Array.isArray(children) ? children : [children]), [children]);
 
     // Use useEffect to update branches when they change
     useEffect(() => {
         if (branches.length !== childrenArray.length) {
             setBranches(childrenArray);
         }
-    }, [childrenArray, branches, setBranches]);
+    }, [childrenArray, branches.length, setBranches]);
 
     return childrenArray.map((branch, index) => (
         <div className={cn('grid gap-2 overflow-hidden [&>div]:pb-0', index === currentBranch ? 'block' : 'hidden')} key={branch.key} {...props}>

@@ -14,7 +14,7 @@ export interface BroadcastMessage {
         | 'message_deleted'
         | 'generation_error';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: ChatThread | ChatMessage | { id: string } | { threadId: string; error: string } | any;
+    data: ChatThread | ChatMessage | { id: string; threadId?: string } | { threadId: string; error: string } | any;
     timestamp: string;
 }
 

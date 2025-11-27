@@ -134,7 +134,11 @@ export function QuickChat() {
             } else if (message.type === 'message_deleted') {
                 setCurrentThread(prev => {
                     if (!prev) return prev;
-                    return { ...prev, messages: prev.messages.filter(m => m.id !== (message.data as { id: string }).id) };
+                    const { id, threadId } = message.data as { id: string; threadId?: string };
+                    if (threadId && threadId !== prev.id) {
+                        return prev;
+                    }
+                    return { ...prev, messages: prev.messages.filter(m => m.id !== id) };
                 });
             }
         });

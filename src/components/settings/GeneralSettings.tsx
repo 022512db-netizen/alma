@@ -3,8 +3,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Checkbox } from '@/components/ui/checkbox';
 import { AppSettings } from '@/types';
 import { LaptopMinimal, Moon, Sun } from 'lucide-react';
-import { useI18n } from '@/hooks';
-import { useTheme } from '@/contexts/ThemeContext';
+import { useI18n, useTheme } from '@/hooks';
 
 interface GeneralSettingsProps {
     settings: AppSettings;

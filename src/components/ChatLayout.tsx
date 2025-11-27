@@ -65,10 +65,25 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (!threadId) return;
 
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
-            const shouldRefetch = message.type === 'thread_updated' || message.type === 'message_added' || message.type === 'message_deleted';
+            if (message.type === 'message_deleted') {
+                const data = message.data as { id: string; threadId?: string };
+                if (!data.threadId || data.threadId !== threadId) return;
+                setCurrentThread(prev => {
+                    if (!prev) return prev;
+                    return { ...prev, messages: prev.messages.filter(m => m.id !== data.id) };
+                });
+                return;
+            }
+
+            const shouldRefetch = message.type === 'thread_updated' || message.type === 'message_added';
             if (shouldRefetch) {
-                const tid = message.type === 'thread_updated' ? (message.data as ChatThread).id : (message.data as ChatMessage).threadId;
-                if (tid !== threadId) return;
+                let tid: string | undefined;
+                if (message.type === 'thread_updated') {
+                    tid = (message.data as ChatThread).id;
+                } else if (message.data && typeof message.data === 'object' && 'threadId' in message.data) {
+                    tid = (message.data as { threadId?: string }).threadId;
+                }
+                if (!tid || tid !== threadId) return;
                 chatThreadManager.getThread(threadId).then(thread => {
                     if (thread) setCurrentThread(thread);
                 });

@@ -81,7 +81,21 @@
         "compose": "撰写",
         "aiAvatarLabel": "A",
         "aiThinking": "思考中...",
-        "followBottom": "跟随底部"
+        "followBottom": "跟随底部",
+        "messageMenu": {
+            "copy": "复制",
+            "copyAsMarkdown": "复制为 Markdown",
+            "copyAsPlainText": "复制为纯文本",
+            "regenerate": "重新生成",
+            "regenerateDisabled": "重新生成（不可用）",
+            "more": "更多",
+            "previousVersion": "上一版本",
+            "nextVersion": "下一版本",
+            "branchCreated": "分支已创建",
+            "creatingBranch": "正在创建分支…",
+            "createBranch": "创建分支",
+            "deleteMessage": "删除消息"
+        }
     },
     "settings": {
         "title": "设置",

@@ -2,6 +2,7 @@
 export { useProvidersWithSync } from './useProvidersWithSync';
 export { useSettings } from './useSettings';
 export { useI18n } from './useI18n';
+export { useTheme } from './useTheme';
 export { useModelUsage } from './useModelUsage';
 export { useThreads } from './useThreads';
 export { useHealth } from './useHealth';

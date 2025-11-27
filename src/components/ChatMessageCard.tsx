@@ -3,11 +3,12 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Button } from '@/components/ui/button';
-import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch } from 'lucide-react';
+import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch, Trash2 } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileUIPart, ReasoningUIPart, TextUIPart } from 'ai';
+import { useI18n } from '@/hooks';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -176,6 +177,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
     const isUser = message.message.role === 'user';
+    const { t } = useI18n();
 
     const plainText = (message.message.parts || [])
         .filter(isTextPart)
@@ -294,7 +296,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                             size="sm"
                             variant="ghost"
                             className={`h-6 px-1.5 transition-all duration-200 ${copySuccess ? 'text-green-600 dark:text-green-400 scale-110' : ''}`}
-                            title="Copy"
+                            title={t('chat.messageMenu.copy')}
                             onClick={async e => {
                                 e.stopPropagation();
                                 try {
@@ -315,7 +317,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                             size="sm"
                             variant="ghost"
                             className="h-6 px-1.5"
-                            title={canRegenerate ? 'Regenerate' : 'Regenerate (disabled)'}
+                            title={canRegenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}
                             disabled={!canRegenerate || messageIsStreaming}
                             onClick={async e => {
                                 e.stopPropagation();
@@ -347,7 +349,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                             size="sm"
                             variant="ghost"
                             className="h-6 px-1.5"
-                            title="Edit"
+                            title={t('common.edit')}
                             onClick={e => {
                                 e.stopPropagation();
                                 // Move user text content into input for editing
@@ -367,7 +369,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                 size="sm"
                                 variant="ghost"
                                 className="h-6 px-1.5"
-                                title="Previous version"
+                                title={t('chat.messageMenu.previousVersion')}
                                 onClick={async e => {
                                     e.stopPropagation();
                                     try {
@@ -386,7 +388,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                 size="sm"
                                 variant="ghost"
                                 className="h-6 px-1.5"
-                                title="Next version"
+                                title={t('chat.messageMenu.nextVersion')}
                                 onClick={async e => {
                                     e.stopPropagation();
                                     try {
@@ -406,7 +408,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                             size="sm"
                             variant="ghost"
                             className="h-6 px-1.5"
-                            title="More"
+                            title={t('chat.messageMenu.more')}
                             onClick={e => {
                                 e.stopPropagation();
                                 setMenuOpen(v => !v);
@@ -446,7 +448,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                         }}
                                     >
                                         {copyMarkdownSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
-                                        Copy as Markdown
+                                        {t('chat.messageMenu.copyAsMarkdown')}
                                     </button>
                                     <button
                                         role="menuitem"
@@ -468,7 +470,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                         }}
                                     >
                                         {copyPlainSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
-                                        Copy as Plain Text
+                                        {t('chat.messageMenu.copyAsPlainText')}
                                     </button>
                                     {onBranchRequest && (
                                         <button
@@ -499,24 +501,29 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                             ) : (
                                                 <GitBranch className="w-3.5 h-3.5 flex-shrink-0" />
                                             )}
-                                            {branchSuccess ? 'Branch Created' : branching ? 'Creating Branch…' : 'Create Branch'}
+                                            {branchSuccess
+                                                ? t('chat.messageMenu.branchCreated')
+                                                : branching
+                                                  ? t('chat.messageMenu.creatingBranch')
+                                                  : t('chat.messageMenu.createBranch')}
                                         </button>
                                     )}
                                     <div className="my-1 h-px bg-black/10 dark:bg-white/10" />
                                     <button
                                         role="menuitem"
-                                        className="w-full text-left px-3 h-8 leading-8 text-red-600 dark:text-red-400 hover:bg-red-500/10"
+                                        className="w-full text-left px-3 h-8 leading-8 text-red-600 dark:text-red-400 hover:bg-red-500/10 flex items-center gap-2"
                                         onClick={async () => {
                                             try {
                                                 await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-                                                await chatThreadManager.deleteMessage(message.id);
+                                                await chatThreadManager.deleteMessage(message.id, currentThread.id);
                                                 setMenuOpen(false);
                                             } catch (err) {
                                                 console.error('Delete message failed:', err);
                                             }
                                         }}
                                     >
-                                        Delete Message
+                                        <Trash2 className="w-3.5 h-3.5 flex-shrink-0" />
+                                        {t('chat.messageMenu.deleteMessage')}
                                     </button>
                                 </div>,
                                 document.body

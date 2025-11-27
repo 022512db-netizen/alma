@@ -784,12 +784,17 @@ export class APIServer {
         try {
             const { messageId } = req.params;
 
-            const success = databaseService.deleteMessage(messageId);
-            if (!success) {
+            const existing = databaseService.getMessageById(messageId);
+            if (!existing) {
                 return res.status(404).json({ error: 'Message not found' });
             }
 
-            this.broadcastThreadSync('message_deleted', { id: messageId });
+            const success = databaseService.deleteMessage(messageId);
+            if (!success) {
+                return res.status(500).json({ error: 'Failed to delete message' });
+            }
+
+            this.broadcastThreadSync('message_deleted', { id: messageId, threadId: existing.threadId });
 
             res.status(204).send();
         } catch (error) {
@@ -883,7 +888,6 @@ export class APIServer {
     }
 
     // WebSocket broadcast methods
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private broadcastThreadSync(type: string, data: any) {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         this.threadSyncClients.forEach(client => {
@@ -893,7 +897,6 @@ export class APIServer {
         });
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private broadcastSettingsSync(type: string, data: any) {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         this.settingsSyncClients.forEach(client => {
@@ -903,7 +906,6 @@ export class APIServer {
         });
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private broadcastProviderSync(type: string, data: any) {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         this.providerSyncClients.forEach(client => {

@@ -244,13 +244,13 @@ class NewChatThreadManager {
         }
     }
 
-    async deleteMessage(messageId: string): Promise<boolean> {
+    async deleteMessage(messageId: string, threadId?: string): Promise<boolean> {
         try {
             await chatApiClient.deleteMessage(messageId);
             // Notify listeners so UI can update immediately
             this.notifyListeners({
                 type: 'message_deleted',
-                data: { id: messageId },
+                data: { id: messageId, threadId },
                 timestamp: new Date().toISOString(),
             });
             return true;
