@@ -23,8 +23,6 @@ export const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL'];
 export const MAIN_DIST = path.join(process.env.APP_ROOT, 'dist-electron');
 export const RENDERER_DIST = path.join(process.env.APP_ROOT, 'dist');
 
-const shouldOpenDevTools = () => !app.isPackaged || Boolean(VITE_DEV_SERVER_URL);
-
 process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, 'public') : RENDERER_DIST;
 
 let win: BrowserWindow | null;
@@ -72,7 +70,7 @@ function createWindow() {
     }
 
     // Open DevTools automatically in development mode
-    if (shouldOpenDevTools()) {
+    if (VITE_DEV_SERVER_URL) {
         win.webContents.openDevTools();
     }
 
@@ -206,7 +204,7 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     }
 
     // Open DevTools in development mode
-    if (shouldOpenDevTools()) {
+    if (VITE_DEV_SERVER_URL) {
         settingsWin.webContents.openDevTools();
     }
 
@@ -301,7 +299,7 @@ function createQuickChatWindow() {
     });
 
     // Open DevTools in development mode
-    if (shouldOpenDevTools()) {
+    if (VITE_DEV_SERVER_URL) {
         quickChatWin.webContents.openDevTools({ mode: 'detach' });
     }
 

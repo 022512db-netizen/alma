@@ -211,7 +211,7 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
 
                 // Draw and compress
                 ctx?.drawImage(img, 0, 0, width, height);
-                const compressedDataUrl = canvas.toDataURL('image/png', quality);
+                const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
                 resolve(compressedDataUrl);
             };
 
