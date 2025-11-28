@@ -24,37 +24,37 @@ export function SettingsWindow() {
         {
             id: 'general',
             name: t('settings.general.title'),
-            icon: <Cog size={24} />,
+            icon: <Cog size={18} strokeWidth={1.6} />,
             component: GeneralSettings,
         },
         {
             id: 'providers',
             name: t('settings.providers.title'),
-            icon: <Bot size={24} />,
+            icon: <Bot size={18} strokeWidth={1.6} />,
             component: NewProvidersSettings,
         },
         {
             id: 'chat',
             name: t('settings.chat.title'),
-            icon: <MessageCircleMore size={24} />,
+            icon: <MessageCircleMore size={18} strokeWidth={1.6} />,
             component: ChatSettings,
         },
         {
             id: 'ui',
             name: t('settings.ui.title'),
-            icon: <Palette size={24} />,
+            icon: <Palette size={18} strokeWidth={1.6} />,
             component: UISettings,
         },
         {
             id: 'network',
             name: t('settings.network.title'),
-            icon: <Globe size={24} />,
+            icon: <Globe size={18} strokeWidth={1.6} />,
             component: NetworkSettings,
         },
         {
             id: 'keybindings',
             name: t('settings.keybindings.title'),
-            icon: <Keyboard size={24} />,
+            icon: <Keyboard size={18} strokeWidth={1.6} />,
             component: KeybindingSettings,
         },
     ];
@@ -190,25 +190,28 @@ export function SettingsWindow() {
                 dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]"
             >
                 <div className="px-6 pt-12 pb-6 border-b border-border" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-                    <h1 className="text-lg font-semibold text-sidebar-foreground">{t('settings.title')}</h1>
+                    <h1 className="text-base font-semibold tracking-tight text-sidebar-foreground">{t('settings.title')}</h1>
                 </div>
 
                 {/* Navigation menu */}
                 <div className="flex-1 overflow-y-auto py-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    {settingsTabs.map(tab => (
-                        <button
-                            key={tab.id}
-                            onClick={() => setActiveTab(tab.id)}
-                            className={`w-full flex items-center gap-3 px-6 py-3 text-left transition-colors ${
-                                activeTab === tab.id
-                                    ? 'bg-seiji-50 text-seiji-700 border-r-2 border-seiji-500 dark:bg-seiji-900 dark:text-seiji-200 dark:border-seiji-400'
-                                    : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
-                            }`}
-                        >
-                            <span className="text-lg">{tab.icon}</span>
-                            <span className="font-medium">{tab.name}</span>
-                        </button>
-                    ))}
+                    {settingsTabs.map(tab => {
+                        const isActive = activeTab === tab.id;
+                        return (
+                            <button
+                                key={tab.id}
+                                onClick={() => setActiveTab(tab.id)}
+                                className={`w-full flex items-center gap-3 px-6 py-3 text-left text-sm font-medium tracking-tight transition-colors ${
+                                    isActive
+                                        ? 'bg-seiji-50 text-seiji-700 border-r-2 border-seiji-500 dark:bg-seiji-900 dark:text-seiji-200 dark:border-seiji-400'
+                                        : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
+                                }`}
+                            >
+                                <span className={`text-base transition-opacity duration-200 ${isActive ? 'opacity-100' : 'opacity-70'}`}>{tab.icon}</span>
+                                <span className="leading-tight">{tab.name}</span>
+                            </button>
+                        );
+                    })}
                 </div>
 
                 {/* Bottom action buttons */}
