@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
+import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 
 interface ChatLayoutProps {
     children: React.ReactNode;
@@ -20,14 +21,101 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const [selectedModel, setSelectedModel] = useState<string>();
     const [isLoading, setIsLoading] = useState(false);
     const [showBottomShadow, setShowBottomShadow] = useState(false);
+    const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
+    const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
+    const deletionTimersRef = useRef<Record<string, number>>({});
 
-    const applyThreadUpdate = useCallback((mutator: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => {
-        setCurrentThread(prevThread => {
-            if (!prevThread) return prevThread;
-            const nextThread = mutator(prevThread);
-            return nextThread === prevThread ? prevThread : nextThread;
-        });
+    const clearDeletionState = useCallback(() => {
+        setDeletingMessageIds(() => new Set());
+        deletionSnapshotsRef.current.clear();
+        Object.values(deletionTimersRef.current).forEach(timer => clearTimeout(timer));
+        deletionTimersRef.current = {};
     }, []);
+
+    const applyPendingDeletions = useCallback((thread: ChatThreadWithMessages | null): ChatThreadWithMessages | null => {
+        if (!thread) return thread;
+        if (deletionSnapshotsRef.current.size === 0) return thread;
+
+        const pending = Array.from(deletionSnapshotsRef.current.values()).filter(snapshot => snapshot.threadId === thread.id);
+        if (pending.length === 0) return thread;
+
+        const nextMessages = [...thread.messages];
+        let mutated = false;
+
+        pending.forEach(({ message, index }) => {
+            if (nextMessages.some(m => m.id === message.id)) return;
+            const insertIndex = Math.min(index, nextMessages.length);
+            nextMessages.splice(insertIndex, 0, message);
+            mutated = true;
+        });
+
+        return mutated ? { ...thread, messages: nextMessages } : thread;
+    }, []);
+
+    const finalizeDeletion = useCallback((messageId: string, targetThreadId?: string) => {
+        deletionSnapshotsRef.current.delete(messageId);
+        setDeletingMessageIds(prev => {
+            if (!prev.has(messageId)) return prev;
+            const next = new Set(prev);
+            next.delete(messageId);
+            return next;
+        });
+        setCurrentThread(prev => {
+            if (!prev || (targetThreadId && prev.id !== targetThreadId)) return prev;
+            if (!prev.messages.some(m => m.id === messageId)) return prev;
+            return { ...prev, messages: prev.messages.filter(m => m.id !== messageId) };
+        });
+        if (deletionTimersRef.current[messageId]) {
+            clearTimeout(deletionTimersRef.current[messageId]);
+            delete deletionTimersRef.current[messageId];
+        }
+    }, []);
+
+    const markMessageDeleting = useCallback(
+        (messageId: string, targetThreadId?: string) => {
+            setCurrentThread(prev => {
+                if (!prev || (targetThreadId && prev.id !== targetThreadId)) return prev;
+                const idx = prev.messages.findIndex(m => m.id === messageId);
+                if (idx !== -1 && !deletionSnapshotsRef.current.has(messageId)) {
+                    deletionSnapshotsRef.current.set(messageId, { message: prev.messages[idx], index: idx, threadId: prev.id });
+                }
+                return prev;
+            });
+
+            setDeletingMessageIds(prev => {
+                if (prev.has(messageId)) return prev;
+                const next = new Set(prev);
+                next.add(messageId);
+                return next;
+            });
+
+            if (typeof window === 'undefined') {
+                finalizeDeletion(messageId, targetThreadId);
+                return;
+            }
+
+            if (deletionTimersRef.current[messageId]) {
+                clearTimeout(deletionTimersRef.current[messageId]);
+            }
+
+            deletionTimersRef.current[messageId] = window.setTimeout(() => {
+                finalizeDeletion(messageId, targetThreadId);
+            }, MESSAGE_SMOKE_DURATION_MS);
+        },
+        [finalizeDeletion]
+    );
+
+    const applyThreadUpdate = useCallback(
+        (mutator: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => {
+            setCurrentThread(prevThread => {
+                if (!prevThread) return prevThread;
+                const nextThread = mutator(prevThread);
+                if (!nextThread || nextThread === prevThread) return prevThread;
+                return applyPendingDeletions(nextThread);
+            });
+        },
+        [applyPendingDeletions]
+    );
 
     useEffect(() => {
         if (settings?.chat?.defaultModel) {
@@ -52,10 +140,20 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     }, [providers, loadModels]);
 
     useEffect(() => {
+        clearDeletionState();
+        const timersRef = deletionTimersRef.current;
+        const snapshotsRef = deletionSnapshotsRef.current;
+        return () => {
+            Object.values(timersRef).forEach(timer => clearTimeout(timer));
+            snapshotsRef.clear();
+        };
+    }, [threadId, clearDeletionState]);
+
+    useEffect(() => {
         if (threadId) {
             chatThreadManager.getThread(threadId).then(thread => {
                 if (thread) {
-                    setCurrentThread(thread);
+                    setCurrentThread(applyPendingDeletions(thread));
                     if (thread.model) {
                         setSelectedModel(thread.model);
                     }
@@ -67,7 +165,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         } else {
             setCurrentThread(null);
         }
-    }, [threadId]);
+    }, [threadId, applyPendingDeletions]);
 
     useEffect(() => {
         if (!threadId) return;
@@ -76,10 +174,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (message.type === 'message_deleted') {
                 const data = message.data as { id: string; threadId?: string };
                 if (!data.threadId || data.threadId !== threadId) return;
-                setCurrentThread(prev => {
-                    if (!prev) return prev;
-                    return { ...prev, messages: prev.messages.filter(m => m.id !== data.id) };
-                });
+                markMessageDeleting(data.id, data.threadId);
                 return;
             }
 
@@ -93,7 +188,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 }
                 if (!tid || tid !== threadId) return;
                 chatThreadManager.getThread(threadId).then(thread => {
-                    if (thread) setCurrentThread(thread);
+                    if (thread) setCurrentThread(applyPendingDeletions(thread));
                 });
                 return;
             }
@@ -102,13 +197,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const messageData = message.data as ChatMessage;
                 if (messageData.threadId !== threadId) return;
                 setCurrentThread(prevThread => {
-                    if (prevThread) {
-                        const updated = { ...prevThread };
-                        const idx = updated.messages.findIndex(m => m.id === messageData.id);
-                        if (idx !== -1) updated.messages[idx] = messageData;
-                        return updated;
-                    }
-                    return prevThread;
+                    if (!prevThread) return prevThread;
+                    const idx = prevThread.messages.findIndex(m => m.id === messageData.id);
+                    if (idx === -1) return prevThread;
+                    const updatedMessages = [...prevThread.messages];
+                    updatedMessages[idx] = messageData;
+                    return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
                 });
             }
         });
@@ -116,7 +210,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId]);
+    }, [threadId, applyPendingDeletions, markMessageDeleting]);
 
     const handleModelChange = (modelId: string) => {
         if (modelId) {
@@ -159,6 +253,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                       loadModels,
                       onShowShadowChange: handleShowShadowChange,
                       updateThread: applyThreadUpdate,
+                      deletingMessageIds,
                   })
                 : children}
         </Layout>

@@ -15,12 +15,13 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import { Button } from '@/components/ui/button';
 import { ExpandIcon, XIcon, PlusIcon, ArrowDown } from 'lucide-react';
-import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread } from '@/lib/newChatThreads';
+import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { FileUIPart, TextUIPart } from 'ai';
 import { keybindingManager } from '@/lib/keybindings';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
+import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 
 export function QuickChat() {
     const { t } = useI18n();
@@ -43,6 +44,106 @@ export function QuickChat() {
     const suppressBlurHideRef = useRef(false);
     const inputContainerRef = useRef<HTMLDivElement>(null);
     const [inputHeight, setInputHeight] = useState(0);
+    const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
+    const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
+    const deletionTimersRef = useRef<Record<string, number>>({});
+    const lastThreadIdRef = useRef<string | null>(null);
+
+    const resetDeletionState = useCallback(() => {
+        setDeletingMessageIds(() => new Set());
+        deletionSnapshotsRef.current.clear();
+        Object.values(deletionTimersRef.current).forEach(timer => clearTimeout(timer));
+        deletionTimersRef.current = {};
+    }, []);
+
+    const applyPendingDeletions = useCallback((thread: ChatThreadWithMessages | null): ChatThreadWithMessages | null => {
+        if (!thread) return thread;
+        if (deletionSnapshotsRef.current.size === 0) return thread;
+        const pending = Array.from(deletionSnapshotsRef.current.values()).filter(snapshot => snapshot.threadId === thread.id);
+        if (pending.length === 0) return thread;
+
+        const nextMessages = [...thread.messages];
+        let mutated = false;
+
+        pending.forEach(({ message, index }) => {
+            if (nextMessages.some(m => m.id === message.id)) return;
+            const insertIndex = Math.min(index, nextMessages.length);
+            nextMessages.splice(insertIndex, 0, message);
+            mutated = true;
+        });
+
+        return mutated ? { ...thread, messages: nextMessages } : thread;
+    }, []);
+
+    const finalizeDeletion = useCallback((messageId: string, targetThreadId?: string) => {
+        deletionSnapshotsRef.current.delete(messageId);
+        setDeletingMessageIds(prev => {
+            if (!prev.has(messageId)) return prev;
+            const next = new Set(prev);
+            next.delete(messageId);
+            return next;
+        });
+        setCurrentThread(prev => {
+            if (!prev || (targetThreadId && prev.id !== targetThreadId)) return prev;
+            if (!prev.messages.some(m => m.id === messageId)) return prev;
+            return { ...prev, messages: prev.messages.filter(m => m.id !== messageId) };
+        });
+        if (deletionTimersRef.current[messageId]) {
+            clearTimeout(deletionTimersRef.current[messageId]);
+            delete deletionTimersRef.current[messageId];
+        }
+    }, []);
+
+    const markMessageDeleting = useCallback(
+        (messageId: string, targetThreadId?: string) => {
+            setCurrentThread(prev => {
+                if (!prev || (targetThreadId && prev.id !== targetThreadId)) return prev;
+                const idx = prev.messages.findIndex(m => m.id === messageId);
+                if (idx !== -1 && !deletionSnapshotsRef.current.has(messageId)) {
+                    deletionSnapshotsRef.current.set(messageId, { message: prev.messages[idx], index: idx, threadId: prev.id });
+                }
+                return prev;
+            });
+
+            setDeletingMessageIds(prev => {
+                if (prev.has(messageId)) return prev;
+                const next = new Set(prev);
+                next.add(messageId);
+                return next;
+            });
+
+            if (typeof window === 'undefined') {
+                finalizeDeletion(messageId, targetThreadId);
+                return;
+            }
+
+            if (deletionTimersRef.current[messageId]) {
+                clearTimeout(deletionTimersRef.current[messageId]);
+            }
+
+            deletionTimersRef.current[messageId] = window.setTimeout(() => {
+                finalizeDeletion(messageId, targetThreadId);
+            }, MESSAGE_SMOKE_DURATION_MS);
+        },
+        [finalizeDeletion]
+    );
+
+    useEffect(() => {
+        const activeThreadId = currentThread?.id ?? null;
+        if (activeThreadId !== lastThreadIdRef.current) {
+            lastThreadIdRef.current = activeThreadId;
+            resetDeletionState();
+        }
+    }, [currentThread?.id, resetDeletionState]);
+
+    useEffect(() => {
+        const timersRef = deletionTimersRef.current;
+        const snapshotsRef = deletionSnapshotsRef.current;
+        return () => {
+            Object.values(timersRef).forEach(timer => clearTimeout(timer));
+            snapshotsRef.clear();
+        };
+    }, []);
 
     const handleModelSelect = useCallback(
         (modelId: string) => {
@@ -133,14 +234,11 @@ export function QuickChat() {
                 console.error('Generation error:', errorData.error);
                 setIsLoading(false);
             } else if (message.type === 'message_deleted') {
-                setCurrentThread(prev => {
-                    if (!prev) return prev;
-                    const { id, threadId } = message.data as { id: string; threadId?: string };
-                    if (threadId && threadId !== prev.id) {
-                        return prev;
-                    }
-                    return { ...prev, messages: prev.messages.filter(m => m.id !== id) };
-                });
+                const { id, threadId } = message.data as { id: string; threadId?: string };
+                if (threadId && threadId !== currentThread.id) {
+                    return;
+                }
+                markMessageDeleting(id, threadId ?? currentThread.id);
             }
         });
 
@@ -149,7 +247,7 @@ export function QuickChat() {
             try {
                 const updatedThread = await chatThreadManager.getThread(currentThread.id);
                 if (updatedThread) {
-                    setCurrentThread(updatedThread);
+                    setCurrentThread(applyPendingDeletions(updatedThread));
                 }
             } catch (error) {
                 console.error('Failed to refresh thread:', error);
@@ -160,7 +258,7 @@ export function QuickChat() {
             cleanup();
             clearInterval(refreshInterval);
         };
-    }, [currentThread?.id, currentThread]);
+    }, [currentThread?.id, currentThread, markMessageDeleting, applyPendingDeletions]);
 
     useEffect(() => {
         if (models.length > 0 && !selectedModel) {
@@ -323,7 +421,7 @@ export function QuickChat() {
                     ...thread,
                     messages: [],
                 };
-                setCurrentThread(threadToUse);
+                setCurrentThread(applyPendingDeletions(threadToUse));
             } catch (error) {
                 console.error('Failed to create thread:', error);
                 return;
@@ -383,7 +481,7 @@ export function QuickChat() {
             // Get updated thread messages immediately
             const updatedThread = await chatThreadManager.getThread(threadToUse.id);
             if (updatedThread) {
-                setCurrentThread(updatedThread);
+                setCurrentThread(applyPendingDeletions(updatedThread));
             }
 
             // Generate response
@@ -434,6 +532,7 @@ export function QuickChat() {
                                     message={message}
                                     isLoading={isLoading}
                                     selectedModel={selectedModel}
+                                    isDeleting={deletingMessageIds.has(message.id)}
                                     onEditRequest={({ text, fileParts }) => {
                                         setInput(text);
                                         setAttachedFiles(filePartsToAttachments(fileParts ?? []));

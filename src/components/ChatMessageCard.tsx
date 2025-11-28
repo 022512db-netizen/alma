@@ -170,9 +170,10 @@ interface ChatMessageProps {
     selectedModel?: string;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
+    isDeleting?: boolean;
 }
 
-export function ChatMessageCard({ currentThread, message, isLoading, selectedModel, onEditRequest, onBranchRequest }: ChatMessageProps) {
+export function ChatMessageCard({ currentThread, message, isLoading, selectedModel, onEditRequest, onBranchRequest, isDeleting = false }: ChatMessageProps) {
     // Determine if this message is currently streaming
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
@@ -281,7 +282,11 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
     };
 
     return (
-        <div className={`relative flex min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message`}>
+        <div
+            className={`relative flex min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
+                isDeleting ? 'message-smoke-out pointer-events-none' : ''
+            }`}
+        >
             <ChatMessageContent message={message} isLoading={messageIsStreaming} />
 
             {/* Hover toolbar below the bubble */}

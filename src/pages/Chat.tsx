@@ -44,9 +44,19 @@ interface ChatProps {
     loadModels?: () => void;
     onShowShadowChange?: (showShadow: boolean) => void;
     updateThread?: (updater: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => void;
+    deletingMessageIds?: Set<string>;
 }
 
-export function Chat({ models, setSelectedModel, currentThread, selectedModel = '', setIsLoading = () => {}, onShowShadowChange, updateThread }: ChatProps) {
+export function Chat({
+    models,
+    setSelectedModel,
+    currentThread,
+    selectedModel = '',
+    setIsLoading = () => {},
+    onShowShadowChange,
+    updateThread,
+    deletingMessageIds,
+}: ChatProps) {
     const { t } = useI18n();
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
@@ -499,6 +509,7 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
                             message={message}
                             isLoading={localIsLoading}
                             selectedModel={selectedModel}
+                            isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                             onEditRequest={({ text, messageId, fileParts }) => {
                                 handleInputChange(text);
                                 setEditingTargetId(messageId);

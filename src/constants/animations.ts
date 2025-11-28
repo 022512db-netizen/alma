@@ -1,0 +1,1 @@
+export const MESSAGE_SMOKE_DURATION_MS = 750;

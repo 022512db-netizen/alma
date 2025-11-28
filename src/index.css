@@ -214,3 +214,28 @@
 .fleeting.highlight {
     animation: fleetingAnimation 1s ease infinite;
 }
+
+/* Optimized smoke animation */
+:root {
+    --message-smoke-duration: 0.6s;
+    --message-smoke-lift: 20px;
+}
+
+@keyframes messageSmokeLift {
+    0% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+        filter: blur(0px);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(0, calc(-1 * var(--message-smoke-lift)), 0) scale(1.1);
+        filter: blur(8px);
+    }
+}
+
+.message-smoke-out {
+    pointer-events: none;
+    animation: messageSmokeLift var(--message-smoke-duration) cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+    will-change: transform, opacity, filter;
+}
