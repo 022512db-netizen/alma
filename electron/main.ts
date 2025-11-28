@@ -222,7 +222,7 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     settingsWin = new BrowserWindow({
         width: 880,
         height: 740,
-        minWidth: 900,
+        minWidth: 600,
         minHeight: 640,
         title: 'Settings',
         // parent: win || undefined,
@@ -251,6 +251,9 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     // Send initial tab message after the page loads if specified
     if (initialTab) {
         settingsWin.webContents.once('did-finish-load', () => {
+            if (settingsWin) {
+                applyLiquidGlassEffect(settingsWin);
+            }
             settingsWin!.webContents.send('settings-change-tab', initialTab);
         });
     }

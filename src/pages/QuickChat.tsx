@@ -501,12 +501,12 @@ export function QuickChat() {
 
     return (
         <div
-            className="h-screen w-screen bg-background/90 backdrop-blur-xl supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-2xl border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col relative"
+            className="h-screen w-screen bg-background/80 border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col relative"
             style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
         >
             {/* Header with controls - Fixed at top */}
             <div
-                className="flex items-center justify-between px-3 py-2 bg-background/50 flex-shrink-0"
+                className="flex items-center justify-between px-3 py-2 bg-background/80 flex-shrink-0"
                 style={{ WebkitAppRegion: isModelSelectOpen ? 'no-drag' : 'drag' } as React.CSSProperties}
             >
                 <span className="text-sm font-medium text-muted-foreground">Quick Chat</span>
@@ -524,7 +524,7 @@ export function QuickChat() {
             </div>
 
             {/* Messages area - Scrollable middle section */}
-            <div className="flex-1 min-h-0 overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-hidden bg-background/80">
                 {currentThread && currentThread.messages && currentThread.messages.length > 0 ? (
                     <div className="h-full overflow-y-auto overflow-x-hidden px-2 py-2" ref={messagesContainerRef}>
                         <div ref={messagesContentRef} className="space-y-2">
@@ -583,7 +583,7 @@ export function QuickChat() {
             )}
 
             {/* Input area - Always fixed at bottom */}
-            <div className="flex-shrink-0 bg-background/50" ref={inputContainerRef}>
+            <div className="flex-shrink-0 bg-background/80" ref={inputContainerRef}>
                 {/* File previews */}
                 {attachedFiles.length > 0 && (
                     <div className="p-2 pb-0">
