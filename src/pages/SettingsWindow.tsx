@@ -182,7 +182,7 @@ export function SettingsWindow() {
         <div className="settings-shell h-screen bg-slate-100 dark:bg-background flex relative rounded-[26px] overflow-hidden">
             {/* Sidebar (match main window visual style) */}
             <div
-                className="m-2 w-64 min-w-[256px] max-w-[256px] flex flex-col shrink-0 relative overflow-hidden h-[calc(100vh-1rem)]
+                className="m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative overflow-hidden h-[calc(100vh-1rem)]
                 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg
                 border border-white/30 dark:border-white/20
                 before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden

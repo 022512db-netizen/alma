@@ -220,8 +220,8 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     }
 
     settingsWin = new BrowserWindow({
-        width: 1200,
-        height: 840,
+        width: 880,
+        height: 740,
         minWidth: 900,
         minHeight: 640,
         title: 'Settings',
