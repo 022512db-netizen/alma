@@ -222,43 +222,75 @@ export function QuickChat() {
 
     // Listen for thread updates via WebSocket
     useEffect(() => {
-        if (!currentThread) return;
+        if (!currentThread?.id) return;
 
-        const cleanup = chatThreadManager.addListener(message => {
+        const threadId = currentThread.id;
+
+        const unsubscribe = chatThreadManager.addListener(message => {
             if (message.type === 'thread_generating') {
-                const threadData = message.data as ChatThread;
-                if (threadData.id !== currentThread.id) return;
+                const threadData = message.data as Pick<ChatThread, 'id' | 'isGenerating'>;
+                if (threadData.id !== threadId) return;
                 setIsLoading(threadData.isGenerating);
-            } else if (message.type === 'generation_error') {
+                return;
+            }
+
+            if (message.type === 'generation_error') {
                 const errorData = message.data as { error: string };
                 console.error('Generation error:', errorData.error);
                 setIsLoading(false);
-            } else if (message.type === 'message_deleted') {
-                const { id, threadId } = message.data as { id: string; threadId?: string };
-                if (threadId && threadId !== currentThread.id) {
+                return;
+            }
+
+            if (message.type === 'message_deleted') {
+                const { id, threadId: messageThreadId } = message.data as { id: string; threadId?: string };
+                if (messageThreadId && messageThreadId !== threadId) {
                     return;
                 }
-                markMessageDeleting(id, threadId ?? currentThread.id);
+                markMessageDeleting(id, messageThreadId ?? threadId);
+                return;
+            }
+
+            if (message.type === 'message_added') {
+                const newMessage = message.data as ChatMessage;
+                if (newMessage.threadId !== threadId) return;
+                setCurrentThread(prev => {
+                    if (!prev || prev.id !== threadId) return prev;
+                    const existingIdx = prev.messages.findIndex(m => m.id === newMessage.id);
+                    const nextMessages =
+                        existingIdx === -1 ? [...prev.messages, newMessage] : prev.messages.map(m => (m.id === newMessage.id ? newMessage : m));
+                    return applyPendingDeletions({ ...prev, messages: nextMessages });
+                });
+                return;
+            }
+
+            if (message.type === 'message_streaming' || message.type === 'message_updated') {
+                const streamingMessage = message.data as ChatMessage;
+                if (streamingMessage.threadId !== threadId) return;
+                setCurrentThread(prev => {
+                    if (!prev || prev.id !== threadId) return prev;
+                    const idx = prev.messages.findIndex(m => m.id === streamingMessage.id);
+                    if (idx === -1) return prev;
+                    const nextMessages = [...prev.messages];
+                    nextMessages[idx] = streamingMessage;
+                    return applyPendingDeletions({ ...prev, messages: nextMessages });
+                });
+                return;
+            }
+
+            if (message.type === 'thread_updated') {
+                const updatedThreadMeta = message.data as ChatThread;
+                if (updatedThreadMeta.id !== threadId) return;
+                setCurrentThread(prev => {
+                    if (!prev || prev.id !== threadId) return prev;
+                    return applyPendingDeletions({ ...prev, ...updatedThreadMeta });
+                });
             }
         });
 
-        // Also periodically refresh thread data to get new messages
-        const refreshInterval = setInterval(async () => {
-            try {
-                const updatedThread = await chatThreadManager.getThread(currentThread.id);
-                if (updatedThread) {
-                    setCurrentThread(applyPendingDeletions(updatedThread));
-                }
-            } catch (error) {
-                console.error('Failed to refresh thread:', error);
-            }
-        }, 1000);
-
         return () => {
-            cleanup();
-            clearInterval(refreshInterval);
+            unsubscribe();
         };
-    }, [currentThread?.id, currentThread, markMessageDeleting, applyPendingDeletions]);
+    }, [currentThread?.id, markMessageDeleting, applyPendingDeletions]);
 
     useEffect(() => {
         if (models.length > 0 && !selectedModel) {
