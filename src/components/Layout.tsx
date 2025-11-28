@@ -152,7 +152,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
     const isMac = platform === 'darwin';
 
     return (
-        <div className="h-screen bg-slate-100 dark:bg-background flex relative rounded-[14px] overflow-hidden">
+        <div className="h-screen bg-slate-100 dark:bg-background flex relative rounded-[26px] overflow-hidden">
             {/* Sidebar fixed positioning, does not occupy layout space */}
             <div className="absolute left-0 top-0 h-screen z-10" style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}>
                 <Sidebar

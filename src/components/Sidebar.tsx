@@ -83,11 +83,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             ref={sidebarRef}
             className={cn(
                 // Container: restore light mode background
-                'm-2 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[14px] shadow-lg flex flex-col relative overflow-hidden h-[calc(100vh-1rem)]',
+                'm-2 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[26px] shadow-lg flex flex-col relative overflow-hidden h-[calc(100vh-1rem)]',
                 // Subtle bright edge to mimic macOS liquid glass
                 'border border-white/30 dark:border-white/20',
                 // Highlight edge gradients (restored for dark mode as well)
-                'before:absolute before:inset-0 before:rounded-[14px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden',
+                'before:absolute before:inset-0 before:rounded-[26px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden',
                 'after:absolute after:top-0 after:left-0 after:w-[1px] after:h-full after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none',
                 // Slightly dim the highlight only in dark mode
                 'dark:after:from-white/30 dark:after:via-white/5',
