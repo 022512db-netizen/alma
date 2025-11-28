@@ -97,6 +97,10 @@
             "deleteMessage": "メッセージを削除"
         }
     },
+    "reasoning": {
+        "thinking": "考え中...",
+        "duration": "考えるのに {{duration}} 秒かかりました"
+    },
     "settings": {
         "title": "設定",
         "language": "言語",

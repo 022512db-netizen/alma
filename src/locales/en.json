@@ -97,6 +97,10 @@
             "deleteMessage": "Delete Message"
         }
     },
+    "reasoning": {
+        "thinking": "Thinking...",
+        "duration": "Thought for {{duration}} seconds"
+    },
     "settings": {
         "title": "Settings",
         "language": "Language",

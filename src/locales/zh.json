@@ -97,6 +97,10 @@
             "deleteMessage": "删除消息"
         }
     },
+    "reasoning": {
+        "thinking": "思考中...",
+        "duration": "思考了 {{duration}} 秒"
+    },
     "settings": {
         "title": "设置",
         "language": "语言",
