@@ -30,7 +30,7 @@ const defaultSettings: AppSettings = {
         },
     },
     ui: {
-        fontSize: 'medium',
+        fontSize: 15,
         density: 'comfortable',
         sidebarWidth: 256,
         showLineNumbers: false,
@@ -109,6 +109,7 @@ export class SettingsAPIService {
 
             // Merge with default settings to ensure all fields exist
             const mergedSettings = this.deepMerge(defaultSettings, settings);
+            this.normalizeUIFontSize(mergedSettings);
             // Sanitize deprecated sound styles to supported ones
             const style = mergedSettings.chat?.soundEffects?.style;
             if (style !== 'animalese' && style !== 'soft') {
@@ -126,19 +127,22 @@ export class SettingsAPIService {
     async saveSettings(settings: AppSettings): Promise<AppSettings> {
         try {
             await this.ensureInitialized();
+            const payload = JSON.parse(JSON.stringify(settings)) as AppSettings;
+            this.normalizeUIFontSize(payload);
             const response = await fetch(`${this.baseURL}/api/settings`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify(settings),
+                body: JSON.stringify(payload),
             });
 
             if (!response.ok) {
                 throw new Error(`HTTP error! status: ${response.status}`);
             }
 
-            const savedSettings = await response.json();
+            const savedSettings = (await response.json()) as AppSettings;
+            this.normalizeUIFontSize(savedSettings);
             return savedSettings;
         } catch (error) {
             console.error('Failed to save settings to API:', error);
@@ -183,6 +187,40 @@ export class SettingsAPIService {
         };
 
         return merge(result, source);
+    }
+
+    private normalizeUIFontSize(settings: AppSettings): void {
+        if (!settings.ui) {
+            settings.ui = { ...defaultSettings.ui };
+            return;
+        }
+
+        const legacyMap: Record<string, number> = {
+            small: 12,
+            medium: 14,
+            large: 16,
+        };
+
+        const rawFontSize = settings.ui.fontSize;
+
+        if (typeof rawFontSize === 'number' && Number.isFinite(rawFontSize)) {
+            settings.ui.fontSize = this.clampFontSize(rawFontSize);
+            return;
+        }
+
+        if (typeof rawFontSize === 'string') {
+            const mappedSize = legacyMap[rawFontSize];
+            settings.ui.fontSize = mappedSize ?? defaultSettings.ui.fontSize;
+            return;
+        }
+
+        settings.ui.fontSize = defaultSettings.ui.fontSize;
+    }
+
+    private clampFontSize(value: number): number {
+        const min = 10;
+        const max = 32;
+        return Math.min(max, Math.max(min, value));
     }
 
     // Migrate sound settings from localStorage to AppSettings

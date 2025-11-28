@@ -2,11 +2,9 @@ import { useEffect } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
 
-const fontSizeMap: Record<'small' | 'medium' | 'large', number> = {
-    small: 12,
-    medium: 14,
-    large: 16,
-};
+const DEFAULT_FONT_SIZE = 15;
+const FONT_SIZE_MIN = 10;
+const FONT_SIZE_MAX = 32;
 
 const densityTokenMap: Record<'compact' | 'comfortable' | 'spacious', Record<string, string>> = {
     compact: {
@@ -91,11 +89,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         }
 
         const root = document.documentElement;
-        const { fontSize = 'medium', density = 'comfortable' } = settings.ui;
-
-        const resolvedFontSize = fontSizeMap[fontSize] ?? fontSizeMap.medium;
+        const { fontSize = DEFAULT_FONT_SIZE, density = 'comfortable' } = settings.ui;
+        const resolvedFontSize = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, fontSize));
         root.style.setProperty('--ui-root-font-size', `${resolvedFontSize}px`);
-        root.setAttribute('data-ui-font-size', fontSize);
+        root.setAttribute('data-ui-font-size', resolvedFontSize.toString());
 
         const densityTokens = densityTokenMap[density] ?? densityTokenMap.comfortable;
         Object.entries(densityTokens).forEach(([token, value]) => {

@@ -34,7 +34,7 @@ export interface AppSettings {
 
     // UI settings
     ui: {
-        fontSize: 'small' | 'medium' | 'large';
+        fontSize: number;
         density: 'compact' | 'comfortable' | 'spacious';
         sidebarWidth: number;
         showLineNumbers: boolean;

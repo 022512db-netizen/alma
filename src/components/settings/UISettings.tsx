@@ -1,5 +1,6 @@
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
@@ -8,6 +9,10 @@ interface UISettingsProps {
     settings: AppSettings;
     onUpdate: (updates: Partial<AppSettings>) => void;
 }
+
+const FONT_SIZE_MIN = 10;
+const FONT_SIZE_MAX = 32;
+const DEFAULT_FONT_SIZE = 15;
 
 export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const { t } = useI18n();
@@ -20,6 +25,17 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
         });
     };
 
+    const handleFontSizeChange = (value: string) => {
+        const parsed = Number(value);
+        if (Number.isNaN(parsed)) {
+            return;
+        }
+        const clamped = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, parsed));
+        handleUIUpdate('fontSize', clamped);
+    };
+
+    const fontSizeValue = settings.ui.fontSize ?? DEFAULT_FONT_SIZE;
+
     return (
         <div className="space-y-6">
             {/* Font Settings */}
@@ -28,27 +44,21 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                 <div className="space-y-4">
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.fontSize')}</label>
-                        <div className="grid grid-cols-3 gap-3">
-                            {[
-                                { value: 'small', label: t('settings.ui.small'), size: '12px' },
-                                { value: 'medium', label: t('settings.ui.medium'), size: '14px' },
-                                { value: 'large', label: t('settings.ui.large'), size: '16px' },
-                            ].map(size => (
-                                <button
-                                    key={size.value}
-                                    onClick={() => handleUIUpdate('fontSize', size.value)}
-                                    className={`p-3 border rounded-lg text-center transition-all ${
-                                        settings.ui.fontSize === size.value
-                                            ? 'border-seiji-500 bg-seiji-50 text-seiji-700 dark:border-seiji-400 dark:bg-seiji-900 dark:text-seiji-200'
-                                            : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
-                                    }`}
-                                    style={{ fontSize: size.size }}
-                                >
-                                    <div className="font-medium">{size.label}</div>
-                                    <div className="text-xs text-muted-foreground mt-1">{size.size}</div>
-                                </button>
-                            ))}
+                        <div className="flex items-center gap-3">
+                            <Input
+                                type="number"
+                                min={FONT_SIZE_MIN}
+                                max={FONT_SIZE_MAX}
+                                step={1}
+                                value={fontSizeValue}
+                                onChange={event => handleFontSizeChange(event.target.value)}
+                                className="w-24"
+                            />
+                            <span className="text-sm text-muted-foreground">px</span>
                         </div>
+                        <p className="text-xs text-muted-foreground mt-2">
+                            {FONT_SIZE_MIN} – {FONT_SIZE_MAX} px
+                        </p>
                     </div>
                 </div>
             </Card>
