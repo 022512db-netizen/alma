@@ -14,6 +14,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+    font-size: var(--ui-root-font-size, 14px);
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -50,6 +51,17 @@
     --sidebar-ring: oklch(0.708 0 0);
     --chat-user-bg: var(--primary);
     --chat-user-foreground: var(--primary-foreground);
+    --ui-root-font-size: 14px;
+    --ui-density-line-height: 1.5;
+    --ui-density-card-padding: 1.5rem;
+    --ui-density-card-gap: 1.25rem;
+    --ui-density-control-height-default: 2.5rem;
+    --ui-density-control-height-sm: 2.25rem;
+    --ui-density-control-height-lg: 2.75rem;
+    --ui-density-control-padding-x: 1rem;
+    --ui-density-control-padding-y: 0.55rem;
+    --ui-density-stack-gap: 1rem;
+    --ui-density-control-gap: 0.5rem;
 }
 
 .dark {
@@ -154,6 +166,7 @@
     body {
         @apply text-foreground;
         min-height: 100vh;
+        line-height: var(--ui-density-line-height, 1.5);
     }
 
     #root {
@@ -209,6 +222,58 @@
         white-space: pre-wrap !important;
         word-wrap: break-word !important;
         overflow-wrap: break-word !important;
+    }
+
+    [data-slot='card'] {
+        padding: var(--ui-density-card-padding, 1.5rem) !important;
+        gap: var(--ui-density-card-gap, 1.25rem);
+    }
+
+    [data-slot='card-header'],
+    [data-slot='card-content'],
+    [data-slot='card-footer'] {
+        padding-inline: calc(var(--ui-density-card-padding, 1.5rem) - 0.25rem) !important;
+    }
+
+    [data-slot='button'] {
+        min-height: var(--ui-density-control-height-default, 2.5rem) !important;
+        padding-inline: var(--ui-density-control-padding-x, 1rem) !important;
+        padding-block: var(--ui-density-control-padding-y, 0.55rem) !important;
+        gap: var(--ui-density-control-gap, 0.5rem);
+    }
+
+    [data-slot='button'][data-button-size='sm'] {
+        min-height: var(--ui-density-control-height-sm, 2.25rem) !important;
+        padding-inline: calc(var(--ui-density-control-padding-x, 1rem) - 0.15rem) !important;
+        padding-block: calc(var(--ui-density-control-padding-y, 0.55rem) - 0.1rem) !important;
+    }
+
+    [data-slot='button'][data-button-size='lg'] {
+        min-height: var(--ui-density-control-height-lg, 2.75rem) !important;
+        padding-inline: calc(var(--ui-density-control-padding-x, 1rem) + 0.2rem) !important;
+        padding-block: calc(var(--ui-density-control-padding-y, 0.55rem) + 0.15rem) !important;
+    }
+
+    [data-slot='button'][data-button-size='icon'] {
+        min-height: var(--ui-density-control-height-default, 2.5rem) !important;
+        width: var(--ui-density-control-height-default, 2.5rem) !important;
+        padding: 0 !important;
+    }
+
+    [data-slot='button']:has(> svg:only-child) {
+        padding-inline: calc(var(--ui-density-control-padding-x, 1rem) - 0.25rem) !important;
+    }
+
+    [data-slot='input'],
+    [data-slot='textarea'],
+    [data-slot='select-trigger'] {
+        min-height: var(--ui-density-control-height-default, 2.5rem);
+        padding-inline: var(--ui-density-control-padding-x, 1rem);
+        padding-block: var(--ui-density-control-padding-y, 0.55rem);
+    }
+
+    [data-slot='select-trigger'][data-size='sm'] {
+        min-height: var(--ui-density-control-height-sm, 2.25rem);
     }
 }
 

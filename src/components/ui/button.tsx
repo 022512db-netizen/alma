@@ -37,14 +37,26 @@ function Button({
     variant,
     size,
     asChild = false,
+    style,
     ...props
 }: React.ComponentProps<'button'> &
     VariantProps<typeof buttonVariants> & {
         asChild?: boolean;
     }) {
     const Comp = asChild ? Slot : 'button';
+    const resolvedSize = size ?? 'default';
+    const resolvedVariant = variant ?? 'default';
 
-    return <Comp data-slot="button" className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+    return (
+        <Comp
+            data-slot="button"
+            data-button-size={resolvedSize}
+            data-button-variant={resolvedVariant}
+            className={cn(buttonVariants({ variant, size, className }))}
+            style={style}
+            {...props}
+        />
+    );
 }
 
 export { Button };

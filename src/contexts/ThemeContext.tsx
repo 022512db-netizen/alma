@@ -2,6 +2,51 @@ import { useEffect } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
 
+const fontSizeMap: Record<'small' | 'medium' | 'large', number> = {
+    small: 12,
+    medium: 14,
+    large: 16,
+};
+
+const densityTokenMap: Record<'compact' | 'comfortable' | 'spacious', Record<string, string>> = {
+    compact: {
+        '--ui-density-line-height': '1.4',
+        '--ui-density-card-padding': '1.25rem',
+        '--ui-density-card-gap': '1rem',
+        '--ui-density-control-height-default': '2.25rem',
+        '--ui-density-control-height-sm': '2rem',
+        '--ui-density-control-height-lg': '2.5rem',
+        '--ui-density-control-padding-x': '0.9rem',
+        '--ui-density-control-padding-y': '0.4rem',
+        '--ui-density-stack-gap': '0.75rem',
+        '--ui-density-control-gap': '0.4rem',
+    },
+    comfortable: {
+        '--ui-density-line-height': '1.5',
+        '--ui-density-card-padding': '1.5rem',
+        '--ui-density-card-gap': '1.25rem',
+        '--ui-density-control-height-default': '2.5rem',
+        '--ui-density-control-height-sm': '2.25rem',
+        '--ui-density-control-height-lg': '2.75rem',
+        '--ui-density-control-padding-x': '1rem',
+        '--ui-density-control-padding-y': '0.55rem',
+        '--ui-density-stack-gap': '1rem',
+        '--ui-density-control-gap': '0.5rem',
+    },
+    spacious: {
+        '--ui-density-line-height': '1.65',
+        '--ui-density-card-padding': '1.75rem',
+        '--ui-density-card-gap': '1.5rem',
+        '--ui-density-control-height-default': '2.75rem',
+        '--ui-density-control-height-sm': '2.4rem',
+        '--ui-density-control-height-lg': '3rem',
+        '--ui-density-control-padding-x': '1.2rem',
+        '--ui-density-control-padding-y': '0.75rem',
+        '--ui-density-stack-gap': '1.35rem',
+        '--ui-density-control-gap': '0.65rem',
+    },
+};
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const { settings, updateSettings } = useSettings();
 
@@ -39,6 +84,25 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         // Add current effective theme class
         root.classList.add(effectiveTheme);
     }, [effectiveTheme]);
+
+    useEffect(() => {
+        if (typeof document === 'undefined' || !settings?.ui) {
+            return;
+        }
+
+        const root = document.documentElement;
+        const { fontSize = 'medium', density = 'comfortable' } = settings.ui;
+
+        const resolvedFontSize = fontSizeMap[fontSize] ?? fontSizeMap.medium;
+        root.style.setProperty('--ui-root-font-size', `${resolvedFontSize}px`);
+        root.setAttribute('data-ui-font-size', fontSize);
+
+        const densityTokens = densityTokenMap[density] ?? densityTokenMap.comfortable;
+        Object.entries(densityTokens).forEach(([token, value]) => {
+            root.style.setProperty(token, value);
+        });
+        root.setAttribute('data-ui-density', density);
+    }, [settings?.ui]);
 
     // Listen for system theme changes when theme is set to 'system'
     useEffect(() => {
