@@ -221,7 +221,7 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                       role="menu"
                       style={{ top: imageMenuState.top, left: imageMenuState.left }}
                       data-direction={imageMenuState.direction}
-                      className="message-menu fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] text-[13px] text-foreground"
+                      className="message-menu fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] text-ui-sm text-foreground"
                       onClick={event => event.stopPropagation()}
                       onContextMenu={event => event.preventDefault()}
                   >
@@ -655,7 +655,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                     role="menu"
                                     style={menuPosition}
                                     data-direction={menuDirection}
-                                    className={`message-menu fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-neutral-900/60 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.15)] text-[13px] text-foreground ${
+                                    className={`message-menu fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-neutral-900/60 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.15)] text-ui-sm text-foreground ${
                                         menuDirection === 'up' ? 'origin-bottom' : 'origin-top'
                                     }`}
                                     onClick={e => e.stopPropagation()}

@@ -24,7 +24,7 @@ export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
 export const MessageContent = ({ children, className, ...props }: MessageContentProps) => (
     <div
         className={cn(
-            'flex flex-col gap-2 overflow-hidden rounded-lg px-4 py-3 text-foreground text-sm min-w-0',
+            'flex flex-col gap-2 overflow-hidden rounded-lg px-4 py-3 text-foreground text-ui-base min-w-0',
             'group-[.is-user]:bg-[var(--chat-user-bg)] group-[.is-user]:text-[var(--chat-user-foreground)]',
             'group-[.is-assistant]:bg-secondary group-[.is-assistant]:text-foreground',
             className

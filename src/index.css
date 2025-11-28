@@ -213,6 +213,29 @@
     }
 }
 
+@layer utilities {
+    /* Font utilities that scale proportionally with the user-selected UI font size */
+    .text-ui-2xs {
+        font-size: calc(var(--ui-root-font-size, 15px) * 0.6666666667);
+        line-height: 1.3;
+    }
+
+    .text-ui-xs {
+        font-size: calc(var(--ui-root-font-size, 15px) * 0.7333333333);
+        line-height: 1.35;
+    }
+
+    .text-ui-sm {
+        font-size: calc(var(--ui-root-font-size, 15px) * 0.8666666667);
+        line-height: 1.4;
+    }
+
+    .text-ui-base {
+        font-size: var(--ui-root-font-size, 15px);
+        line-height: var(--ui-density-line-height, 1.5);
+    }
+}
+
 /* Settings window: cards closer to main bg (light mode only) */
 :root:not(.dark) .settings-shell {
     /* Fallback for older engines: a bit more contrast than background */

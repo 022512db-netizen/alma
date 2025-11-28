@@ -343,7 +343,7 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                                                 const snippet = snippetAroundMatch(full, tokens, 800);
                                                 return (
                                                     <div key={m.id} className="text-sm">
-                                                        <div className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">{m.message.role}</div>
+                                                        <div className="text-ui-xs uppercase tracking-wide text-muted-foreground mb-1">{m.message.role}</div>
                                                         <div className="whitespace-pre-wrap break-words leading-6">{highlightText(snippet, tokens)}</div>
                                                     </div>
                                                 );
@@ -357,7 +357,7 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                 </div>
 
                 {/* Footer / hint */}
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] text-muted-foreground bg-white/70 dark:bg-white/10 rounded-md px-2 py-1 border border-black/5 dark:border-white/10">
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-ui-xs text-muted-foreground bg-white/70 dark:bg-white/10 rounded-md px-2 py-1 border border-black/5 dark:border-white/10">
                     Ctrl+N / Ctrl+P to navigate • Enter/Ctrl+M to open • Esc to close
                 </div>
             </div>
