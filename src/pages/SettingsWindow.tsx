@@ -186,7 +186,8 @@ export function SettingsWindow() {
                 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg
                 border border-white/30 dark:border-white/20
                 before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden
-                after:absolute after:top-0 after:left-0 after:w-[1px] after:h-full after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:from-white/30 dark:after:via-white/5"
+                after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none
+                dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]"
             >
                 <div className="px-6 pt-12 pb-6 border-b border-border" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                     <h1 className="text-lg font-semibold text-sidebar-foreground">{t('settings.title')}</h1>
