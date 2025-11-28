@@ -34,9 +34,12 @@ type MenuPosition = {
 
 const hiddenMenuPosition: MenuPosition = { top: -9999, left: -9999 };
 
+type MenuDirection = 'up' | 'down';
+
 type ImageContextMenuState = {
     top: number;
     left: number;
+    direction: MenuDirection;
     url: string;
     filename?: string;
 };
@@ -54,25 +57,29 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
         setImageMenuState(null);
     }, []);
 
-    const getSafeMenuPosition = (clientX: number, clientY: number) => {
+    const getSafeMenuPosition = (clientX: number, clientY: number): { left: number; top: number; direction: MenuDirection } => {
         if (typeof window === 'undefined') {
-            return { left: clientX, top: clientY };
+            return { left: clientX, top: clientY, direction: 'down' };
         }
+
         const MENU_WIDTH = 220;
         const MENU_HEIGHT = 120;
         const PADDING = 12;
-        let left = clientX;
-        let top = clientY;
+        const POINTER_OFFSET = 8;
 
+        let left = clientX;
         if (left + MENU_WIDTH + PADDING > window.innerWidth) {
             left = Math.max(PADDING, window.innerWidth - MENU_WIDTH - PADDING);
         }
 
-        if (top + MENU_HEIGHT + PADDING > window.innerHeight) {
-            top = Math.max(PADDING, window.innerHeight - MENU_HEIGHT - PADDING);
-        }
+        const needsToOpenUp = clientY + MENU_HEIGHT + POINTER_OFFSET + PADDING > window.innerHeight;
+        const direction: MenuDirection = needsToOpenUp ? 'up' : 'down';
+        const rawTop = needsToOpenUp ? clientY - MENU_HEIGHT - POINTER_OFFSET : clientY + POINTER_OFFSET;
+        const minTop = PADDING;
+        const maxTop = Math.max(PADDING, window.innerHeight - MENU_HEIGHT - PADDING);
+        const top = Math.min(Math.max(rawTop, minTop), maxTop);
 
-        return { left, top };
+        return { left, top, direction };
     };
 
     const handleImageContextMenu = (event: React.MouseEvent<HTMLImageElement>, url: string, filename?: string) => {
@@ -80,13 +87,14 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
         event.stopPropagation();
 
         const { clientX, clientY } = event;
-        const { left, top } = getSafeMenuPosition(clientX, clientY);
+        const { left, top, direction } = getSafeMenuPosition(clientX, clientY);
 
         setImageMenuState({
             url,
             filename,
             left,
             top,
+            direction,
         });
     };
 
@@ -212,7 +220,8 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                       ref={imageMenuRef}
                       role="menu"
                       style={{ top: imageMenuState.top, left: imageMenuState.left }}
-                      className="fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] text-[13px] text-foreground"
+                      data-direction={imageMenuState.direction}
+                      className="message-menu fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] text-[13px] text-foreground"
                       onClick={event => event.stopPropagation()}
                       onContextMenu={event => event.preventDefault()}
                   >
@@ -402,7 +411,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
 
     // More menu state
     const [menuOpen, setMenuOpen] = useState(false);
-    const [menuDirection, setMenuDirection] = useState<'up' | 'down'>('down');
+    const [menuDirection, setMenuDirection] = useState<MenuDirection>('down');
     const menuRef = useRef<HTMLDivElement>(null);
     const anchorRef = useRef<HTMLDivElement>(null);
     const [menuPosition, setMenuPosition] = useState<MenuPosition>(hiddenMenuPosition);
@@ -645,7 +654,8 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                     ref={menuRef}
                                     role="menu"
                                     style={menuPosition}
-                                    className={`fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-neutral-900/60 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.15)] text-[13px] text-foreground ${
+                                    data-direction={menuDirection}
+                                    className={`message-menu fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-neutral-900/60 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.15)] text-[13px] text-foreground ${
                                         menuDirection === 'up' ? 'origin-bottom' : 'origin-top'
                                     }`}
                                     onClick={e => e.stopPropagation()}

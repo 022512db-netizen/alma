@@ -232,6 +232,8 @@
     --message-smoke-duration: 0.6s;
     --message-smoke-lift: 20px;
     --user-message-entry-duration: 0.45s;
+    --message-menu-pop-duration: 0.32s;
+    --message-menu-pop-curve: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes messageSmokeLift {
@@ -303,6 +305,39 @@
     animation: userMessageSheen 0.9s ease-out 0.1s forwards;
 }
 
+@keyframes messageMenuReveal {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, var(--message-menu-offset, 10px), 0) scale(0.94);
+        filter: blur(6px);
+    }
+    65% {
+        opacity: 1;
+        transform: translate3d(0, calc(var(--message-menu-offset, 10px) * -0.25), 0) scale(1.03);
+        filter: blur(0px);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+        filter: blur(0px);
+    }
+}
+
+.message-menu {
+    animation: messageMenuReveal var(--message-menu-pop-duration) var(--message-menu-pop-curve) both;
+    will-change: transform, opacity, filter;
+    transform-origin: top center;
+}
+
+.message-menu[data-direction='up'] {
+    --message-menu-offset: -12px;
+    transform-origin: bottom center;
+}
+
+.message-menu[data-direction='down'] {
+    --message-menu-offset: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .message-user-entry {
         animation: none !important;
@@ -311,5 +346,9 @@
     .message-user-entry::after {
         animation: none !important;
         opacity: 0;
+    }
+
+    .message-menu {
+        animation: none !important;
     }
 }
