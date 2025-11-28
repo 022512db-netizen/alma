@@ -3,12 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { BroadcastMessage, ChatMessage } from '@/services';
-import { useI18n } from './useI18n';
 
 export interface UseThreadsReturn {
     threads: ChatThread[];
     highlightedThread: string | null;
-    deleteThread: (threadId: string, isActive?: boolean) => void;
+    deleteThread: (threadId: string, isActive?: boolean) => Promise<boolean>;
     isLoading: boolean;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     error: any;
@@ -20,7 +19,6 @@ const fetchThreads = async (): Promise<ChatThread[]> => {
 };
 
 export function useThreads(): UseThreadsReturn {
-    const { t } = useI18n();
     const navigate = useNavigate();
     const [highlightedThread, setHighlightedThread] = useState<string | null>(null);
 
@@ -51,15 +49,14 @@ export function useThreads(): UseThreadsReturn {
     }, [mutate]);
 
     const deleteThread = useCallback(
-        (threadId: string, isActive = false) => {
-            if (confirm(t('chat.clearHistory'))) {
-                chatThreadManager.deleteThread(threadId);
-                if (isActive) {
-                    navigate('/');
-                }
+        async (threadId: string, isActive = false) => {
+            const success = await chatThreadManager.deleteThread(threadId);
+            if (success && isActive) {
+                navigate('/');
             }
+            return success;
         },
-        [t, navigate]
+        [navigate]
     );
 
     return {

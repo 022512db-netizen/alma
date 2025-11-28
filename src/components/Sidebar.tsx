@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CircleX, Cog } from 'lucide-react';
 import { useI18n, useSettings, useThreads } from '@/hooks';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
+import type { ChatThread } from '@/lib/newChatThreads';
 
 interface SidebarProps {
     className?: string;
@@ -28,6 +30,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [startWidth, setStartWidth] = useState(0);
     const [isSettingsClicked, setIsSettingsClicked] = useState(false);
     const sidebarRef = useRef<HTMLDivElement>(null);
+    const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
+    const [removedThreadIds, setRemovedThreadIds] = useState<Set<string>>(new Set());
+    const deletionSnapshotsRef = useRef<Map<string, { thread: ChatThread; index: number }>>(new Map());
+    const deletionTimersRef = useRef<Record<string, number>>({});
+    const previousThreadsRef = useRef<ChatThread[]>([]);
 
     // Use settings width if not provided
     const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;
@@ -76,6 +83,156 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         };
     }, [isResizing, collapsed, minWidth, maxWidth, onWidthChange, startX, startWidth, onResizingChange]);
 
+    useEffect(() => {
+        const timers = deletionTimersRef.current;
+        return () => {
+            Object.values(timers).forEach(timer => clearTimeout(timer));
+        };
+    }, []);
+
+    useEffect(() => {
+        setRemovedThreadIds(prev => {
+            if (prev.size === 0) return prev;
+            const threadIdSet = new Set(threads.map(thread => thread.id));
+            let changed = false;
+            const next = new Set(prev);
+            prev.forEach(id => {
+                if (!threadIdSet.has(id)) {
+                    next.delete(id);
+                    changed = true;
+                }
+            });
+            return changed ? next : prev;
+        });
+    }, [threads]);
+
+    const finalizeThreadDeletion = useCallback((threadId: string) => {
+        deletionSnapshotsRef.current.delete(threadId);
+        setDeletingThreadIds(prev => {
+            if (!prev.has(threadId)) return prev;
+            const next = new Set(prev);
+            next.delete(threadId);
+            return next;
+        });
+        if (deletionTimersRef.current[threadId]) {
+            clearTimeout(deletionTimersRef.current[threadId]);
+            delete deletionTimersRef.current[threadId];
+        }
+    }, []);
+
+    const cancelThreadDeletion = useCallback(
+        (threadId: string) => {
+            finalizeThreadDeletion(threadId);
+            setRemovedThreadIds(prev => {
+                if (!prev.has(threadId)) return prev;
+                const next = new Set(prev);
+                next.delete(threadId);
+                return next;
+            });
+        },
+        [finalizeThreadDeletion]
+    );
+
+    const markThreadDeleting = useCallback(
+        (thread: ChatThread, fallbackIndex?: number) => {
+            const baseIndex = threads.findIndex(item => item.id === thread.id);
+            const snapshotIndex = baseIndex >= 0 ? baseIndex : typeof fallbackIndex === 'number' ? fallbackIndex : threads.length;
+            if (!deletionSnapshotsRef.current.has(thread.id)) {
+                deletionSnapshotsRef.current.set(thread.id, { thread, index: snapshotIndex });
+            }
+
+            setRemovedThreadIds(prev => {
+                if (prev.has(thread.id)) return prev;
+                const next = new Set(prev);
+                next.add(thread.id);
+                return next;
+            });
+
+            setDeletingThreadIds(prev => {
+                if (prev.has(thread.id)) return prev;
+                const next = new Set(prev);
+                next.add(thread.id);
+                return next;
+            });
+
+            if (typeof window === 'undefined') {
+                finalizeThreadDeletion(thread.id);
+                return;
+            }
+
+            if (deletionTimersRef.current[thread.id]) {
+                clearTimeout(deletionTimersRef.current[thread.id]);
+            }
+
+            deletionTimersRef.current[thread.id] = window.setTimeout(() => {
+                finalizeThreadDeletion(thread.id);
+            }, MESSAGE_SMOKE_DURATION_MS);
+        },
+        [threads, finalizeThreadDeletion]
+    );
+
+    useEffect(() => {
+        const prevThreads = previousThreadsRef.current;
+        previousThreadsRef.current = threads;
+
+        if (prevThreads.length === 0) {
+            return;
+        }
+
+        const currentIds = new Set(threads.map(thread => thread.id));
+        prevThreads.forEach((thread, index) => {
+            if (!currentIds.has(thread.id) && !deletingThreadIds.has(thread.id)) {
+                markThreadDeleting(thread, index);
+            }
+        });
+    }, [threads, deletingThreadIds, markThreadDeleting]);
+
+    const handleThreadDelete = useCallback(
+        async (thread: ChatThread, isActive: boolean) => {
+            if (!confirm(t('chat.clearHistory'))) {
+                return;
+            }
+
+            const fallbackIndex = threads.findIndex(item => item.id === thread.id);
+            markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined);
+
+            try {
+                const success = await deleteThread(thread.id, isActive);
+                if (!success) {
+                    cancelThreadDeletion(thread.id);
+                }
+            } catch (error) {
+                console.error('Failed to delete thread:', error);
+                cancelThreadDeletion(thread.id);
+            }
+        },
+        [cancelThreadDeletion, deleteThread, markThreadDeleting, t, threads]
+    );
+
+    const renderedThreads = useMemo(() => {
+        const filtered = threads.filter(thread => !removedThreadIds.has(thread.id));
+        if (deletingThreadIds.size === 0) {
+            return filtered;
+        }
+
+        const pending = Array.from(deletionSnapshotsRef.current.values())
+            .filter(snapshot => deletingThreadIds.has(snapshot.thread.id))
+            .sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+
+        if (pending.length === 0) {
+            return filtered;
+        }
+
+        const nextThreads = [...filtered];
+        pending.forEach(({ thread, index }) => {
+            if (nextThreads.some(item => item.id === thread.id)) return;
+            const insertIndex = typeof index === 'number' && index >= 0 ? Math.min(index, nextThreads.length) : nextThreads.length;
+            nextThreads.splice(insertIndex, 0, thread);
+        });
+
+        return nextThreads;
+    }, [threads, removedThreadIds, deletingThreadIds]);
+
     const sidebarStyle = { width: actualWidth };
 
     return (
@@ -103,11 +260,15 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             <div className="flex-1 p-2 relative z-10 overflow-hidden">
                 {/* Chat history list */}
                 <div className="space-y-1 overflow-y-auto max-h-full">
-                    {threads.map(thread => {
+                    {renderedThreads.map(thread => {
                         const isActive = location.pathname === `/chat/${thread.id}`;
                         const isHighlighted = highlightedThread === thread.id;
+                        const isDeleting = deletingThreadIds.has(thread.id);
                         return (
-                            <div key={thread.id} className={cn('group relative fleeting', isHighlighted && 'highlight')}>
+                            <div
+                                key={thread.id}
+                                className={cn('group relative fleeting', isHighlighted && 'highlight', isDeleting && 'message-smoke-out pointer-events-none')}
+                            >
                                 <Button
                                     variant={isActive ? 'secondary' : 'ghost'}
                                     className={cn(
@@ -128,7 +289,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                         className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
                                         onClick={e => {
                                             e.stopPropagation();
-                                            deleteThread(thread.id, isActive);
+                                            void handleThreadDelete(thread, isActive);
                                         }}
                                         title={t('common.delete')}
                                     >

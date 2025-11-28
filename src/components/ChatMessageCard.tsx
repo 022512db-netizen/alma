@@ -5,7 +5,7 @@ import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-e
 import { Button } from '@/components/ui/button';
 import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch, Trash2, ExternalLink, Save } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileUIPart, ReasoningUIPart, TextUIPart } from 'ai';
 import { useI18n } from '@/hooks';
@@ -41,7 +41,9 @@ type ImageContextMenuState = {
     filename?: string;
 };
 
-function ChatMessageContent({ message, isLoading }: { message: ChatMessage; isLoading: boolean }) {
+const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
+
+function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { message: ChatMessage; isLoading: boolean; animateUserEntry?: boolean }) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
     const { t } = useI18n();
@@ -244,6 +246,7 @@ function ChatMessageContent({ message, isLoading }: { message: ChatMessage; isLo
         <>
             <Message from={message.message.role} key={message.id}>
                 <MessageContent
+                    className={animateUserEntry ? 'message-user-entry' : undefined}
                     style={{
                         backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
                     }}
@@ -379,6 +382,16 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
     const isUser = message.message.role === 'user';
     const { t } = useI18n();
 
+    const animateUserEntry = useMemo(() => {
+        if (!isUser) return false;
+        const timestampSource = message.createdAt || message.timestamp;
+        if (!timestampSource) return false;
+        const createdAtMs = new Date(timestampSource).getTime();
+        if (Number.isNaN(createdAtMs)) return false;
+        const diff = Date.now() - createdAtMs;
+        return diff <= USER_MESSAGE_ENTRY_WINDOW_MS || diff < 0;
+    }, [isUser, message.createdAt, message.timestamp]);
+
     const plainText = (message.message.parts || [])
         .filter(isTextPart)
         .map(p => p.text)
@@ -486,7 +499,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                 isDeleting ? 'message-smoke-out pointer-events-none' : ''
             }`}
         >
-            <ChatMessageContent message={message} isLoading={messageIsStreaming} />
+            <ChatMessageContent message={message} isLoading={messageIsStreaming} animateUserEntry={!isDeleting && animateUserEntry} />
 
             {/* Hover toolbar below the bubble */}
             <div

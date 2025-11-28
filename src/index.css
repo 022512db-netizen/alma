@@ -231,6 +231,7 @@
 :root {
     --message-smoke-duration: 0.6s;
     --message-smoke-lift: 20px;
+    --user-message-entry-duration: 0.45s;
 }
 
 @keyframes messageSmokeLift {
@@ -250,4 +251,65 @@
     pointer-events: none;
     animation: messageSmokeLift var(--message-smoke-duration) cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
     will-change: transform, opacity, filter;
+}
+
+@keyframes userMessageFloatIn {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 18px, 0) scale(0.95);
+        box-shadow: 0 24px 36px rgba(59, 130, 246, 0.2);
+    }
+    70% {
+        opacity: 1;
+        transform: translate3d(0, -4px, 0) scale(1.02);
+        box-shadow: 0 16px 24px rgba(59, 130, 246, 0.15);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+        box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+    }
+}
+
+@keyframes userMessageSheen {
+    0% {
+        opacity: 0;
+        transform: translateX(-120%) skewX(-12deg);
+    }
+    30% {
+        opacity: 0.55;
+    }
+    100% {
+        opacity: 0;
+        transform: translateX(140%) skewX(-12deg);
+    }
+}
+
+.message-user-entry {
+    position: relative;
+    isolation: isolate;
+    animation: userMessageFloatIn var(--user-message-entry-duration) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.message-user-entry::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(120deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0));
+    opacity: 0;
+    transform: translateX(-120%) skewX(-12deg);
+    animation: userMessageSheen 0.9s ease-out 0.1s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .message-user-entry {
+        animation: none !important;
+    }
+
+    .message-user-entry::after {
+        animation: none !important;
+        opacity: 0;
+    }
 }
