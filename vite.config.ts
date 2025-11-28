@@ -18,6 +18,14 @@ export default defineConfig({
             main: {
                 // Shortcut of `build.lib.entry`.
                 entry: 'electron/main.ts',
+                vite: {
+                    build: {
+                        rollupOptions: {
+                            // Keep native modules external so their runtime loaders resolve correctly
+                            external: ['electron-liquid-glass'],
+                        },
+                    },
+                },
             },
             preload: {
                 // Shortcut of `build.rollupOptions.input`.

@@ -3,9 +3,57 @@ import fs from 'fs';
 import os from 'os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { APIServer } from './server';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+
+type LiquidGlassInstance = (typeof import('electron-liquid-glass'))['default'];
+let cachedLiquidGlass: LiquidGlassInstance | null | undefined;
+
+function getLiquidGlass(): LiquidGlassInstance | null {
+    if (process.platform !== 'darwin') {
+        return null;
+    }
+
+    if (cachedLiquidGlass !== undefined) {
+        return cachedLiquidGlass;
+    }
+
+    try {
+        const moduleExports = require('electron-liquid-glass') as { default: LiquidGlassInstance } | LiquidGlassInstance;
+        cachedLiquidGlass = 'default' in moduleExports ? moduleExports.default : moduleExports;
+        return cachedLiquidGlass;
+    } catch (error) {
+        console.warn('electron-liquid-glass is unavailable. Falling back to a standard window.', error);
+        cachedLiquidGlass = null;
+        return null;
+    }
+}
+
+function applyLiquidGlassEffect(targetWindow: BrowserWindow) {
+    const glass = getLiquidGlass();
+    if (!glass) {
+        return;
+    }
+
+    try {
+        const supported = typeof glass.isGlassSupported === 'function' ? glass.isGlassSupported() : true;
+        if (!supported) {
+            console.warn('Liquid glass is not supported on this system. Skipping effect.');
+            return;
+        }
+
+        console.log('Applying liquid glass effect');
+        glass.addView(targetWindow.getNativeWindowHandle(), {
+            cornerRadius: 26,
+        });
+        console.log('Liquid glass added');
+    } catch (error) {
+        console.warn('Failed to apply liquid glass. Continuing without it.', error);
+    }
+}
 
 // The built directory structure
 //
@@ -59,6 +107,9 @@ function createWindow() {
 
     // Test active push message to Renderer-process.
     win.webContents.on('did-finish-load', () => {
+        if (win) {
+            applyLiquidGlassEffect(win);
+        }
         win?.webContents.send('main-process-message', new Date().toLocaleString());
     });
 
@@ -70,9 +121,9 @@ function createWindow() {
     }
 
     // Open DevTools automatically in development mode
-    if (VITE_DEV_SERVER_URL) {
-        win.webContents.openDevTools();
-    }
+    // if (VITE_DEV_SERVER_URL) {
+    //     win.webContents.openDevTools();
+    // }
 
     // Listen to window focus change events
     win.on('focus', () => {
@@ -174,7 +225,8 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         minWidth: 900,
         minHeight: 640,
         title: 'Settings',
-        parent: win || undefined,
+        // parent: win || undefined,
+        transparent: true,
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
@@ -204,9 +256,9 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     }
 
     // Open DevTools in development mode
-    if (VITE_DEV_SERVER_URL) {
-        settingsWin.webContents.openDevTools();
-    }
+    // if (VITE_DEV_SERVER_URL) {
+    //     settingsWin.webContents.openDevTools();
+    // }
 
     // Clean up reference when window is closed
     settingsWin.on('closed', () => {
@@ -299,9 +351,9 @@ function createQuickChatWindow() {
     });
 
     // Open DevTools in development mode
-    if (VITE_DEV_SERVER_URL) {
-        quickChatWin.webContents.openDevTools({ mode: 'detach' });
-    }
+    // if (VITE_DEV_SERVER_URL) {
+    //     quickChatWin.webContents.openDevTools({ mode: 'detach' });
+    // }
 
     // Debug: log when navigation completes
     quickChatWin.webContents.on('did-finish-load', () => {
