@@ -183,9 +183,9 @@ export function SettingsWindow() {
             {/* Sidebar (match main window visual style) */}
             <div
                 className="m-2 w-64 min-w-[256px] max-w-[256px] flex flex-col shrink-0 relative overflow-hidden h-[calc(100vh-1rem)]
-                bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[26px] shadow-lg
+                bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg
                 border border-white/30 dark:border-white/20
-                before:absolute before:inset-0 before:rounded-[26px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden
+                before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden
                 after:absolute after:top-0 after:left-0 after:w-[1px] after:h-full after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:from-white/30 dark:after:via-white/5"
             >
                 <div className="px-6 pt-12 pb-6 border-b border-border" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
