@@ -500,7 +500,10 @@ export function QuickChat() {
     };
 
     return (
-        <div className="h-screen w-screen bg-background/95 backdrop-blur-sm border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col relative">
+        <div
+            className="h-screen w-screen bg-background/90 backdrop-blur-xl supports-[backdrop-filter]:bg-background/80 supports-[backdrop-filter]:backdrop-blur-2xl border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col relative"
+            style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
+        >
             {/* Header with controls - Fixed at top */}
             <div
                 className="flex items-center justify-between px-3 py-2 bg-background/50 flex-shrink-0"
