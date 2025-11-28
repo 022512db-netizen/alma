@@ -144,11 +144,14 @@ export const PromptInputModelSelect = (props: PromptInputModelSelectProps) => <S
 
 export type PromptInputModelSelectTriggerProps = ComponentProps<typeof SelectTrigger>;
 
-export const PromptInputModelSelectTrigger = ({ className, ...props }: PromptInputModelSelectTriggerProps) => (
+export const PromptInputModelSelectTrigger = ({ className, size = 'sm', ...props }: PromptInputModelSelectTriggerProps) => (
     <SelectTrigger
+        size={size}
         className={cn(
             'border-none bg-transparent font-medium text-muted-foreground shadow-none transition-colors',
             'hover:bg-accent hover:text-foreground [&[aria-expanded="true"]]:bg-accent [&[aria-expanded="true"]]:text-foreground',
+            'dark:hover:text-gray-900 dark:[&[aria-expanded="true"]]:text-gray-900',
+            '!px-1.5 !py-0.5 !text-xs',
             className
         )}
         {...props}
