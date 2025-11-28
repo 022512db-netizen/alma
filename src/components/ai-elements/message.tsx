@@ -25,7 +25,7 @@ export const MessageContent = ({ children, className, ...props }: MessageContent
     <div
         className={cn(
             'flex flex-col gap-2 overflow-hidden rounded-lg px-4 py-3 text-foreground text-sm min-w-0',
-            'group-[.is-user]:bg-primary group-[.is-user]:text-primary-foreground',
+            'group-[.is-user]:bg-[var(--chat-user-bg)] group-[.is-user]:text-[var(--chat-user-foreground)]',
             'group-[.is-assistant]:bg-secondary group-[.is-assistant]:text-foreground',
             className
         )}
