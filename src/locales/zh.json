@@ -95,6 +95,11 @@
             "creatingBranch": "正在创建分支…",
             "createBranch": "创建分支",
             "deleteMessage": "删除消息"
+        },
+        "imageMenu": {
+            "copyImage": "复制图片",
+            "openImage": "打开图片",
+            "saveImage": "保存图片"
         }
     },
     "reasoning": {

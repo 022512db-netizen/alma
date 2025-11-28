@@ -3,9 +3,9 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Button } from '@/components/ui/button';
-import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch, Trash2 } from 'lucide-react';
+import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch, Trash2, ExternalLink, Save } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FileUIPart, ReasoningUIPart, TextUIPart } from 'ai';
 import { useI18n } from '@/hooks';
@@ -34,132 +34,331 @@ type MenuPosition = {
 
 const hiddenMenuPosition: MenuPosition = { top: -9999, left: -9999 };
 
+type ImageContextMenuState = {
+    top: number;
+    left: number;
+    url: string;
+    filename?: string;
+};
+
 function ChatMessageContent({ message, isLoading }: { message: ChatMessage; isLoading: boolean }) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
+    const { t } = useI18n();
+    const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
+    const imageMenuRef = useRef<HTMLDivElement | null>(null);
+
+    const hideImageMenu = useCallback(() => {
+        setImageMenuState(null);
+    }, []);
+
+    const getSafeMenuPosition = (clientX: number, clientY: number) => {
+        if (typeof window === 'undefined') {
+            return { left: clientX, top: clientY };
+        }
+        const MENU_WIDTH = 220;
+        const MENU_HEIGHT = 120;
+        const PADDING = 12;
+        let left = clientX;
+        let top = clientY;
+
+        if (left + MENU_WIDTH + PADDING > window.innerWidth) {
+            left = Math.max(PADDING, window.innerWidth - MENU_WIDTH - PADDING);
+        }
+
+        if (top + MENU_HEIGHT + PADDING > window.innerHeight) {
+            top = Math.max(PADDING, window.innerHeight - MENU_HEIGHT - PADDING);
+        }
+
+        return { left, top };
+    };
+
+    const handleImageContextMenu = (event: React.MouseEvent<HTMLImageElement>, url: string, filename?: string) => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const { clientX, clientY } = event;
+        const { left, top } = getSafeMenuPosition(clientX, clientY);
+
+        setImageMenuState({
+            url,
+            filename,
+            left,
+            top,
+        });
+    };
+
+    const openImageExternally = async (url: string) => {
+        if (typeof window === 'undefined') return;
+        if (window.systemFile?.openInPreview) {
+            try {
+                await window.systemFile.openInPreview(url);
+                return;
+            } catch (error) {
+                console.error('Failed to open image with system preview:', error);
+            }
+        }
+
+        try {
+            const openedWindow = window.open(url, '_blank', 'noopener,noreferrer');
+            if (!openedWindow) {
+                throw new Error('Window blocked');
+            }
+        } catch (error) {
+            console.error('Failed to open image in new window:', error);
+        }
+    };
+
+    const fetchImageBlob = async (url: string) => {
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error('Failed to fetch image data');
+        }
+        return response.blob();
+    };
+
+    const copyImageToClipboard = async (url: string) => {
+        if (typeof navigator === 'undefined' || typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+            throw new Error('Clipboard image copy is not supported');
+        }
+        const blob = await fetchImageBlob(url);
+        const clipboardItem = new ClipboardItem({ [blob.type || 'image/png']: blob });
+        await navigator.clipboard.write([clipboardItem]);
+    };
+
+    const getDownloadFileName = (filename?: string, blob?: Blob) => {
+        if (filename && filename.includes('.')) return filename;
+        if (filename && !filename.includes('.') && blob?.type) {
+            const extension = blob.type.split('/')[1]?.split('+')[0];
+            return extension ? `${filename}.${extension}` : filename;
+        }
+        if (blob?.type) {
+            const extension = blob.type.split('/')[1]?.split('+')[0] || 'png';
+            return `image-${Date.now()}.${extension}`;
+        }
+        return `image-${Date.now()}.png`;
+    };
+
+    const saveImageToDisk = async (url: string, filename?: string) => {
+        if (typeof document === 'undefined') return;
+        const blob = await fetchImageBlob(url);
+        const objectUrl = URL.createObjectURL(blob);
+        const downloadName = getDownloadFileName(filename, blob);
+
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = downloadName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(objectUrl);
+    };
+
+    const handleImageMenuAction = async (action: 'copy' | 'open' | 'save') => {
+        if (!imageMenuState) return;
+        const { url, filename } = imageMenuState;
+        try {
+            if (action === 'copy') {
+                await copyImageToClipboard(url);
+            } else if (action === 'open') {
+                await openImageExternally(url);
+            } else if (action === 'save') {
+                await saveImageToDisk(url, filename);
+            }
+        } catch (error) {
+            console.error('Image action failed:', error);
+        } finally {
+            hideImageMenu();
+        }
+    };
+
+    useEffect(() => {
+        if (!imageMenuState) return;
+        if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+        const handleMouseDown = (event: MouseEvent) => {
+            if (imageMenuRef.current && !imageMenuRef.current.contains(event.target as Node)) {
+                hideImageMenu();
+            }
+        };
+
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                hideImageMenu();
+            }
+        };
+
+        const handleScroll = () => hideImageMenu();
+
+        document.addEventListener('mousedown', handleMouseDown);
+        window.addEventListener('scroll', handleScroll, true);
+        window.addEventListener('resize', hideImageMenu);
+        window.addEventListener('keydown', handleKeyDown);
+
+        return () => {
+            document.removeEventListener('mousedown', handleMouseDown);
+            window.removeEventListener('scroll', handleScroll, true);
+            window.removeEventListener('resize', hideImageMenu);
+            window.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [imageMenuState, hideImageMenu]);
+
+    const imageMenuPortal =
+        imageMenuState && typeof document !== 'undefined'
+            ? createPortal(
+                  <div
+                      ref={imageMenuRef}
+                      role="menu"
+                      style={{ top: imageMenuState.top, left: imageMenuState.left }}
+                      className="fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] text-[13px] text-foreground"
+                      onClick={event => event.stopPropagation()}
+                      onContextMenu={event => event.preventDefault()}
+                  >
+                      <button
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2"
+                          onClick={() => handleImageMenuAction('copy')}
+                      >
+                          <Copy className="w-3.5 h-3.5 flex-shrink-0" />
+                          {t('chat.imageMenu.copyImage')}
+                      </button>
+                      <button
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2"
+                          onClick={() => handleImageMenuAction('open')}
+                      >
+                          <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
+                          {t('chat.imageMenu.openImage')}
+                      </button>
+                      <button
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2"
+                          onClick={() => handleImageMenuAction('save')}
+                      >
+                          <Save className="w-3.5 h-3.5 flex-shrink-0" />
+                          {t('chat.imageMenu.saveImage')}
+                      </button>
+                  </div>,
+                  document.body
+              )
+            : null;
 
     return (
-        <Message from={message.message.role} key={message.id}>
-            <MessageContent
-                style={{
-                    backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
-                }}
-            >
-                {message.message.parts?.map((part, i) => {
-                    switch (part.type) {
-                        case 'text':
-                            return message.message.role === 'user' ? (
-                                <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
-                                    {part.text}
-                                </div>
-                            ) : (
-                                <Response key={`${message.id}-${i}`} isStreaming={isStreaming} shikiTheme={['github-light', 'github-dark']}>
-                                    {part.text}
-                                </Response>
-                            );
-                        case 'reasoning':
-                            return (
-                                <Reasoning key={`${message.id}-${i}`} isStreaming={part.state === 'streaming'} duration={message.metadata.reasoningDuration}>
-                                    <ReasoningTrigger />
-                                    <ReasoningContent className="border-l-2 border-gray-300 pl-4">{part.text}</ReasoningContent>
-                                </Reasoning>
-                            );
-                        case 'file':
-                            if (part.mediaType.includes('image')) {
+        <>
+            <Message from={message.message.role} key={message.id}>
+                <MessageContent
+                    style={{
+                        backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
+                    }}
+                >
+                    {message.message.parts?.map((part, i) => {
+                        switch (part.type) {
+                            case 'text':
+                                return message.message.role === 'user' ? (
+                                    <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
+                                        {part.text}
+                                    </div>
+                                ) : (
+                                    <Response key={`${message.id}-${i}`} isStreaming={isStreaming} shikiTheme={['github-light', 'github-dark']}>
+                                        {part.text}
+                                    </Response>
+                                );
+                            case 'reasoning':
                                 return (
-                                    <img
+                                    <Reasoning
                                         key={`${message.id}-${i}`}
-                                        src={part.url}
-                                        alt="Image"
-                                        className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
-                                        onClick={async () => {
-                                            if (window.systemFile?.openInPreview) {
-                                                try {
-                                                    console.log('Attempting to open image:', part.url);
-                                                    const result = await window.systemFile.openInPreview(part.url);
-                                                    console.log('Open result:', result);
-                                                } catch (error) {
-                                                    console.error('Failed to open image:', error);
-                                                }
+                                        isStreaming={part.state === 'streaming'}
+                                        duration={message.metadata.reasoningDuration}
+                                    >
+                                        <ReasoningTrigger />
+                                        <ReasoningContent className="border-l-2 border-gray-300 pl-4">{part.text}</ReasoningContent>
+                                    </Reasoning>
+                                );
+                            case 'file':
+                                if (part.mediaType.includes('image')) {
+                                    const filePart = part as FileUIPart;
+                                    return (
+                                        <img
+                                            key={`${message.id}-${i}`}
+                                            src={part.url}
+                                            alt="Image"
+                                            className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
+                                            onClick={() => openImageExternally(part.url)}
+                                            onContextMenu={event => handleImageContextMenu(event, part.url, filePart.filename)}
+                                        />
+                                    );
+                                } else if (part.mediaType.startsWith('text/') || (part.mediaType === 'application/json' && part.url.startsWith('data:'))) {
+                                    // For text files, show content preview
+                                    let content = '';
+                                    try {
+                                        const dataUrlParts = part.url.split(',');
+                                        if (dataUrlParts.length === 2) {
+                                            const mimeInfo = dataUrlParts[0];
+                                            const data = dataUrlParts[1];
+
+                                            if (mimeInfo.includes('base64')) {
+                                                // Decode base64 content
+                                                content = atob(data);
                                             } else {
-                                                console.error('systemFile API not available');
+                                                // Plain text content (URL encoded)
+                                                content = decodeURIComponent(data);
                                             }
-                                        }}
-                                    />
-                                );
-                            } else if (part.mediaType.startsWith('text/') || (part.mediaType === 'application/json' && part.url.startsWith('data:'))) {
-                                // For text files, show content preview
-                                let content = '';
-                                try {
-                                    const dataUrlParts = part.url.split(',');
-                                    if (dataUrlParts.length === 2) {
-                                        const mimeInfo = dataUrlParts[0];
-                                        const data = dataUrlParts[1];
-
-                                        if (mimeInfo.includes('base64')) {
-                                            // Decode base64 content
-                                            content = atob(data);
-                                        } else {
-                                            // Plain text content (URL encoded)
-                                            content = decodeURIComponent(data);
                                         }
+                                    } catch (error) {
+                                        console.error('Failed to decode text file content:', error);
+                                        content = 'Error reading file content';
                                     }
-                                } catch (error) {
-                                    console.error('Failed to decode text file content:', error);
-                                    content = 'Error reading file content';
+
+                                    const fileName = (part as FileUIPart).filename || 'text file';
+                                    return (
+                                        <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30">
+                                            <div className="flex items-center gap-2 mb-2">
+                                                <FileTextIcon className="w-4 h-4" />
+                                                <span className="text-sm font-medium">{fileName}</span>
+                                            </div>
+                                            <pre className="text-xs bg-background/50 p-2 rounded max-h-32 overflow-y-auto whitespace-pre-wrap">
+                                                {content.length > 500 ? `${content.slice(0, 500)}...` : content}
+                                            </pre>
+                                        </div>
+                                    );
+                                } else {
+                                    // For other files, show file card with download option
+                                    const fileName = (part as FileUIPart).filename || 'Unknown file';
+
+                                    return (
+                                        <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm">
+                                            <div className="flex items-center gap-3">
+                                                <div className="p-2 bg-background/50 rounded">
+                                                    <FileIcon className="w-5 h-5" />
+                                                </div>
+                                                <div className="flex-1 min-w-0">
+                                                    <div className="text-sm font-medium truncate">{fileName}</div>
+                                                </div>
+                                                {part.url.startsWith('data:') && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        className="p-1 h-auto"
+                                                        onClick={() => {
+                                                            const link = document.createElement('a');
+                                                            link.href = part.url;
+                                                            link.download = fileName;
+                                                            link.click();
+                                                        }}
+                                                        title="Download file"
+                                                    >
+                                                        <DownloadIcon className="w-4 h-4" />
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
                                 }
-
-                                const fileName = (part as FileUIPart).filename || 'text file';
-                                return (
-                                    <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30">
-                                        <div className="flex items-center gap-2 mb-2">
-                                            <FileTextIcon className="w-4 h-4" />
-                                            <span className="text-sm font-medium">{fileName}</span>
-                                        </div>
-                                        <pre className="text-xs bg-background/50 p-2 rounded max-h-32 overflow-y-auto whitespace-pre-wrap">
-                                            {content.length > 500 ? `${content.slice(0, 500)}...` : content}
-                                        </pre>
-                                    </div>
-                                );
-                            } else {
-                                // For other files, show file card with download option
-                                const fileName = (part as FileUIPart).filename || 'Unknown file';
-
-                                return (
-                                    <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm">
-                                        <div className="flex items-center gap-3">
-                                            <div className="p-2 bg-background/50 rounded">
-                                                <FileIcon className="w-5 h-5" />
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="text-sm font-medium truncate">{fileName}</div>
-                                            </div>
-                                            {part.url.startsWith('data:') && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="p-1 h-auto"
-                                                    onClick={() => {
-                                                        const link = document.createElement('a');
-                                                        link.href = part.url;
-                                                        link.download = fileName;
-                                                        link.click();
-                                                    }}
-                                                    title="Download file"
-                                                >
-                                                    <DownloadIcon className="w-4 h-4" />
-                                                </Button>
-                                            )}
-                                        </div>
-                                    </div>
-                                );
-                            }
-                        default:
-                            return null;
-                    }
-                })}
-            </MessageContent>
-        </Message>
+                            default:
+                                return null;
+                        }
+                    })}
+                </MessageContent>
+            </Message>
+            {imageMenuPortal}
+        </>
     );
 }
 

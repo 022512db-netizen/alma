@@ -95,6 +95,11 @@
             "creatingBranch": "Creating Branch…",
             "createBranch": "Create Branch",
             "deleteMessage": "Delete Message"
+        },
+        "imageMenu": {
+            "copyImage": "Copy Image",
+            "openImage": "Open Image",
+            "saveImage": "Save Image"
         }
     },
     "reasoning": {

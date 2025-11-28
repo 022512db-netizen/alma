@@ -95,6 +95,11 @@
             "creatingBranch": "ブランチを作成中…",
             "createBranch": "ブランチを作成",
             "deleteMessage": "メッセージを削除"
+        },
+        "imageMenu": {
+            "copyImage": "画像をコピー",
+            "openImage": "画像を開く",
+            "saveImage": "画像を保存"
         }
     },
     "reasoning": {

@@ -179,7 +179,7 @@ export function SettingsWindow() {
     const ActiveComponent = activeTabConfig?.component;
 
     return (
-        <div className="settings-shell h-screen bg-slate-100 dark:bg-background flex relative rounded-xl overflow-hidden">
+        <div className="settings-shell h-screen bg-slate-100 dark:bg-background flex relative rounded-[14px] overflow-hidden">
             {/* Sidebar (match main window visual style) */}
             <div
                 className="m-2 w-64 min-w-[256px] max-w-[256px] flex flex-col shrink-0 relative overflow-hidden h-[calc(100vh-1rem)]
