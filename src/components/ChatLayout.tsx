@@ -21,6 +21,14 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const [isLoading, setIsLoading] = useState(false);
     const [showBottomShadow, setShowBottomShadow] = useState(false);
 
+    const applyThreadUpdate = useCallback((mutator: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => {
+        setCurrentThread(prevThread => {
+            if (!prevThread) return prevThread;
+            const nextThread = mutator(prevThread);
+            return nextThread === prevThread ? prevThread : nextThread;
+        });
+    }, []);
+
     useEffect(() => {
         if (settings?.chat?.defaultModel) {
             setSelectedModel(settings.chat.defaultModel);
@@ -150,6 +158,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                       setIsLoading: handleSetIsLoading,
                       loadModels,
                       onShowShadowChange: handleShowShadowChange,
+                      updateThread: applyThreadUpdate,
                   })
                 : children}
         </Layout>

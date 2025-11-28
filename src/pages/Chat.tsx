@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread } from '@/lib/newChatThreads';
+import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
 import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
@@ -43,9 +43,10 @@ interface ChatProps {
     setIsLoading?: (loading: boolean) => void;
     loadModels?: () => void;
     onShowShadowChange?: (showShadow: boolean) => void;
+    updateThread?: (updater: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => void;
 }
 
-export function Chat({ models, setSelectedModel, currentThread, selectedModel = '', setIsLoading = () => {}, onShowShadowChange }: ChatProps) {
+export function Chat({ models, setSelectedModel, currentThread, selectedModel = '', setIsLoading = () => {}, onShowShadowChange, updateThread }: ChatProps) {
     const { t } = useI18n();
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
@@ -321,15 +322,124 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
             }
         }, 0);
 
+        // Optimistically reflect the outgoing message in the UI
+        const wasEditing = Boolean(editingTargetId);
+        const editingTargetIdSnapshot = editingTargetId;
+        const optimisticMessageId = editingTargetIdSnapshot ?? `optimistic-${Date.now()}`;
+        const optimisticTimestamp = new Date().toISOString();
+        const activeThreadId = currentThread.id;
+        let rollbackMessage: ChatMessage | undefined;
+
+        if (updateThread) {
+            updateThread(thread => {
+                if (thread.id !== activeThreadId) return thread;
+                if (wasEditing && editingTargetIdSnapshot) {
+                    const idx = thread.messages.findIndex(m => m.id === editingTargetIdSnapshot);
+                    if (idx === -1) return thread;
+                    const targetMessage = thread.messages[idx];
+                    rollbackMessage = targetMessage;
+                    const updatedMessages = [...thread.messages];
+                    updatedMessages[idx] = {
+                        ...targetMessage,
+                        message: {
+                            ...targetMessage.message,
+                            role: userMessage.role,
+                            parts: userMessage.parts,
+                        },
+                        timestamp: optimisticTimestamp,
+                        updatedAt: optimisticTimestamp,
+                    };
+                    return { ...thread, messages: updatedMessages };
+                }
+
+                if (!wasEditing) {
+                    const lastMetadata = thread.messages.length > 0 ? (thread.messages[thread.messages.length - 1].metadata ?? {}) : {};
+                    const optimisticUiMessage: ChatMessage['message'] = {
+                        id: optimisticMessageId,
+                        role: userMessage.role,
+                        parts: userMessage.parts,
+                    };
+                    const optimisticMessage: ChatMessage = {
+                        id: optimisticMessageId,
+                        threadId: thread.id,
+                        message: optimisticUiMessage,
+                        timestamp: optimisticTimestamp,
+                        createdAt: optimisticTimestamp,
+                        updatedAt: optimisticTimestamp,
+                        metadata: {
+                            ...lastMetadata,
+                            depth: thread.messages.length,
+                            slotId: optimisticMessageId,
+                            versionIndex: 0,
+                            versionCount: 1,
+                        },
+                    };
+                    return { ...thread, messages: [...thread.messages, optimisticMessage] };
+                }
+
+                return thread;
+            });
+        }
+
+        const rollbackOptimistic = () => {
+            if (!updateThread) return;
+            updateThread(thread => {
+                if (thread.id !== activeThreadId) return thread;
+                if (wasEditing && editingTargetIdSnapshot && rollbackMessage) {
+                    const idx = thread.messages.findIndex(m => m.id === editingTargetIdSnapshot);
+                    if (idx === -1) return thread;
+                    const restoredMessages = [...thread.messages];
+                    restoredMessages[idx] = rollbackMessage;
+                    return { ...thread, messages: restoredMessages };
+                }
+                if (!wasEditing) {
+                    const remaining = thread.messages.filter(m => m.id !== optimisticMessageId);
+                    if (remaining.length === thread.messages.length) return thread;
+                    return { ...thread, messages: remaining };
+                }
+                return thread;
+            });
+        };
+
+        let shouldRollbackOptimistic = true;
+
         try {
             // Ensure we follow bottom when sending and streaming
             setFollowBottom(true);
 
-            // Add user message (append or replace existing slot when editing)
-            await chatThreadManager.addMessage(currentThread.id, userMessage, {
-                replaceMessageId: editingTargetId ?? undefined,
+            const createdMessage = await chatThreadManager.addMessage(currentThread.id, userMessage, {
+                replaceMessageId: editingTargetIdSnapshot ?? undefined,
             });
+
+            if (!createdMessage) {
+                throw new Error('Failed to add message');
+            }
+
             setEditingTargetId(null);
+
+            if (updateThread) {
+                updateThread(thread => {
+                    if (thread.id !== activeThreadId) return thread;
+                    const targetId = wasEditing && editingTargetIdSnapshot ? editingTargetIdSnapshot : optimisticMessageId;
+                    const targetIdx = thread.messages.findIndex(m => m.id === targetId);
+                    if (targetIdx !== -1) {
+                        const syncedMessages = [...thread.messages];
+                        syncedMessages[targetIdx] = createdMessage;
+                        return { ...thread, messages: syncedMessages };
+                    }
+
+                    const existingIdx = thread.messages.findIndex(m => m.id === createdMessage.id);
+                    if (existingIdx !== -1) {
+                        const syncedMessages = [...thread.messages];
+                        syncedMessages[existingIdx] = createdMessage;
+                        return { ...thread, messages: syncedMessages };
+                    }
+
+                    return { ...thread, messages: [...thread.messages, createdMessage] };
+                });
+            }
+
+            shouldRollbackOptimistic = false;
 
             // Get updated thread messages
             const updatedThread = await chatThreadManager.getThread(currentThread.id);
@@ -343,6 +453,9 @@ export function Chat({ models, setSelectedModel, currentThread, selectedModel = 
             );
         } catch (error) {
             console.error('Chat error:', error);
+            if (shouldRollbackOptimistic) {
+                rollbackOptimistic();
+            }
             handleIsLoadingChange(false);
         }
 
