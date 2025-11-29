@@ -5,7 +5,7 @@ import { BroadcastMessage } from '@/services';
 import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
-import { ArrowDown, Wrench, XIcon } from 'lucide-react';
+import { ArrowDown, XIcon } from 'lucide-react';
 import {
     PromptInput,
     PromptInputFileUpload,
@@ -22,51 +22,7 @@ import {
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
-
-const BUILT_IN_TOOL_HINTS = [
-    {
-        name: 'read_file',
-        description: 'Inspect files with optional line ranges for context.',
-        example: 'src/App.tsx',
-    },
-    {
-        name: 'write_file',
-        description: 'Create or overwrite files with new text.',
-        example: 'docs/notes.md',
-    },
-    {
-        name: 'edit_file',
-        description: 'Replace snippets without rewriting the whole file.',
-        example: 'update import',
-    },
-    {
-        name: 'ls',
-        description: 'Review directory contents to plan work.',
-        example: 'src/components',
-    },
-    {
-        name: 'bash',
-        description: 'Run project commands like tests or linters.',
-        example: 'pnpm lint',
-    },
-    {
-        name: 'search',
-        description: 'Locate keywords quickly via ripgrep.',
-        example: 'AuthProvider',
-    },
-    {
-        name: 'web_search',
-        description: 'Look things up with DuckDuckGo.',
-        example: 'React Suspense guide',
-    },
-    {
-        name: 'fetch',
-        description: 'Pull raw text from remote URLs.',
-        example: 'https://api...',
-    },
-] as const;
 
 // Per-thread state storage
 const threadStates = new Map<
@@ -222,23 +178,6 @@ export function Chat({
             }
         },
         [attachedFiles, threadId, saveThreadState]
-    );
-
-    const handleInsertToolReference = useCallback(
-        (toolName: string) => {
-            const addition = input.length > 0 ? `\n\n#tool ${toolName}: ` : `#tool ${toolName}: `;
-            const nextValue = `${input}${addition}`;
-            handleInputChange(nextValue);
-            setTimeout(() => {
-                const textarea = textAreaRef.current;
-                if (textarea) {
-                    textarea.focus();
-                    const len = textarea.value.length;
-                    textarea.setSelectionRange(len, len);
-                }
-            }, 0);
-        },
-        [handleInputChange, input]
     );
 
     // Handle loading state changes and save to thread state
@@ -645,40 +584,6 @@ export function Chat({
                         ))}
                     </div>
                 )}
-
-                <div className="mb-4 rounded-2xl border border-dashed border-muted-foreground/30 bg-muted/20 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <p className="text-sm font-semibold text-foreground">Workspace tools</p>
-                            <p className="text-xs text-muted-foreground">Click to mention a tool so the model knows what it can run.</p>
-                        </div>
-                        <Badge variant="secondary" className="gap-1">
-                            <Wrench className="h-3 w-3" />
-                            Tool calling
-                        </Badge>
-                    </div>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                        {BUILT_IN_TOOL_HINTS.map(tool => (
-                            <button
-                                key={tool.name}
-                                type="button"
-                                onClick={() => handleInsertToolReference(tool.name)}
-                                className="flex items-center justify-between rounded-xl border border-border/70 bg-background/40 px-3 py-2 text-left transition hover:border-primary/60 hover:bg-background"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-primary">
-                                        <Wrench className="h-4 w-4" />
-                                    </div>
-                                    <div>
-                                        <p className="text-sm font-medium">{tool.name}</p>
-                                        <p className="text-xs text-muted-foreground">{tool.description}</p>
-                                    </div>
-                                </div>
-                                <span className="text-[11px] font-mono text-muted-foreground">{tool.example}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
 
                 <PromptInput
                     onSubmit={e => {

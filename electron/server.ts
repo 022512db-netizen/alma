@@ -6,11 +6,13 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { streamText, generateText, UIMessage, convertToModelMessages, readUIMessageStream, ModelMessage, FilePart, UserContent } from 'ai';
+import { streamText, generateText, UIMessage, convertToModelMessages, readUIMessageStream, ModelMessage, FilePart, UserContent, stepCountIs } from 'ai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider } from './database-sqlite';
 import { builtInTools } from './tools/builtInTools';
+
+const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
 export class APIServer {
     private app: express.Application;
@@ -489,7 +491,7 @@ export class APIServer {
                 });
 
                 try {
-                    let convertedMessages = convertToModelMessages(messages);
+                    let convertedMessages = convertToModelMessages(messages, { tools: builtInTools });
                     convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
 
                     // Use AI SDK to generate streaming response
@@ -567,7 +569,7 @@ export class APIServer {
                 // Non-streaming response
                 try {
                     // Convert messages to ensure image support
-                    let convertedMessages = convertToModelMessages(messages);
+                    let convertedMessages = convertToModelMessages(messages, { tools: builtInTools });
                     convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
 
                     const result = await generateText({
@@ -1024,7 +1026,7 @@ export class APIServer {
         }
 
         // Normalize then convert messages to ensure image support
-        let modelMessages = convertToModelMessages(messages);
+        let modelMessages = convertToModelMessages(messages, { tools: builtInTools });
         modelMessages = this.decodeTextFileDataUrls(modelMessages);
         console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
 
@@ -1073,6 +1075,7 @@ export class APIServer {
                 messages: modelMessages,
                 abortSignal: abortController.signal,
                 tools: builtInTools,
+                stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
                 providerOptions: {
                     google: {
                         responseModalities: ['TEXT', 'IMAGE'],
