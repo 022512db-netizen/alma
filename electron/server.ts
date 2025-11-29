@@ -6,13 +6,32 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { streamText, generateText, UIMessage, convertToModelMessages, readUIMessageStream, ModelMessage, FilePart, UserContent, stepCountIs } from 'ai';
+import {
+    streamText,
+    generateText,
+    UIMessage,
+    convertToModelMessages,
+    readUIMessageStream,
+    ModelMessage,
+    FilePart,
+    UserContent,
+    stepCountIs,
+    isToolUIPart,
+} from 'ai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider } from './database-sqlite';
 import { builtInTools } from './tools/builtInTools';
+import { performance } from 'node:perf_hooks';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
+
+type ToolCallTimingTracker = {
+    startTimes: Map<string, number>;
+    durations: Map<string, number>;
+};
+
+type UIPart = NonNullable<UIMessage['parts']>[number];
 
 export class APIServer {
     private app: express.Application;
@@ -984,6 +1003,59 @@ export class APIServer {
         });
     }
 
+    private annotateToolCallDurations(uiMessage: UIMessage, tracker: ToolCallTimingTracker) {
+        if (!Array.isArray(uiMessage.parts)) {
+            return;
+        }
+
+        for (const part of uiMessage.parts as UIPart[]) {
+            const info = this.getToolCallInfo(part);
+            if (!info) {
+                continue;
+            }
+
+            const { toolCallId, state } = info;
+            if (!tracker.startTimes.has(toolCallId)) {
+                tracker.startTimes.set(toolCallId, performance.now());
+            }
+
+            if ((state === 'output-available' || state === 'output-error') && !tracker.durations.has(toolCallId)) {
+                const startedAt = tracker.startTimes.get(toolCallId);
+                if (startedAt != null) {
+                    const duration = Math.max(0, Math.round(performance.now() - startedAt));
+                    tracker.durations.set(toolCallId, duration);
+                }
+            }
+
+            const duration = tracker.durations.get(toolCallId);
+            if (duration != null) {
+                (part as Record<string, unknown>).executionDurationMs = duration;
+            }
+        }
+    }
+
+    private getToolCallInfo(part: UIPart | undefined): { toolCallId: string; state: string } | null {
+        if (!part || typeof part !== 'object') {
+            return null;
+        }
+
+        if ((part as { type?: string }).type === 'dynamic-tool') {
+            return {
+                toolCallId: (part as { toolCallId: string }).toolCallId,
+                state: (part as { state: string }).state,
+            };
+        }
+
+        if (isToolUIPart(part as any)) {
+            return {
+                toolCallId: (part as { toolCallId: string }).toolCallId,
+                state: (part as { state: string }).state,
+            };
+        }
+
+        return null;
+    }
+
     // Stop generation for a specific thread
     stopGeneration(threadId: string) {
         const abortController = this.activeGenerations.get(threadId);
@@ -1083,11 +1155,16 @@ export class APIServer {
                 },
             });
 
+            const toolTimingTracker: ToolCallTimingTracker = {
+                startTimes: new Map(),
+                durations: new Map(),
+            };
             const uiMessageId = databaseService.generateId();
             let prevIsReasoning = false;
             for await (const uiMessage of readUIMessageStream({
                 stream: result.toUIMessageStream(),
             })) {
+                this.annotateToolCallDurations(uiMessage, toolTimingTracker);
                 if (!uiMessage.id) {
                     uiMessage.id = uiMessageId;
                 }

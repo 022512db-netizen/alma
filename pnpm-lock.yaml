@@ -125,6 +125,9 @@ importers:
       express:
         specifier: ^5.1.0
         version: 5.1.0
+      fast-glob:
+        specifier: ^3.3.3
+        version: 3.3.3
       i18next:
         specifier: ^25.3.6
         version: 25.3.6(typescript@5.9.2)
