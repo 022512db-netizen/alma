@@ -2,12 +2,14 @@ import type { ChatMessage, ChatThreadWithMessages } from '@/services';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
+import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
+import { CodeBlock } from '@/components/ai-elements/code-block';
 import { Button } from '@/components/ui/button';
 import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch, Trash2, ExternalLink, Save } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FileUIPart, ReasoningUIPart, TextUIPart } from 'ai';
+import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n } from '@/hooks';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -24,6 +26,10 @@ function isFilePart(part: unknown): part is FileUIPart {
 
 function isReasoningPart(part: unknown): part is ReasoningUIPart {
     return isRecord(part) && part.type === 'reasoning';
+}
+
+function isDynamicToolPart(part: unknown): part is DynamicToolUIPart {
+    return isRecord(part) && part.type === 'dynamic-tool';
 }
 
 type MenuPosition = {
@@ -45,6 +51,53 @@ type ImageContextMenuState = {
 };
 
 const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
+
+const formatToolOutput = (output: unknown): ReactNode => {
+    if (output === undefined || output === null) {
+        return null;
+    }
+    if (typeof output === 'string') {
+        return <pre className="whitespace-pre-wrap rounded-md bg-background/60 p-3 text-xs leading-5">{output}</pre>;
+    }
+    if (typeof output === 'object') {
+        try {
+            return <CodeBlock code={JSON.stringify(output, null, 2)} language="json" />;
+        } catch {
+            return <pre className="text-xs">{String(output)}</pre>;
+        }
+    }
+    return <pre className="text-xs">{String(output)}</pre>;
+};
+
+function ToolCallBlock({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
+    const toolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+    const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
+    if ('providerExecuted' in part && typeof part.providerExecuted === 'boolean') {
+        metadata.push({ label: 'Executed by provider', value: part.providerExecuted ? 'yes' : 'no' });
+    }
+
+    return (
+        <ToolCollapsible defaultOpen={part.state === 'output-available' || part.state === 'output-error'}>
+            <ToolHeader type={toolName} state={part.state} />
+            <ToolContent>
+                <ToolInput input={'input' in part ? part.input : undefined} />
+                <ToolOutput
+                    output={formatToolOutput('output' in part ? part.output : undefined)}
+                    errorText={'errorText' in part ? part.errorText : undefined}
+                />
+                {metadata.length > 0 && (
+                    <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
+                        {metadata.map(item => (
+                            <span key={`${part.toolCallId}-${item.label}`}>
+                                {item.label}: <span className="font-mono text-foreground">{item.value}</span>
+                            </span>
+                        ))}
+                    </div>
+                )}
+            </ToolContent>
+        </ToolCollapsible>
+    );
+}
 
 function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { message: ChatMessage; isLoading: boolean; animateUserEntry?: boolean }) {
     // Check if this is the last message and if it's streaming
@@ -261,6 +314,9 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                     }}
                 >
                     {message.message.parts?.map((part, i) => {
+                        if (isToolUIPart(part) || isDynamicToolPart(part)) {
+                            return <ToolCallBlock key={`${message.id}-${i}`} part={part} />;
+                        }
                         switch (part.type) {
                             case 'text':
                                 return message.message.role === 'user' ? (

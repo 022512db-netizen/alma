@@ -10,6 +10,7 @@ import { streamText, generateText, UIMessage, convertToModelMessages, readUIMess
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider } from './database-sqlite';
+import { builtInTools } from './tools/builtInTools';
 
 export class APIServer {
     private app: express.Application;
@@ -1071,6 +1072,7 @@ export class APIServer {
                 model: aiModel,
                 messages: modelMessages,
                 abortSignal: abortController.signal,
+                tools: builtInTools,
                 providerOptions: {
                     google: {
                         responseModalities: ['TEXT', 'IMAGE'],
