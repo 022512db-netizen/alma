@@ -1,58 +1,63 @@
-import { exec as execCallback } from 'node:child_process';
-import { performance } from 'node:perf_hooks';
-import { promisify } from 'node:util';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace, truncateText, formatDuration } from './utils';
-
-const exec = promisify(execCallback);
+import { startBackgroundCommand, runForegroundCommand } from './shellManager';
+import { relativeToWorkspace, WORKSPACE_ROOT } from './utils';
 
 const bashInputSchema = z.object({
-    cmd: z.string().min(1),
-    cwd: z.string().optional().describe('Relative directory to run in'),
-    timeoutMs: z.number().int().positive().max(300_000).optional(),
+    command: z.string().min(1),
+    description: z.string().optional(),
+    timeout: z.number().int().positive().max(600_000).optional(),
+    run_in_background: z.boolean().optional().default(false),
+    dangerouslyDisableSandbox: z.boolean().optional().default(false),
 });
 
-const bashOutputSchema = z.object({
-    cwd: z.string(),
-    exitCode: z.number(),
+const backgroundOutputSchema = z.object({
+    bash_id: z.string(),
+    command: z.string(),
+    description: z.string().optional(),
+    background: z.literal(true),
+    startedAt: z.string(),
+});
+
+const foregroundOutputSchema = z.object({
     stdout: z.string(),
     stderr: z.string(),
+    exitCode: z.number(),
     durationMs: z.number(),
+    timedOut: z.boolean(),
+    cwd: z.string(),
+    background: z.literal(false),
 });
 
+const bashOutputSchema = z.union([backgroundOutputSchema, foregroundOutputSchema]);
+
 export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bashOutputSchema>>({
-    description: 'Execute shell commands inside the workspace. Use responsibly; stdout is truncated.',
+    description: 'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput.',
     inputSchema: zodSchema(bashInputSchema),
     outputSchema: zodSchema(bashOutputSchema),
-    execute: async ({ cmd, cwd = '.', timeoutMs = 120_000 }) => {
-        const resolvedCwd = resolveWorkspacePath(cwd);
-        const start = performance.now();
-        try {
-            const { stdout, stderr } = await exec(cmd, {
-                cwd: resolvedCwd,
-                timeout: timeoutMs,
-                maxBuffer: 1024 * 1024 * 4,
-                env: { ...process.env },
-            });
+    execute: async ({ command, description, timeout = 120_000, run_in_background = false, dangerouslyDisableSandbox }) => {
+        if (dangerouslyDisableSandbox) {
+            console.warn('dangerouslyDisableSandbox requested, but sandbox is not enforced in this environment.');
+        }
+        if (run_in_background) {
+            const snapshot = startBackgroundCommand(command, description, timeout);
             return {
-                cwd: relativeToWorkspace(resolvedCwd),
-                exitCode: 0,
-                stdout: truncateText(stdout, 10_000).text,
-                stderr: truncateText(stderr, 10_000).text,
-                durationMs: formatDuration(start),
-            };
-        } catch (error) {
-            const execError = error as NodeJS.ErrnoException & { stdout?: string; stderr?: string; code?: number };
-            const stdout = execError.stdout ?? '';
-            const stderr = execError.stderr ?? execError.message;
-            return {
-                cwd: relativeToWorkspace(resolvedCwd),
-                exitCode: typeof execError.code === 'number' ? execError.code : 1,
-                stdout: truncateText(stdout, 10_000).text,
-                stderr: truncateText(stderr, 10_000).text,
-                durationMs: formatDuration(start),
+                bash_id: snapshot.id,
+                command: snapshot.command,
+                description: snapshot.description,
+                background: true,
+                startedAt: snapshot.startedAt,
             };
         }
+        const result = await runForegroundCommand(command, timeout);
+        return {
+            stdout: result.stdout,
+            stderr: result.stderr,
+            exitCode: result.exitCode,
+            durationMs: result.durationMs,
+            timedOut: result.timedOut,
+            cwd: relativeToWorkspace(WORKSPACE_ROOT),
+            background: false,
+        };
     },
 });

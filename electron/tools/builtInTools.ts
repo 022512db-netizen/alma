@@ -1,22 +1,40 @@
-import { readFileTool } from './readFile';
-import { writeFileTool } from './writeFile';
-import { editFileTool } from './editFile';
-import { globTool } from './glob';
+import { taskTool } from './task';
 import { bashTool } from './bash';
+import { globTool } from './glob';
 import { grepTool } from './grep';
+import { readTool } from './read';
+import { editTool } from './edit';
+import { writeTool } from './write';
+import { notebookEditTool } from './notebookEdit';
+import { webFetchTool } from './webFetch';
 import { webSearchTool } from './webSearch';
-import { fetchUrlTool } from './fetchUrl';
+import { todoWriteTool } from './todoWrite';
+import { bashOutputTool } from './bashOutput';
+import { killShellTool } from './killShell';
+import { enterPlanModeTool } from './enterPlanMode';
+import { exitPlanModeTool } from './exitPlanMode';
+import { skillTool } from './skill';
+import { slashCommandTool } from './slashCommand';
 import { WORKSPACE_ROOT } from './utils';
 
 export const builtInTools = {
-    read_file: readFileTool,
-    write_file: writeFileTool,
-    edit_file: editFileTool,
-    glob: globTool,
-    bash: bashTool,
-    grep: grepTool,
-    web_search: webSearchTool,
-    fetch: fetchUrlTool,
+    Task: taskTool,
+    Bash: bashTool,
+    Glob: globTool,
+    Grep: grepTool,
+    Read: readTool,
+    Edit: editTool,
+    Write: writeTool,
+    NotebookEdit: notebookEditTool,
+    WebFetch: webFetchTool,
+    WebSearch: webSearchTool,
+    TodoWrite: todoWriteTool,
+    BashOutput: bashOutputTool,
+    KillShell: killShellTool,
+    EnterPlanMode: enterPlanModeTool,
+    ExitPlanMode: exitPlanModeTool,
+    Skill: skillTool,
+    SlashCommand: slashCommandTool,
 } as const;
 
 export type BuiltInToolSet = typeof builtInTools;

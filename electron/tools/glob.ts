@@ -9,19 +9,21 @@ import { resolveWorkspacePath, relativeToWorkspace } from './utils';
 type EntryType = 'file' | 'directory' | 'symlink' | 'other';
 
 const globInputSchema = z.object({
-    pattern: z.string().optional().default('**/*'),
-    cwd: z.string().optional().default('.'),
-    limit: z.number().int().positive().max(1000).optional().default(200),
+    pattern: z.string().min(1),
+    path: z.string().optional().default('.'),
+    limit: z.number().int().positive().max(2000).optional().default(200),
+    includeStats: z.boolean().optional().default(true),
 });
 
 const globOutputSchema = z.object({
     cwd: z.string(),
+    pattern: z.string(),
     matches: z.array(
         z.object({
             path: z.string(),
             type: z.enum(['file', 'directory', 'symlink', 'other']),
             size: z.number().optional(),
-            modifiedAt: z.string(),
+            modifiedAt: z.string().optional(),
         })
     ),
 });
@@ -34,10 +36,10 @@ const getEntryType = (stat: Stats): EntryType => {
 };
 
 export const globTool = tool<z.infer<typeof globInputSchema>, z.infer<typeof globOutputSchema>>({
-    description: 'Match files and directories using glob patterns relative to the workspace root.',
+    description: 'Find files by glob pattern relative to a workspace directory.',
     inputSchema: zodSchema(globInputSchema),
     outputSchema: zodSchema(globOutputSchema),
-    execute: async ({ pattern = '**/*', cwd = '.', limit = 200 }) => {
+    execute: async ({ pattern, path: cwd = '.', limit = 200, includeStats = true }) => {
         const resolvedCwd = resolveWorkspacePath(cwd);
         const matches = await fg(pattern, {
             cwd: resolvedCwd,
@@ -56,14 +58,15 @@ export const globTool = tool<z.infer<typeof globInputSchema>, z.infer<typeof glo
                 return {
                     path: relativeToWorkspace(absolutePath),
                     type: getEntryType(stat),
-                    size: stat.isDirectory() ? undefined : stat.size,
-                    modifiedAt: stat.mtime.toISOString(),
+                    size: includeStats && !stat.isDirectory() ? stat.size : undefined,
+                    modifiedAt: includeStats ? stat.mtime.toISOString() : undefined,
                 };
             })
         );
 
         return {
             cwd: relativeToWorkspace(resolvedCwd),
+            pattern,
             matches: detailed,
         };
     },

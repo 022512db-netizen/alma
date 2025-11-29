@@ -1,0 +1,204 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
+import { WORKSPACE_ROOT } from './utils';
+
+const OUTPUT_LIMIT = 200_000;
+const backgroundShells = new Map<string, BackgroundShell>();
+
+export type BackgroundShellSnapshot = {
+    id: string;
+    command: string;
+    description?: string;
+    stdout: string;
+    stderr: string;
+    stdoutTruncated: boolean;
+    stderrTruncated: boolean;
+    running: boolean;
+    exitCode?: number;
+    signal?: NodeJS.Signals;
+    startedAt: string;
+    finishedAt?: string;
+    timedOut: boolean;
+};
+
+type BackgroundShell = {
+    id: string;
+    command: string;
+    description?: string;
+    process: ChildProcessWithoutNullStreams;
+    stdout: string;
+    stderr: string;
+    stdoutTruncated: boolean;
+    stderrTruncated: boolean;
+    startTime: number;
+    endTime?: number;
+    exitCode?: number;
+    signal?: NodeJS.Signals;
+    timedOut: boolean;
+    timeoutHandle?: NodeJS.Timeout;
+    forceKillHandle?: NodeJS.Timeout;
+};
+
+const appendWithLimit = (text: string, chunk: string): { value: string; truncated: boolean } => {
+    const combined = `${text}${chunk}`;
+    if (combined.length <= OUTPUT_LIMIT) {
+        return { value: combined, truncated: false };
+    }
+    return { value: combined.slice(combined.length - OUTPUT_LIMIT), truncated: true };
+};
+
+const finalizeShell = (shell: BackgroundShell, exitCode: number | null, signal: NodeJS.Signals | null) => {
+    shell.exitCode = exitCode ?? undefined;
+    shell.signal = signal ?? undefined;
+    shell.endTime = Date.now();
+    if (shell.timeoutHandle) {
+        clearTimeout(shell.timeoutHandle);
+        shell.timeoutHandle = undefined;
+    }
+    if (shell.forceKillHandle) {
+        clearTimeout(shell.forceKillHandle);
+        shell.forceKillHandle = undefined;
+    }
+};
+
+const toSnapshot = (shell: BackgroundShell): BackgroundShellSnapshot => ({
+    id: shell.id,
+    command: shell.command,
+    description: shell.description,
+    stdout: shell.stdout,
+    stderr: shell.stderr,
+    stdoutTruncated: shell.stdoutTruncated,
+    stderrTruncated: shell.stderrTruncated,
+    running: typeof shell.exitCode === 'undefined' && typeof shell.signal === 'undefined',
+    exitCode: shell.exitCode,
+    signal: shell.signal,
+    startedAt: new Date(shell.startTime).toISOString(),
+    finishedAt: shell.endTime ? new Date(shell.endTime).toISOString() : undefined,
+    timedOut: shell.timedOut,
+});
+
+export type RunResult = {
+    stdout: string;
+    stderr: string;
+    exitCode: number;
+    durationMs: number;
+    timedOut: boolean;
+};
+
+export async function runForegroundCommand(command: string, timeoutMs: number): Promise<RunResult> {
+    const start = performance.now();
+    const child = spawn('bash', ['-lc', command], {
+        cwd: WORKSPACE_ROOT,
+        env: { ...process.env },
+    });
+    const stdoutChunks: string[] = [];
+    const stderrChunks: string[] = [];
+    let timedOut = false;
+    let forceKillTimeout: NodeJS.Timeout | undefined;
+    const timeoutHandle = timeoutMs
+        ? setTimeout(() => {
+              timedOut = true;
+              child.kill('SIGTERM');
+              forceKillTimeout = setTimeout(() => {
+                  child.kill('SIGKILL');
+              }, 5_000);
+          }, timeoutMs)
+        : undefined;
+
+    return new Promise<RunResult>((resolve, reject) => {
+        child.stdout?.on('data', chunk => {
+            stdoutChunks.push(chunk.toString());
+        });
+        child.stderr?.on('data', chunk => {
+            stderrChunks.push(chunk.toString());
+        });
+        child.on('error', error => {
+            if (timeoutHandle) clearTimeout(timeoutHandle);
+            if (forceKillTimeout) clearTimeout(forceKillTimeout);
+            reject(error);
+        });
+        child.on('close', (code: number | null) => {
+            if (timeoutHandle) clearTimeout(timeoutHandle);
+            if (forceKillTimeout) clearTimeout(forceKillTimeout);
+            resolve({
+                stdout: stdoutChunks.join(''),
+                stderr: stderrChunks.join(''),
+                exitCode: code ?? (timedOut ? 124 : 1),
+                durationMs: Math.round(performance.now() - start),
+                timedOut,
+            });
+        });
+    });
+}
+
+export function startBackgroundCommand(command: string, description?: string, timeoutMs?: number): BackgroundShellSnapshot {
+    const child = spawn('bash', ['-lc', command], {
+        cwd: WORKSPACE_ROOT,
+        env: { ...process.env },
+    });
+    const shell: BackgroundShell = {
+        id: randomUUID(),
+        command,
+        description,
+        process: child,
+        stdout: '',
+        stderr: '',
+        stdoutTruncated: false,
+        stderrTruncated: false,
+        startTime: Date.now(),
+        timedOut: false,
+    };
+
+    child.stdout?.setEncoding('utf8');
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+        const { value, truncated } = appendWithLimit(shell.stdout, chunk.toString());
+        shell.stdout = value;
+        shell.stdoutTruncated ||= truncated;
+    });
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+        const { value, truncated } = appendWithLimit(shell.stderr, chunk.toString());
+        shell.stderr = value;
+        shell.stderrTruncated ||= truncated;
+    });
+
+    child.on('error', (error: Error) => {
+        shell.stderr = `${shell.stderr}\n${error.message}`;
+    });
+
+    child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
+        finalizeShell(shell, code, signal);
+    });
+
+    if (timeoutMs) {
+        shell.timeoutHandle = setTimeout(() => {
+            shell.timedOut = true;
+            child.kill('SIGTERM');
+            shell.forceKillHandle = setTimeout(() => {
+                child.kill('SIGKILL');
+            }, 5_000);
+        }, timeoutMs);
+    }
+
+    backgroundShells.set(shell.id, shell);
+    return toSnapshot(shell);
+}
+
+export function getShellSnapshot(id: string): BackgroundShellSnapshot | undefined {
+    const shell = backgroundShells.get(id);
+    if (!shell) return undefined;
+    return toSnapshot(shell);
+}
+
+export function killShell(id: string): { killed: boolean; signal?: NodeJS.Signals } {
+    const shell = backgroundShells.get(id);
+    if (!shell) {
+        return { killed: false };
+    }
+    if (shell.process.killed) {
+        return { killed: false, signal: shell.signal };
+    }
+    const success = shell.process.kill('SIGTERM');
+    return { killed: success, signal: 'SIGTERM' };
+}
