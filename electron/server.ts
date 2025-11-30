@@ -34,6 +34,46 @@ type ToolCallTimingTracker = {
 
 type UIPart = NonNullable<UIMessage['parts']>[number];
 
+type UsageField = keyof Pick<LanguageModelUsage, 'inputTokens' | 'outputTokens' | 'totalTokens' | 'reasoningTokens' | 'cachedInputTokens'>;
+
+const USAGE_FIELDS: UsageField[] = ['inputTokens', 'outputTokens', 'totalTokens', 'reasoningTokens', 'cachedInputTokens'];
+
+const normalizeUsageValue = (value?: number): number | undefined => {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+};
+
+const sumUsageFieldValues = (first?: number, second?: number): number | undefined => {
+    const normalizedFirst = normalizeUsageValue(first);
+    const normalizedSecond = normalizeUsageValue(second);
+    if (normalizedFirst == null && normalizedSecond == null) {
+        return undefined;
+    }
+    return (normalizedFirst ?? 0) + (normalizedSecond ?? 0);
+};
+
+const mergeUsageMetrics = (base?: LanguageModelUsage, addition?: LanguageModelUsage): LanguageModelUsage | undefined => {
+    if (!base && !addition) {
+        return undefined;
+    }
+
+    const merged: Partial<LanguageModelUsage> = {};
+    let hasValue = false;
+
+    for (const field of USAGE_FIELDS) {
+        const value = sumUsageFieldValues(base?.[field], addition?.[field]);
+        if (typeof value === 'number') {
+            merged[field] = value;
+            hasValue = true;
+        }
+    }
+
+    return hasValue ? (merged as LanguageModelUsage) : undefined;
+};
+
+const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): LanguageModelUsage | undefined => {
+    return steps.reduce<LanguageModelUsage | undefined>((acc, step) => mergeUsageMetrics(acc, step.usage), undefined);
+};
+
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -1205,9 +1245,18 @@ export class APIServer {
 
             let totalUsage: LanguageModelUsage | undefined;
             try {
-                totalUsage = await result.totalUsage;
-            } catch (usageError) {
-                console.warn('Failed to capture usage metrics:', usageError);
+                const steps = await result.steps;
+                totalUsage = aggregateUsageFromSteps(steps);
+            } catch (stepUsageError) {
+                console.warn('Failed to capture step usage metrics:', stepUsageError);
+            }
+
+            if (!totalUsage) {
+                try {
+                    totalUsage = await result.totalUsage;
+                } catch (usageError) {
+                    console.warn('Failed to capture usage metrics:', usageError);
+                }
             }
 
             const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
