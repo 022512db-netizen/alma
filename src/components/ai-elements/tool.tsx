@@ -65,7 +65,9 @@ const formatArguments = (input: unknown): string => {
 
 export type ToolProps = ComponentProps<typeof Collapsible>;
 
-export const Tool = ({ className, ...props }: ToolProps) => <Collapsible className={cn('not-prose mb-4 w-full rounded-md border', className)} {...props} />;
+export const Tool = ({ className, ...props }: ToolProps) => (
+    <Collapsible className={cn('not-prose my-3 w-full max-w-xl rounded-md border', className)} {...props} />
+);
 
 export type ToolHeaderProps = {
     type: string;

@@ -44,6 +44,65 @@ function formatDuration(ms: number): string {
     return `${ms} ms`;
 }
 
+function useLiveToolDuration(part: ToolUIPart | DynamicToolUIPart): number | undefined {
+    const reportedDuration = getToolExecutionDuration(part);
+    const [liveDuration, setLiveDuration] = useState<number | undefined>(reportedDuration);
+    const startTimeRef = useRef<number | null>(null);
+    const intervalRef = useRef<number | null>(null);
+    const toolCallIdRef = useRef(part.toolCallId);
+
+    useEffect(() => {
+        if (toolCallIdRef.current !== part.toolCallId) {
+            toolCallIdRef.current = part.toolCallId;
+            startTimeRef.current = null;
+        }
+        setLiveDuration(reportedDuration);
+        if (reportedDuration != null) {
+            startTimeRef.current = null;
+        }
+    }, [part.toolCallId, reportedDuration]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof performance === 'undefined') {
+            return;
+        }
+
+        if (part.state !== 'input-available') {
+            if (intervalRef.current !== null) {
+                window.clearInterval(intervalRef.current);
+                intervalRef.current = null;
+            }
+            return;
+        }
+
+        if (intervalRef.current !== null) {
+            window.clearInterval(intervalRef.current);
+            intervalRef.current = null;
+        }
+
+        const baseline = startTimeRef.current ?? performance.now() - (reportedDuration ?? 0);
+        startTimeRef.current = baseline;
+        setLiveDuration(prev => (typeof prev === 'number' ? prev : (reportedDuration ?? 0)));
+
+        intervalRef.current = window.setInterval(() => {
+            if (startTimeRef.current == null) {
+                return;
+            }
+            const elapsed = Math.max(0, Math.round(performance.now() - startTimeRef.current));
+            setLiveDuration(elapsed);
+        }, 120);
+
+        return () => {
+            if (intervalRef.current !== null) {
+                window.clearInterval(intervalRef.current);
+                intervalRef.current = null;
+            }
+        };
+    }, [part.state, reportedDuration]);
+
+    return liveDuration;
+}
+
 type MenuPosition = {
     top: number;
     left?: number;
@@ -70,7 +129,7 @@ function ToolCallBlock({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
     if ('providerExecuted' in part && typeof part.providerExecuted === 'boolean') {
         metadata.push({ label: 'Executed by provider', value: part.providerExecuted ? 'yes' : 'no' });
     }
-    const durationMs = getToolExecutionDuration(part);
+    const durationMs = useLiveToolDuration(part);
     const formattedDuration = typeof durationMs === 'number' ? formatDuration(durationMs) : undefined;
     if (formattedDuration) {
         metadata.push({ label: 'Duration', value: formattedDuration });
@@ -440,9 +499,11 @@ interface ChatMessageProps {
 export function ChatMessageCard({ currentThread, message, isLoading, selectedModel, onEditRequest, onBranchRequest, isDeleting = false }: ChatMessageProps) {
     // Determine if this message is currently streaming
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
+    const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
     const isUser = message.message.role === 'user';
     const { t } = useI18n();
+    const modelForGeneration = selectedModel || currentThread.model;
 
     const animateUserEntry = useMemo(() => {
         if (!isUser) return false;
@@ -460,7 +521,19 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
         .join('\n\n');
 
     const canCopy = plainText.trim().length > 0;
-    const canRegenerate = !isUser && Boolean(selectedModel || currentThread.model);
+    const canGenerate = Boolean(modelForGeneration);
+
+    const nextAssistantResponse = useMemo(() => {
+        if (!isUser || messageIndex === -1) return undefined;
+        for (let i = messageIndex + 1; i < currentThread.messages.length; i += 1) {
+            const candidate = currentThread.messages[i];
+            if (candidate.message.role === 'user') break;
+            if (candidate.message.role === 'assistant') {
+                return candidate;
+            }
+        }
+        return undefined;
+    }, [currentThread.messages, isUser, messageIndex]);
 
     // More menu state
     const [menuOpen, setMenuOpen] = useState(false);
@@ -526,6 +599,33 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
         };
     }, [menuOpen, isUser]);
 
+    const retryAssistantMessage = useCallback(
+        async (targetMessage: ChatMessage) => {
+            if (!modelForGeneration) return;
+            const depth =
+                typeof targetMessage.metadata?.depth === 'number'
+                    ? targetMessage.metadata.depth
+                    : currentThread.messages.findIndex(m => m.id === targetMessage.id);
+            const parentContext = currentThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
+
+            await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
+            await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, parentContext, {
+                retryOfMessageId: targetMessage.id,
+            });
+        },
+        [currentThread.id, currentThread.messages, modelForGeneration]
+    );
+
+    const retryFromConversationEnd = useCallback(async () => {
+        if (!modelForGeneration) return;
+        await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
+        await chatThreadManager.generateResponse(
+            currentThread.id,
+            modelForGeneration,
+            currentThread.messages.map(m => m.message)
+        );
+    }, [currentThread.id, currentThread.messages, modelForGeneration]);
+
     const markdownText = (message.message.parts || [])
         .map(p => {
             if (isTextPart(p)) return p.text;
@@ -587,7 +687,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                 }
                             }}
                         >
-                            {copySuccess ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            {copySuccess ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         </Button>
                     )}
 
@@ -596,30 +696,43 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                             size="sm"
                             variant="ghost"
                             className="h-6 px-1.5"
-                            title={canRegenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}
-                            disabled={!canRegenerate || messageIsStreaming}
+                            title={canGenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}
+                            disabled={!canGenerate || messageIsStreaming}
                             onClick={async e => {
                                 e.stopPropagation();
                                 try {
-                                    const model = selectedModel || currentThread.model;
-                                    if (!model) return;
-
-                                    // If currently generating, try to stop first
-                                    await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-
-                                    // Build context up to the parent of this assistant message
-                                    const depth = (message.metadata?.depth as number) ?? currentThread.messages.findIndex(m => m.id === message.id);
-                                    const parentContext = currentThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
-
-                                    await chatThreadManager.generateResponse(currentThread.id, model, parentContext, {
-                                        retryOfMessageId: message.id,
-                                    });
+                                    await retryAssistantMessage(message);
                                 } catch (err) {
                                     console.error('Regenerate failed:', err);
                                 }
                             }}
                         >
-                            <RotateCcw className="w-3.5 h-3.5" />
+                            <RotateCcw className="w-3 h-3" />
+                        </Button>
+                    )}
+
+                    {isUser && (nextAssistantResponse || isLastMessage) && (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-1.5"
+                            title={t('chat.messageMenu.regenerate')}
+                            disabled={!canGenerate}
+                            onClick={async e => {
+                                e.stopPropagation();
+                                if (!canGenerate) return;
+                                try {
+                                    if (nextAssistantResponse) {
+                                        await retryAssistantMessage(nextAssistantResponse);
+                                    } else if (isLastMessage) {
+                                        await retryFromConversationEnd();
+                                    }
+                                } catch (err) {
+                                    console.error('Regenerate failed:', err);
+                                }
+                            }}
+                        >
+                            <RotateCcw className="w-3 h-3" />
                         </Button>
                     )}
 
@@ -641,7 +754,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                 }
                             }}
                         >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-3 h-3" />
                         </Button>
                     )}
 
@@ -697,7 +810,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                 setMenuOpen(v => !v);
                             }}
                         >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
+                            <MoreHorizontal className="w-3 h-3" />
                         </Button>
 
                         {menuOpen &&
