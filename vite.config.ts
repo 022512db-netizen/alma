@@ -21,8 +21,8 @@ export default defineConfig({
                 vite: {
                     build: {
                         rollupOptions: {
-                            // Keep native modules external so their runtime loaders resolve correctly
-                            external: ['electron-liquid-glass'],
+                            // Keep native modules and large Node-only deps external so their runtime loaders resolve correctly
+                            external: ['electron-liquid-glass', 'playwright', 'playwright-core'],
                         },
                     },
                 },
