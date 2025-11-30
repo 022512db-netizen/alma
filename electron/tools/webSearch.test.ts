@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { JSDOM } from 'jsdom';
+
+import { __webSearchTestUtils } from './webSearch';
+
+const { duckDuckGoSerpExtractor, sanitizeSerpResults, decodeDuckDuckGoRedirect } = __webSearchTestUtils;
+
+type AnyGlobals = typeof globalThis & {
+    document?: Document;
+    Node?: typeof Node;
+    Element?: typeof Element;
+    HTMLElement?: typeof HTMLElement;
+    HTMLAnchorElement?: typeof HTMLAnchorElement;
+};
+
+const withDom = <T>(html: string, handler: () => T): T => {
+    const dom = new JSDOM(`<html><body>${html}</body></html>`);
+    const globalAny = globalThis as AnyGlobals;
+    const previous = {
+        document: globalAny.document,
+        Node: globalAny.Node,
+        Element: globalAny.Element,
+        HTMLElement: globalAny.HTMLElement,
+        HTMLAnchorElement: globalAny.HTMLAnchorElement,
+    };
+
+    globalAny.document = dom.window.document;
+    globalAny.Node = dom.window.Node as typeof Node;
+    globalAny.Element = dom.window.Element as typeof Element;
+    globalAny.HTMLElement = dom.window.HTMLElement as typeof HTMLElement;
+    globalAny.HTMLAnchorElement = dom.window.HTMLAnchorElement as typeof HTMLAnchorElement;
+
+    try {
+        return handler();
+    } finally {
+        const restore = <K extends keyof typeof previous>(key: K) => {
+            const value = previous[key];
+            if (typeof value === 'undefined') {
+                delete globalAny[key];
+            } else {
+                globalAny[key] = value as never;
+            }
+        };
+        restore('document');
+        restore('Node');
+        restore('Element');
+        restore('HTMLElement');
+        restore('HTMLAnchorElement');
+        dom.window.close();
+    }
+};
+
+describe('duckDuckGoSerpExtractor', () => {
+    it('captures organic results from the modern SERP layout and skips sponsored results', () => {
+        const html = `
+            <div data-testid="result">
+                <a data-testid="result-title-a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fstory">Example Story</a>
+                <div data-testid="result-snippet">Snippet with\nwhitespace</div>
+            </div>
+            <div data-testid="result-sponsored">
+                <a data-testid="result-title-a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fads.example.com">Ad Result</a>
+                <div data-testid="result-snippet">Should be filtered</div>
+            </div>
+        `;
+
+        const results = withDom(html, () => duckDuckGoSerpExtractor());
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({
+            title: 'Example Story',
+            url: 'https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fstory',
+            snippet: 'Snippet with whitespace',
+        });
+    });
+
+    it('falls back to legacy #links markup when modern selectors are absent', () => {
+        const html = `
+            <div id="links">
+                <article>
+                    <a class="result__a" href="https://legacy.example.com/article">Legacy Title</a>
+                    <div class="result__snippet">Legacy snippet</div>
+                </article>
+                <article id="ads">
+                    <a class="result__a" href="https://ads.example.com">Ad Link</a>
+                </article>
+            </div>
+        `;
+
+        const results = withDom(html, () => duckDuckGoSerpExtractor());
+        expect(results).toHaveLength(1);
+        expect(results[0].title).toBe('Legacy Title');
+        expect(results[0].snippet).toBe('Legacy snippet');
+    });
+});
+
+describe('sanitizeSerpResults', () => {
+    it('decodes redirect URLs, removes duplicates, and ignores non-http targets', () => {
+        const sanitized = sanitizeSerpResults([
+            {
+                title: 'Primary',
+                url: 'https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fnews',
+                snippet: 'First',
+            },
+            {
+                title: 'Duplicate',
+                url: 'https://example.com/news',
+                snippet: 'Second',
+            },
+            {
+                title: 'Mail',
+                url: 'mailto:test@example.com',
+            },
+        ]);
+
+        expect(sanitized).toHaveLength(1);
+        expect(sanitized[0].url).toBe('https://example.com/news');
+        expect(sanitized[0].snippet).toBe('First');
+    });
+});
+
+describe('decodeDuckDuckGoRedirect', () => {
+    it('returns the decoded uddg parameter when present', () => {
+        expect(decodeDuckDuckGoRedirect('https://duckduckgo.com/l/?uddg=https%3A%2F%2Ffoo.example%2Fpath%3Fq%3Dduck')).toBe('https://foo.example/path?q=duck');
+    });
+
+    it('returns the original URL when it is not a DuckDuckGo redirect', () => {
+        expect(decodeDuckDuckGoRedirect('https://example.com')).toBe('https://example.com');
+    });
+});
