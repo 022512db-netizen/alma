@@ -114,6 +114,8 @@
             "description": "次の応答で利用するツールを選択します。",
             "selectAll": "すべて選択",
             "clearAll": "すべて解除",
+            "selectGroup": "このカテゴリをすべて選択",
+            "clearGroup": "このカテゴリの選択を解除",
             "groups": {
                 "workspace": "ワークスペースとファイル",
                 "shell": "シェルとプロセス",

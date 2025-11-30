@@ -114,6 +114,8 @@
             "description": "Allow Alma to use the selected tools for the next response.",
             "selectAll": "Select all",
             "clearAll": "Clear all",
+            "selectGroup": "Select this category",
+            "clearGroup": "Clear this category",
             "groups": {
                 "workspace": "Workspace & files",
                 "shell": "Shell & processes",

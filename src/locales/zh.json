@@ -114,6 +114,8 @@
             "description": "允许 Alma 在下一次回复时使用所选工具。",
             "selectAll": "全选",
             "clearAll": "全不选",
+            "selectGroup": "全选该分类",
+            "clearGroup": "全不选该分类",
             "groups": {
                 "workspace": "工作区与文件",
                 "shell": "Shell 与进程",
