@@ -216,6 +216,18 @@ const buildBraveSearchUrl = (query: string, exclusions: string[], maxResults: nu
     return `https://search.brave.com/search?${searchParams.toString()}`;
 };
 
+const buildBingSearchUrl = (query: string, exclusions: string[], maxResults: number) => {
+    const exclusionFilters = exclusions.map(domain => `-site:${domain}`).join(' ');
+    const finalQuery = `${exclusionFilters} ${query}`.trim();
+    const searchParams = new URLSearchParams({
+        q: finalQuery,
+        setlang: 'en-US',
+        setmkt: 'en-US',
+        count: `${Math.max(maxResults, SERP_BATCH_SIZE)}`,
+    });
+    return `https://www.bing.com/search?${searchParams.toString()}`;
+};
+
 function duckDuckGoSerpExtractor(): BaseResult[] {
     function collapse(value?: string | null): string {
         return (value ?? '').replace(/\s+/g, ' ').trim();
@@ -348,6 +360,42 @@ function braveSerpExtractor(): BaseResult[] {
     return results;
 }
 
+function bingSerpExtractor(): BaseResult[] {
+    function collapse(value?: string | null): string {
+        return (value ?? '').replace(/\s+/g, ' ').trim();
+    }
+
+    const results: BaseResult[] = [];
+    const seen = new Set<string>();
+    const snippetSelectors = ['.b_caption p', '.b_snippet', '.b_lineclamp2', '.b_paractl'];
+
+    document.querySelectorAll('li.b_algo').forEach(result => {
+        const anchor = result.querySelector<HTMLAnchorElement>('h2 > a, a[data-bm]');
+        const title = collapse(anchor?.textContent);
+        const url = anchor?.href ?? '';
+        if (!title || !url) return;
+        if (seen.has(url)) return;
+        seen.add(url);
+
+        let snippet: string | undefined;
+        for (const selector of snippetSelectors) {
+            const text = collapse(result.querySelector(selector)?.textContent);
+            if (text) {
+                snippet = text.length > 280 ? `${text.slice(0, 277)}…` : text;
+                break;
+            }
+        }
+
+        results.push({
+            title,
+            url,
+            snippet: snippet || undefined,
+        });
+    });
+
+    return results;
+}
+
 const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
     const sanitized: BaseResult[] = [];
     const seen = new Set<string>();
@@ -373,6 +421,7 @@ const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
 
 const DUCK_SERP_EXTRACTOR_SOURCE = duckDuckGoSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const BRAVE_SERP_EXTRACTOR_SOURCE = braveSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
+const BING_SERP_EXTRACTOR_SOURCE = bingSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const DUCK_SERP_NAME_HELPERS: string[] = [];
 
 const extractSerpResults = async (page: Page, extractorSource: string): Promise<BaseResult[]> => {
@@ -514,6 +563,11 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
             serpResults = await getSerpResults(braveUrl, BRAVE_SERP_EXTRACTOR_SOURCE);
         }
 
+        if (serpResults.length === 0) {
+            const bingUrl = buildBingSearchUrl(query, blockedList, max_results ?? 5);
+            serpResults = await getSerpResults(bingUrl, BING_SERP_EXTRACTOR_SOURCE);
+        }
+
         const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, max_results ?? 5);
 
         const enriched: EnrichedResult[] = [];
@@ -532,6 +586,7 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
 export const __webSearchTestUtils = {
     duckDuckGoSerpExtractor,
     braveSerpExtractor,
+    bingSerpExtractor,
     sanitizeSerpResults,
     decodeDuckDuckGoRedirect,
 };
@@ -540,6 +595,7 @@ export const __webSearchInternal = {
     performSearch,
     __duckExtractorSource: DUCK_SERP_EXTRACTOR_SOURCE,
     __braveExtractorSource: BRAVE_SERP_EXTRACTOR_SOURCE,
+    __bingExtractorSource: BING_SERP_EXTRACTOR_SOURCE,
     __duckExtractorHelpers: DUCK_SERP_NAME_HELPERS,
 };
 
