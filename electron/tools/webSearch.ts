@@ -205,6 +205,17 @@ const buildLiteSearchUrl = (query: string, exclusions: string[]) => {
     return `https://html.duckduckgo.com/html/?${searchParams.toString()}`;
 };
 
+const buildBraveSearchUrl = (query: string, exclusions: string[], maxResults: number) => {
+    const exclusionFilters = exclusions.map(domain => `-site:${domain}`).join(' ');
+    const finalQuery = `${exclusionFilters} ${query}`.trim();
+    const searchParams = new URLSearchParams({
+        q: finalQuery,
+        source: 'web',
+        count: `${Math.max(maxResults, SERP_BATCH_SIZE)}`,
+    });
+    return `https://search.brave.com/search?${searchParams.toString()}`;
+};
+
 function duckDuckGoSerpExtractor(): BaseResult[] {
     function collapse(value?: string | null): string {
         return (value ?? '').replace(/\s+/g, ' ').trim();
@@ -301,6 +312,42 @@ function duckDuckGoSerpExtractor(): BaseResult[] {
     return results;
 }
 
+function braveSerpExtractor(): BaseResult[] {
+    function collapse(value?: string | null): string {
+        return (value ?? '').replace(/\s+/g, ' ').trim();
+    }
+
+    const snippetSelectors = ['.generic-snippet .content', '.result-content'];
+    const results: BaseResult[] = [];
+    const seen = new Set<string>();
+
+    document.querySelectorAll('div.snippet[data-type="web"]').forEach(result => {
+        const anchor = result.querySelector<HTMLAnchorElement>('a[href]');
+        const title = collapse(anchor?.textContent);
+        const url = anchor?.href ?? '';
+        if (!title || !url) return;
+        if (seen.has(url)) return;
+        seen.add(url);
+
+        let snippet: string | undefined;
+        for (const selector of snippetSelectors) {
+            const text = collapse(result.querySelector(selector)?.textContent);
+            if (text) {
+                snippet = text.length > 280 ? `${text.slice(0, 277)}…` : text;
+                break;
+            }
+        }
+
+        results.push({
+            title,
+            url,
+            snippet: snippet || undefined,
+        });
+    });
+
+    return results;
+}
+
 const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
     const sanitized: BaseResult[] = [];
     const seen = new Set<string>();
@@ -325,9 +372,10 @@ const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
 };
 
 const DUCK_SERP_EXTRACTOR_SOURCE = duckDuckGoSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
+const BRAVE_SERP_EXTRACTOR_SOURCE = braveSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const DUCK_SERP_NAME_HELPERS: string[] = [];
 
-const extractSerpResults = async (page: Page): Promise<BaseResult[]> => {
+const extractSerpResults = async (page: Page, extractorSource: string): Promise<BaseResult[]> => {
     const rawResults = await page.evaluate(
         ({ extractorSource }) => {
             const factory = new Function(`return (${extractorSource});`);
@@ -337,7 +385,7 @@ const extractSerpResults = async (page: Page): Promise<BaseResult[]> => {
             }
             return extractor();
         },
-        { extractorSource: DUCK_SERP_EXTRACTOR_SOURCE }
+        { extractorSource }
     );
     return sanitizeSerpResults(rawResults);
 };
@@ -427,12 +475,12 @@ const visitAndExtract = async (context: BrowserContext, result: BaseResult): Pro
     }
 };
 
-const collectSerpResults = async (context: BrowserContext, url: string): Promise<BaseResult[]> => {
+const collectSerpResults = async (context: BrowserContext, url: string, extractorSource: string): Promise<BaseResult[]> => {
     const page = await context.newPage();
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: MAX_SERP_TIMEOUT_MS });
     await page.waitForTimeout(1_000);
     try {
-        return await extractSerpResults(page);
+        return await extractSerpResults(page, extractorSource);
     } finally {
         await page.close();
     }
@@ -445,12 +493,25 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
     const { browser, context } = await createBrowserContext();
     try {
         const blockedList = Array.from(normalizedBlocked);
+        const getSerpResults = async (url: string, extractorSource: string) => {
+            try {
+                return await collectSerpResults(context, url, extractorSource);
+            } catch {
+                return [];
+            }
+        };
+
         const searchUrl = buildSearchUrl(query, blockedList, max_results ?? 5);
-        let serpResults = await collectSerpResults(context, searchUrl);
+        let serpResults = await getSerpResults(searchUrl, DUCK_SERP_EXTRACTOR_SOURCE);
 
         if (serpResults.length === 0) {
             const liteUrl = buildLiteSearchUrl(query, blockedList);
-            serpResults = await collectSerpResults(context, liteUrl);
+            serpResults = await getSerpResults(liteUrl, DUCK_SERP_EXTRACTOR_SOURCE);
+        }
+
+        if (serpResults.length === 0) {
+            const braveUrl = buildBraveSearchUrl(query, blockedList, max_results ?? 5);
+            serpResults = await getSerpResults(braveUrl, BRAVE_SERP_EXTRACTOR_SOURCE);
         }
 
         const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, max_results ?? 5);
@@ -470,6 +531,7 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
 
 export const __webSearchTestUtils = {
     duckDuckGoSerpExtractor,
+    braveSerpExtractor,
     sanitizeSerpResults,
     decodeDuckDuckGoRedirect,
 };
@@ -477,6 +539,7 @@ export const __webSearchTestUtils = {
 export const __webSearchInternal = {
     performSearch,
     __duckExtractorSource: DUCK_SERP_EXTRACTOR_SOURCE,
+    __braveExtractorSource: BRAVE_SERP_EXTRACTOR_SOURCE,
     __duckExtractorHelpers: DUCK_SERP_NAME_HELPERS,
 };
 
