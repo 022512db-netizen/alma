@@ -22,7 +22,7 @@ import {
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider } from './database-sqlite';
-import { builtInTools } from './tools/builtInTools';
+import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
@@ -506,9 +506,25 @@ export class APIServer {
 
     // Removed provider-specific patching; normalization above is provider-agnostic.
 
+    private resolveToolSelection(toolKeys?: string[] | null): Record<string, BuiltInToolSet[keyof BuiltInToolSet]> | undefined {
+        if (!Array.isArray(toolKeys) || toolKeys.length === 0) {
+            return undefined;
+        }
+
+        const entries = toolKeys
+            .filter((key): key is keyof BuiltInToolSet => typeof key === 'string' && key in builtInTools)
+            .map(key => [key, builtInTools[key]] as const);
+
+        if (entries.length === 0) {
+            return undefined;
+        }
+
+        return Object.fromEntries(entries) as Record<string, BuiltInToolSet[keyof BuiltInToolSet]>;
+    }
+
     private async chatCompletions(req: express.Request, res: express.Response) {
         try {
-            const { messages, model, stream = true } = req.body;
+            const { messages, model, stream = true, tools: requestedToolKeys } = req.body;
 
             if (!messages || !Array.isArray(messages)) {
                 return res.status(400).json({ error: 'Messages array is required' });
@@ -539,6 +555,7 @@ export class APIServer {
 
             // Get AI model instance
             const aiModel = this.getAIModel(provider, modelId);
+            const selectedTools = this.resolveToolSelection(requestedToolKeys);
 
             if (stream) {
                 // Set headers for SSE
@@ -551,13 +568,14 @@ export class APIServer {
                 });
 
                 try {
-                    let convertedMessages = convertToModelMessages(messages, { tools: builtInTools });
+                    let convertedMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
 
                     // Use AI SDK to generate streaming response
                     const result = streamText({
                         model: aiModel,
                         messages: convertedMessages,
+                        tools: selectedTools,
                     });
 
                     const completionId = `chatcmpl-${Date.now()}`;
@@ -629,12 +647,13 @@ export class APIServer {
                 // Non-streaming response
                 try {
                     // Convert messages to ensure image support
-                    let convertedMessages = convertToModelMessages(messages, { tools: builtInTools });
+                    let convertedMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
 
                     const result = await generateText({
                         model: aiModel,
                         messages: convertedMessages,
+                        tools: selectedTools,
                     });
 
                     const response = {
@@ -997,8 +1016,8 @@ export class APIServer {
                     try {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
-                            const { threadId, model, messages, retryOfMessageId } = payload.data;
-                            await this.generateChatResponse(threadId, model, messages, { retryOfMessageId });
+                            const { threadId, model, messages, retryOfMessageId, tools } = payload.data;
+                            await this.generateChatResponse(threadId, model, messages, { retryOfMessageId, toolKeys: tools });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
                             this.stopGeneration(threadId);
@@ -1113,7 +1132,7 @@ export class APIServer {
     }
 
     // WebSocket-based chat generation
-    async generateChatResponse(threadId: string, model: string, messages: UIMessage[], opts?: { retryOfMessageId?: string | null }) {
+    async generateChatResponse(threadId: string, model: string, messages: UIMessage[], opts?: { retryOfMessageId?: string | null; toolKeys?: string[] }) {
         console.log('=== GENERATE CHAT RESPONSE DEBUG ===');
         console.log('Thread ID:', threadId);
         console.log('Model:', model);
@@ -1138,8 +1157,10 @@ export class APIServer {
             throw new Error('Model not found or not enabled for this provider');
         }
 
+        const selectedTools = this.resolveToolSelection(opts?.toolKeys);
+
         // Normalize then convert messages to ensure image support
-        let modelMessages = convertToModelMessages(messages, { tools: builtInTools });
+        let modelMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
         modelMessages = this.decodeTextFileDataUrls(modelMessages);
         console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
 
@@ -1195,7 +1216,7 @@ export class APIServer {
                 model: aiModel,
                 messages: modelMessages,
                 abortSignal: abortController.signal,
-                tools: builtInTools,
+                tools: selectedTools,
                 stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
                 providerOptions: {
                     google: {

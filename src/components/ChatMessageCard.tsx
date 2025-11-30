@@ -24,6 +24,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n } from '@/hooks';
+import type { ToolKey } from '@/constants/tools';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -505,12 +506,22 @@ interface ChatMessageProps {
     message: ChatMessage;
     isLoading: boolean;
     selectedModel?: string;
+    selectedTools?: ToolKey[];
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     isDeleting?: boolean;
 }
 
-export function ChatMessageCard({ currentThread, message, isLoading, selectedModel, onEditRequest, onBranchRequest, isDeleting = false }: ChatMessageProps) {
+export function ChatMessageCard({
+    currentThread,
+    message,
+    isLoading,
+    selectedModel,
+    selectedTools = [],
+    onEditRequest,
+    onBranchRequest,
+    isDeleting = false,
+}: ChatMessageProps) {
     // Determine if this message is currently streaming
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
     const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
@@ -629,9 +640,10 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
             await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
             await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, parentContext, {
                 retryOfMessageId: targetMessage.id,
+                tools: selectedTools,
             });
         },
-        [currentThread.id, currentThread.messages, modelForGeneration]
+        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools]
     );
 
     const retryFromConversationEnd = useCallback(async () => {
@@ -640,9 +652,10 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
         await chatThreadManager.generateResponse(
             currentThread.id,
             modelForGeneration,
-            currentThread.messages.map(m => m.message)
+            currentThread.messages.map(m => m.message),
+            { tools: selectedTools }
         );
-    }, [currentThread.id, currentThread.messages, modelForGeneration]);
+    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools]);
 
     const markdownText = (message.message.parts || [])
         .map(p => {

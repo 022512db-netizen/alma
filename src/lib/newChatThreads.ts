@@ -1,5 +1,6 @@
 import { TextUIPart, UIMessage } from 'ai';
 import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage } from '@/services';
+import type { ToolKey } from '@/constants/tools';
 
 export type { ChatThread, ChatMessage, ChatThreadWithMessages };
 
@@ -261,7 +262,12 @@ class NewChatThreadManager {
     }
 
     // Chat generation
-    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>, options?: { retryOfMessageId?: string }): Promise<void> {
+    async generateResponse(
+        threadId: string,
+        model: string,
+        messages: Array<UIMessage>,
+        options?: { retryOfMessageId?: string; tools?: ToolKey[] }
+    ): Promise<void> {
         try {
             await chatApiClient.generateResponse(threadId, model, messages, options);
         } catch (error) {

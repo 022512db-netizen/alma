@@ -106,6 +106,90 @@
             "copyImage": "复制图片",
             "openImage": "打开图片",
             "saveImage": "保存图片"
+        },
+        "tools": {
+            "button": "工具",
+            "noneSelected": "未启用任何工具",
+            "someSelected": "已启用 {{count}} 个工具",
+            "description": "允许 Alma 在下一次回复时使用所选工具。",
+            "selectAll": "全选",
+            "clearAll": "全不选",
+            "groups": {
+                "workspace": "工作区与文件",
+                "shell": "Shell 与进程",
+                "web": "网络与搜索",
+                "planning": "规划与指令"
+            },
+            "items": {
+                "Task": {
+                    "label": "任务委派",
+                    "description": "启动托管子代理来处理多步骤任务。"
+                },
+                "TodoWrite": {
+                    "label": "待办同步",
+                    "description": "在执行计划时更新共享待办列表。"
+                },
+                "EnterPlanMode": {
+                    "label": "进入规划模式",
+                    "description": "将对话切换到结构化规划流程。"
+                },
+                "ExitPlanMode": {
+                    "label": "退出规划模式",
+                    "description": "从规划流程回到普通对话。"
+                },
+                "Skill": {
+                    "label": "技能调用",
+                    "description": "调用已保存的技能或工作流。"
+                },
+                "SlashCommand": {
+                    "label": "斜杠指令",
+                    "description": "触发自定义的斜杠命令。"
+                },
+                "Bash": {
+                    "label": "Bash",
+                    "description": "在工作区中执行 Shell 命令。"
+                },
+                "BashOutput": {
+                    "label": "Bash 输出",
+                    "description": "查看最近 Shell 运行的标准输出与标准错误。"
+                },
+                "KillShell": {
+                    "label": "终止 Shell",
+                    "description": "结束正在运行的 Shell 命令。"
+                },
+                "Glob": {
+                    "label": "Glob 文件",
+                    "description": "用 glob 模式列出匹配的文件。"
+                },
+                "Grep": {
+                    "label": "ripgrep 搜索",
+                    "description": "在项目文件中执行 ripgrep 搜索。"
+                },
+                "Read": {
+                    "label": "读取文件",
+                    "description": "读取文件内容以获取上下文。"
+                },
+                "Edit": {
+                    "label": "补丁编辑",
+                    "description": "通过结构化补丁修改文件。"
+                },
+                "Write": {
+                    "label": "写入文件",
+                    "description": "用提供的内容覆盖文件。"
+                },
+                "NotebookEdit": {
+                    "label": "Notebook 编辑",
+                    "description": "通过 Notebook API 批量应用文件修改。"
+                },
+                "WebFetch": {
+                    "label": "网络获取",
+                    "description": "抓取 URL 的原始内容。"
+                },
+                "WebSearch": {
+                    "label": "网络搜索",
+                    "description": "在网上搜索最新信息。"
+                }
+            }
         }
     },
     "reasoning": {

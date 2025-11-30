@@ -106,6 +106,90 @@
             "copyImage": "Copy Image",
             "openImage": "Open Image",
             "saveImage": "Save Image"
+        },
+        "tools": {
+            "button": "Tools",
+            "noneSelected": "Tools disabled",
+            "someSelected": "{{count}} tools selected",
+            "description": "Allow Alma to use the selected tools for the next response.",
+            "selectAll": "Select all",
+            "clearAll": "Clear all",
+            "groups": {
+                "workspace": "Workspace & files",
+                "shell": "Shell & processes",
+                "web": "Web & research",
+                "planning": "Planning & delegation"
+            },
+            "items": {
+                "Task": {
+                    "label": "Task delegation",
+                    "description": "Launch a delegated sub-agent to handle multi-step work."
+                },
+                "TodoWrite": {
+                    "label": "Todo writer",
+                    "description": "Update the shared TODO list while executing plans."
+                },
+                "EnterPlanMode": {
+                    "label": "Enter plan mode",
+                    "description": "Switch the conversation into structured planning."
+                },
+                "ExitPlanMode": {
+                    "label": "Exit plan mode",
+                    "description": "Return from planning mode to normal chatting."
+                },
+                "Skill": {
+                    "label": "Skill runner",
+                    "description": "Invoke saved skills or workflows."
+                },
+                "SlashCommand": {
+                    "label": "Slash commands",
+                    "description": "Trigger custom slash-command shortcuts."
+                },
+                "Bash": {
+                    "label": "Bash",
+                    "description": "Run shell commands inside the project workspace."
+                },
+                "BashOutput": {
+                    "label": "Bash output",
+                    "description": "Inspect stdout and stderr captured from recent shell runs."
+                },
+                "KillShell": {
+                    "label": "Kill shell",
+                    "description": "Terminate any long-running shell command."
+                },
+                "Glob": {
+                    "label": "Glob files",
+                    "description": "Expand glob patterns to list matching files."
+                },
+                "Grep": {
+                    "label": "ripgrep search",
+                    "description": "Search project files with ripgrep."
+                },
+                "Read": {
+                    "label": "Read file",
+                    "description": "Read file contents for additional context."
+                },
+                "Edit": {
+                    "label": "Apply patch",
+                    "description": "Modify files using structured patches."
+                },
+                "Write": {
+                    "label": "Write file",
+                    "description": "Overwrite a file with provided content."
+                },
+                "NotebookEdit": {
+                    "label": "Notebook edit",
+                    "description": "Apply batched file edits via the notebook tool."
+                },
+                "WebFetch": {
+                    "label": "Web fetch",
+                    "description": "Fetch the raw contents of a URL."
+                },
+                "WebSearch": {
+                    "label": "Web search",
+                    "description": "Search the web for fresh information."
+                }
+            }
         }
     },
     "reasoning": {

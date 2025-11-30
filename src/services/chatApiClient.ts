@@ -1,4 +1,5 @@
 import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, APIServerInfo, UIMessage } from '@/types';
+import type { ToolKey } from '@/constants/tools';
 
 class ChatAPIClient {
     private baseURL: string | null = null;
@@ -137,13 +138,13 @@ class ChatAPIClient {
     }
 
     // Chat generation via WebSocket
-    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>, options?: { retryOfMessageId?: string }) {
+    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>, options?: { retryOfMessageId?: string; tools?: ToolKey[] }) {
         const ws = this.threadSyncWs;
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(
                 JSON.stringify({
                     type: 'generate_response',
-                    data: { threadId, model, messages, retryOfMessageId: options?.retryOfMessageId },
+                    data: { threadId, model, messages, retryOfMessageId: options?.retryOfMessageId, tools: options?.tools },
                 })
             );
         } else {

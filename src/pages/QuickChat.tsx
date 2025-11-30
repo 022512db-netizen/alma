@@ -22,6 +22,9 @@ import { FileUIPart, TextUIPart } from 'ai';
 import { keybindingManager } from '@/lib/keybindings';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
+import { ToolSelectorAction } from '@/components/ToolSelectorAction';
+import type { ToolKey } from '@/constants/tools';
+import { sortToolKeys } from '@/constants/tools';
 
 export function QuickChat() {
     const { t } = useI18n();
@@ -32,6 +35,7 @@ export function QuickChat() {
     const { settings } = useSettings();
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
+    const [selectedTools, setSelectedTools] = useState<ToolKey[]>([]);
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
     const textAreaRef = useRef<HTMLTextAreaElement>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -152,6 +156,10 @@ export function QuickChat() {
         },
         [recordModelUsage]
     );
+
+    const handleSelectedToolsChange = useCallback((tools: ToolKey[]) => {
+        setSelectedTools(sortToolKeys(tools));
+    }, []);
 
     // Keep track of whether user is near bottom; resume follow when they return
     useEffect(() => {
@@ -412,6 +420,7 @@ export function QuickChat() {
         setCurrentThread(null);
         setInput('');
         setAttachedFiles([]);
+        setSelectedTools([]);
 
         // Focus input for new conversation
         setTimeout(() => {
@@ -517,7 +526,13 @@ export function QuickChat() {
             }
 
             // Generate response
-            await chatThreadManager.generateResponse(threadToUse.id, selectedModel, updatedThread?.messages.map(msg => msg.message) || []);
+            const messagesForGeneration = updatedThread?.messages ?? [];
+            await chatThreadManager.generateResponse(
+                threadToUse.id,
+                selectedModel,
+                messagesForGeneration.map(msg => msg.message),
+                { tools: selectedTools }
+            );
 
             // Keep focus on input for continued conversation
             setTimeout(() => {
@@ -567,6 +582,7 @@ export function QuickChat() {
                                     message={message}
                                     isLoading={isLoading}
                                     selectedModel={selectedModel}
+                                    selectedTools={selectedTools}
                                     isDeleting={deletingMessageIds.has(message.id)}
                                     onEditRequest={({ text, fileParts }) => {
                                         setInput(text);
@@ -676,6 +692,7 @@ export function QuickChat() {
                                     accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
                                     maxSizeInMB={10}
                                 />
+                                <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />
                                 <PromptInputModelSelect
                                     onValueChange={handleModelSelect}
                                     value={selectedModel}

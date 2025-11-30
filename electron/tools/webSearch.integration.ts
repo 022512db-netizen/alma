@@ -5,9 +5,8 @@ import { __webSearchInternal } from './webSearch';
 const { performSearch } = __webSearchInternal;
 
 if (process.env.WEBSEARCH_DEBUG === '1') {
-    // eslint-disable-next-line no-console
     console.log('__duckExtractorHelpers', __webSearchInternal.__duckExtractorHelpers);
-    // eslint-disable-next-line no-console
+
     console.log('__duckExtractorSourcePreview', __webSearchInternal.__duckExtractorSource.slice(0, 160));
     process.exit(0);
 }

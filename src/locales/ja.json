@@ -106,6 +106,90 @@
             "copyImage": "画像をコピー",
             "openImage": "画像を開く",
             "saveImage": "画像を保存"
+        },
+        "tools": {
+            "button": "ツール",
+            "noneSelected": "ツールは無効です",
+            "someSelected": "{{count}} 個のツールを使用",
+            "description": "次の応答で利用するツールを選択します。",
+            "selectAll": "すべて選択",
+            "clearAll": "すべて解除",
+            "groups": {
+                "workspace": "ワークスペースとファイル",
+                "shell": "シェルとプロセス",
+                "web": "ウェブと検索",
+                "planning": "計画と指示"
+            },
+            "items": {
+                "Task": {
+                    "label": "タスク委任",
+                    "description": "複数ステップの作業を行うサブエージェントを起動します。"
+                },
+                "TodoWrite": {
+                    "label": "ToDo 更新",
+                    "description": "計画の実行中に共有 ToDo リストを更新します。"
+                },
+                "EnterPlanMode": {
+                    "label": "プランモード開始",
+                    "description": "会話を計画モードに切り替えます。"
+                },
+                "ExitPlanMode": {
+                    "label": "プランモード終了",
+                    "description": "計画モードから通常会話に戻します。"
+                },
+                "Skill": {
+                    "label": "スキル実行",
+                    "description": "保存済みのスキルやワークフローを呼び出します。"
+                },
+                "SlashCommand": {
+                    "label": "スラッシュコマンド",
+                    "description": "カスタムスラッシュコマンドを実行します。"
+                },
+                "Bash": {
+                    "label": "Bash",
+                    "description": "ワークスペースでシェルコマンドを実行します。"
+                },
+                "BashOutput": {
+                    "label": "Bash 出力",
+                    "description": "最近のシェル実行の stdout/stderr を確認します。"
+                },
+                "KillShell": {
+                    "label": "シェル停止",
+                    "description": "実行中のシェルコマンドを停止します。"
+                },
+                "Glob": {
+                    "label": "Glob 検索",
+                    "description": "Glob パターンで一致するファイルを列挙します。"
+                },
+                "Grep": {
+                    "label": "ripgrep 検索",
+                    "description": "ripgrep でプロジェクト内を検索します。"
+                },
+                "Read": {
+                    "label": "ファイル読込",
+                    "description": "ファイル内容を読み込みます。"
+                },
+                "Edit": {
+                    "label": "パッチ編集",
+                    "description": "構造化パッチでファイルを変更します。"
+                },
+                "Write": {
+                    "label": "ファイル書き込み",
+                    "description": "指定した内容でファイルを書き換えます。"
+                },
+                "NotebookEdit": {
+                    "label": "Notebook 編集",
+                    "description": "Notebook API で一括編集を適用します。"
+                },
+                "WebFetch": {
+                    "label": "ウェブ取得",
+                    "description": "URL の生データを取得します。"
+                },
+                "WebSearch": {
+                    "label": "ウェブ検索",
+                    "description": "最新情報をウェブで検索します。"
+                }
+            }
         }
     },
     "reasoning": {

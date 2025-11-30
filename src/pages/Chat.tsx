@@ -23,6 +23,9 @@ import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
+import { ToolSelectorAction } from '@/components/ToolSelectorAction';
+import type { ToolKey } from '@/constants/tools';
+import { sortToolKeys } from '@/constants/tools';
 
 // Per-thread state storage
 const threadStates = new Map<
@@ -31,6 +34,7 @@ const threadStates = new Map<
         input: string;
         isLoading: boolean;
         attachedFiles: AttachmentDraft[];
+        selectedTools: ToolKey[];
     }
 >();
 
@@ -63,6 +67,7 @@ export function Chat({
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
+    const [selectedTools, setSelectedTools] = useState<ToolKey[]>([]);
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [inputHeight, setInputHeight] = useState(0);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -87,6 +92,7 @@ export function Chat({
                 input: '',
                 isLoading: false,
                 attachedFiles: [],
+                selectedTools: [],
             });
         }
         return threadStates.get(id)!;
@@ -94,7 +100,7 @@ export function Chat({
 
     // Save thread state
     const saveThreadState = useCallback(
-        (id: string, state: Partial<{ input: string; isLoading: boolean; attachedFiles: AttachmentDraft[] }>) => {
+        (id: string, state: Partial<{ input: string; isLoading: boolean; attachedFiles: AttachmentDraft[]; selectedTools: ToolKey[] }>) => {
             const currentState = getThreadState(id);
             threadStates.set(id, { ...currentState, ...state });
         },
@@ -108,10 +114,12 @@ export function Chat({
             setInput(state.input);
             setLocalIsLoading(state.isLoading);
             setAttachedFiles(state.attachedFiles);
+            setSelectedTools(state.selectedTools ?? []);
         } else {
             setInput('');
             setLocalIsLoading(false);
             setAttachedFiles([]);
+            setSelectedTools([]);
         }
     }, [threadId, getThreadState]);
 
@@ -178,6 +186,17 @@ export function Chat({
             }
         },
         [attachedFiles, threadId, saveThreadState]
+    );
+
+    const handleSelectedToolsChange = useCallback(
+        (tools: ToolKey[]) => {
+            const sorted = sortToolKeys(tools);
+            setSelectedTools(sorted);
+            if (threadId) {
+                saveThreadState(threadId, { selectedTools: sorted });
+            }
+        },
+        [threadId, saveThreadState]
     );
 
     // Handle loading state changes and save to thread state
@@ -459,7 +478,8 @@ export function Chat({
             await chatThreadManager.generateResponse(
                 currentThread.id,
                 selectedModel,
-                updatedThread.messages.map(msg => msg.message)
+                updatedThread.messages.map(msg => msg.message),
+                { tools: selectedTools }
             );
         } catch (error) {
             console.error('Chat error:', error);
@@ -509,6 +529,7 @@ export function Chat({
                             message={message}
                             isLoading={localIsLoading}
                             selectedModel={selectedModel}
+                            selectedTools={selectedTools}
                             isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                             onEditRequest={({ text, messageId, fileParts }) => {
                                 handleInputChange(text);
@@ -608,6 +629,7 @@ export function Chat({
                                 accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
                                 maxSizeInMB={10}
                             />
+                            <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />
                             <PromptInputModelSelect
                                 onValueChange={value => {
                                     setSelectedModel?.(value);
