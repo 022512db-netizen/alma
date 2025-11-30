@@ -197,8 +197,19 @@ const buildSearchUrl = (query: string, exclusions: string[], maxResults: number)
     return `https://duckduckgo.com/?${searchParams.toString()}`;
 };
 
-const duckDuckGoSerpExtractor = (): BaseResult[] => {
-    const collapse = (value?: string | null) => (value ?? '').replace(/\s+/g, ' ').trim();
+const buildLiteSearchUrl = (query: string, exclusions: string[]) => {
+    const searchParams = new URLSearchParams({
+        q: `${exclusions.map(domain => `-site:${domain}`).join(' ')} ${query}`.trim(),
+        ia: 'web',
+    });
+    return `https://html.duckduckgo.com/html/?${searchParams.toString()}`;
+};
+
+function duckDuckGoSerpExtractor(): BaseResult[] {
+    function collapse(value?: string | null): string {
+        return (value ?? '').replace(/\s+/g, ' ').trim();
+    }
+
     const snippetSelectors = [
         '[data-testid="result-snippet"]',
         '[data-testid="result-extras"]',
@@ -209,12 +220,12 @@ const duckDuckGoSerpExtractor = (): BaseResult[] => {
         '.result__description',
     ];
 
-    const isAdContainer = (element: Element | null): boolean => {
+    function isAdContainer(element: Element | null): boolean {
         if (!element) return false;
         return Boolean(element.closest('#ads, #ads_wrapper, .results--ads'));
-    };
+    }
 
-    const isSponsored = (element: Element | null): boolean => {
+    function isSponsored(element: Element | null): boolean {
         if (!element) return false;
         const attributesToCheck = [
             element.getAttribute('data-testid'),
@@ -228,9 +239,9 @@ const duckDuckGoSerpExtractor = (): BaseResult[] => {
             return true;
         }
         return isAdContainer(element);
-    };
+    }
 
-    const extractSnippet = (scope: Element | null): string | undefined => {
+    function extractSnippet(scope: Element | null): string | undefined {
         if (!scope) return undefined;
         for (const selector of snippetSelectors) {
             const snippetText = collapse(scope.querySelector(selector)?.textContent);
@@ -239,12 +250,12 @@ const duckDuckGoSerpExtractor = (): BaseResult[] => {
             }
         }
         return undefined;
-    };
+    }
 
     const results: BaseResult[] = [];
     const seen = new Set<string>();
 
-    const pushResult = (anchor: HTMLAnchorElement | null, providedScope?: Element | null) => {
+    function pushResult(anchor: HTMLAnchorElement | null, providedScope?: Element | null): void {
         if (!anchor) return;
         const title = collapse(anchor.textContent);
         const url = anchor.href;
@@ -260,27 +271,27 @@ const duckDuckGoSerpExtractor = (): BaseResult[] => {
             url,
             snippet: snippet || undefined,
         });
-    };
+    }
 
-    const scopedPush = (containerSelector: string, anchorSelector: string) => {
-        document.querySelectorAll(containerSelector).forEach(container => {
+    function scopedPush(containerSelector: string, anchorSelector: string): void {
+        document.querySelectorAll(containerSelector).forEach(function (container) {
             const anchor = container.querySelector<HTMLAnchorElement>(anchorSelector);
             pushResult(anchor, container);
         });
-    };
+    }
 
     scopedPush('[data-testid="result"]', 'a[data-testid="result-title-a"], a[data-testid="result-title"], a[href]');
     scopedPush('article[data-nrn="result"]', 'a[data-testid="result-title-a"], a[data-testid="result-title"], a.result__a');
     scopedPush('.result', 'a.result__a');
 
     if (results.length === 0) {
-        document.querySelectorAll('a.result__a').forEach(anchor => {
+        document.querySelectorAll('a.result__a').forEach(function (anchor) {
             pushResult(anchor as HTMLAnchorElement);
         });
     }
 
     if (results.length === 0) {
-        document.querySelectorAll('#links article a[href]').forEach(anchor => {
+        document.querySelectorAll('#links article a[href]').forEach(function (anchor) {
             const htmlAnchor = anchor as HTMLAnchorElement;
             if (htmlAnchor.closest('#ads, #ads_wrapper, .results--ads')) return;
             pushResult(htmlAnchor);
@@ -288,7 +299,7 @@ const duckDuckGoSerpExtractor = (): BaseResult[] => {
     }
 
     return results;
-};
+}
 
 const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
     const sanitized: BaseResult[] = [];
@@ -313,8 +324,21 @@ const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
     return sanitized;
 };
 
+const DUCK_SERP_EXTRACTOR_SOURCE = duckDuckGoSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
+const DUCK_SERP_NAME_HELPERS: string[] = [];
+
 const extractSerpResults = async (page: Page): Promise<BaseResult[]> => {
-    const rawResults = await page.evaluate(duckDuckGoSerpExtractor);
+    const rawResults = await page.evaluate(
+        ({ extractorSource }) => {
+            const factory = new Function(`return (${extractorSource});`);
+            const extractor = factory() as () => BaseResult[];
+            if (typeof extractor !== 'function') {
+                return [];
+            }
+            return extractor();
+        },
+        { extractorSource: DUCK_SERP_EXTRACTOR_SOURCE }
+    );
     return sanitizeSerpResults(rawResults);
 };
 
@@ -403,18 +427,32 @@ const visitAndExtract = async (context: BrowserContext, result: BaseResult): Pro
     }
 };
 
+const collectSerpResults = async (context: BrowserContext, url: string): Promise<BaseResult[]> => {
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: MAX_SERP_TIMEOUT_MS });
+    await page.waitForTimeout(1_000);
+    try {
+        return await extractSerpResults(page);
+    } finally {
+        await page.close();
+    }
+};
+
 const performSearch = async ({ query, allowed_domains, blocked_domains, max_results }: z.infer<typeof webSearchInputSchema>): Promise<EnrichedResult[]> => {
     const normalizedAllowed = new Set((allowed_domains ?? []).map(normalizeDomain).filter(Boolean));
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
 
     const { browser, context } = await createBrowserContext();
     try {
-        const searchPage = await context.newPage();
-        const searchUrl = buildSearchUrl(query, Array.from(normalizedBlocked), max_results ?? 5);
-        await searchPage.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: MAX_SERP_TIMEOUT_MS });
-        await searchPage.waitForTimeout(1_000);
-        const serpResults = await extractSerpResults(searchPage);
-        await searchPage.close();
+        const blockedList = Array.from(normalizedBlocked);
+        const searchUrl = buildSearchUrl(query, blockedList, max_results ?? 5);
+        let serpResults = await collectSerpResults(context, searchUrl);
+
+        if (serpResults.length === 0) {
+            const liteUrl = buildLiteSearchUrl(query, blockedList);
+            serpResults = await collectSerpResults(context, liteUrl);
+        }
+
         const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, max_results ?? 5);
 
         const enriched: EnrichedResult[] = [];
@@ -434,6 +472,12 @@ export const __webSearchTestUtils = {
     duckDuckGoSerpExtractor,
     sanitizeSerpResults,
     decodeDuckDuckGoRedirect,
+};
+
+export const __webSearchInternal = {
+    performSearch,
+    __duckExtractorSource: DUCK_SERP_EXTRACTOR_SOURCE,
+    __duckExtractorHelpers: DUCK_SERP_NAME_HELPERS,
 };
 
 export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<typeof webSearchOutputSchema>>({

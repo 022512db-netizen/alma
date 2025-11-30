@@ -9,7 +9,8 @@
         "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
         "preview": "vite preview",
         "postinstall": "electron-rebuild -f -w better-sqlite3",
-        "test": "vitest run"
+        "test": "vitest run",
+        "websearch:beijing": "tsx electron/tools/webSearch.integration.ts"
     },
     "pnpm": {
         "onlyBuiltDependencies": [
@@ -88,6 +89,7 @@
         "zod": "^4.0.17"
     },
     "devDependencies": {
+        "@types/jsdom": "^21.1.7",
         "@types/react": "^18.2.64",
         "@types/react-dom": "^18.2.21",
         "@types/react-syntax-highlighter": "^15.5.13",
@@ -102,9 +104,9 @@
         "eslint-plugin-prettier": "^5.5.4",
         "eslint-plugin-react-hooks": "^4.6.0",
         "eslint-plugin-react-refresh": "^0.4.5",
-        "@types/jsdom": "^21.1.7",
         "jsdom": "^27.2.0",
         "prettier": "^3.6.2",
+        "tsx": "^4.20.6",
         "typescript": "^5.2.2",
         "vite": "^5.1.6",
         "vite-plugin-electron": "^0.28.6",

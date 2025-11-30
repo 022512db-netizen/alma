@@ -90,6 +90,20 @@ describe('duckDuckGoSerpExtractor', () => {
         expect(results[0].title).toBe('Legacy Title');
         expect(results[0].snippet).toBe('Legacy snippet');
     });
+
+    it('identifies results for 北京天气 queries', () => {
+        const html = `
+            <div data-testid="result">
+                <a data-testid="result-title-a" href="https://weather.example.cn/beijing">北京天气 - 中国天气网</a>
+                <div data-testid="result-snippet">北京天气预报，实时气象和未来一周温度趋势。</div>
+            </div>
+        `;
+
+        const results = withDom(html, () => duckDuckGoSerpExtractor());
+        expect(results).toHaveLength(1);
+        expect(results[0].title).toContain('北京天气');
+        expect(results[0].snippet).toContain('天气预报');
+    });
 });
 
 describe('sanitizeSerpResults', () => {
