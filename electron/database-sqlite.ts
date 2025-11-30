@@ -353,9 +353,24 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        const now = new Date().toISOString();
+        const existing = this.getMessageById(messageId);
+        if (!existing) {
+            return undefined;
+        }
 
-        const result = this.db.update(chatMessages).set({ metadata, updatedAt: now }).where(eq(chatMessages.id, messageId)).returning().get();
+        const now = new Date().toISOString();
+        const currentMetadata = (existing.metadata || {}) as ChatMessageMetadata;
+        const mergedMetadata: ChatMessageMetadata = { ...currentMetadata, ...metadata };
+
+        if (currentMetadata.usage || metadata.usage) {
+            mergedMetadata.usage = {
+                ...(currentMetadata.usage || {}),
+                ...(metadata.usage || {}),
+            };
+        }
+
+        const result = this.db.update(chatMessages).set({ metadata: mergedMetadata, updatedAt: now }).where(eq(chatMessages.id, messageId)).returning().get();
+
         if (!result) {
             return undefined;
         }

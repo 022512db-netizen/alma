@@ -2,8 +2,20 @@ import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 import { relations, InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import { UIMessage } from 'ai';
 
+export interface ChatMessageUsageMetadata {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+    reasoningTokens?: number;
+    cachedInputTokens?: number;
+    timeToFirstTokenMs?: number;
+    streamingDurationMs?: number;
+    tokensPerSecond?: number;
+}
+
 export interface ChatMessageMetadata {
     reasoningDuration?: number;
+    usage?: ChatMessageUsageMetadata;
     // Versioning/UI metadata (computed when reading)
     slotId?: string;
     depth?: number;

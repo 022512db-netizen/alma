@@ -17,6 +17,7 @@ import {
     UserContent,
     stepCountIs,
     isToolUIPart,
+    LanguageModelUsage,
 } from 'ai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
@@ -1141,7 +1142,15 @@ export class APIServer {
                 };
             }
 
+            const messageHasRenderableText = (uiMessage: UIMessage): boolean => {
+                if (!Array.isArray(uiMessage.parts)) {
+                    return false;
+                }
+                return uiMessage.parts.some(part => part?.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0);
+            };
+
             // Stream the response with abort controller
+            const generationRequestedAt = performance.now();
             const result = streamText({
                 model: aiModel,
                 messages: modelMessages,
@@ -1160,7 +1169,10 @@ export class APIServer {
                 durations: new Map(),
             };
             const uiMessageId = databaseService.generateId();
+            const messageStorageId = `${threadId}--${uiMessageId}`;
             let prevIsReasoning = false;
+            let firstTokenTimestamp: number | null = null;
+            let lastStreamTimestamp: number | null = null;
             for await (const uiMessage of readUIMessageStream({
                 stream: result.toUIMessageStream(),
             })) {
@@ -1168,6 +1180,13 @@ export class APIServer {
                 if (!uiMessage.id) {
                     uiMessage.id = uiMessageId;
                 }
+                const nowTimestamp = performance.now();
+                if (uiMessage.role === 'assistant') {
+                    if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
+                        firstTokenTimestamp = nowTimestamp;
+                    }
+                }
+                lastStreamTimestamp = nowTimestamp;
                 const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
                 let m = message;
                 const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
@@ -1181,6 +1200,47 @@ export class APIServer {
                     this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(m));
                 } else {
                     this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
+                }
+            }
+
+            let totalUsage: LanguageModelUsage | undefined;
+            try {
+                totalUsage = await result.totalUsage;
+            } catch (usageError) {
+                console.warn('Failed to capture usage metrics:', usageError);
+            }
+
+            const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
+            const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
+            const streamingDurationMs =
+                firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
+            const tokensPerSecond =
+                totalUsage?.outputTokens != null && streamingDurationMs && streamingDurationMs > 0
+                    ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
+                    : undefined;
+
+            const hasUsageNumbers =
+                typeof totalUsage?.inputTokens === 'number' ||
+                typeof totalUsage?.outputTokens === 'number' ||
+                typeof totalUsage?.totalTokens === 'number' ||
+                typeof totalUsage?.reasoningTokens === 'number' ||
+                typeof totalUsage?.cachedInputTokens === 'number';
+
+            if (hasUsageNumbers || typeof timeToFirstTokenMs === 'number' || typeof streamingDurationMs === 'number' || typeof tokensPerSecond === 'number') {
+                const updated = databaseService.updateMessageMetadata(messageStorageId, {
+                    usage: {
+                        inputTokens: totalUsage?.inputTokens,
+                        outputTokens: totalUsage?.outputTokens,
+                        totalTokens: totalUsage?.totalTokens,
+                        reasoningTokens: totalUsage?.reasoningTokens,
+                        cachedInputTokens: totalUsage?.cachedInputTokens,
+                        timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
+                        streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
+                        tokensPerSecond,
+                    },
+                });
+                if (updated) {
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
                 }
             }
 

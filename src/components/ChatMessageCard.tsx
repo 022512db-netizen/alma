@@ -4,7 +4,21 @@ import { Response } from '@/components/ai-elements/response';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { Button } from '@/components/ui/button';
-import { Copy, RotateCcw, Pencil, MoreHorizontal, Check, FileIcon, FileTextIcon, DownloadIcon, GitBranch, Trash2, ExternalLink, Save } from 'lucide-react';
+import {
+    Copy,
+    RotateCcw,
+    Pencil,
+    MoreHorizontal,
+    Check,
+    FileIcon,
+    FileTextIcon,
+    DownloadIcon,
+    GitBranch,
+    Trash2,
+    ExternalLink,
+    Save,
+    Info,
+} from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -548,6 +562,10 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
     const [copyPlainSuccess, setCopyPlainSuccess] = useState(false);
     const [branching, setBranching] = useState(false);
     const [branchSuccess, setBranchSuccess] = useState(false);
+    const usageButtonRef = useRef<HTMLButtonElement | null>(null);
+    const usagePopoverRef = useRef<HTMLDivElement | null>(null);
+    const usageHoverTimeoutRef = useRef<number | null>(null);
+    const [usagePopoverPosition, setUsagePopoverPosition] = useState<{ top: number; left: number } | null>(null);
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
             if (!menuRef.current) return;
@@ -654,6 +672,158 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
             return md;
         }
     };
+
+    const usageStats = !isUser ? message.metadata?.usage : undefined;
+    const formatTokenValue = (value?: number | null) => {
+        if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
+            return 'N/A';
+        }
+        return value.toLocaleString();
+    };
+    const formatDurationValue = (value?: number | null) => {
+        if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
+            return 'N/A';
+        }
+        return formatDuration(Math.round(value));
+    };
+    const formatTokensPerSecondValue = (value?: number | null) => {
+        if (typeof value !== 'number' || Number.isNaN(value) || value <= 0) {
+            return 'N/A';
+        }
+        return value >= 10 ? value.toFixed(1) : value.toFixed(2);
+    };
+
+    const usageRows = usageStats
+        ? [
+              { key: 'inputTokens', label: t('chat.messageMenu.inputTokens'), value: formatTokenValue(usageStats.inputTokens) },
+              { key: 'outputTokens', label: t('chat.messageMenu.outputTokens'), value: formatTokenValue(usageStats.outputTokens) },
+              { key: 'totalTokens', label: t('chat.messageMenu.totalTokens'), value: formatTokenValue(usageStats.totalTokens) },
+              { key: 'ttft', label: t('chat.messageMenu.timeToFirstToken'), value: formatDurationValue(usageStats.timeToFirstTokenMs) },
+              { key: 'tps', label: t('chat.messageMenu.tokensPerSecond'), value: formatTokensPerSecondValue(usageStats.tokensPerSecond) },
+          ].filter(row => row.value !== 'N/A')
+        : [];
+
+    const cancelScheduledHideUsageDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        if (usageHoverTimeoutRef.current !== null) {
+            window.clearTimeout(usageHoverTimeoutRef.current);
+            usageHoverTimeoutRef.current = null;
+        }
+    }, []);
+
+    const scheduleHideUsageDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        cancelScheduledHideUsageDetail();
+        usageHoverTimeoutRef.current = window.setTimeout(() => {
+            usageHoverTimeoutRef.current = null;
+            setUsagePopoverPosition(null);
+        }, 80);
+    }, [cancelScheduledHideUsageDetail]);
+
+    const computeUsagePopoverPosition = useCallback(() => {
+        if (typeof window === 'undefined' || !usageButtonRef.current) {
+            return;
+        }
+        const rect = usageButtonRef.current.getBoundingClientRect();
+        const gap = 10;
+        const width = 240;
+        const preferRight = !isUser;
+        const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
+        const canPlaceLeft = rect.left - gap - width >= gap;
+        let placeRight = preferRight;
+        if (preferRight) {
+            if (!canPlaceRight && canPlaceLeft) {
+                placeRight = false;
+            }
+        } else if (!canPlaceLeft && canPlaceRight) {
+            placeRight = true;
+        } else if (canPlaceLeft) {
+            placeRight = false;
+        }
+        if (!canPlaceRight && !canPlaceLeft) {
+            placeRight = true;
+        }
+
+        let left = placeRight ? rect.right + gap : rect.left - gap - width;
+        const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+        left = Math.min(Math.max(left, gap), maxLeft);
+        const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
+        setUsagePopoverPosition({ top, left });
+    }, [isUser]);
+
+    const handleUsageMouseEnter = useCallback(() => {
+        if (!usageRows.length) return;
+        cancelScheduledHideUsageDetail();
+        computeUsagePopoverPosition();
+    }, [usageRows.length, cancelScheduledHideUsageDetail, computeUsagePopoverPosition]);
+
+    const handleUsageMouseLeave = useCallback(() => {
+        if (!usageRows.length) return;
+        scheduleHideUsageDetail();
+    }, [usageRows.length, scheduleHideUsageDetail]);
+
+    const handleUsageDetailMouseEnter = useCallback(() => {
+        cancelScheduledHideUsageDetail();
+    }, [cancelScheduledHideUsageDetail]);
+
+    const handleUsageDetailMouseLeave = useCallback(() => {
+        if (!usageRows.length) return;
+        scheduleHideUsageDetail();
+    }, [usageRows.length, scheduleHideUsageDetail]);
+
+    useEffect(() => {
+        if (!menuOpen) {
+            cancelScheduledHideUsageDetail();
+            setUsagePopoverPosition(null);
+        }
+    }, [menuOpen, cancelScheduledHideUsageDetail]);
+
+    useEffect(() => {
+        return () => {
+            cancelScheduledHideUsageDetail();
+        };
+    }, [cancelScheduledHideUsageDetail]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !usagePopoverPosition) return;
+        const handleDismiss = () => {
+            cancelScheduledHideUsageDetail();
+            setUsagePopoverPosition(null);
+        };
+        window.addEventListener('scroll', handleDismiss, true);
+        window.addEventListener('resize', handleDismiss);
+        return () => {
+            window.removeEventListener('scroll', handleDismiss, true);
+            window.removeEventListener('resize', handleDismiss);
+        };
+    }, [usagePopoverPosition, cancelScheduledHideUsageDetail]);
+
+    const usageDetailPortal =
+        usagePopoverPosition && usageRows.length > 0 && typeof document !== 'undefined'
+            ? createPortal(
+                  <div
+                      ref={usagePopoverRef}
+                      role="status"
+                      className="fixed z-[2100] w-[240px] select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/90 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_15px_35px_rgba(0,0,0,0.22)] text-xs text-foreground"
+                      style={{ top: usagePopoverPosition.top, left: usagePopoverPosition.left, transform: 'translateY(-50%)' }}
+                      onMouseEnter={handleUsageDetailMouseEnter}
+                      onMouseLeave={handleUsageDetailMouseLeave}
+                  >
+                      <div className="px-4 py-3">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('chat.messageMenu.usage')}</div>
+                          <div className="mt-2 flex flex-col gap-2 text-sm">
+                              {usageRows.map(row => (
+                                  <div key={row.key} className="flex items-center justify-between gap-3">
+                                      <span className="text-muted-foreground">{row.label}</span>
+                                      <span className="font-mono text-foreground">{row.value}</span>
+                                  </div>
+                              ))}
+                          </div>
+                      </div>
+                  </div>,
+                  document.body
+              )
+            : null;
 
     return (
         <div
@@ -826,6 +996,28 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                                     }`}
                                     onClick={e => e.stopPropagation()}
                                 >
+                                    {usageRows.length > 0 && (
+                                        <>
+                                            <button
+                                                ref={usageButtonRef}
+                                                role="menuitem"
+                                                type="button"
+                                                className="w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
+                                                onMouseEnter={handleUsageMouseEnter}
+                                                onMouseLeave={handleUsageMouseLeave}
+                                                onFocus={handleUsageMouseEnter}
+                                                onBlur={handleUsageMouseLeave}
+                                                onClick={e => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                }}
+                                            >
+                                                <Info className="w-3.5 h-3.5 flex-shrink-0" />
+                                                {t('chat.messageMenu.usage')}
+                                            </button>
+                                            <div className="my-1 h-px bg-black/10 dark:bg-white/10" />
+                                        </>
+                                    )}
                                     <button
                                         role="menuitem"
                                         className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
@@ -928,6 +1120,7 @@ export function ChatMessageCard({ currentThread, message, isLoading, selectedMod
                     </div>
                 </div>
             </div>
+            {usageDetailPortal}
         </div>
     );
 }
