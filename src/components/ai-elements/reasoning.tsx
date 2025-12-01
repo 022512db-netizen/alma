@@ -5,7 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { cn } from '@/lib/utils';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
-import { createContext, memo, useContext, useEffect, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Response } from './response';
 
@@ -48,8 +48,8 @@ export const Reasoning = memo(
             defaultProp: 0,
         });
 
-        const [hasAutoClosedRef, setHasAutoClosedRef] = useState(false);
         const [startTime, setStartTime] = useState<number | null>(null);
+        const wasStreamingRef = useRef(isStreaming);
 
         // Track duration when streaming starts and ends
         useEffect(() => {
@@ -63,19 +63,28 @@ export const Reasoning = memo(
             }
         }, [isStreaming, startTime, setDuration]);
 
-        // Auto-open when streaming starts, auto-close when streaming ends (once only)
+        // Auto-open while streaming
         useEffect(() => {
             if (isStreaming && !isOpen) {
                 setIsOpen(true);
-            } else if (!isStreaming && isOpen && !defaultOpen && !hasAutoClosedRef) {
-                // Add a small delay before closing to allow user to see the content
+            }
+        }, [isStreaming, isOpen, setIsOpen]);
+
+        // Auto-close shortly after a streaming session finishes (once per session)
+        useEffect(() => {
+            const wasStreaming = wasStreamingRef.current;
+            wasStreamingRef.current = isStreaming;
+
+            if (!isStreaming && wasStreaming && isOpen && !defaultOpen) {
                 const timer = setTimeout(() => {
                     setIsOpen(false);
-                    setHasAutoClosedRef(true);
                 }, AUTO_CLOSE_DELAY);
+
                 return () => clearTimeout(timer);
             }
-        }, [isStreaming, isOpen, defaultOpen, setIsOpen, hasAutoClosedRef]);
+
+            return undefined;
+        }, [isStreaming, isOpen, defaultOpen, setIsOpen]);
 
         const handleOpenChange = (newOpen: boolean) => {
             setIsOpen(newOpen);
