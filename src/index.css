@@ -323,8 +323,8 @@
     }
 
     [data-slot='button'][data-button-size='icon'] {
-        min-height: var(--ui-density-control-height-default, 2.5rem) !important;
-        width: var(--ui-density-control-height-default, 2.5rem) !important;
+        min-height: var(--ui-density-control-height-icon, 1.75rem) !important;
+        width: var(--ui-density-control-height-icon, 1.75rem) !important;
         padding: 0 !important;
     }
 

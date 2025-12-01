@@ -855,9 +855,9 @@ export function ChatMessageCard({
                 <div className="pointer-events-auto flex items-center gap-1 text-muted-foreground">
                     {canCopy && (
                         <Button
-                            size="sm"
+                            size="icon"
                             variant="ghost"
-                            className={`h-6 px-1.5 transition-all duration-200 ${copySuccess ? 'text-green-600 dark:text-green-400 scale-110' : ''}`}
+                            className={`transition-all duration-200 ${copySuccess ? 'text-green-600 dark:text-green-400 scale-110' : ''}`}
                             title={t('chat.messageMenu.copy')}
                             onClick={async e => {
                                 e.stopPropagation();
@@ -870,15 +870,14 @@ export function ChatMessageCard({
                                 }
                             }}
                         >
-                            {copySuccess ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                            {copySuccess ? <Check className="size-3" /> : <Copy className="size-3" />}
                         </Button>
                     )}
 
                     {!isUser && (
                         <Button
-                            size="sm"
+                            size="icon"
                             variant="ghost"
-                            className="h-6 px-1.5"
                             title={canGenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}
                             disabled={!canGenerate || messageIsStreaming}
                             onClick={async e => {
@@ -890,15 +889,14 @@ export function ChatMessageCard({
                                 }
                             }}
                         >
-                            <RotateCcw className="w-3 h-3" />
+                            <RotateCcw className="size-3" />
                         </Button>
                     )}
 
                     {isUser && (nextAssistantResponse || isLastMessage) && (
                         <Button
-                            size="sm"
+                            size="icon"
                             variant="ghost"
-                            className="h-6 px-1.5"
                             title={t('chat.messageMenu.regenerate')}
                             disabled={!canGenerate}
                             onClick={async e => {
@@ -915,15 +913,14 @@ export function ChatMessageCard({
                                 }
                             }}
                         >
-                            <RotateCcw className="w-3 h-3" />
+                            <RotateCcw className="size-3" />
                         </Button>
                     )}
 
                     {isUser && (
                         <Button
-                            size="sm"
+                            size="icon"
                             variant="ghost"
-                            className="h-6 px-1.5"
                             title={t('common.edit')}
                             onClick={e => {
                                 e.stopPropagation();
@@ -937,7 +934,7 @@ export function ChatMessageCard({
                                 }
                             }}
                         >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil className="size-3" />
                         </Button>
                     )}
 
@@ -945,9 +942,8 @@ export function ChatMessageCard({
                     {typeof message.metadata?.versionCount === 'number' && (message.metadata.versionCount as number) > 1 && (
                         <div className="flex items-center gap-0.5 ml-1 text-xs text-muted-foreground">
                             <Button
-                                size="sm"
+                                size="icon"
                                 variant="ghost"
-                                className="h-6 px-1.5"
                                 title={t('chat.messageMenu.previousVersion')}
                                 onClick={async e => {
                                     e.stopPropagation();
@@ -964,9 +960,8 @@ export function ChatMessageCard({
                                 {(Number(message.metadata?.versionIndex) || 0) + 1}/{message.metadata?.versionCount}
                             </span>
                             <Button
-                                size="sm"
+                                size="icon"
                                 variant="ghost"
-                                className="h-6 px-1.5"
                                 title={t('chat.messageMenu.nextVersion')}
                                 onClick={async e => {
                                     e.stopPropagation();
@@ -984,16 +979,15 @@ export function ChatMessageCard({
 
                     <div className="relative" ref={anchorRef}>
                         <Button
-                            size="sm"
+                            size="icon"
                             variant="ghost"
-                            className="h-6 px-1.5"
                             title={t('chat.messageMenu.more')}
                             onClick={e => {
                                 e.stopPropagation();
                                 setMenuOpen(v => !v);
                             }}
                         >
-                            <MoreHorizontal className="w-3 h-3" />
+                            <MoreHorizontal className="size-3" />
                         </Button>
 
                         {menuOpen &&
