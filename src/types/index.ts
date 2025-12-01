@@ -97,4 +97,4 @@ export interface AppSettings {
 export type { ModelWithProvider, ProviderModel, ProviderConfig, APIChatMessage, ChatCompletionRequest, APIServerInfo } from './api';
 
 // Re-export Chat types
-export type { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, FileUIPart, TextUIPart, UIMessage } from './chat';
+export type { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, FileUIPart, TextUIPart, UIMessage } from './chat';

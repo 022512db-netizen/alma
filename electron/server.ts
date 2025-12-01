@@ -21,7 +21,7 @@ import {
 } from 'ai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
-import { databaseService, type Provider } from './database-sqlite';
+import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
@@ -210,6 +210,9 @@ export class APIServer {
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
 
+        // Search routes
+        this.app.get('/api/search/threads', this.searchThreads.bind(this));
+
         // Settings routes
         this.app.get('/api/settings', this.getSettings.bind(this));
         this.app.put('/api/settings', this.updateSettings.bind(this));
@@ -227,6 +230,38 @@ export class APIServer {
 
         // Chat completions endpoint
         this.app.post('/api/chat/completions', this.chatCompletions.bind(this));
+    }
+
+    private async searchThreads(req: express.Request, res: express.Response) {
+        try {
+            const coerceQueryParam = (value: unknown): string => {
+                if (Array.isArray(value)) {
+                    const first = value[0];
+                    return typeof first === 'string' ? first : '';
+                }
+                return typeof value === 'string' ? value : '';
+            };
+
+            const queryValue: string = coerceQueryParam(req.query.q);
+            const trimmed = queryValue.trim();
+
+            if (!trimmed) {
+                return res.status(400).json({ error: 'Query parameter "q" is required' });
+            }
+
+            const limitValue: string = coerceQueryParam(req.query.limit);
+            const parsedLimit = limitValue ? Number.parseInt(limitValue, 10) : undefined;
+            const safeLimit = typeof parsedLimit === 'number' && Number.isFinite(parsedLimit) ? parsedLimit : undefined;
+
+            const results: ThreadSearchResult[] = databaseService.searchThreads(trimmed, {
+                limit: safeLimit,
+            });
+
+            res.json(results);
+        } catch (error) {
+            console.error('Error searching threads:', error);
+            res.status(500).json({ error: 'Failed to search threads' });
+        }
     }
 
     private async getProviders(_req: express.Request, res: express.Response) {

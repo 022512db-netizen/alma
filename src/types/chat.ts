@@ -41,5 +41,10 @@ export interface ChatThreadWithMessages extends ChatThread {
     messages: ChatMessage[];
 }
 
+export interface ThreadSearchResult extends ChatThread {
+    matchCount: number;
+    messages: ChatMessage[];
+}
+
 // Re-export UI types from ai package for convenience
 export type { FileUIPart, TextUIPart, UIMessage };

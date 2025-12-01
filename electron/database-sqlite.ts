@@ -30,6 +30,17 @@ const DatabaseConstructor = require('better-sqlite3');
 // Re-export types for backward compatibility
 export type { ChatThread, ChatMessage, ChatThreadWithMessages, Provider };
 
+export interface ThreadSearchResult {
+    id: string;
+    title: string;
+    model: string | null;
+    isGenerating: boolean;
+    createdAt: string;
+    updatedAt: string;
+    matchCount: number;
+    messages: ChatMessage[];
+}
+
 export class DatabaseService {
     private sqlite: Database.Database | null = null;
     private db: ReturnType<typeof drizzle> | null = null;
@@ -617,6 +628,110 @@ export class DatabaseService {
         this.db.delete(chatThreads).run();
         this.db.delete(appSettings).run();
         this.db.delete(providers).run();
+    }
+
+    searchThreads(keyword: string, options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number }): ThreadSearchResult[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const query = keyword.trim();
+        if (!query) {
+            return [];
+        }
+
+        const normalizedQuery = query.toLowerCase();
+        const limit = Math.max(1, Math.min(50, options?.limit ?? 20));
+        const contextSize = Math.max(0, Math.min(10, options?.contextSize ?? 3));
+        const minMaxMessages = contextSize * 2 + 1;
+        const maxMessagesPerThread = Math.max(minMaxMessages, Math.min(200, options?.maxMessagesPerThread ?? 50));
+
+        const threads = this.getAllThreads();
+        const results: ThreadSearchResult[] = [];
+
+        for (const thread of threads) {
+            const messages = this.getMessagesByThreadId(thread.id);
+            if (messages.length === 0) {
+                continue;
+            }
+
+            const included = new Set<number>();
+            let matchCount = 0;
+
+            for (let i = 0; i < messages.length; i++) {
+                const text = this.extractPlainText(messages[i]);
+                if (!text) {
+                    continue;
+                }
+
+                if (text.toLowerCase().includes(normalizedQuery)) {
+                    matchCount += 1;
+                    const start = Math.max(0, i - contextSize);
+                    const end = Math.min(messages.length - 1, i + contextSize);
+                    for (let idx = start; idx <= end; idx++) {
+                        included.add(idx);
+                        if (included.size >= maxMessagesPerThread) {
+                            break;
+                        }
+                    }
+
+                    if (included.size >= maxMessagesPerThread) {
+                        break;
+                    }
+                }
+            }
+
+            if (included.size === 0) {
+                continue;
+            }
+
+            const sortedIndices = Array.from(included).sort((a, b) => a - b);
+            const subset = sortedIndices.map(index => messages[index]);
+
+            results.push({
+                id: thread.id,
+                title: thread.title,
+                model: thread.model ?? null,
+                isGenerating: Boolean(thread.isGenerating),
+                createdAt: thread.createdAt,
+                updatedAt: thread.updatedAt,
+                matchCount,
+                messages: subset,
+            });
+        }
+
+        results.sort((a, b) => {
+            if (b.matchCount !== a.matchCount) {
+                return b.matchCount - a.matchCount;
+            }
+            return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        });
+
+        return results.slice(0, limit);
+    }
+
+    private extractPlainText(message: ChatMessage): string {
+        const msg = message.message as UIMessage & { content?: Array<{ type: string; text?: string }> };
+        const segments =
+            (Array.isArray(msg?.parts) ? (msg.parts as Array<{ type: string; text?: string }>) : undefined) ||
+            (Array.isArray(msg?.content) ? (msg.content as Array<{ type: string; text?: string }>) : undefined);
+
+        if (!segments) {
+            return '';
+        }
+
+        return segments
+            .map(part => {
+                if (typeof part !== 'object' || part === null) {
+                    return '';
+                }
+                if (part.type === 'text' && typeof part.text === 'string') {
+                    return part.text;
+                }
+                return '';
+            })
+            .filter(Boolean)
+            .join('\n');
     }
 }
 

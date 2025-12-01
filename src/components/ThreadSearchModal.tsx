@@ -5,9 +5,8 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Search, Loader2, MessageSquare } from 'lucide-react';
-import { ChatMessage, ChatThread } from '@/services';
+import { ChatMessage, ThreadSearchResult } from '@/services';
 import { chatApiClient } from '@/services';
-import { combinedFuzzyScore } from '@/lib/fuzzy';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { Message, MessageContent } from '@/components/ai-elements/message';
@@ -17,53 +16,21 @@ import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput
 import type { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart } from 'ai';
 import { isToolUIPart } from 'ai';
 
-interface ThreadIndexItem {
-    id: string;
-    title: string;
-    updatedAt: string;
-    contentText?: string; // concatenated text from messages
-    messages?: ChatMessage[];
-    indexed?: boolean; // whether we've attempted indexing this thread's messages
-}
-
 interface ThreadSearchModalProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
-    threads: ChatThread[];
 }
 
-export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchModalProps) {
+export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps) {
     const navigate = useNavigate();
     const [query, setQuery] = useState('');
     const [visible, setVisible] = useState(false); // mount animation
-    const [loadingIds, setLoadingIds] = useState<Set<string>>(new Set());
-    const [indexMap, setIndexMap] = useState<Map<string, ThreadIndexItem>>(new Map());
     const [selected, setSelected] = useState(0);
+    const [searchResults, setSearchResults] = useState<ThreadSearchResult[]>([]);
+    const [isSearching, setIsSearching] = useState(false);
+    const [error, setError] = useState<string | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
-    const indexMapRef = useRef(indexMap);
-    const inFlightRef = useRef<Set<string>>(new Set());
-
-    useEffect(() => {
-        indexMapRef.current = indexMap;
-    }, [indexMap]);
-
-    // Build base index items from incoming threads
-    useEffect(() => {
-        if (!open) return;
-        const next = new Map<string, ThreadIndexItem>();
-        threads.forEach(t => {
-            const existing = indexMapRef.current.get(t.id);
-            next.set(t.id, {
-                id: t.id,
-                title: t.title,
-                updatedAt: t.updatedAt,
-                contentText: existing?.contentText,
-                messages: existing?.messages,
-                indexed: existing?.indexed,
-            });
-        });
-        setIndexMap(next);
-    }, [open, threads]);
+    const requestIdRef = useRef(0);
 
     // Handle mount/unmount animation and focus
     useEffect(() => {
@@ -75,23 +42,66 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
             setVisible(false);
             setQuery('');
             setSelected(0);
+            setSearchResults([]);
+            setError(null);
+            setIsSearching(false);
+            requestIdRef.current += 1;
         }
     }, [open]);
 
-    // Derive results with fuzzy scoring
-    const results = useMemo(() => {
-        const arr = Array.from(indexMap.values());
-        if (!query.trim()) return arr.slice(0, 50);
-        return arr
-            .map(item => ({
-                item,
-                score: combinedFuzzyScore({ title: item.title, content: item.contentText || '', updatedAt: item.updatedAt }, query),
-            }))
-            .filter(x => x.score > 0)
-            .sort((a, b) => b.score - a.score)
-            .map(x => x.item)
-            .slice(0, 50);
-    }, [indexMap, query]);
+    // Trigger backend search when query changes
+    useEffect(() => {
+        if (!open) return;
+
+        const term = query.trim();
+        if (!term) {
+            requestIdRef.current += 1;
+            setSearchResults([]);
+            setIsSearching(false);
+            setError(null);
+            return;
+        }
+
+        const currentRequestId = requestIdRef.current + 1;
+        requestIdRef.current = currentRequestId;
+        setIsSearching(true);
+        setError(null);
+        setSearchResults([]);
+
+        const timeoutId = window.setTimeout(() => {
+            chatApiClient
+                .searchThreads(term)
+                .then(data => {
+                    if (requestIdRef.current !== currentRequestId) return;
+                    setSearchResults(data);
+                })
+                .catch(err => {
+                    if (requestIdRef.current !== currentRequestId) return;
+                    setSearchResults([]);
+                    setError(err instanceof Error ? err.message : 'Failed to search threads');
+                })
+                .finally(() => {
+                    if (requestIdRef.current === currentRequestId) {
+                        setIsSearching(false);
+                    }
+                });
+        }, 200);
+
+        return () => {
+            window.clearTimeout(timeoutId);
+        };
+    }, [open, query]);
+
+    const results = searchResults;
+    const hasQuery = query.trim().length > 0;
+    const snippetMap = useMemo(() => {
+        const map = new Map<string, string>();
+        const term = query.trim();
+        results.forEach(result => {
+            map.set(result.id, buildMatchSnippet(result.messages, term));
+        });
+        return map;
+    }, [results, query]);
 
     // Keep selected index within bounds when results change
     useEffect(() => {
@@ -139,68 +149,6 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
         return () => document.removeEventListener('keydown', handler);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, results, selected]);
-
-    // Progressive background loading of message content to enrich contentText
-    useEffect(() => {
-        if (!open) return;
-        let aborted = false;
-        const concurrency = 3;
-
-        const inFlight = inFlightRef.current;
-
-        const pickNext = (): ThreadIndexItem | undefined => {
-            const values = Array.from(indexMapRef.current.values());
-            // Prefer recently updated threads first
-            values.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-            return values.find(v => !v.indexed && !inFlight.has(v.id));
-        };
-
-        const pump = () => {
-            if (aborted) return;
-            while (inFlight.size < concurrency) {
-                const next = pickNext();
-                if (!next) break;
-                inFlight.add(next.id);
-                setLoadingIds(prev => {
-                    const n = new Set(prev);
-                    n.add(next.id);
-                    return n;
-                });
-                (async () => {
-                    try {
-                        const msgs = await chatApiClient.getMessages(next.id);
-                        if (aborted) return;
-                        const text = extractText(msgs).slice(0, 20_000);
-                        setIndexMap(prev => {
-                            const n = new Map(prev);
-                            const current = n.get(next.id);
-                            if (current) n.set(next.id, { ...current, contentText: text, messages: msgs, indexed: true });
-                            return n;
-                        });
-                    } catch {
-                        // ignore
-                    } finally {
-                        inFlight.delete(next.id);
-                        setLoadingIds(prev => {
-                            const n = new Set(prev);
-                            n.delete(next.id);
-                            return n;
-                        });
-                        if (!aborted) setTimeout(pump, 0);
-                    }
-                })();
-            }
-        };
-
-        pump();
-
-        return () => {
-            aborted = true;
-            inFlight.clear();
-            setLoadingIds(new Set());
-        };
-    }, [open]);
-
     const handleRowClick = useCallback(
         (id: string) => {
             onOpenChange(false);
@@ -210,17 +158,8 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
     );
 
     const selectedItem = results[selected];
-    const allMessages = useMemo(() => selectedItem && indexMap.get(selectedItem.id)?.messages, [indexMap, selectedItem]);
     const tokens = useMemo(() => tokenizeQuery(query), [query]);
-    const matchedIndex = useMemo(() => findFirstMatchMessageIndex(allMessages || [], tokens), [allMessages, tokens]);
-    const previewMessages = useMemo(() => {
-        const msgs = allMessages || [];
-        if (msgs.length === 0) return [] as ChatMessage[];
-        if (matchedIndex == null) return msgs.slice(-8);
-        const start = Math.max(0, matchedIndex - 3);
-        const end = Math.min(msgs.length, matchedIndex + 5);
-        return msgs.slice(start, end);
-    }, [allMessages, matchedIndex]);
+    const previewMessages = useMemo(() => selectedItem?.messages ?? [], [selectedItem]);
     const [highlightRevision, setHighlightRevision] = useState(0);
     const previewSignature = useMemo(() => previewMessages.map(m => m.id).join('|'), [previewMessages]);
     const previewContainerRef = useRef<HTMLDivElement>(null);
@@ -228,24 +167,28 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
     useEffect(() => {
         if (!open) return;
         if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
         let cancelled = false;
-        const timeouts: number[] = [];
-        const scheduleHighlight = (delay: number) => {
-            const id = window.setTimeout(() => {
-                if (cancelled) return;
-                const target = previewContainerRef.current;
-                if (!target) return;
-                applyKeywordHighlight(target, tokens);
-                setHighlightRevision(prev => prev + 1);
-            }, delay);
-            timeouts.push(id);
+        const runHighlight = () => {
+            if (cancelled) return;
+            const target = previewContainerRef.current;
+            if (!target) return;
+            applyKeywordHighlight(target, tokens);
+            setHighlightRevision(prev => prev + 1);
         };
 
-        [0, 80, 200, 400].forEach(scheduleHighlight);
+        if (!tokens.length) {
+            runHighlight();
+            return () => {
+                cancelled = true;
+            };
+        }
+
+        const id = window.setTimeout(runHighlight, 50);
 
         return () => {
             cancelled = true;
-            timeouts.forEach(id => window.clearTimeout(id));
+            window.clearTimeout(id);
         };
     }, [open, previewSignature, tokens]);
 
@@ -316,50 +259,61 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                     <div className="border-r border-black/5 dark:border-white/10 bg-white/40 dark:bg-white/[0.03] min-h-0 overflow-hidden">
                         <ScrollArea className="h-full">
                             <div className="py-2">
-                                {results.length === 0 && <div className="px-4 py-10 text-sm text-muted-foreground">No results</div>}
-                                {results.map((r, i) => (
-                                    <button
-                                        key={r.id}
-                                        onClick={() => handleRowClick(r.id)}
-                                        onMouseEnter={() => setSelected(i)}
-                                        className={cn(
-                                            'w-full text-left px-4 py-3 flex gap-3 items-start transition-colors',
-                                            i === selected ? 'bg-primary/10 dark:bg-primary/15' : 'hover:bg-black/5 dark:hover:bg-white/10'
-                                        )}
-                                    >
-                                        <div className="mt-0.5">
-                                            <MessageSquare size={14} className="opacity-60" />
-                                        </div>
-                                        <div className="min-w-0 flex-1">
-                                            <div className="text-sm font-medium truncate">{highlightText(r.title, tokens)}</div>
-                                            <div className="text-xs text-muted-foreground truncate">
-                                                {loadingIds.has(r.id) ? (
-                                                    <span className="inline-flex items-center gap-1">
-                                                        <Loader2 size={12} className="animate-spin" />
-                                                        Loading content…
-                                                    </span>
-                                                ) : indexMap.get(r.id)?.indexed ? (
-                                                    'Indexed'
-                                                ) : (
-                                                    'Title match'
-                                                )}
+                                {!hasQuery ? (
+                                    <div className="px-4 py-10 text-sm text-muted-foreground">Start typing to search…</div>
+                                ) : isSearching && results.length === 0 ? (
+                                    <div className="px-4 py-10 text-sm text-muted-foreground">
+                                        <span className="inline-flex items-center gap-2">
+                                            <Loader2 className="animate-spin" size={14} /> Searching…
+                                        </span>
+                                    </div>
+                                ) : error ? (
+                                    <div className="px-4 py-10 text-sm text-destructive">{error}</div>
+                                ) : results.length === 0 ? (
+                                    <div className="px-4 py-10 text-sm text-muted-foreground">No results</div>
+                                ) : (
+                                    results.map((r, i) => (
+                                        <button
+                                            key={r.id}
+                                            onClick={() => handleRowClick(r.id)}
+                                            onMouseEnter={() => setSelected(i)}
+                                            className={cn(
+                                                'w-full text-left px-4 py-3 flex gap-3 items-start transition-colors',
+                                                i === selected ? 'bg-primary/10 dark:bg-primary/15' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                                            )}
+                                        >
+                                            <div className="mt-0.5">
+                                                <MessageSquare size={14} className="opacity-60" />
                                             </div>
-                                        </div>
-                                    </button>
-                                ))}
+                                            <div className="min-w-0 flex-1">
+                                                <div className="text-sm font-medium truncate">{highlightText(r.title, tokens)}</div>
+                                                <div className="text-xs text-muted-foreground line-clamp-2">
+                                                    {r.messages.length === 0 ? 'No preview available' : highlightText(snippetMap.get(r.id) || '', tokens)}
+                                                </div>
+                                                <div className="text-[10px] text-muted-foreground/80 mt-1">Matches {r.matchCount}</div>
+                                            </div>
+                                        </button>
+                                    ))
+                                )}
                             </div>
                         </ScrollArea>
                     </div>
 
                     {/* Preview */}
                     <div className="h-full min-h-0 overflow-hidden">
-                        {!selectedItem ? (
+                        {!hasQuery ? (
                             <div className="h-full grid place-items-center text-sm text-muted-foreground">Start typing to search…</div>
-                        ) : loadingIds.has(selectedItem.id) && !indexMap.get(selectedItem.id)?.indexed ? (
+                        ) : error ? (
+                            <div className="h-full grid place-items-center text-sm text-destructive">{error}</div>
+                        ) : !selectedItem ? (
                             <div className="h-full grid place-items-center text-sm text-muted-foreground">
-                                <span className="inline-flex items-center gap-2">
-                                    <Loader2 className="animate-spin" size={14} /> Loading preview…
-                                </span>
+                                {isSearching ? (
+                                    <span className="inline-flex items-center gap-2">
+                                        <Loader2 className="animate-spin" size={14} /> Searching…
+                                    </span>
+                                ) : (
+                                    'No results'
+                                )}
                             </div>
                         ) : (
                             <ScrollArea className="h-full">
@@ -370,7 +324,7 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                                     </div>
                                     <div className="h-px bg-black/5 dark:bg-white/10" />
                                     <div ref={previewContainerRef} className="space-y-4">
-                                        {!previewMessages || previewMessages.length === 0 ? (
+                                        {previewMessages.length === 0 ? (
                                             <div className="text-sm text-muted-foreground">No messages to preview.</div>
                                         ) : (
                                             previewMessages.map(message => <SearchPreviewMessage key={message.id} message={message} />)
@@ -493,6 +447,30 @@ function extractText(messages: ChatMessage[]): string {
     return parts.join('\n\n');
 }
 
+function buildMatchSnippet(messages: ChatMessage[], query: string): string {
+    if (!messages || messages.length === 0) return '';
+    const normalized = query.trim().toLowerCase();
+
+    for (const message of messages) {
+        const text = extractText([message]);
+        if (!text) continue;
+        if (!normalized) {
+            return text.slice(0, 160);
+        }
+        const idx = text.toLowerCase().indexOf(normalized);
+        if (idx !== -1) {
+            const start = Math.max(0, idx - 40);
+            const end = Math.min(text.length, idx + normalized.length + 40);
+            const prefix = start > 0 ? '…' : '';
+            const suffix = end < text.length ? '…' : '';
+            return `${prefix}${text.slice(start, end)}${suffix}`;
+        }
+    }
+
+    const fallback = extractText([messages[0]]);
+    return fallback.slice(0, 160);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
 }
@@ -556,16 +534,6 @@ function highlightText(text: string, tokens: string[]) {
     }
     if (last < text.length) nodes.push(text.slice(last));
     return nodes;
-}
-
-function findFirstMatchMessageIndex(messages: ChatMessage[], tokens: string[]): number | null {
-    if (!tokens.length) return null;
-    const re = new RegExp(tokens.map(escapeRegExp).join('|'), 'i');
-    for (let i = 0; i < messages.length; i++) {
-        const text = extractText([messages[i]]);
-        if (re.test(text)) return i;
-    }
-    return null;
 }
 
 function applyKeywordHighlight(root: HTMLElement, tokens: string[]) {

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PanelLeftDashed, SquarePen, Search as SearchIcon } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useI18n, useSettings, useThreads } from '@/hooks';
+import { useI18n, useSettings } from '@/hooks';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
 import { getPlatformDefaultKeybindings } from '@/lib/settings';
@@ -34,7 +34,6 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
     const { t } = useI18n();
     const navigate = useNavigate();
     const { settings, updateSettings } = useSettings();
-    const { threads } = useThreads();
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [sidebarWidth, setSidebarWidth] = useState<number>(settings?.ui?.sidebarWidth || 0);
     const [isResizing, setIsResizing] = useState(false);
@@ -248,7 +247,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
             </div>
 
             {/* Thread search modal */}
-            <ThreadSearchModal open={searchOpen} onOpenChange={setSearchOpen} threads={threads} />
+            <ThreadSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
         </div>
     );
 }

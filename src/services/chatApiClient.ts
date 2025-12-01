@@ -1,4 +1,4 @@
-import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, APIServerInfo, UIMessage } from '@/types';
+import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, APIServerInfo, UIMessage } from '@/types';
 import type { ToolKey } from '@/constants/tools';
 
 class ChatAPIClient {
@@ -112,6 +112,20 @@ class ChatAPIClient {
         await this.request(`/api/threads/${id}`, {
             method: 'DELETE',
         });
+    }
+
+    async searchThreads(query: string, options?: { limit?: number }): Promise<ThreadSearchResult[]> {
+        const trimmed = query.trim();
+        if (!trimmed) {
+            return [];
+        }
+
+        const params = new URLSearchParams({ q: trimmed });
+        if (options?.limit && Number.isFinite(options.limit)) {
+            params.set('limit', String(options.limit));
+        }
+
+        return this.request<ThreadSearchResult[]>(`/api/search/threads?${params.toString()}`);
     }
 
     // Message CRUD operations
