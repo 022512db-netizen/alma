@@ -2,8 +2,7 @@ import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { AppSettings } from '@/types';
-import { LaptopMinimal, Moon, Sun } from 'lucide-react';
-import { useI18n, useTheme } from '@/hooks';
+import { useI18n } from '@/hooks';
 
 interface GeneralSettingsProps {
     settings: AppSettings;
@@ -12,7 +11,6 @@ interface GeneralSettingsProps {
 
 export function GeneralSettings({ settings, onUpdate }: GeneralSettingsProps) {
     const { t, changeLanguage, getCurrentLanguage, getSupportedLanguages } = useI18n();
-    const { theme, setTheme } = useTheme();
 
     const handleGeneralUpdate = (field: keyof AppSettings['general'], value: string | boolean | number) => {
         onUpdate({
@@ -48,36 +46,6 @@ export function GeneralSettings({ settings, onUpdate }: GeneralSettingsProps) {
                                 ))}
                             </SelectContent>
                         </Select>
-                    </div>
-                </div>
-            </Card>
-
-            {/* Appearance Settings */}
-            <Card className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.ui.title')}</h3>
-                <div className="space-y-4">
-                    <div>
-                        <label className="block text-sm font-medium mb-2">{t('settings.theme')}</label>
-                        <div className="grid grid-cols-3 gap-3">
-                            {[
-                                { value: 'light', label: t('settings.appearance.light'), icon: <Sun size={24} /> },
-                                { value: 'dark', label: t('settings.appearance.dark'), icon: <Moon size={24} /> },
-                                { value: 'system', label: t('settings.appearance.system'), icon: <LaptopMinimal size={24} /> },
-                            ].map(themeOption => (
-                                <button
-                                    key={themeOption.value}
-                                    onClick={() => setTheme(themeOption.value as 'light' | 'dark' | 'system')}
-                                    className={`flex flex-col items-center justify-center p-3 gap-1 border rounded-lg text-center transition-all ${
-                                        theme === themeOption.value
-                                            ? 'border-primary bg-primary/10 text-primary dark:border-primary dark:bg-primary/20 dark:text-primary'
-                                            : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
-                                    }`}
-                                >
-                                    <div className="text-2xl mb-1">{themeOption.icon}</div>
-                                    <div className="text-sm font-medium">{themeOption.label}</div>
-                                </button>
-                            ))}
-                        </div>
                     </div>
                 </div>
             </Card>

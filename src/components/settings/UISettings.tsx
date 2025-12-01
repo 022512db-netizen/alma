@@ -3,7 +3,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { AppSettings } from '@/types';
-import { useI18n } from '@/hooks';
+import { useI18n, useTheme } from '@/hooks';
+import { LaptopMinimal, Moon, Sun } from 'lucide-react';
 
 interface UISettingsProps {
     settings: AppSettings;
@@ -16,6 +17,16 @@ const DEFAULT_FONT_SIZE = 15;
 
 export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const { t } = useI18n();
+    const { theme, setTheme } = useTheme();
+
+    const handleGeneralUpdate = (field: keyof AppSettings['general'], value: string | number | boolean) => {
+        onUpdate({
+            general: {
+                ...settings.general,
+                [field]: value,
+            },
+        });
+    };
     const handleUIUpdate = (field: keyof AppSettings['ui'], value: string | number | boolean) => {
         onUpdate({
             ui: {
@@ -38,6 +49,40 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
 
     return (
         <div className="space-y-6">
+            {/* Appearance Settings */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.ui.title')}</h3>
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.theme')}</label>
+                        <div className="grid grid-cols-3 gap-3">
+                            {[
+                                { value: 'light', label: t('settings.appearance.light'), icon: <Sun size={24} /> },
+                                { value: 'dark', label: t('settings.appearance.dark'), icon: <Moon size={24} /> },
+                                { value: 'system', label: t('settings.appearance.system'), icon: <LaptopMinimal size={24} /> },
+                            ].map(themeOption => (
+                                <button
+                                    key={themeOption.value}
+                                    onClick={() => {
+                                        const nextTheme = themeOption.value as AppSettings['general']['theme'];
+                                        setTheme(nextTheme);
+                                        handleGeneralUpdate('theme', nextTheme);
+                                    }}
+                                    className={`flex flex-col items-center justify-center p-3 gap-1 border rounded-lg text-center transition-all ${
+                                        theme === themeOption.value
+                                            ? 'border-primary bg-primary/10 text-primary dark:border-primary dark:bg-primary/20 dark:text-primary'
+                                            : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
+                                    }`}
+                                >
+                                    <div className="text-2xl mb-1">{themeOption.icon}</div>
+                                    <div className="text-sm font-medium">{themeOption.label}</div>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            </Card>
+
             {/* Font Settings */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.fontSettings')}</h3>
