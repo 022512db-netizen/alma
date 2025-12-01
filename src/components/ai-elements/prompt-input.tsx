@@ -149,8 +149,7 @@ export const PromptInputModelSelectTrigger = ({ className, size = 'sm', ...props
         size={size}
         className={cn(
             'border-none bg-transparent font-medium text-muted-foreground shadow-none transition-colors',
-            'hover:bg-accent hover:text-foreground [&[aria-expanded="true"]]:bg-accent [&[aria-expanded="true"]]:text-foreground',
-            'dark:hover:text-gray-900 dark:[&[aria-expanded="true"]]:text-gray-900',
+            'hover:bg-primary/10 hover:text-primary [&[aria-expanded="true"]]:bg-primary/15 [&[aria-expanded="true"]]:text-primary dark:hover:text-primary-foreground dark:[&[aria-expanded="true"]]:text-primary-foreground',
             '!px-1.5 !py-0.5 !text-xs',
             className
         )}

@@ -69,7 +69,7 @@ export function GeneralSettings({ settings, onUpdate }: GeneralSettingsProps) {
                                     onClick={() => setTheme(themeOption.value as 'light' | 'dark' | 'system')}
                                     className={`flex flex-col items-center justify-center p-3 gap-1 border rounded-lg text-center transition-all ${
                                         theme === themeOption.value
-                                            ? 'border-seiji-500 bg-seiji-50 text-seiji-700 dark:border-seiji-400 dark:bg-seiji-900 dark:text-seiji-200'
+                                            ? 'border-primary bg-primary/10 text-primary dark:border-primary dark:bg-primary/20 dark:text-primary'
                                             : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
                                     }`}
                                 >

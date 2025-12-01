@@ -203,7 +203,7 @@ export function SettingsWindow() {
                                 onClick={() => setActiveTab(tab.id)}
                                 className={`w-full flex items-center gap-3 px-6 py-3 text-left text-sm font-medium tracking-tight transition-colors ${
                                     isActive
-                                        ? 'bg-seiji-50 text-seiji-700 border-r-2 border-seiji-500 dark:bg-seiji-900 dark:text-seiji-200 dark:border-seiji-400'
+                                        ? 'border-r-2 border-primary bg-primary/10 text-primary dark:bg-primary/20 dark:text-primary'
                                         : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
                                 }`}
                             >

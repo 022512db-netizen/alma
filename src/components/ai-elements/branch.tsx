@@ -113,7 +113,7 @@ export const BranchPrevious = ({ className, children, ...props }: BranchPrevious
             aria-label="Previous branch"
             className={cn(
                 'size-7 shrink-0 rounded-full text-muted-foreground transition-colors',
-                'hover:bg-accent hover:text-foreground',
+                'hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/25 dark:hover:text-primary-foreground',
                 'disabled:pointer-events-none disabled:opacity-50',
                 className
             )}
@@ -139,7 +139,7 @@ export const BranchNext = ({ className, children, ...props }: BranchNextProps) =
             aria-label="Next branch"
             className={cn(
                 'size-7 shrink-0 rounded-full text-muted-foreground transition-colors',
-                'hover:bg-accent hover:text-foreground',
+                'hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/25 dark:hover:text-primary-foreground',
                 'disabled:pointer-events-none disabled:opacity-50',
                 className
             )}

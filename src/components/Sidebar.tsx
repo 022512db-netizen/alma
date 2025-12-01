@@ -272,9 +272,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                 <Button
                                     variant={isActive ? 'secondary' : 'ghost'}
                                     className={cn(
-                                        'w-full justify-start h-auto py-2 px-3 pr-8 overflow-hidden transition-all duration-200',
-                                        'dark:hover:text-sidebar-foreground',
-                                        collapsed && 'justify-center px-2 pr-2'
+                                        'w-full justify-start h-auto py-2 px-3 pr-8 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
+                                        collapsed && 'justify-center px-2 pr-2',
+                                        !isActive && 'text-sidebar-foreground/80'
                                     )}
                                     onClick={() => navigate(`/chat/${thread.id}`)}
                                 >

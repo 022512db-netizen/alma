@@ -362,7 +362,7 @@ export function NewProvidersSettings() {
             return { label: 'Not configured', dotClass: 'bg-gray-400' };
         }
         if (provider.enabled) {
-            return { label: 'Active', dotClass: 'bg-emerald-500' };
+            return { label: 'Active', dotClass: 'bg-primary' };
         }
         return { label: 'Disabled', dotClass: 'bg-gray-500' };
     };
@@ -390,7 +390,7 @@ export function NewProvidersSettings() {
 
             <div className="flex-1 min-h-0 overflow-x-auto overflow-y-visible">
                 <Tabs value={activeTab} orientation="vertical" onValueChange={setActiveTab} className="flex h-full min-h-0 w-full flex-row gap-6">
-                    <TabsList className="flex min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 rounded-xl border bg-muted p-2 shadow-sm lg:h-full lg:self-stretch lg:overflow-y-auto">
+                    <TabsList className="sticky top-0 flex max-h-full min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border bg-muted p-2 shadow-sm self-start">
                         {sidebarProviders.map(item => {
                             const statusMeta = getProviderStatusMeta(item.providerInstance);
                             return (
@@ -419,9 +419,13 @@ export function NewProvidersSettings() {
                         const provider = getProviderForPredefined(predefinedProvider);
 
                         return (
-                            <TabsContent key={predefinedProvider.id} value={predefinedProvider.id} className="h-full min-h-0 min-w-0 flex-1 lg:mt-0">
-                                <Card className="flex h-full flex-col p-6">
-                                    <div className="mb-4 flex items-center justify-between">
+                            <TabsContent
+                                key={predefinedProvider.id}
+                                value={predefinedProvider.id}
+                                className="flex h-full min-h-0 min-w-0 flex-1 flex-col lg:mt-0"
+                            >
+                                <Card className="flex h-full flex-col overflow-hidden p-6">
+                                    <div className="flex items-center justify-between">
                                         <div>
                                             <h3 className="flex items-center gap-2 text-lg font-medium">
                                                 {predefinedProvider.name}
@@ -440,7 +444,7 @@ export function NewProvidersSettings() {
 
                                     {provider && (
                                         <div className="flex-1 min-h-0">
-                                            <div className="space-y-4 overflow-y-auto pb-3 pr-3 pt-1 !overflow-visible">
+                                            <div className="h-full space-y-4 overflow-y-auto pb-3 pr-3 pt-1">
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">API Key</label>
                                                     <div className="flex items-center gap-2">
@@ -543,9 +547,9 @@ export function NewProvidersSettings() {
                     })}
 
                     {sortedCustomProviders.map(provider => (
-                        <TabsContent key={provider.id} value={provider.id} className="h-full min-h-0 min-w-0 flex-1 lg:mt-0">
-                            <Card className="flex h-full flex-col p-6">
-                                <div className="mb-4 flex items-center justify-between">
+                        <TabsContent key={provider.id} value={provider.id} className="flex h-full min-h-0 min-w-0 flex-1 flex-col lg:mt-0">
+                            <Card className="flex h-full flex-col overflow-hidden p-6">
+                                <div className="flex items-center justify-between">
                                     <div>
                                         <h3 className="flex items-center gap-2 text-lg font-medium">
                                             {provider.name}
@@ -569,8 +573,8 @@ export function NewProvidersSettings() {
                                     </div>
                                 </div>
 
-                                <div className="flex-1 min-h-0">
-                                    <div className="space-y-4 overflow-y-auto pb-3 pr-3 pt-1 !overflow-visible">
+                                <div className="flex-1 min-h-0 bt-6">
+                                    <div className="h-full space-y-4 overflow-y-auto pb-3 pr-3 pt-1">
                                         <div>
                                             <label className="block text-sm font-medium mb-2">Provider Name</label>
                                             <Input
