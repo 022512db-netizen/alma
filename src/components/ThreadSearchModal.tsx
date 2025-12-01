@@ -160,46 +160,15 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
     const selectedItem = results[selected];
     const tokens = useMemo(() => tokenizeQuery(query), [query]);
     const previewMessages = useMemo(() => selectedItem?.messages ?? [], [selectedItem]);
-    const [highlightRevision, setHighlightRevision] = useState(0);
     const previewSignature = useMemo(() => previewMessages.map(m => m.id).join('|'), [previewMessages]);
     const previewContainerRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-        if (!open) return;
-        if (typeof window === 'undefined' || typeof document === 'undefined') return;
-
-        let cancelled = false;
-        const runHighlight = () => {
-            if (cancelled) return;
-            const target = previewContainerRef.current;
-            if (!target) return;
-            applyKeywordHighlight(target, tokens);
-            setHighlightRevision(prev => prev + 1);
-        };
-
-        if (!tokens.length) {
-            runHighlight();
-            return () => {
-                cancelled = true;
-            };
-        }
-
-        const id = window.setTimeout(runHighlight, 50);
-
-        return () => {
-            cancelled = true;
-            window.clearTimeout(id);
-        };
-    }, [open, previewSignature, tokens]);
-
-    // Auto-scroll preview viewport to first highlight (without scrolling the modal)
-    useEffect(() => {
-        if (!open) return;
+    const scrollPreviewToFirstHighlight = useCallback(() => {
         const wrap = previewContainerRef.current;
-        if (!wrap) return;
+        if (!wrap) return null;
         const root = wrap.closest('[data-slot="scroll-area"]');
         const viewport = root?.querySelector('[data-slot="scroll-area-viewport"]') as HTMLElement | null;
-        if (!viewport) return;
+        if (!viewport) return null;
         const id = requestAnimationFrame(() => {
             const first = wrap.querySelector('.search-highlight') as HTMLElement | null;
             if (!first) return;
@@ -209,8 +178,46 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
             const target = viewport.scrollTop + deltaTop - (vpRect.height / 2 - elRect.height / 2);
             viewport.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
         });
-        return () => cancelAnimationFrame(id);
-    }, [open, selectedItem?.id, query, previewMessages.length, highlightRevision]);
+        return id;
+    }, []);
+
+    useEffect(() => {
+        if (!open) return;
+        if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+        let cancelled = false;
+        let rafId: number | null = null;
+        const runHighlight = () => {
+            if (cancelled) return;
+            const target = previewContainerRef.current;
+            if (!target) return;
+            applyKeywordHighlight(target, tokens);
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+            }
+            rafId = scrollPreviewToFirstHighlight();
+        };
+
+        if (!tokens.length) {
+            runHighlight();
+            return () => {
+                cancelled = true;
+                if (rafId !== null) {
+                    cancelAnimationFrame(rafId);
+                }
+            };
+        }
+
+        const id = window.setTimeout(runHighlight, 50);
+
+        return () => {
+            cancelled = true;
+            window.clearTimeout(id);
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+            }
+        };
+    }, [open, previewSignature, scrollPreviewToFirstHighlight, tokens]);
 
     if (!open) return null;
 
