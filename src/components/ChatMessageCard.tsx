@@ -395,7 +395,7 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                                         {part.text}
                                     </div>
                                 ) : (
-                                    <Response key={`${message.id}-${i}`} isStreaming={isStreaming} shikiTheme={['github-light', 'github-dark']}>
+                                    <Response key={`${message.id}-${i}`} isStreaming={isStreaming} shikiTheme={['one-light', 'one-dark-pro']}>
                                         {part.text}
                                     </Response>
                                 );

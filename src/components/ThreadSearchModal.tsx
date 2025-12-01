@@ -448,7 +448,7 @@ function renderPreviewPart(part: PreviewMessagePart, message: ChatMessage, index
     if (isTextPart(part)) {
         if (message.message.role === 'assistant') {
             return (
-                <Response key={`${message.id}-text-${index}`} shikiTheme={['github-light', 'github-dark']} className="text-sm leading-6" isStreaming={false}>
+                <Response key={`${message.id}-text-${index}`} shikiTheme={['one-light', 'one-dark-pro']} className="text-sm leading-6" isStreaming={false}>
                     {part.text}
                 </Response>
             );
