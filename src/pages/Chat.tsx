@@ -285,7 +285,7 @@ export function Chat({
 
         const handleScroll = () => {
             // Auto-follow only when user is near the bottom
-            const isNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight <= 80;
+            const isNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight <= 50;
             setFollowBottom(isNearBottom);
             const shouldShowShadow = messagesContainer.scrollTop > 10;
             onShowShadowChange?.(shouldShowShadow);
@@ -569,7 +569,7 @@ export function Chat({
 
     return (
         <div className="flex flex-col h-full p-4 pt-0 min-w-0 relative">
-            <div ref={messagesContainerRef} className="flex-1 overflow-y-auto overflow-x-hidden mb-4 min-w-0">
+            <div ref={messagesContainerRef} className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
                 <div ref={messagesContentRef} className="space-y-4">
                     {currentThread.messages.map(message => (
                         <ChatMessageCard
@@ -622,7 +622,7 @@ export function Chat({
                     size="icon"
                     variant="outline"
                     className="scroll-to-bottom-button absolute w-10 h-10 rounded-full left-1/2 -translate-x-1/2 z-10 border border-border/60 bg-background/70 text-foreground/80 shadow-2xl transition-transform duration-200 hover:scale-110 hover:text-foreground supports-[backdrop-filter]:backdrop-blur-lg dark:border-white/10 dark:bg-background/30 dark:text-white/80"
-                    style={{ bottom: `${inputHeight + 16}px` }}
+                    style={{ bottom: `${inputHeight + 16 + 10}px` }}
                 >
                     <ArrowDown />
                 </Button>
@@ -678,7 +678,7 @@ export function Chat({
                         e.preventDefault();
                         sendMessage();
                     }}
-                    className="mt-4 relative bg-transparent"
+                    className="relative bg-transparent"
                 >
                     <PromptInputTextarea
                         ref={textAreaRef}
