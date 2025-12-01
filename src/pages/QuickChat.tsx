@@ -14,7 +14,7 @@ import {
     PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
 import { Button } from '@/components/ui/button';
-import { ExpandIcon, XIcon, PlusIcon, ArrowDown } from 'lucide-react';
+import { AlertTriangle, ExpandIcon, XIcon, PlusIcon, ArrowDown } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
@@ -30,6 +30,7 @@ export function QuickChat() {
     const { t } = useI18n();
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+    const [generationError, setGenerationError] = useState<string | null>(null);
     const { recordModelUsage } = useModelUsage();
     const { models } = useModelsWithSync();
     const { settings } = useSettings();
@@ -141,6 +142,10 @@ export function QuickChat() {
     }, [currentThread?.id, resetDeletionState]);
 
     useEffect(() => {
+        setGenerationError(null);
+    }, [currentThread?.id]);
+
+    useEffect(() => {
         const timersRef = deletionTimersRef.current;
         const snapshotsRef = deletionSnapshotsRef.current;
         return () => {
@@ -243,8 +248,13 @@ export function QuickChat() {
             }
 
             if (message.type === 'generation_error') {
-                const errorData = message.data as { error: string };
-                console.error('Generation error:', errorData.error);
+                const errorData = message.data as { threadId?: string; error: string };
+                if (errorData.threadId && errorData.threadId !== threadId) {
+                    return;
+                }
+                const errorText = errorData.error?.trim() ? errorData.error : t('errors.generationError');
+                console.error('Generation error:', errorText);
+                setGenerationError(errorText);
                 setIsLoading(false);
                 return;
             }
@@ -298,7 +308,7 @@ export function QuickChat() {
         return () => {
             unsubscribe();
         };
-    }, [currentThread?.id, markMessageDeleting, applyPendingDeletions]);
+    }, [currentThread?.id, markMessageDeleting, applyPendingDeletions, t]);
 
     useEffect(() => {
         if (models.length > 0 && !selectedModel) {
@@ -452,6 +462,8 @@ export function QuickChat() {
 
     const sendMessage = async () => {
         if ((!input.trim() && attachedFiles.length === 0) || !selectedModel) return;
+
+        setGenerationError(null);
 
         // Create thread if it doesn't exist yet (lazy creation)
         let threadToUse = currentThread;
@@ -632,6 +644,26 @@ export function QuickChat() {
 
             {/* Input area - Always fixed at bottom */}
             <div className="flex-shrink-0 bg-background/80" ref={inputContainerRef}>
+                {generationError && (
+                    <div className="px-2 pt-2">
+                        <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
+                            <div className="flex-1">
+                                <p className="text-[13px] font-medium">{t('errors.generationError')}</p>
+                                <p className="text-[11px] text-destructive/90 whitespace-pre-wrap break-words">{generationError}</p>
+                            </div>
+                            <button
+                                type="button"
+                                aria-label={t('common.close')}
+                                className="rounded-full p-1 text-destructive transition-colors hover:bg-destructive/10"
+                                onClick={() => setGenerationError(null)}
+                            >
+                                <XIcon className="h-3 w-3" />
+                            </button>
+                        </div>
+                    </div>
+                )}
+
                 {/* File previews */}
                 {attachedFiles.length > 0 && (
                     <div className="p-2 pb-0">
@@ -719,7 +751,7 @@ export function QuickChat() {
                             </PromptInputTools>
                             <PromptInputSubmit
                                 className="h-7 w-7"
-                                status={isLoading ? 'streaming' : 'ready'}
+                                status={generationError ? 'error' : isLoading ? 'streaming' : 'ready'}
                                 disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
                             />
                         </PromptInputToolbar>

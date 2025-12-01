@@ -5,7 +5,7 @@ import { BroadcastMessage } from '@/services';
 import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
-import { ArrowDown, XIcon } from 'lucide-react';
+import { AlertTriangle, ArrowDown, XIcon } from 'lucide-react';
 import {
     PromptInput,
     PromptInputFileUpload,
@@ -66,6 +66,7 @@ export function Chat({
     const navigate = useNavigate();
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
+    const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ToolKey[]>([]);
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
@@ -122,6 +123,10 @@ export function Chat({
             setSelectedTools([]);
         }
     }, [threadId, getThreadState]);
+
+    useEffect(() => {
+        setGenerationError(null);
+    }, [threadId]);
 
     // Focus input when component mounts
     useEffect(() => {
@@ -262,15 +267,19 @@ export function Chat({
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
             } else if (message.type === 'generation_error') {
-                const errorData = message.data as { error: string };
-                console.error('Generation error:', errorData.error);
+                const errorData = message.data as { threadId?: string; error: string };
+                if (errorData.threadId && errorData.threadId !== threadId) return;
+                const errorText = errorData.error?.trim() ? errorData.error : t('errors.generationError');
+                console.error('Generation error:', errorText);
+                setGenerationError(errorText);
+                handleIsLoadingChange(false);
             }
         });
 
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, handleIsLoadingChange]);
+    }, [threadId, handleIsLoadingChange, t]);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -294,6 +303,8 @@ export function Chat({
 
     const sendMessage = async () => {
         if (!currentThread) return;
+
+        setGenerationError(null);
 
         // If currently generating, stop generation first
         if (localIsLoading) {
@@ -580,6 +591,24 @@ export function Chat({
             )}
 
             <div ref={inputContainerRef} className="relative w-full">
+                {generationError && (
+                    <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                        <div className="flex-1">
+                            <p className="font-medium">{t('errors.generationError')}</p>
+                            <p className="text-xs text-destructive/90 whitespace-pre-wrap break-words">{generationError}</p>
+                        </div>
+                        <button
+                            type="button"
+                            aria-label={t('common.close')}
+                            className="rounded-full p-1 text-destructive transition-colors hover:bg-destructive/10"
+                            onClick={() => setGenerationError(null)}
+                        >
+                            <XIcon className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
+                )}
+
                 {/* File previews */}
                 {attachedFiles.length > 0 && (
                     <div className="mb-4 flex flex-wrap gap-2">
@@ -650,7 +679,7 @@ export function Chat({
                         </PromptInputTools>
                         <PromptInputSubmit
                             className="absolute right-1 bottom-1 rounded-full"
-                            status={localIsLoading ? 'streaming' : 'ready'}
+                            status={generationError ? 'error' : localIsLoading ? 'streaming' : 'ready'}
                             disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
                         />
                     </PromptInputToolbar>

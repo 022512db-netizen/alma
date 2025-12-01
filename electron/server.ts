@@ -112,6 +112,72 @@ export class APIServer {
         return message;
     }
 
+    private formatGenerationError(error: unknown): string {
+        if (error instanceof Error) {
+            const details: string[] = [];
+            const base = error.toString();
+            if (base) {
+                details.push(base);
+            }
+            if (error.stack) {
+                details.push(error.stack);
+            }
+
+            const enriched = error as Error & {
+                responseBody?: unknown;
+                statusCode?: unknown;
+                data?: unknown;
+                cause?: unknown;
+                url?: string;
+                requestBodyValues?: unknown;
+            };
+
+            if (typeof enriched.statusCode === 'number') {
+                details.push(`statusCode: ${enriched.statusCode}`);
+            }
+
+            if (typeof enriched.url === 'string') {
+                details.push(`url: ${enriched.url}`);
+            }
+
+            if (enriched.requestBodyValues !== undefined) {
+                try {
+                    details.push(`requestBody: ${JSON.stringify(enriched.requestBodyValues)}`);
+                } catch {
+                    details.push(`requestBody: ${String(enriched.requestBodyValues)}`);
+                }
+            }
+
+            if (typeof enriched.responseBody === 'string' && enriched.responseBody.trim().length > 0) {
+                details.push(`responseBody: ${enriched.responseBody}`);
+            }
+
+            if (enriched.data !== undefined) {
+                try {
+                    details.push(`data: ${JSON.stringify(enriched.data)}`);
+                } catch {
+                    details.push(`data: ${String(enriched.data)}`);
+                }
+            }
+
+            if (enriched.cause) {
+                details.push(`cause: ${this.formatGenerationError(enriched.cause)}`);
+            }
+
+            return details.join('\n');
+        }
+
+        if (typeof error === 'string') {
+            return error;
+        }
+
+        try {
+            return JSON.stringify(error, null, 2);
+        } catch {
+            return String(error);
+        }
+    }
+
     private setupMiddleware() {
         this.app.use(cors());
         // Increase payload size limit for image uploads (50MB)
@@ -970,11 +1036,34 @@ export class APIServer {
     }
 
     // WebSocket broadcast methods
-    private broadcastThreadSync(type: string, data: any) {
+    private broadcastThreadSync(
+        type: string,
+        data: any,
+        options?: {
+            target?: WebSocket;
+            exclude?: WebSocket;
+        }
+    ) {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        const target = options?.target;
+        if (target && target.readyState === WebSocket.OPEN) {
+            try {
+                target.send(message);
+            } catch (error) {
+                console.error('Failed to send targeted thread sync message:', error);
+            }
+        }
+
         this.threadSyncClients.forEach(client => {
+            if (options?.exclude && client === options.exclude) {
+                return;
+            }
             if (client.readyState === WebSocket.OPEN) {
-                client.send(message);
+                try {
+                    client.send(message);
+                } catch (error) {
+                    console.error('Failed to broadcast thread sync message:', error);
+                }
             }
         });
     }
@@ -1017,7 +1106,11 @@ export class APIServer {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
                             const { threadId, model, messages, retryOfMessageId, tools } = payload.data;
-                            await this.generateChatResponse(threadId, model, messages, { retryOfMessageId, toolKeys: tools });
+                            await this.generateChatResponse(threadId, model, messages, {
+                                retryOfMessageId,
+                                toolKeys: tools,
+                                sourceClient: ws,
+                            });
                         } else if (payload.type === 'stop_generation') {
                             const { threadId } = payload.data;
                             this.stopGeneration(threadId);
@@ -1132,43 +1225,47 @@ export class APIServer {
     }
 
     // WebSocket-based chat generation
-    async generateChatResponse(threadId: string, model: string, messages: UIMessage[], opts?: { retryOfMessageId?: string | null; toolKeys?: string[] }) {
+    async generateChatResponse(
+        threadId: string,
+        model: string,
+        messages: UIMessage[],
+        opts?: { retryOfMessageId?: string | null; toolKeys?: string[]; sourceClient?: WebSocket }
+    ) {
         console.log('=== GENERATE CHAT RESPONSE DEBUG ===');
         console.log('Thread ID:', threadId);
         console.log('Model:', model);
         console.log('Messages count:', messages.length);
         console.log('Messages:', JSON.stringify(messages, null, 2));
 
-        // Parse model string to get provider ID and model name (needed before conversion for normalization)
-        const [providerId, modelId] = model.split(':', 2);
-        if (!providerId || !modelId) {
-            throw new Error('Invalid model format. Expected format: providerId:modelName');
-        }
-
-        // Load provider configuration
-        const provider = databaseService.getProviderById(providerId);
-        if (!provider || !provider.enabled) {
-            throw new Error('Provider not found or disabled');
-        }
-
-        // Verify the model is enabled for this provider
-        const enabledModel = provider.models.find(m => m.id === modelId);
-        if (!enabledModel) {
-            throw new Error('Model not found or not enabled for this provider');
-        }
-
-        const selectedTools = this.resolveToolSelection(opts?.toolKeys);
-
-        // Normalize then convert messages to ensure image support
-        let modelMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
-        modelMessages = this.decodeTextFileDataUrls(modelMessages);
-        console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
-
-        // Create abort controller for this generation
         const abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
 
         try {
+            // Parse model string to get provider ID and model name (needed before conversion for normalization)
+            const [providerId, modelId] = model.split(':', 2);
+            if (!providerId || !modelId) {
+                throw new Error('Invalid model format. Expected format: providerId:modelName');
+            }
+
+            // Load provider configuration
+            const provider = databaseService.getProviderById(providerId);
+            if (!provider || !provider.enabled) {
+                throw new Error('Provider not found or disabled');
+            }
+
+            // Verify the model is enabled for this provider
+            const enabledModel = provider.models.find(m => m.id === modelId);
+            if (!enabledModel) {
+                throw new Error('Model not found or not enabled for this provider');
+            }
+
+            const selectedTools = this.resolveToolSelection(opts?.toolKeys);
+
+            // Normalize then convert messages to ensure image support
+            let modelMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
+            modelMessages = this.decodeTextFileDataUrls(modelMessages);
+            console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
+
             // Set thread as generating
             databaseService.updateThread(threadId, { isGenerating: true });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true });
@@ -1236,6 +1333,10 @@ export class APIServer {
             let lastStreamTimestamp: number | null = null;
             for await (const uiMessage of readUIMessageStream({
                 stream: result.toUIMessageStream(),
+                terminateOnError: true,
+                onError: streamError => {
+                    console.error('UI message stream error:', streamError);
+                },
             })) {
                 this.annotateToolCallDurations(uiMessage, toolTimingTracker);
                 if (!uiMessage.id) {
@@ -1328,12 +1429,29 @@ export class APIServer {
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
 
-            // Only broadcast error if it's not an abort error
-            if (error instanceof Error && error.name !== 'AbortError') {
-                this.broadcastThreadSync('generation_error', {
-                    error: error.message,
-                });
+            if (error instanceof Error && error.name === 'AbortError') {
+                return;
             }
+
+            const errorText = this.formatGenerationError(error);
+            console.error('Broadcasting generation_error via WebSocket', {
+                threadId,
+                hasSourceClient: Boolean(opts?.sourceClient),
+                snippet: errorText.slice(0, 200),
+            });
+            this.broadcastThreadSync(
+                'generation_error',
+                {
+                    threadId,
+                    error: errorText,
+                },
+                opts?.sourceClient
+                    ? {
+                          target: opts.sourceClient,
+                          exclude: opts.sourceClient,
+                      }
+                    : undefined
+            );
         }
     }
 
