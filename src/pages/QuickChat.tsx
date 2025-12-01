@@ -171,6 +171,24 @@ export function QuickChat() {
         [finalizeDeletion]
     );
 
+    const refreshThread = useCallback(
+        async (threadIdToRefresh: string) => {
+            try {
+                const latestThread = await chatThreadManager.getThread(threadIdToRefresh);
+                if (!latestThread) return;
+                setCurrentThread(prev => {
+                    if (prev && prev.id !== threadIdToRefresh) {
+                        return prev;
+                    }
+                    return applyPendingDeletions(latestThread);
+                });
+            } catch (error) {
+                console.error('Failed to refresh thread:', error);
+            }
+        },
+        [applyPendingDeletions]
+    );
+
     useEffect(() => {
         const activeThreadId = currentThread?.id ?? null;
         if (activeThreadId !== lastThreadIdRef.current) {
@@ -309,13 +327,7 @@ export function QuickChat() {
             if (message.type === 'message_added') {
                 const newMessage = message.data as ChatMessage;
                 if (newMessage.threadId !== threadId) return;
-                setCurrentThread(prev => {
-                    if (!prev || prev.id !== threadId) return prev;
-                    const existingIdx = prev.messages.findIndex(m => m.id === newMessage.id);
-                    const nextMessages =
-                        existingIdx === -1 ? [...prev.messages, newMessage] : prev.messages.map(m => (m.id === newMessage.id ? newMessage : m));
-                    return applyPendingDeletions({ ...prev, messages: nextMessages });
-                });
+                refreshThread(threadId);
                 return;
             }
 
@@ -336,17 +348,14 @@ export function QuickChat() {
             if (message.type === 'thread_updated') {
                 const updatedThreadMeta = message.data as ChatThread;
                 if (updatedThreadMeta.id !== threadId) return;
-                setCurrentThread(prev => {
-                    if (!prev || prev.id !== threadId) return prev;
-                    return applyPendingDeletions({ ...prev, ...updatedThreadMeta });
-                });
+                refreshThread(threadId);
             }
         });
 
         return () => {
             unsubscribe();
         };
-    }, [currentThread?.id, markMessageDeleting, applyPendingDeletions, t]);
+    }, [currentThread?.id, markMessageDeleting, applyPendingDeletions, t, refreshThread]);
 
     useEffect(() => {
         if (models.length > 0 && !selectedModel) {

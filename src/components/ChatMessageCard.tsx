@@ -840,7 +840,7 @@ export function ChatMessageCard({
 
     return (
         <div
-            className={`relative flex min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
+            className={`relative flex flex-col min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
                 isDeleting ? 'message-smoke-out pointer-events-none' : ''
             }`}
         >
@@ -848,7 +848,7 @@ export function ChatMessageCard({
 
             {/* Hover toolbar below the bubble */}
             <div
-                className={`absolute -bottom-6 ${isUser ? 'right-2' : 'left-2'} transition-opacity duration-150 ${
+                className={`px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
                     menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
                 }`}
             >
