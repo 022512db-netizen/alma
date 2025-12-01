@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { DEFAULT_MAX_BYTES } from './utils';
+import { networkFetch } from '../network';
 
 const MAX_MARKDOWN_CHARS = 60_000;
 
@@ -91,7 +92,7 @@ export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<ty
     inputSchema: zodSchema(webFetchInputSchema),
     outputSchema: zodSchema(webFetchOutputSchema),
     execute: async ({ url, prompt, max_bytes }) => {
-        const response = await fetch(url);
+        const response = await networkFetch(url);
         if (!response.ok) {
             throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);
         }

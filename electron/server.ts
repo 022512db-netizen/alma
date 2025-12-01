@@ -24,6 +24,7 @@ import { createServer } from 'http';
 import { databaseService, type Provider } from './database-sqlite';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
+import { networkFetch, invalidateNetworkSettingsCache } from './network';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -333,7 +334,7 @@ export class APIServer {
                 case 'openai': {
                     try {
                         const baseURL = provider.baseURL || 'https://api.openai.com/v1';
-                        const response = await fetch(`${baseURL}/models`, {
+                        const response = await networkFetch(`${baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -354,7 +355,7 @@ export class APIServer {
                 }
                 case 'anthropic': {
                     try {
-                        const response = await fetch('https://api.anthropic.com/v1/models', {
+                        const response = await networkFetch('https://api.anthropic.com/v1/models', {
                             headers: {
                                 'x-api-key': provider.apiKey,
                                 'anthropic-version': '2023-06-01',
@@ -394,7 +395,7 @@ export class APIServer {
                 }
                 case 'google': {
                     try {
-                        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${provider.apiKey}`);
+                        const response = await networkFetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${provider.apiKey}`);
                         if (response.ok) {
                             const data = await response.json();
                             models = data.models?.map((model: { name: string }) => model.name.replace('models/', '')) || [];
@@ -409,7 +410,7 @@ export class APIServer {
                 }
                 case 'openrouter': {
                     try {
-                        const response = await fetch('https://openrouter.ai/api/v1/models', {
+                        const response = await networkFetch('https://openrouter.ai/api/v1/models', {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -433,7 +434,7 @@ export class APIServer {
                         if (!provider.baseURL) {
                             throw new Error('Base URL is required for custom providers');
                         }
-                        const response = await fetch(`${provider.baseURL}/models`, {
+                        const response = await networkFetch(`${provider.baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -495,6 +496,7 @@ export class APIServer {
                 const openai = createOpenAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
+                    fetch: networkFetch,
                 });
                 return openai(modelId);
             }
@@ -502,12 +504,14 @@ export class APIServer {
                 const anthropic = createAnthropic({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
+                    fetch: networkFetch,
                 });
                 return anthropic(modelId);
             }
             case 'google': {
                 const google = createGoogleGenerativeAI({
                     apiKey: provider.apiKey,
+                    fetch: networkFetch,
                 });
                 return google(modelId);
             }
@@ -515,6 +519,7 @@ export class APIServer {
                 const openrouter = createOpenRouter({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
+                    fetch: networkFetch,
                 });
                 return openrouter(modelId);
             }
@@ -524,6 +529,7 @@ export class APIServer {
                     name: provider.name,
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL!,
+                    fetch: networkFetch,
                 });
                 return openai(modelId);
             }
@@ -1008,6 +1014,7 @@ export class APIServer {
             // Save settings as JSON string
             const settingsJson = JSON.stringify(settingsData);
             const savedSettings = databaseService.saveSettings(settingsJson);
+            invalidateNetworkSettingsCache();
 
             // Return the parsed settings
             const result = JSON.parse(savedSettings.settingsData);
@@ -1028,6 +1035,7 @@ export class APIServer {
             if (!success) {
                 return res.status(404).json({ error: 'No settings found to reset' });
             }
+            invalidateNetworkSettingsCache();
             res.status(204).send();
         } catch (error) {
             console.error('Error resetting settings:', error);
