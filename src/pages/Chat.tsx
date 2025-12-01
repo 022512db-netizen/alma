@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
@@ -37,6 +37,40 @@ const threadStates = new Map<
         selectedTools: ToolKey[];
     }
 >();
+
+const sanitizeGenerationError = (rawError: string, fallback: string): string => {
+    if (!rawError) return fallback;
+    const lines = rawError.split('\n');
+    const sanitized: string[] = [];
+    const seen = new Set<string>();
+
+    for (const line of lines) {
+        const trimmed = line.trimEnd();
+        const compact = trimmed.trim();
+        if (/^(at\s|file:\/\/|node:)/.test(compact)) {
+            break;
+        }
+
+        if (!compact) {
+            if (sanitized.length > 0 && sanitized[sanitized.length - 1].trim() === '') {
+                continue;
+            }
+            sanitized.push('');
+            continue;
+        }
+
+        const normalized = compact.toLowerCase();
+        if (seen.has(normalized)) {
+            continue;
+        }
+
+        seen.add(normalized);
+        sanitized.push(compact);
+    }
+
+    const joined = sanitized.join('\n').trim();
+    return joined.length > 0 ? joined : fallback;
+};
 
 interface ChatProps {
     currentThread?: ChatThreadWithMessages | null;
@@ -77,6 +111,10 @@ export function Chat({
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const inputContainerRef = useRef<HTMLDivElement>(null);
     const [followBottom, setFollowBottom] = useState(true);
+    const sanitizedGenerationError = useMemo(() => {
+        if (!generationError) return null;
+        return sanitizeGenerationError(generationError, t('errors.generationError'));
+    }, [generationError, t]);
 
     useEffect(() => {
         const messagesContainer = messagesContainerRef.current;
@@ -591,12 +629,12 @@ export function Chat({
             )}
 
             <div ref={inputContainerRef} className="relative w-full">
-                {generationError && (
+                {sanitizedGenerationError && (
                     <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                         <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
                         <div className="flex-1">
                             <p className="font-medium">{t('errors.generationError')}</p>
-                            <p className="text-xs text-destructive/90 whitespace-pre-wrap break-words">{generationError}</p>
+                            <p className="text-xs text-destructive/90 whitespace-pre-wrap break-words">{sanitizedGenerationError}</p>
                         </div>
                         <button
                             type="button"

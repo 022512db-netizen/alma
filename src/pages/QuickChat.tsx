@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useI18n, useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import {
     PromptInput,
@@ -25,6 +25,40 @@ import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import type { ToolKey } from '@/constants/tools';
 import { sortToolKeys } from '@/constants/tools';
+
+const sanitizeGenerationError = (rawError: string, fallback: string): string => {
+    if (!rawError) return fallback;
+    const lines = rawError.split('\n');
+    const sanitized: string[] = [];
+    const seen = new Set<string>();
+
+    for (const line of lines) {
+        const trimmed = line.trimEnd();
+        const compact = trimmed.trim();
+        if (/^(at\s|file:\/\/|node:)/.test(compact)) {
+            break;
+        }
+
+        if (!compact) {
+            if (sanitized.length > 0 && sanitized[sanitized.length - 1].trim() === '') {
+                continue;
+            }
+            sanitized.push('');
+            continue;
+        }
+
+        const normalized = compact.toLowerCase();
+        if (seen.has(normalized)) {
+            continue;
+        }
+
+        seen.add(normalized);
+        sanitized.push(compact);
+    }
+
+    const joined = sanitized.join('\n').trim();
+    return joined.length > 0 ? joined : fallback;
+};
 
 export function QuickChat() {
     const { t } = useI18n();
@@ -53,6 +87,10 @@ export function QuickChat() {
     const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
     const lastThreadIdRef = useRef<string | null>(null);
+    const sanitizedGenerationError = useMemo(() => {
+        if (!generationError) return null;
+        return sanitizeGenerationError(generationError, t('errors.generationError'));
+    }, [generationError, t]);
 
     const resetDeletionState = useCallback(() => {
         setDeletingMessageIds(() => new Set());
@@ -644,13 +682,13 @@ export function QuickChat() {
 
             {/* Input area - Always fixed at bottom */}
             <div className="flex-shrink-0 bg-background/80" ref={inputContainerRef}>
-                {generationError && (
+                {sanitizedGenerationError && (
                     <div className="px-2 pt-2">
                         <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
                             <div className="flex-1">
                                 <p className="text-[13px] font-medium">{t('errors.generationError')}</p>
-                                <p className="text-[11px] text-destructive/90 whitespace-pre-wrap break-words">{generationError}</p>
+                                <p className="text-[11px] text-destructive/90 whitespace-pre-wrap break-words">{sanitizedGenerationError}</p>
                             </div>
                             <button
                                 type="button"
