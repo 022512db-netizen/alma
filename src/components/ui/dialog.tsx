@@ -83,8 +83,10 @@ export function DialogContent({ className, children }: DialogContentProps) {
             {/* Dialog */}
             <div
                 className={cn(
-                    'relative z-10 w-full max-w-lg mx-4 bg-white rounded-lg shadow-lg',
-                    'border border-gray-200 max-h-[90vh] overflow-y-auto',
+                    'relative z-10 w-full max-w-lg mx-4 rounded-lg shadow-lg backdrop-blur-xl',
+                    'bg-white/95 text-gray-900 border border-gray-200',
+                    'dark:bg-neutral-900/90 dark:text-gray-50 dark:border-white/10',
+                    'max-h-[90vh] overflow-y-auto',
                     className
                 )}
             >
