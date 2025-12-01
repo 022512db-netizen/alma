@@ -256,9 +256,9 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                 aria-modal="true"
             >
                 {/* Header with search input */}
-                <div className="p-4 border-b border-black/5 dark:border-white/10 bg-gradient-to-b from-white/50 to-transparent dark:from-white/[0.06]">
+                <div className="p-4 border-b border-black/5 dark:border-white/10 bg-white/80 dark:bg-neutral-900/80">
                     <div className="flex items-center gap-2">
-                        <div className="flex items-center gap-2 flex-1 bg-white/60 dark:bg-white/5 rounded-lg px-3 py-2 border border-black/5 dark:border-white/10">
+                        <div className="flex items-center gap-2 flex-1 rounded-lg px-3 py-2 border border-black/10 dark:border-white/[0.08]">
                             <Search size={16} className="opacity-70 shrink-0" />
                             <Input
                                 ref={inputRef}
@@ -268,7 +268,7 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                                     setQuery(e.target.value);
                                     setSelected(0);
                                 }}
-                                className="h-8 bg-transparent border-0 focus-visible:ring-0 focus-visible:outline-none shadow-none px-0"
+                                className="h-8 bg-transparent! border-0 focus-visible:ring-0 focus-visible:outline-none shadow-none px-0"
                             />
                         </div>
                         <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)} className="opacity-70 hover:opacity-100">
@@ -357,7 +357,7 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                 </div>
 
                 {/* Footer / hint */}
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-ui-xs text-muted-foreground bg-white/70 dark:bg-white/10 rounded-md px-2 py-1 border border-black/5 dark:border-white/10">
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-ui-xs text-muted-foreground bg-white/60 dark:bg-neutral-900/60 backdrop-blur-md rounded-md px-2 py-1 border border-white/40 dark:border-white/10">
                     Ctrl+N / Ctrl+P to navigate • Enter/Ctrl+M to open • Esc to close
                 </div>
             </div>
