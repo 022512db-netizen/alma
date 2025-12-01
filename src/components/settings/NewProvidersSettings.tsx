@@ -373,7 +373,7 @@ export function NewProvidersSettings() {
 
     return (
         <div className="flex h-full min-h-0 flex-col">
-            <div className="mb-6 flex items-center gap-3 overflow-x-auto">
+            <div className="mb-6 flex items-center gap-3 overflow-x-auto overflow-y-visible">
                 <div className="relative flex min-w-[8rem] max-w-[16rem] flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                     <Input
@@ -388,7 +388,7 @@ export function NewProvidersSettings() {
                 </Button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-x-auto">
+            <div className="flex-1 min-h-0 overflow-x-auto overflow-y-visible">
                 <Tabs value={activeTab} orientation="vertical" onValueChange={setActiveTab} className="flex h-full min-h-0 w-full flex-row gap-6">
                     <TabsList className="flex min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 rounded-xl border bg-muted p-2 shadow-sm lg:h-full lg:self-stretch lg:overflow-y-auto">
                         {sidebarProviders.map(item => {
@@ -399,17 +399,17 @@ export function NewProvidersSettings() {
                                     value={item.id}
                                     className="w-full justify-between rounded-lg border bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/5"
                                 >
-                                    {item.type === 'custom' ? (
-                                        <span className="flex items-center gap-2 text-sm font-semibold">
+                                    <div className="flex w-full items-center gap-3">
+                                        <div className="flex flex-1 min-w-0 items-center gap-2 text-sm font-semibold">
                                             <span className="truncate">{item.label}</span>
-                                            <Badge variant="secondary" className="text-[10px] uppercase">
-                                                Custom
-                                            </Badge>
-                                        </span>
-                                    ) : (
-                                        <span className="text-sm font-semibold">{item.label}</span>
-                                    )}
-                                    <span className={`h-2.5 w-2.5 rounded-full ${statusMeta.dotClass}`} />
+                                            {item.type === 'custom' && (
+                                                <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
+                                                    Custom
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusMeta.dotClass}`} />
+                                    </div>
                                 </TabsTrigger>
                             );
                         })}
@@ -439,8 +439,8 @@ export function NewProvidersSettings() {
                                     </div>
 
                                     {provider && (
-                                        <div className="flex-1 overflow-hidden">
-                                            <div className="space-y-4 overflow-y-auto pb-3 pr-3">
+                                        <div className="flex-1 min-h-0">
+                                            <div className="space-y-4 overflow-y-auto pb-3 pr-3 pt-1">
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">API Key</label>
                                                     <div className="flex items-center gap-2">
@@ -569,8 +569,8 @@ export function NewProvidersSettings() {
                                     </div>
                                 </div>
 
-                                <div className="flex-1 overflow-hidden">
-                                    <div className="space-y-4 overflow-y-auto pb-3 pr-3">
+                                <div className="flex-1 min-h-0">
+                                    <div className="space-y-4 overflow-y-auto pb-3 pr-3 pt-1">
                                         <div>
                                             <label className="block text-sm font-medium mb-2">Provider Name</label>
                                             <Input
