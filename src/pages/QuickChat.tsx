@@ -673,7 +673,7 @@ export function QuickChat() {
                     title="Scroll to bottom"
                     size="icon"
                     variant="outline"
-                    className="absolute w-8 h-8 rounded-full left-1/2 -translate-x-1/2 z-10 shadow-lg hover:scale-110 transition-transform duration-200 opacity-50 hover:opacity-40"
+                    className="absolute w-10 h-10 rounded-full left-1/2 -translate-x-1/2 z-10 border border-border/60 bg-background/70 text-foreground/80 shadow-2xl transition-transform duration-200 hover:scale-110 hover:text-foreground supports-[backdrop-filter]:backdrop-blur-lg dark:border-white/10 dark:bg-background/30 dark:text-white/80"
                     style={{ bottom: `${inputHeight + 12}px` }}
                 >
                     <ArrowDown className="w-4 h-4" />
