@@ -328,6 +328,22 @@
         padding: 0 !important;
     }
 
+    .scroll-to-bottom-button[data-slot='button'] {
+        min-height: 2.5rem !important;
+        height: 2.5rem !important;
+        min-width: 2.5rem !important;
+        width: 2.5rem !important;
+        border-radius: 999px !important;
+    }
+
+    .prompt-submit-button[data-slot='button'] {
+        min-height: 2.25rem !important;
+        height: 2.25rem !important;
+        min-width: 2.25rem !important;
+        width: 2.25rem !important;
+        padding: 0.4rem !important;
+    }
+
     [data-slot='button']:has(> svg:only-child) {
         padding-inline: calc(var(--ui-density-control-padding-x, 1rem) - 0.25rem) !important;
     }
