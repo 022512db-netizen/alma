@@ -9,7 +9,14 @@ const Tabs = TabsPrimitive.Root;
 
 const TabsList = React.forwardRef<React.ElementRef<typeof TabsPrimitive.List>, React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>>(
     ({ className, ...props }, ref) => (
-        <TabsPrimitive.List ref={ref} className={cn('flex items-center justify-center rounded-md bg-muted p-1 text-muted-foreground', className)} {...props} />
+        <TabsPrimitive.List
+            ref={ref}
+            className={cn(
+                'flex items-center justify-center rounded-md bg-muted p-1 text-muted-foreground data-[orientation=vertical]:items-stretch data-[orientation=vertical]:justify-start',
+                className
+            )}
+            {...props}
+        />
     )
 );
 TabsList.displayName = TabsPrimitive.List.displayName;

@@ -291,7 +291,8 @@
             "noProvidersYet": "プロバイダーがまだ設定されていません",
             "addProviderToGetStarted": "「プロバイダーを追加」をクリックして開始してください",
             "defaultModelForNewChats": "これは新しいチャットセッションのデフォルトモデルになります",
-            "deleteProviderConfirm": "このプロバイダーを削除してよろしいですか？"
+            "deleteProviderConfirm": "このプロバイダーを削除してよろしいですか？",
+            "searchProvidersPlaceholder": "プロバイダーを検索..."
         },
         "chat": {
             "title": "チャット",

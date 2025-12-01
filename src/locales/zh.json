@@ -296,7 +296,8 @@
             "noProvidersYet": "尚未配置任何提供商",
             "addProviderToGetStarted": "点击\"添加提供商\"开始使用",
             "defaultModelForNewChats": "这将是新聊天会话的默认模型",
-            "deleteProviderConfirm": "确定要删除此提供商吗？"
+            "deleteProviderConfirm": "确定要删除此提供商吗？",
+            "searchProvidersPlaceholder": "搜索提供商..."
         },
         "chat": {
             "title": "聊天",

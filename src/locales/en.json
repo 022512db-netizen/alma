@@ -296,7 +296,8 @@
             "noProvidersYet": "No Providers configured yet",
             "addProviderToGetStarted": "Click \"Add Provider\" to get started",
             "defaultModelForNewChats": "This will be the default model for new chat sessions",
-            "deleteProviderConfirm": "Are you sure you want to delete this Provider?"
+            "deleteProviderConfirm": "Are you sure you want to delete this Provider?",
+            "searchProvidersPlaceholder": "Search providers..."
         },
         "chat": {
             "title": "Chat",
