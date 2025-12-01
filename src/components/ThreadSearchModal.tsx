@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -9,6 +10,12 @@ import { chatApiClient } from '@/services';
 import { combinedFuzzyScore } from '@/lib/fuzzy';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
+import { Message, MessageContent } from '@/components/ai-elements/message';
+import { Response } from '@/components/ai-elements/response';
+import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
+import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
+import type { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart } from 'ai';
+import { isToolUIPart } from 'ai';
 
 interface ThreadIndexItem {
     id: string;
@@ -214,7 +221,33 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
         const end = Math.min(msgs.length, matchedIndex + 5);
         return msgs.slice(start, end);
     }, [allMessages, matchedIndex]);
+    const [highlightRevision, setHighlightRevision] = useState(0);
+    const previewSignature = useMemo(() => previewMessages.map(m => m.id).join('|'), [previewMessages]);
     const previewContainerRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+        if (typeof window === 'undefined' || typeof document === 'undefined') return;
+        let cancelled = false;
+        const timeouts: number[] = [];
+        const scheduleHighlight = (delay: number) => {
+            const id = window.setTimeout(() => {
+                if (cancelled) return;
+                const target = previewContainerRef.current;
+                if (!target) return;
+                applyKeywordHighlight(target, tokens);
+                setHighlightRevision(prev => prev + 1);
+            }, delay);
+            timeouts.push(id);
+        };
+
+        [0, 80, 200, 400].forEach(scheduleHighlight);
+
+        return () => {
+            cancelled = true;
+            timeouts.forEach(id => window.clearTimeout(id));
+        };
+    }, [open, previewSignature, tokens]);
 
     // Auto-scroll preview viewport to first highlight (without scrolling the modal)
     useEffect(() => {
@@ -234,7 +267,7 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
             viewport.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
         });
         return () => cancelAnimationFrame(id);
-    }, [open, selectedItem?.id, query, previewMessages.length]);
+    }, [open, selectedItem?.id, query, previewMessages.length, highlightRevision]);
 
     if (!open) return null;
 
@@ -330,26 +363,19 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
                             </div>
                         ) : (
                             <ScrollArea className="h-full">
-                                <div ref={previewContainerRef} className="p-4 space-y-3">
-                                    <div className="text-base font-semibold leading-tight">{selectedItem.title}</div>
-                                    <div className="text-xs text-muted-foreground">Updated {new Date(selectedItem.updatedAt).toLocaleString()}</div>
-                                    <div className="h-px bg-black/5 dark:bg-white/10 my-2" />
-                                    {!previewMessages || previewMessages.length === 0 ? (
-                                        <div className="text-sm text-muted-foreground">No messages to preview.</div>
-                                    ) : (
-                                        <div className="space-y-3">
-                                            {previewMessages.map(m => {
-                                                const full = extractText([m]);
-                                                const snippet = snippetAroundMatch(full, tokens, 800);
-                                                return (
-                                                    <div key={m.id} className="text-sm">
-                                                        <div className="text-ui-xs uppercase tracking-wide text-muted-foreground mb-1">{m.message.role}</div>
-                                                        <div className="whitespace-pre-wrap break-words leading-6">{highlightText(snippet, tokens)}</div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
+                                <div className="p-4 space-y-4">
+                                    <div className="space-y-1">
+                                        <div className="text-base font-semibold leading-tight">{selectedItem.title}</div>
+                                        <div className="text-xs text-muted-foreground">Updated {new Date(selectedItem.updatedAt).toLocaleString()}</div>
+                                    </div>
+                                    <div className="h-px bg-black/5 dark:bg-white/10" />
+                                    <div ref={previewContainerRef} className="space-y-4">
+                                        {!previewMessages || previewMessages.length === 0 ? (
+                                            <div className="text-sm text-muted-foreground">No messages to preview.</div>
+                                        ) : (
+                                            previewMessages.map(message => <SearchPreviewMessage key={message.id} message={message} />)
+                                        )}
+                                    </div>
                                 </div>
                             </ScrollArea>
                         )}
@@ -365,6 +391,94 @@ export function ThreadSearchModal({ open, onOpenChange, threads }: ThreadSearchM
     );
 }
 
+type PreviewMessagePart = NonNullable<ChatMessage['message']['parts']>[number] | DynamicToolUIPart;
+
+function SearchPreviewMessage({ message }: { message: ChatMessage }) {
+    const parts = (message.message.parts ?? []) as PreviewMessagePart[];
+
+    return (
+        <Message from={message.message.role} className="w-full !flex-col !items-stretch !justify-start gap-3 py-2 [&>div]:max-w-full [&>div]:w-full">
+            <MessageContent className="w-full shadow-sm border border-black/5 dark:border-white/10">
+                {parts.length === 0 ? (
+                    <div className="text-sm text-muted-foreground">No content available.</div>
+                ) : (
+                    parts.map((part, index) => renderPreviewPart(part, message, index))
+                )}
+            </MessageContent>
+        </Message>
+    );
+}
+
+function renderPreviewPart(part: PreviewMessagePart, message: ChatMessage, index: number): ReactNode {
+    if (isToolUIPart(part) || isDynamicToolPart(part)) {
+        return <PreviewToolCallBlock key={`${message.id}-tool-${index}`} part={part as ToolUIPart | DynamicToolUIPart} />;
+    }
+
+    if (isReasoningPart(part)) {
+        return (
+            <Reasoning key={`${message.id}-reasoning-${index}`} isStreaming={part.state === 'streaming'} duration={message.metadata?.reasoningDuration}>
+                <ReasoningTrigger />
+                <ReasoningContent className="border-l-2 border-gray-300/60 pl-3 text-sm leading-6">{part.text}</ReasoningContent>
+            </Reasoning>
+        );
+    }
+
+    if (isFilePart(part)) {
+        if (part.mediaType?.includes('image')) {
+            return (
+                <img
+                    key={`${message.id}-file-${index}`}
+                    src={part.url}
+                    alt={part.filename || 'Attachment'}
+                    className="max-h-48 w-auto rounded-lg border border-black/10 dark:border-white/10 object-contain"
+                />
+            );
+        }
+        const fileName = part.filename || 'attachment';
+        return (
+            <div
+                key={`${message.id}-file-${index}`}
+                className="rounded-md border border-dashed border-black/20 dark:border-white/20 bg-black/5 dark:bg-white/5 px-3 py-2 text-xs text-muted-foreground"
+            >
+                {fileName} ({part.mediaType || 'file'})
+            </div>
+        );
+    }
+
+    if (isTextPart(part)) {
+        if (message.message.role === 'assistant') {
+            return (
+                <Response key={`${message.id}-text-${index}`} shikiTheme={['github-light', 'github-dark']} className="text-sm leading-6" isStreaming={false}>
+                    {part.text}
+                </Response>
+            );
+        }
+        return (
+            <div key={`${message.id}-text-${index}`} className="whitespace-pre-wrap break-words leading-6">
+                {part.text}
+            </div>
+        );
+    }
+
+    return null;
+}
+
+function PreviewToolCallBlock({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
+    const toolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+    const duration = getToolExecutionDuration(part);
+    const durationLabel = typeof duration === 'number' ? formatDuration(duration) : undefined;
+
+    return (
+        <ToolCollapsible defaultOpen>
+            <ToolHeader type={toolName} state={part.state} durationLabel={durationLabel} />
+            <ToolContent>
+                <ToolInput input={'input' in part ? part.input : undefined} />
+                <ToolOutput output={'output' in part ? part.output : undefined} errorText={'errorText' in part ? part.errorText : undefined} />
+            </ToolContent>
+        </ToolCollapsible>
+    );
+}
+
 function extractText(messages: ChatMessage[]): string {
     const parts: string[] = [];
     for (const m of messages) {
@@ -377,6 +491,39 @@ function extractText(messages: ChatMessage[]): string {
         }
     }
     return parts.join('\n\n');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function isTextPart(part: unknown): part is TextUIPart {
+    return isRecord(part) && part.type === 'text';
+}
+
+function isFilePart(part: unknown): part is FileUIPart {
+    return isRecord(part) && part.type === 'file';
+}
+
+function isReasoningPart(part: unknown): part is ReasoningUIPart {
+    return isRecord(part) && part.type === 'reasoning';
+}
+
+function isDynamicToolPart(part: unknown): part is DynamicToolUIPart {
+    return isRecord(part) && part.type === 'dynamic-tool';
+}
+
+function getToolExecutionDuration(part: ToolUIPart | DynamicToolUIPart): number | undefined {
+    const candidate = (part as { executionDurationMs?: unknown }).executionDurationMs;
+    return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
+}
+
+function formatDuration(ms: number): string {
+    if (ms >= 1000) {
+        const seconds = ms / 1000;
+        return seconds >= 10 ? `${Math.round(seconds)} s` : `${seconds.toFixed(1)} s`;
+    }
+    return `${ms} ms`;
 }
 
 function tokenizeQuery(q: string): string[] {
@@ -421,17 +568,57 @@ function findFirstMatchMessageIndex(messages: ChatMessage[], tokens: string[]): 
     return null;
 }
 
-function snippetAroundMatch(text: string, tokens: string[], maxLen = 800): string {
-    if (!text) return '';
-    if (!tokens.length) return text.slice(0, maxLen);
-    const re = new RegExp(tokens.map(escapeRegExp).join('|'), 'i');
-    const m = re.exec(text);
-    if (!m) return text.slice(0, maxLen);
-    const idx = m.index;
-    const pad = Math.max(100, Math.floor((maxLen - m[0].length) / 2));
-    const start = Math.max(0, idx - pad);
-    const end = Math.min(text.length, idx + m[0].length + pad);
-    const prefix = start > 0 ? '… ' : '';
-    const suffix = end < text.length ? ' …' : '';
-    return prefix + text.slice(start, end) + suffix;
+function applyKeywordHighlight(root: HTMLElement, tokens: string[]) {
+    const existingMarks = root.querySelectorAll('mark[data-search-highlight="true"]');
+    existingMarks.forEach(mark => {
+        const parent = mark.parentNode;
+        if (!parent) return;
+        const text = document.createTextNode(mark.textContent || '');
+        parent.replaceChild(text, mark);
+        parent.normalize();
+    });
+
+    if (!tokens.length) return;
+    const pattern = tokens.map(escapeRegExp).join('|');
+    if (!pattern) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    let current: Node | null;
+    while ((current = walker.nextNode())) {
+        if (current.nodeType !== Node.TEXT_NODE) continue;
+        const textNode = current as Text;
+        if (!textNode.nodeValue) continue;
+        const parentElement = textNode.parentElement;
+        if (parentElement?.closest('mark[data-search-highlight="true"]')) {
+            continue;
+        }
+        nodes.push(textNode);
+    }
+
+    nodes.forEach(node => {
+        const text = node.nodeValue || '';
+        if (!text.trim()) return;
+        const re = new RegExp(pattern, 'gi');
+        const segments: Node[] = [];
+        let lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = re.exec(text))) {
+            const start = match.index;
+            const end = start + match[0].length;
+            if (start > lastIndex) {
+                segments.push(document.createTextNode(text.slice(lastIndex, start)));
+            }
+            const mark = document.createElement('mark');
+            mark.dataset.searchHighlight = 'true';
+            mark.className = 'search-highlight rounded px-0.5 bg-amber-300/60 dark:bg-amber-400/30 ring-1 ring-amber-500/30';
+            mark.textContent = text.slice(start, end);
+            segments.push(mark);
+            lastIndex = end;
+        }
+        if (!segments.length) return;
+        if (lastIndex < text.length) {
+            segments.push(document.createTextNode(text.slice(lastIndex)));
+        }
+        node.replaceWith(...segments);
+    });
 }
