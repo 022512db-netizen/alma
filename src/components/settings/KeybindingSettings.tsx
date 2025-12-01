@@ -167,9 +167,9 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             </Card>
 
             {/* Usage notes */}
-            <Card className="p-4 bg-blue-50 border-blue-200">
-                <h4 className="font-medium text-blue-900 mb-2">{t('settings.keybindings.tips.title')}</h4>
-                <ul className="text-sm text-blue-800 space-y-1">
+            <Card className="p-4 border border-blue-200 bg-blue-50/90 dark:border-blue-400/40 dark:bg-blue-500/15 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+                <h4 className="font-medium text-blue-900 dark:text-blue-100 mb-2">{t('settings.keybindings.tips.title')}</h4>
+                <ul className="text-sm text-blue-800 dark:text-blue-100/80 space-y-1">
                     <li>• {t('settings.keybindings.tips.clickField')}</li>
                     <li>• {t('settings.keybindings.tips.useModifiers')}</li>
                     <li>• {t('settings.keybindings.tips.escapeToCancel')}</li>
