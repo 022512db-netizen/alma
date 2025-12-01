@@ -624,7 +624,7 @@ export function QuickChat() {
             <div className="flex-1 min-h-0 overflow-hidden bg-background/80">
                 {currentThread && currentThread.messages && currentThread.messages.length > 0 ? (
                     <div className="h-full overflow-y-auto overflow-x-hidden px-2 py-2" ref={messagesContainerRef}>
-                        <div ref={messagesContentRef} className="space-y-2">
+                        <div ref={messagesContentRef} className="space-y-2 pb-4">
                             {currentThread.messages.map(message => (
                                 <ChatMessageCard
                                     key={message.id}
@@ -730,7 +730,7 @@ export function QuickChat() {
                 )}
 
                 {/* Input form */}
-                <div className="p-2">
+                <div className="p-2 pt-0">
                     <PromptInput
                         onSubmit={e => {
                             e.preventDefault();
