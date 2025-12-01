@@ -1,7 +1,8 @@
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
+import twemoji from 'twemoji';
 import type { UIMessage } from 'ai';
-import type { ComponentProps, HTMLAttributes } from 'react';
+import { type ComponentProps, type HTMLAttributes, type RefObject, useEffect, useRef } from 'react';
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
     from: UIMessage['role'];
@@ -21,19 +22,76 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
 
 export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
 
-export const MessageContent = ({ children, className, ...props }: MessageContentProps) => (
-    <div
-        className={cn(
-            'flex flex-col gap-2 overflow-hidden rounded-lg px-4 py-3 text-foreground text-ui-base min-w-0',
-            'group-[.is-user]:bg-[var(--chat-user-bg)] group-[.is-user]:text-[var(--chat-user-foreground)]',
-            'group-[.is-assistant]:bg-secondary group-[.is-assistant]:text-foreground',
-            className
-        )}
-        {...props}
-    >
-        <div className="is-user:dark min-w-0 overflow-hidden">{children}</div>
-    </div>
-);
+const TWEMOJI_OPTIONS = {
+    className: 'twemoji',
+    folder: 'svg' as const,
+    ext: '.svg',
+};
+
+const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>) => {
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const target = containerRef.current;
+        if (!target) return;
+
+        const parseEmojis = () => {
+            if (!containerRef.current) return;
+            twemoji.parse(containerRef.current, TWEMOJI_OPTIONS);
+        };
+
+        let rafId: number | null = null;
+        const scheduleParse = () => {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+            }
+            rafId = window.requestAnimationFrame(() => {
+                rafId = null;
+                parseEmojis();
+            });
+        };
+
+        scheduleParse();
+
+        if (typeof MutationObserver === 'undefined') {
+            return () => {
+                if (rafId !== null) {
+                    cancelAnimationFrame(rafId);
+                }
+            };
+        }
+
+        const observer = new MutationObserver(scheduleParse);
+        observer.observe(target, { childList: true, subtree: true, characterData: true });
+
+        return () => {
+            observer.disconnect();
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+            }
+        };
+    }, [containerRef]);
+};
+
+export const MessageContent = ({ children, className, ...props }: MessageContentProps) => {
+    const contentRef = useRef<HTMLDivElement>(null);
+    useTwemojiRenderer(contentRef);
+
+    return (
+        <div
+            className={cn(
+                'flex flex-col gap-2 overflow-hidden rounded-lg px-4 py-3 text-foreground text-ui-base min-w-0',
+                'group-[.is-user]:bg-[var(--chat-user-bg)] group-[.is-user]:text-[var(--chat-user-foreground)]',
+                'group-[.is-assistant]:bg-secondary group-[.is-assistant]:text-foreground',
+                className
+            )}
+            {...props}
+        >
+            <div ref={contentRef} className="is-user:dark min-w-0 overflow-hidden">
+                {children}
+            </div>
+        </div>
+    );
+};
 
 export type MessageAvatarProps = ComponentProps<typeof Avatar> & {
     src: string;
