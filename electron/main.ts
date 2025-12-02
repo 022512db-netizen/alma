@@ -9,6 +9,9 @@ import { APIServer } from './server';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 
+declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
+declare const MAIN_WINDOW_VITE_NAME: string;
+
 type LiquidGlassInstance = (typeof import('electron-liquid-glass'))['default'];
 let cachedLiquidGlass: LiquidGlassInstance | null | undefined;
 
@@ -57,19 +60,17 @@ function applyLiquidGlassEffect(targetWindow: BrowserWindow) {
 
 // The built directory structure
 //
-// ├─┬─┬ dist
-// │ │ └── index.html
-// │ │
-// │ ├─┬ dist-electron
+// ├─┬ .vite
+// │ ├── build
 // │ │ ├── main.js
-// │ │ └── preload.mjs
-// │
-process.env.APP_ROOT = path.join(__dirname, '..');
+// │ │ └── preload.js
+// │ └─┬ renderer
+// │   └─┬ main_window
+// │     └── index.html
+process.env.APP_ROOT = path.join(__dirname, '../..');
 
-// 🚧 Use ['ENV_NAME'] avoid vite:define plugin - Vite@2.x
-export const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL'];
-export const MAIN_DIST = path.join(process.env.APP_ROOT, 'dist-electron');
-export const RENDERER_DIST = path.join(process.env.APP_ROOT, 'dist');
+export const VITE_DEV_SERVER_URL = MAIN_WINDOW_VITE_DEV_SERVER_URL;
+export const RENDERER_DIST = path.join(process.env.APP_ROOT, '.vite/renderer', MAIN_WINDOW_VITE_NAME);
 
 process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, 'public') : RENDERER_DIST;
 
@@ -99,7 +100,7 @@ function createWindow() {
                   }
                 : undefined,
         webPreferences: {
-            preload: path.join(__dirname, 'preload.mjs'),
+            preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
             contextIsolation: true,
         },
@@ -233,7 +234,7 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         trafficLightPosition: process.platform === 'darwin' ? { x: 20, y: 20 } : undefined,
         webPreferences: {
-            preload: path.join(__dirname, 'preload.mjs'),
+            preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
             contextIsolation: true,
         },
@@ -317,7 +318,7 @@ function createQuickChatWindow() {
         focusable: true,
         show: false, // Don't show immediately
         webPreferences: {
-            preload: path.join(__dirname, 'preload.mjs'),
+            preload: path.join(__dirname, 'preload.js'),
             nodeIntegration: false,
             contextIsolation: true,
         },

@@ -12,6 +12,8 @@ release
 dist
 dist-ssr
 dist-electron
+.vite
+out
 *.local
 
 # Editor directories and files

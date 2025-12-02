@@ -1,4 +1,4 @@
-/// <reference types="vite-plugin-electron/electron-env" />
+/// <reference types="@electron-forge/plugin-vite/forge-vite-env" />
 
 declare namespace NodeJS {
     interface ProcessEnv {
@@ -6,13 +6,13 @@ declare namespace NodeJS {
          * The built directory structure
          *
          * ```tree
-         * ├─┬─┬ dist
-         * │ │ └── index.html
-         * │ │
-         * │ ├─┬ dist-electron
+         * ├─┬ .vite
+         * │ ├─┬ build
          * │ │ ├── main.js
          * │ │ └── preload.js
-         * │
+         * │ └─┬ renderer
+         * │   └─┬ main_window
+         * │     └── index.html
          * ```
          */
         APP_ROOT: string;

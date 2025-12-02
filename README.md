@@ -139,9 +139,9 @@ alma/
 │   ├── lib/              # Utility libraries
 │   ├── pages/            # Page components
 │   └── App.tsx           # Application entry
-├── dist/                 # Frontend build output
-├── dist-electron/        # Electron build output
-└── release/              # Final packaged output
+├── dist/                 # Standalone frontend build output
+├── .vite/                # Electron Forge Vite build artifacts (generated)
+└── out/                  # Electron Forge packages
 ```
 
 ## Development Roadmap

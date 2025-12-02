@@ -4,11 +4,14 @@
     "version": "0.0.0",
     "type": "module",
     "scripts": {
-        "dev": "vite",
-        "build": "tsc && vite build && electron-builder",
+        "dev": "electron-forge start",
+        "start": "electron-forge start",
+        "build": "tsc && electron-forge make",
+        "package": "electron-forge package",
+        "make": "electron-forge make",
         "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
         "preview": "vite preview",
-        "postinstall": "electron-rebuild -f -w better-sqlite3",
+        "postinstall": "electron-rebuild -f -o better-sqlite3",
         "test": "vitest run",
         "websearch:beijing": "tsx electron/tools/webSearch.integration.ts"
     },
@@ -92,6 +95,12 @@
         "zod": "^4.0.17"
     },
     "devDependencies": {
+        "@electron-forge/cli": "^7.10.2",
+        "@electron-forge/maker-deb": "^7.10.2",
+        "@electron-forge/maker-dmg": "^7.10.2",
+        "@electron-forge/maker-squirrel": "^7.10.2",
+        "@electron-forge/maker-zip": "^7.10.2",
+        "@electron-forge/plugin-vite": "^7.10.2",
         "@types/jsdom": "^21.1.7",
         "@types/react": "^18.2.64",
         "@types/react-dom": "^18.2.21",
@@ -101,7 +110,6 @@
         "@typescript-eslint/parser": "^7.1.1",
         "@vitejs/plugin-react": "^4.2.1",
         "electron": "^30.0.1",
-        "electron-builder": "^24.13.3",
         "eslint": "^8.57.0",
         "eslint-config-prettier": "^10.1.8",
         "eslint-plugin-prettier": "^5.5.4",
@@ -112,9 +120,7 @@
         "tsx": "^4.20.6",
         "typescript": "^5.2.2",
         "vite": "^5.1.6",
-        "vite-plugin-electron": "^0.28.6",
-        "vite-plugin-electron-renderer": "^0.14.5",
         "vitest": "^4.0.14"
     },
-    "main": "dist-electron/main.js"
+    "main": ".vite/build/main.cjs"
 }
