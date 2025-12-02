@@ -196,15 +196,20 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                 }}
             >
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={toggleSidebar}
-                        className="h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
-                        title={sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
-                    >
-                        <PanelLeftDashed size={14} className={`transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`} />
-                    </Button>
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={toggleSidebar}
+                                className="h-7 w-7 p-0 opacity-60 hover:opacity-100 transition-opacity duration-200"
+                                title={sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}
+                            >
+                                <PanelLeftDashed size={14} className={`transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`} />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="left">{sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}</TooltipContent>
+                    </Tooltip>
                 </div>
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <Tooltip>
