@@ -54,4 +54,9 @@ interface Window {
     systemFile: {
         openInPreview: (filePath: string) => Promise<boolean>;
     };
+    almaApp: {
+        getInfo: () => Promise<import('../src/types/auto-update').AppInfo>;
+        checkForUpdates: () => Promise<import('../src/types/auto-update').ManualUpdateResult>;
+        onAutoUpdateStatus: (callback: (payload: import('../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
+    };
 }

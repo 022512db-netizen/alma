@@ -98,3 +98,6 @@ export type { ModelWithProvider, ProviderModel, ProviderConfig, APIChatMessage, 
 
 // Re-export Chat types
 export type { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, FileUIPart, TextUIPart, UIMessage } from './chat';
+
+// Re-export auto-update types
+export type { AutoUpdateStatus, AutoUpdateStatusPayload, ManualUpdateResult, AppInfo } from './auto-update';

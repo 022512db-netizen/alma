@@ -2,6 +2,7 @@ const { MakerSquirrel } = require('@electron-forge/maker-squirrel');
 const { MakerZIP } = require('@electron-forge/maker-zip');
 const { MakerDMG } = require('@electron-forge/maker-dmg');
 const { MakerDeb } = require('@electron-forge/maker-deb');
+const { PublisherGithub } = require('@electron-forge/publisher-github');
 
 module.exports = {
     packagerConfig: {
@@ -15,6 +16,16 @@ module.exports = {
         new MakerDMG({}),
         new MakerZIP({ platforms: ['darwin', 'linux'] }),
         new MakerDeb({})
+    ],
+    publishers: [
+        new PublisherGithub({
+            repository: {
+                owner: 'yetone',
+                name: 'alma',
+            },
+            draft: false,
+            prerelease: false,
+        }),
     ],
     plugins: [
         {

@@ -271,6 +271,26 @@
         "systemWarn": "警告",
         "systemInfo": "情報",
         "systemDebug": "デバッグ",
+        "about": {
+            "title": "バージョン情報",
+            "description": "Alma は yetone が手掛ける洗練された AI プロバイダー統合デスクトップです。",
+            "version": "現在のバージョン",
+            "statusLabel": "アップデートの状態",
+            "checkUpdates": "アップデートを確認",
+            "checking": "確認中…",
+            "lastChecked": "最終確認",
+            "never": "未確認",
+            "unsupportedHint": "自動更新はパッケージされた macOS / Windows 版でのみ利用できます。",
+            "status": {
+                "idle": "待機中",
+                "checking": "アップデートを確認中…",
+                "updateAvailable": "新しいバージョンを検出しました。ダウンロード中…",
+                "upToDate": "最新バージョンを使用しています。",
+                "downloaded": "アップデートをダウンロードしました。再起動で適用できます。",
+                "error": "アップデートに失敗しました",
+                "unsupported": "このビルドでは自動更新を利用できません。"
+            }
+        },
         "general": {
             "title": "一般"
         },

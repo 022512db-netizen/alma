@@ -3,12 +3,17 @@
     "private": true,
     "version": "0.0.0",
     "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/yetone/alma.git"
+    },
     "scripts": {
         "dev": "electron-forge start",
         "start": "electron-forge start",
         "build": "tsc && electron-forge make",
         "package": "electron-forge package",
         "make": "electron-forge make",
+        "publish": "electron-forge publish",
         "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
         "preview": "vite preview",
         "postinstall": "electron-rebuild -f -o better-sqlite3",
@@ -89,6 +94,7 @@
         "tw-animate-css": "^1.3.7",
         "twemoji": "^14.0.2",
         "undici": "^7.16.0",
+        "update-electron-app": "^3.1.1",
         "use-stick-to-bottom": "^1.1.1",
         "utf-8-validate": "^6.0.5",
         "ws": "^8.18.3",
@@ -101,6 +107,7 @@
         "@electron-forge/maker-squirrel": "^7.10.2",
         "@electron-forge/maker-zip": "^7.10.2",
         "@electron-forge/plugin-vite": "^7.10.2",
+        "@electron-forge/publisher-github": "^7.10.2",
         "@types/jsdom": "^21.1.7",
         "@types/react": "^18.2.64",
         "@types/react-dom": "^18.2.21",

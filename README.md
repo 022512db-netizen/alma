@@ -98,6 +98,14 @@ pnpm dev
 pnpm build
 ```
 
+### Publish & Auto Update
+
+1. Export a `GITHUB_TOKEN` that has permission to publish releases to `yetone/alma`.
+2. Run `pnpm publish` to package the app and upload the platform binaries via the configured Electron Forge GitHub publisher.
+3. Once the release is published (not in draft state), packaged apps will ping the public Electron update service every 30 minutes and prompt users to restart when a newer version is downloaded.
+
+The auto-update flow is only enabled for packaged builds; running `pnpm dev` continues to skip update checks.
+
 ### Code Linting
 
 ```bash

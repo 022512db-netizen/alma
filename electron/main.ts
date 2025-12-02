@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { APIServer } from './server';
+import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo } from './auto-updater';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -207,6 +208,14 @@ ipcMain.handle('api-server-info', () => {
         port: apiServer ? apiServer.getPort() : null,
         baseURL: apiServer ? `http://localhost:${apiServer.getPort()}` : null,
     };
+});
+
+ipcMain.handle('app-get-info', () => {
+    return getAppInfo();
+});
+
+ipcMain.handle('app-check-for-updates', async () => {
+    return checkForUpdatesManually();
 });
 
 // Settings window management IPC handlers
@@ -531,6 +540,8 @@ app.whenReady().then(async () => {
     // Register default quick chat shortcut
     const defaultShortcut = getDefaultQuickChatShortcut();
     registerQuickChatShortcut(defaultShortcut);
+
+    initializeAutoUpdater();
 });
 
 // Clean up on app quit

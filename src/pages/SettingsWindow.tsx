@@ -7,7 +7,8 @@ import { UISettings } from '@/components/settings/UISettings';
 import { NetworkSettings } from '@/components/settings/NetworkSettings';
 import { NewProvidersSettings } from '@/components/settings/NewProvidersSettings';
 import { KeybindingSettings } from '@/components/settings/KeybindingSettings';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard } from 'lucide-react';
+import { AboutSettings } from '@/components/settings/AboutSettings';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -56,6 +57,12 @@ export function SettingsWindow() {
             name: t('settings.keybindings.title'),
             icon: <Keyboard size={18} strokeWidth={1.6} />,
             component: KeybindingSettings,
+        },
+        {
+            id: 'about',
+            name: t('settings.about.title'),
+            icon: <Info size={18} strokeWidth={1.6} />,
+            component: AboutSettings,
         },
     ];
     const [activeTab, setActiveTab] = useState('general');

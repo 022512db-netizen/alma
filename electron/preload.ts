@@ -1,4 +1,5 @@
 import { ipcRenderer, contextBridge } from 'electron';
+import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 
 // --------- Expose some API to the Renderer process ---------
 contextBridge.exposeInMainWorld('ipcRenderer', {
@@ -72,4 +73,14 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
 // Expose system file operations API
 contextBridge.exposeInMainWorld('systemFile', {
     openInPreview: (filePath: string) => ipcRenderer.invoke('open-in-system-preview', filePath),
+});
+
+contextBridge.exposeInMainWorld('almaApp', {
+    getInfo: () => ipcRenderer.invoke('app-get-info') as Promise<AppInfo>,
+    checkForUpdates: () => ipcRenderer.invoke('app-check-for-updates') as Promise<ManualUpdateResult>,
+    onAutoUpdateStatus: (callback: (payload: AutoUpdateStatusPayload) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, payload: AutoUpdateStatusPayload) => callback(payload);
+        ipcRenderer.on('auto-update-status', handler);
+        return () => ipcRenderer.removeListener('auto-update-status', handler);
+    },
 });
