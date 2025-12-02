@@ -75,6 +75,37 @@ export const RENDERER_DIST = path.join(process.env.APP_ROOT, '.vite/renderer', M
 
 process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, 'public') : RENDERER_DIST;
 
+const DEFAULT_PUBLIC_DIR = process.env.APP_ROOT ? path.join(process.env.APP_ROOT, 'public') : path.join(__dirname, '../..', 'public');
+const APP_ICON_FILES: Partial<Record<NodeJS.Platform, string[]>> = {
+    darwin: ['alma.png', 'alma.icns'],
+    win32: ['alma.ico', 'alma.png'],
+};
+
+function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform): string {
+    const iconFileNames = APP_ICON_FILES[targetPlatform] ?? ['alma.png'];
+    const iconDirs = new Set<string>();
+
+    if (process.env.VITE_PUBLIC) {
+        iconDirs.add(path.join(process.env.VITE_PUBLIC, 'AppIcons'));
+    }
+
+    if (DEFAULT_PUBLIC_DIR) {
+        iconDirs.add(path.join(DEFAULT_PUBLIC_DIR, 'AppIcons'));
+    }
+
+    const candidates = Array.from(iconDirs)
+        .flatMap(dir => iconFileNames.map(filename => path.join(dir, filename)))
+        .concat(Array.from(iconDirs).map(dir => path.join(dir, 'alma.png')));
+
+    for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+            return candidate;
+        }
+    }
+
+    return path.join(DEFAULT_PUBLIC_DIR, 'AppIcons', 'alma.png');
+}
+
 let win: BrowserWindow | null;
 let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
@@ -89,7 +120,7 @@ function createWindow() {
         minHeight: 600,
         transparent: true,
         frame: false,
-        icon: path.join(process.env.VITE_PUBLIC, 'electron-vite.svg'),
+        icon: getAppIconPath(),
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset to completely hide native controls
         trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
         titleBarOverlay:
@@ -533,6 +564,13 @@ app.whenReady().then(async () => {
         process.env.API_SERVER_PORT = port.toString();
     } catch (error) {
         console.error('Failed to start API server:', error);
+    }
+
+    if (process.platform === 'darwin' && app.dock) {
+        const dockIconPath = getAppIconPath('darwin');
+        if (fs.existsSync(dockIconPath)) {
+            app.dock.setIcon(dockIconPath);
+        }
     }
 
     createWindow();
