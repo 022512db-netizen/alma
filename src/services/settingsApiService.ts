@@ -76,7 +76,7 @@ const defaultSettings: AppSettings = {
         autoSummarize: true,
         autoRetrieve: true,
         maxRetrievedMemories: 5,
-        similarityThreshold: 0.25,
+        similarityThreshold: 0.1,
     },
 };
 

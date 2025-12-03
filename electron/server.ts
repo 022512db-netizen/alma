@@ -26,6 +26,7 @@ import { memoryService, type EmbeddingProvider, formatMemoriesForContext, MEMORY
 import type { MemoryMetadata } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
+import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
@@ -1301,7 +1302,7 @@ export class APIServer {
             autoSummarize: true,
             autoRetrieve: true,
             maxRetrievedMemories: 5,
-            similarityThreshold: 0.25,
+            similarityThreshold: 0.1,
         };
 
         try {
@@ -1408,18 +1409,29 @@ export class APIServer {
             const responseText = result.text.trim();
             let memoriesToStore: string[] = [];
 
-            try {
-                // Try to parse as JSON array
-                const parsed = JSON.parse(responseText);
-                if (Array.isArray(parsed)) {
-                    memoriesToStore = parsed.filter(m => typeof m === 'string' && m !== 'NO_MEMORY');
+            // Best effort JSON array parsing
+            const parseMemoryResponse = (text: string): string[] => {
+                // Extract JSON array from text (handles markdown code blocks, surrounding text, etc.)
+                const arrayMatch = text.match(/\[[\s\S]*\]/);
+                if (!arrayMatch) return [];
+
+                try {
+                    const parsed = bestEffortJsonParse(arrayMatch[0]);
+                    if (Array.isArray(parsed)) {
+                        return parsed.filter(m => typeof m === 'string' && m !== 'NO_MEMORY');
+                    }
+                } catch {
+                    // Not valid JSON
                 }
-            } catch {
-                // If not valid JSON, check if it's a simple NO_MEMORY response
-                if (!responseText.includes('NO_MEMORY')) {
-                    // Try to extract any useful text as a single memory
-                    memoriesToStore = [responseText];
-                }
+                return [];
+            };
+
+            const parsed = parseMemoryResponse(responseText);
+            if (parsed.length > 0) {
+                memoriesToStore = parsed;
+            } else if (!responseText.includes('NO_MEMORY') && !responseText.includes('[')) {
+                // Fallback: use as single memory only if it doesn't look like a failed JSON array
+                memoriesToStore = [responseText];
             }
 
             // Store each extracted memory
