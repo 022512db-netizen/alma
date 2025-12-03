@@ -220,7 +220,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
                 <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 px-6 flex flex-col items-center gap-4">
                     <div
                         className={cn(
-                            'text-7xl font-bold opacity-0 transition-opacity ease-out',
+                            'text-7xl font-medium opacity-0 transition-opacity ease-out',
                             titleVisible && 'opacity-100 text-white drop-shadow-[0_10px_35px_rgba(0,0,0,0.45)]'
                         )}
                         style={{
