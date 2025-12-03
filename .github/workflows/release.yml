@@ -193,6 +193,109 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
+      - name: Get previous tag
+        id: prev_tag
+        run: |
+          # Get the previous tag for changelog generation
+          CURRENT_TAG="${{ steps.version.outputs.version }}"
+          # Get all tags sorted by version, find the one before current
+          PREV_TAG=$(git tag --sort=-v:refname | grep -A1 "^${CURRENT_TAG}$" | tail -1)
+          if [ "$PREV_TAG" = "$CURRENT_TAG" ] || [ -z "$PREV_TAG" ]; then
+            # If no previous tag found, get the second most recent tag
+            PREV_TAG=$(git tag --sort=-v:refname | head -2 | tail -1)
+          fi
+          if [ -z "$PREV_TAG" ] || [ "$PREV_TAG" = "$CURRENT_TAG" ]; then
+            # If still no previous tag, use initial commit
+            PREV_TAG=$(git rev-list --max-parents=0 HEAD)
+          fi
+          echo "prev_tag=$PREV_TAG" >> $GITHUB_OUTPUT
+          echo "Previous tag: $PREV_TAG"
+
+      - name: Get commit messages
+        id: commits
+        run: |
+          COMMITS=$(git log ${{ steps.prev_tag.outputs.prev_tag }}..${{ steps.version.outputs.version }} --pretty=format:"- %s" --no-merges 2>/dev/null || git log --pretty=format:"- %s" --no-merges -20)
+          # Escape for GitHub Actions output
+          COMMITS="${COMMITS//'%'/'%25'}"
+          COMMITS="${COMMITS//$'\n'/'%0A'}"
+          COMMITS="${COMMITS//$'\r'/'%0D'}"
+          echo "commits=$COMMITS" >> $GITHUB_OUTPUT
+
+      - name: Generate changelog with LLM
+        id: changelog
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          COMMITS=$(git log ${{ steps.prev_tag.outputs.prev_tag }}..${{ steps.version.outputs.version }} --pretty=format:"%s" --no-merges 2>/dev/null || git log --pretty=format:"%s" --no-merges -20)
+
+          # Create the prompt using heredoc
+          PROMPT=$(cat <<PROMPT_EOF
+          Based on the following git commit messages, generate a concise and user-friendly changelog in markdown format. Group changes by category (e.g., Features, Bug Fixes, Improvements). Only include meaningful changes, skip trivial commits. Use clear, non-technical language where possible. Output ONLY the changelog content without any preamble.
+
+          Commit messages:
+          $COMMITS
+          PROMPT_EOF
+          )
+
+          # Call Anthropic API
+          RESPONSE=$(curl -s https://api.anthropic.com/v1/messages \
+            -H "Content-Type: application/json" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2023-06-01" \
+            -d "$(jq -n --arg prompt "$PROMPT" '{
+              "model": "claude-sonnet-4-20250514",
+              "max_tokens": 1024,
+              "messages": [{"role": "user", "content": $prompt}]
+            }')")
+
+          # Extract the changelog from response
+          CHANGELOG=$(echo "$RESPONSE" | jq -r '.content[0].text // empty')
+
+          if [ -z "$CHANGELOG" ]; then
+            # Fallback to raw commits if LLM fails
+            CHANGELOG=$(cat <<FALLBACK_EOF
+          ### Changes
+          $COMMITS
+          FALLBACK_EOF
+            )
+          fi
+
+          # Save to file for multi-line output
+          echo "$CHANGELOG" > /tmp/changelog.md
+          echo "Generated changelog:"
+          cat /tmp/changelog.md
+
+      - name: Update latest.yml files with changelog
+        run: |
+          CHANGELOG=$(cat /tmp/changelog.md)
+          VERSION="${{ steps.version.outputs.version }}"
+
+          # Update yml files with releaseNotes if they exist
+          for yml_file in dist-electron/*.yml; do
+            if [ -f "$yml_file" ]; then
+              # Add releaseNotes to the yml file
+              echo "" >> "$yml_file"
+              echo "releaseNotes: |" >> "$yml_file"
+              while IFS= read -r line; do
+                echo "  $line" >> "$yml_file"
+              done < /tmp/changelog.md
+              echo "Updated $yml_file with release notes"
+            fi
+          done
+
+      - name: Re-upload updated yml files to R2
+        env:
+          R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          for yml_file in dist-electron/*.yml; do
+            if [ -f "$yml_file" ]; then
+              filename=$(basename "$yml_file")
+              echo "Re-uploading $filename with release notes..."
+              aws s3 cp "$yml_file" "s3://alma-updates/$filename" \
+                --endpoint-url "$R2_ENDPOINT"
+            fi
+          done
+
       - name: Create Release in alma-releases
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.event.inputs.version != ''
@@ -203,17 +306,7 @@ jobs:
           name: Alma ${{ steps.version.outputs.version }}
           draft: false
           generate_release_notes: false
-          body: |
-            ## Alma ${{ steps.version.outputs.version }}
-
-            See full changelog at [yetone/alma](https://github.com/yetone/alma/releases/tag/${{ steps.version.outputs.version }})
-
-            ### Downloads
-            - **macOS (Apple Silicon)**: `alma-*-mac-arm64.dmg`
-            - **macOS (Intel)**: `alma-*-mac-x64.dmg`
-            - **Windows**: `alma-*-win-x64.exe`
-            - **Linux (Debian/Ubuntu)**: `alma-*-linux-x64.deb`
-            - **Linux (AppImage)**: `alma-*-linux-x64.AppImage`
+          body_path: /tmp/changelog.md
           files: |
             dist-electron/*.dmg
             dist-electron/*.zip
