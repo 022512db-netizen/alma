@@ -97,19 +97,19 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm publish --${{ matrix.arch }}
+        run: pnpm run publish -- --${{ matrix.arch }}
 
       - name: Build and Publish (Windows)
         if: matrix.platform == 'win'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm publish --${{ matrix.arch }}
+        run: pnpm run publish -- --${{ matrix.arch }}
 
       - name: Build and Publish (Linux)
         if: matrix.platform == 'linux'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm publish --${{ matrix.arch }}
+        run: pnpm run publish -- --${{ matrix.arch }}
 
   # Create a single release after all builds complete
   finalize-release:
