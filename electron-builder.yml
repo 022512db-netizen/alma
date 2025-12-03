@@ -20,6 +20,8 @@ extraResources:
     to: AppIcons
 mac:
   icon: public/AppIcons/alma.icns
+  identity: EFC178AB995E84BF989204E183F764BD8FCB9BB6
+  notarize: true
   target:
     - target: dmg
       arch:
