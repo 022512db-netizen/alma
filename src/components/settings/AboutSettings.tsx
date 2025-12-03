@@ -59,6 +59,7 @@ export function AboutSettings(props: AboutSettingsProps) {
             checking: t('settings.about.status.checking'),
             'update-available': t('settings.about.status.updateAvailable'),
             'update-not-available': t('settings.about.status.upToDate'),
+            downloading: t('settings.about.status.downloading'),
             'update-downloaded': t('settings.about.status.downloaded'),
             error: t('settings.about.status.error'),
             unsupported: t('settings.about.status.unsupported'),

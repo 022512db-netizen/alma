@@ -58,7 +58,5 @@ linux:
   artifactName: '${name}-${version}-${os}-${arch}.${ext}'
   category: Utility
 publish:
-  provider: github
-  owner: yetone
-  repo: alma
-  releaseType: release
+  provider: generic
+  url: https://updates.alma.now/

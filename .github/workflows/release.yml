@@ -13,8 +13,6 @@ on:
 
 jobs:
   build:
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -91,41 +89,109 @@ jobs:
           # Clean up
           rm -f $RUNNER_TEMP/certificate.p12
 
-      # Build and publish
-      - name: Build and Publish (macOS)
+      # Build application (without publishing)
+      - name: Build (macOS)
         if: matrix.platform == 'mac'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: pnpm run publish -- --${{ matrix.arch }}
+        run: pnpm run make -- --${{ matrix.arch }}
 
-      - name: Build and Publish (Windows)
+      - name: Build (Windows)
         if: matrix.platform == 'win'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run publish -- --${{ matrix.arch }}
+        run: pnpm run make -- --${{ matrix.arch }}
 
-      - name: Build and Publish (Linux)
+      - name: Build (Linux)
         if: matrix.platform == 'linux'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run publish -- --${{ matrix.arch }}
+        run: pnpm run make -- --${{ matrix.arch }}
 
-  # Create a single release after all builds complete
-  finalize-release:
+      # Upload artifacts for the publish job
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            dist-electron/*.dmg
+            dist-electron/*.zip
+            dist-electron/*.exe
+            dist-electron/*.deb
+            dist-electron/*.AppImage
+            dist-electron/*.yml
+            dist-electron/*.blockmap
+          if-no-files-found: error
+
+  publish:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Update Release
+      # Download all build artifacts
+      - name: Download macOS arm64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: build-mac-arm64
+          path: dist-electron
+
+      - name: Download macOS x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: build-mac-x64
+          path: dist-electron
+
+      - name: Download Windows x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: build-win-x64
+          path: dist-electron
+
+      - name: Download Linux x64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: build-linux-x64
+          path: dist-electron
+
+      - name: List artifacts
+        run: ls -la dist-electron/
+
+      # Upload to Cloudflare R2 using AWS CLI (R2 is S3-compatible)
+      - name: Configure AWS CLI for R2
+        run: |
+          aws configure set aws_access_key_id ${{ secrets.R2_ACCESS_KEY_ID }}
+          aws configure set aws_secret_access_key ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          aws configure set default.region auto
+
+      - name: Upload to Cloudflare R2
+        env:
+          R2_ENDPOINT: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          # Upload all files from dist-electron to R2 bucket
+          for file in dist-electron/*; do
+            if [ -f "$file" ]; then
+              filename=$(basename "$file")
+              echo "Uploading $filename..."
+              aws s3 cp "$file" "s3://alma-updates/$filename" \
+                --endpoint-url "$R2_ENDPOINT"
+            fi
+          done
+
+          echo "All files uploaded to R2!"
+
+      # Also create GitHub Release
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           draft: false
           generate_release_notes: true
+          files: |
+            dist-electron/*.dmg
+            dist-electron/*.zip
+            dist-electron/*.exe
+            dist-electron/*.deb
+            dist-electron/*.AppImage

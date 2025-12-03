@@ -1,5 +1,5 @@
-import { app, autoUpdater, BrowserWindow } from 'electron';
-import { makeUserNotifier, updateElectronApp, UpdateSourceType } from 'update-electron-app';
+import { app, BrowserWindow, dialog } from 'electron';
+import { autoUpdater } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 
 const AUTO_UPDATE_LOGGER = {
@@ -9,8 +9,16 @@ const AUTO_UPDATE_LOGGER = {
     error: (message: string) => console.error('[auto-update]', message),
 };
 
-const SUPPORTED_PLATFORMS = new Set(['darwin', 'win32']);
-const UNSUPPORTED_MESSAGE = 'Auto-update is only available for packaged builds on macOS or Windows.';
+// Configure electron-updater logger
+autoUpdater.logger = {
+    info: AUTO_UPDATE_LOGGER.info,
+    warn: AUTO_UPDATE_LOGGER.warn,
+    error: AUTO_UPDATE_LOGGER.error,
+    debug: AUTO_UPDATE_LOGGER.log,
+};
+
+const SUPPORTED_PLATFORMS = new Set(['darwin', 'win32', 'linux']);
+const UNSUPPORTED_MESSAGE = 'Auto-update is only available for packaged builds.';
 
 let autoUpdaterInitialized = false;
 let manualCheckInProgress = false;
@@ -25,24 +33,63 @@ function broadcastStatus(payload: AutoUpdateStatusPayload) {
 
 function registerAutoUpdaterListeners() {
     autoUpdater.on('checking-for-update', () => {
+        AUTO_UPDATE_LOGGER.info('Checking for updates...');
         broadcastStatus({ status: 'checking', triggeredByUser: manualCheckInProgress });
     });
 
-    autoUpdater.on('update-available', (_event: unknown, _notes: unknown, releaseName?: string) => {
-        broadcastStatus({ status: 'update-available', version: releaseName ?? undefined, triggeredByUser: manualCheckInProgress });
+    autoUpdater.on('update-available', info => {
+        AUTO_UPDATE_LOGGER.info(`Update available: ${info.version}`);
+        broadcastStatus({
+            status: 'update-available',
+            version: info.version,
+            triggeredByUser: manualCheckInProgress,
+        });
     });
 
-    autoUpdater.on('update-not-available', () => {
+    autoUpdater.on('update-not-available', info => {
+        AUTO_UPDATE_LOGGER.info(`No update available. Current version: ${info.version}`);
         broadcastStatus({ status: 'update-not-available', triggeredByUser: manualCheckInProgress });
     });
 
-    autoUpdater.on('update-downloaded', (_event: unknown, _notes: unknown, releaseName?: string) => {
-        broadcastStatus({ status: 'update-downloaded', version: releaseName ?? undefined, triggeredByUser: manualCheckInProgress });
+    autoUpdater.on('download-progress', progress => {
+        AUTO_UPDATE_LOGGER.info(`Download progress: ${progress.percent.toFixed(2)}% (${progress.transferred}/${progress.total})`);
+        broadcastStatus({
+            status: 'downloading',
+            percent: progress.percent,
+            transferred: progress.transferred,
+            total: progress.total,
+            triggeredByUser: manualCheckInProgress,
+        });
     });
 
-    autoUpdater.on('error', (error: unknown) => {
-        const detail = error instanceof Error ? error.message : String(error);
-        broadcastStatus({ status: 'error', detail, triggeredByUser: manualCheckInProgress });
+    autoUpdater.on('update-downloaded', info => {
+        AUTO_UPDATE_LOGGER.info(`Update downloaded: ${info.version}`);
+        broadcastStatus({
+            status: 'update-downloaded',
+            version: info.version,
+            triggeredByUser: manualCheckInProgress,
+        });
+
+        // Show dialog to prompt user to restart
+        dialog
+            .showMessageBox({
+                type: 'info',
+                title: 'Update Ready',
+                message: 'A new version has been downloaded. Restart the application to apply the update.',
+                buttons: ['Restart Now', 'Later'],
+                defaultId: 0,
+                cancelId: 1,
+            })
+            .then(({ response }) => {
+                if (response === 0) {
+                    autoUpdater.quitAndInstall(false, true);
+                }
+            });
+    });
+
+    autoUpdater.on('error', error => {
+        AUTO_UPDATE_LOGGER.error(`Update error: ${error.message}`);
+        broadcastStatus({ status: 'error', detail: error.message, triggeredByUser: manualCheckInProgress });
     });
 }
 
@@ -73,23 +120,28 @@ export function initializeAutoUpdater() {
         return;
     }
 
+    // Configure auto-updater
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+
     registerAutoUpdaterListeners();
 
-    updateElectronApp({
-        updateSource: {
-            type: UpdateSourceType.ElectronPublicUpdateService,
-            repo: 'yetone/alma',
+    // Check for updates on startup (after 3 seconds)
+    setTimeout(() => {
+        autoUpdater.checkForUpdates().catch(error => {
+            AUTO_UPDATE_LOGGER.error(`Failed to check for updates: ${error.message}`);
+        });
+    }, 3000);
+
+    // Check for updates every 30 minutes
+    setInterval(
+        () => {
+            autoUpdater.checkForUpdates().catch(error => {
+                AUTO_UPDATE_LOGGER.error(`Failed to check for updates: ${error.message}`);
+            });
         },
-        updateInterval: '30 minutes',
-        notifyUser: true,
-        logger: AUTO_UPDATE_LOGGER,
-        onNotifyUser: makeUserNotifier({
-            title: 'Alma Update Ready',
-            detail: 'A new Alma build has been downloaded. Restart now to finish installing the update?',
-            restartButtonText: 'Restart & Update',
-            laterButtonText: 'Later',
-        }),
-    });
+        30 * 60 * 1000
+    );
 
     autoUpdaterInitialized = true;
 }
@@ -118,9 +170,9 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
             autoUpdater.removeListener('error', onError);
         };
 
-        const onAvailable = (_event: unknown, _notes: string | undefined, releaseName?: string) => {
+        const onAvailable = (info: { version: string }) => {
             cleanup();
-            resolve({ status: 'update-available', version: releaseName ?? undefined });
+            resolve({ status: 'update-available', version: info.version });
         };
 
         const onNotAvailable = () => {
@@ -128,15 +180,14 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
             resolve({ status: 'update-not-available' });
         };
 
-        const onDownloaded = (_event: unknown, _notes: string | undefined, releaseName?: string) => {
+        const onDownloaded = (info: { version: string }) => {
             cleanup();
-            resolve({ status: 'update-downloaded', version: releaseName ?? undefined });
+            resolve({ status: 'update-downloaded', version: info.version });
         };
 
-        const onError = (error: unknown) => {
-            const message = error instanceof Error ? error.message : String(error);
+        const onError = (error: Error) => {
             cleanup();
-            resolve({ status: 'error', message });
+            resolve({ status: 'error', message: error.message });
         };
 
         autoUpdater.once('update-available', onAvailable);
@@ -144,10 +195,10 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
         autoUpdater.once('update-downloaded', onDownloaded);
         autoUpdater.once('error', onError);
 
-        try {
-            autoUpdater.checkForUpdates();
-        } catch (error) {
-            onError(error);
-        }
+        autoUpdater.checkForUpdates().catch(onError);
     });
+}
+
+export function quitAndInstall() {
+    autoUpdater.quitAndInstall(false, true);
 }

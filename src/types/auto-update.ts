@@ -1,10 +1,21 @@
-export type AutoUpdateStatus = 'idle' | 'checking' | 'update-available' | 'update-not-available' | 'update-downloaded' | 'error' | 'unsupported';
+export type AutoUpdateStatus =
+    | 'idle'
+    | 'checking'
+    | 'update-available'
+    | 'update-not-available'
+    | 'downloading'
+    | 'update-downloaded'
+    | 'error'
+    | 'unsupported';
 
 export interface AutoUpdateStatusPayload {
     status: AutoUpdateStatus;
     version?: string;
     detail?: string;
     triggeredByUser?: boolean;
+    percent?: number;
+    transferred?: number;
+    total?: number;
 }
 
 export type ManualUpdateResult =

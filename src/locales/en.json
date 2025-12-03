@@ -294,8 +294,9 @@
             "status": {
                 "idle": "Idle",
                 "checking": "Checking for updates…",
-                "updateAvailable": "Update available! Downloading…",
+                "updateAvailable": "Update available!",
                 "upToDate": "You're already on the latest version.",
+                "downloading": "Downloading update…",
                 "downloaded": "Update downloaded. Restart to apply.",
                 "error": "Update failed",
                 "unsupported": "Auto-update not supported on this build."

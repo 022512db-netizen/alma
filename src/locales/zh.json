@@ -294,8 +294,9 @@
             "status": {
                 "idle": "空闲",
                 "checking": "正在检查更新…",
-                "updateAvailable": "发现新版本，正在下载…",
+                "updateAvailable": "发现新版本！",
                 "upToDate": "已经是最新版本。",
+                "downloading": "正在下载更新…",
                 "downloaded": "更新已下载，重启即可应用。",
                 "error": "检查更新失败",
                 "unsupported": "当前构建不支持自动更新。"
