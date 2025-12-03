@@ -109,6 +109,7 @@
             "memory": "Memory",
             "usedMemories": "Used Memories",
             "createdMemories": "Created Memories",
+            "deletedMemories": "Deleted Memories",
             "noMemories": "No memories associated"
         },
         "imageMenu": {

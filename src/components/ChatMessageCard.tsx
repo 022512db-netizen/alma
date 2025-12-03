@@ -588,7 +588,8 @@ export function ChatMessageCard({
     // Get memory info from message metadata
     const usedMemories = message.metadata?.usedMemories || [];
     const createdMemories = message.metadata?.createdMemories || [];
-    const hasMemories = usedMemories.length > 0 || createdMemories.length > 0;
+    const deletedMemories = message.metadata?.deletedMemories || [];
+    const hasMemories = usedMemories.length > 0 || createdMemories.length > 0 || deletedMemories.length > 0;
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
             if (!menuRef.current) return;
@@ -980,6 +981,24 @@ export function ChatMessageCard({
                                           <div
                                               key={memory.id || index}
                                               className="text-sm text-foreground/80 leading-relaxed border-l-2 border-green-300 dark:border-green-600 pl-2"
+                                          >
+                                              {memory.content}
+                                          </div>
+                                      ))}
+                                  </div>
+                              </div>
+                          )}
+                          {deletedMemories.length > 0 && (
+                              <div>
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-red-500 dark:text-red-400 flex items-center gap-1.5">
+                                      <Brain className="size-3" />
+                                      {t('chat.messageMenu.deletedMemories')}
+                                  </div>
+                                  <div className="mt-2 flex flex-col gap-2">
+                                      {deletedMemories.map((memory, index) => (
+                                          <div
+                                              key={memory.id || index}
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-red-300 dark:border-red-600 pl-2 line-through opacity-70"
                                           >
                                               {memory.content}
                                           </div>

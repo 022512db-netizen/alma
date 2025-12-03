@@ -109,6 +109,7 @@
             "memory": "记忆",
             "usedMemories": "使用的记忆",
             "createdMemories": "创建的记忆",
+            "deletedMemories": "删除的记忆",
             "noMemories": "无关联记忆"
         },
         "imageMenu": {

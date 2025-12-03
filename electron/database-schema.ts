@@ -30,6 +30,7 @@ export interface ChatMessageMetadata {
     // Memory associations
     createdMemories?: ChatMessageMemoryInfo[];
     usedMemories?: ChatMessageMemoryInfo[];
+    deletedMemories?: ChatMessageMemoryInfo[]; // Memories deleted based on conversation content
     // Flag to indicate if memories have been extracted from this message (prevents duplicate extraction)
     memoryExtracted?: boolean;
     memoryExtractedAt?: string; // ISO timestamp of when memory was extracted

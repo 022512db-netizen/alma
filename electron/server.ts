@@ -1359,41 +1359,54 @@ export class APIServer {
         return { context: '', usedMemories: [] };
     }
 
-    // Summarize conversation and store as new memories
-    // Returns the created memories for tracking in message metadata
+    // Summarize conversation, store new memories, and delete memories as requested
+    // Returns both created and deleted memories for tracking in message metadata
     private async summarizeAndStoreMemories(
         threadId: string,
         messages: UIMessage[],
         model: string,
         provider: Provider,
         assistantMessageId?: string
-    ): Promise<Array<{ id: string; content: string }>> {
+    ): Promise<{ created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> }> {
+        const emptyResult = { created: [], deleted: [] };
         const memorySettings = this.getMemorySettings();
+        console.log(`[Memory] Settings - enabled: ${memorySettings.enabled}, autoSummarize: ${memorySettings.autoSummarize}`);
         if (!memorySettings.enabled || !memorySettings.autoSummarize) {
-            return [];
+            console.log('[Memory] Skipping - memory feature disabled or auto-summarize off');
+            return emptyResult;
         }
 
         // Check if memories have already been extracted for this message
         if (assistantMessageId) {
             const existingMessage = databaseService.getMessageById(assistantMessageId);
+            console.log(
+                `[Memory] Checking message ${assistantMessageId}, found: ${!!existingMessage}, memoryExtracted: ${existingMessage?.metadata?.memoryExtracted}`
+            );
             if (existingMessage?.metadata?.memoryExtracted) {
-                console.log(`Skipping memory extraction for message ${assistantMessageId} - already extracted`);
-                return [];
+                console.log(`[Memory] Skipping memory extraction for message ${assistantMessageId} - already extracted`);
+                return emptyResult;
             }
         }
 
         const embeddingProvider = this.getEmbeddingProvider();
         if (!embeddingProvider) {
-            console.log('No embedding provider available for memory storage');
-            return [];
+            console.log('[Memory] No embedding provider available for memory storage');
+            return emptyResult;
         }
+        console.log(`[Memory] Using embedding provider: ${embeddingProvider.type}`);
 
         const createdMemories: Array<{ id: string; content: string }> = [];
+        const deletedMemories: Array<{ id: string; content: string }> = [];
 
         try {
             // Get the last few messages for summarization (user + assistant)
             const recentMessages = messages.slice(-4);
-            if (recentMessages.length < 2) return [];
+            console.log(`[Memory] Total messages: ${messages.length}, Recent messages: ${recentMessages.length}`);
+            console.log(`[Memory] Message roles: ${recentMessages.map(m => m.role).join(', ')}`);
+            if (recentMessages.length < 2) {
+                console.log('[Memory] Skipping - not enough messages');
+                return emptyResult;
+            }
 
             const conversationText = recentMessages
                 .map(m => {
@@ -1406,6 +1419,7 @@ export class APIServer {
             const [, modelId] = model.split(':', 2);
             const aiModel = this.getAIModel(provider, modelId);
 
+            console.log(`[Memory] Calling LLM with conversation:\n${conversationText.substring(0, 200)}...`);
             const result = await generateText({
                 model: aiModel,
                 messages: [
@@ -1416,9 +1430,10 @@ export class APIServer {
 
             // Parse the response
             const responseText = result.text.trim();
-            let memoriesToStore: ParsedMemory[] = [];
+            console.log(`[Memory] LLM response: ${responseText}`);
+            let memoryOperations: ParsedMemory[] = [];
 
-            // Best effort JSON array parsing - supports both new format (objects with durability) and legacy format (strings)
+            // Best effort JSON array parsing - supports new format with operations
             const parseMemoryResponse = (text: string): ParsedMemory[] => {
                 // Extract JSON array from text (handles markdown code blocks, surrounding text, etc.)
                 const arrayMatch = text.match(/\[[\s\S]*\]/);
@@ -1435,13 +1450,14 @@ export class APIServer {
                                 return false;
                             })
                             .map(m => {
-                                // Handle both new format (object) and legacy format (string)
+                                // Handle both new format (object with operation) and legacy format (string or object without operation)
                                 if (typeof m === 'string') {
-                                    return { content: m, durability: 'permanent' as const };
+                                    return { content: m, durability: 'permanent' as const, operation: 'add' as const };
                                 }
                                 if (typeof m === 'object' && m !== null && typeof m.content === 'string') {
+                                    const operation = m.operation === 'delete' ? 'delete' : 'add';
                                     const durability: MemoryDurability = m.durability === 'temporary' ? 'temporary' : 'permanent';
-                                    return { content: m.content, durability };
+                                    return { content: m.content, durability, operation } as ParsedMemory;
                                 }
                                 return null;
                             })
@@ -1454,36 +1470,142 @@ export class APIServer {
             };
 
             const parsed = parseMemoryResponse(responseText);
+            console.log(`[Memory] Parsed operations: ${parsed.length}, operations: ${JSON.stringify(parsed)}`);
             if (parsed.length > 0) {
-                memoriesToStore = parsed;
+                memoryOperations = parsed;
             } else if (!responseText.includes('NO_MEMORY') && !responseText.includes('[')) {
                 // Fallback: use as single memory only if it doesn't look like a failed JSON array
-                memoriesToStore = [{ content: responseText, durability: 'permanent' }];
+                memoryOperations = [{ content: responseText, durability: 'permanent', operation: 'add' }];
+            }
+            console.log(`[Memory] Final memory operations: ${memoryOperations.length}`);
+
+            // Similarity threshold for deduplication
+            const DEDUP_THRESHOLD = 0.85; // High threshold for considering memories as duplicates
+
+            // Process DELETE operations first using a two-stage approach:
+            // 1. Vector search to get candidate memories
+            // 2. LLM to determine which candidates should actually be deleted
+            for (const op of memoryOperations.filter(m => m.operation === 'delete')) {
+                if (op.content.trim().length === 0) continue;
+
+                try {
+                    console.log(`[Memory] Processing DELETE: "${op.content}"`);
+                    // Stage 1: Vector search to get candidate memories
+                    const queryEmbedding = await memoryService.generateEmbedding(op.content.trim(), embeddingProvider);
+                    const candidates = await memoryService.searchMemories(queryEmbedding, {
+                        limit: 10,
+                        threshold: 0, // Get top candidates regardless of score
+                    });
+
+                    if (candidates.length === 0) {
+                        console.log('[Memory] No candidate memories found');
+                        continue;
+                    }
+
+                    console.log(`[Memory] Found ${candidates.length} candidate memories`);
+                    candidates.forEach((m, i) => {
+                        console.log(`[Memory]   ${i + 1}. score=${m.score.toFixed(3)}: "${m.content.substring(0, 60)}..."`);
+                    });
+
+                    // Stage 2: Use LLM to determine which memories should be deleted
+                    const candidateList = candidates
+                        .map((m, i) => {
+                            const meta = m.metadata as MemoryMetadata;
+                            const durability = meta.durability === 'temporary' ? '[temporary]' : '[permanent]';
+                            return `${i + 1}. ${durability} ${m.content}`;
+                        })
+                        .join('\n');
+                    const deleteJudgmentPrompt = `The user wants to delete memories about: "${op.content}"
+
+Here are the candidate memories from the database:
+${candidateList}
+
+Which memories should be deleted? Respond with ONLY a JSON array of the numbers (1-indexed) of memories that should be deleted.
+If none should be deleted, respond with [].
+Example response: [1, 3, 5] or []
+
+Be precise - only select memories that truly match what the user wants to delete.`;
+
+                    const judgmentResult = await generateText({
+                        model: aiModel,
+                        messages: [{ role: 'user', content: deleteJudgmentPrompt }],
+                    });
+
+                    console.log(`[Memory] LLM judgment response: ${judgmentResult.text}`);
+
+                    // Parse the LLM response to get indices
+                    const indexMatch = judgmentResult.text.match(/\[[\d,\s]*\]/);
+                    if (!indexMatch) {
+                        console.log('[Memory] Could not parse LLM judgment response');
+                        continue;
+                    }
+
+                    let indicesToDelete: number[] = [];
+                    try {
+                        indicesToDelete = JSON.parse(indexMatch[0]);
+                    } catch {
+                        console.log('[Memory] Failed to parse indices from LLM response');
+                        continue;
+                    }
+
+                    console.log(`[Memory] LLM selected indices to delete: ${indicesToDelete.join(', ')}`);
+
+                    // Delete the selected memories
+                    for (const idx of indicesToDelete) {
+                        const candidate = candidates[idx - 1]; // Convert to 0-indexed
+                        if (!candidate) continue;
+
+                        const success = memoryService.deleteMemory(candidate.id);
+                        if (success) {
+                            deletedMemories.push({ id: candidate.id, content: candidate.content });
+                            console.log(`[Memory] Deleted memory: "${candidate.content.substring(0, 50)}..."`);
+                        }
+                    }
+                } catch (error) {
+                    console.error('[Memory] Error processing delete operation:', error);
+                }
             }
 
-            // Store each extracted memory with durability metadata
-            for (const memoryItem of memoriesToStore) {
-                if (memoryItem.content.trim().length > 0) {
-                    const embedding = await memoryService.generateEmbedding(memoryItem.content.trim(), embeddingProvider);
-                    const memory = await memoryService.addMemory(memoryItem.content.trim(), embedding, {
+            // Process ADD operations with deduplication
+            for (const op of memoryOperations.filter(m => m.operation === 'add')) {
+                if (op.content.trim().length === 0) continue;
+
+                try {
+                    const embedding = await memoryService.generateEmbedding(op.content.trim(), embeddingProvider);
+
+                    // Check for duplicates before adding
+                    const existingMatches = await memoryService.searchMemories(embedding, {
+                        limit: 1,
+                        threshold: DEDUP_THRESHOLD,
+                    });
+
+                    if (existingMatches.length > 0) {
+                        console.log(`Skipping duplicate memory (score=${existingMatches[0].score.toFixed(2)}): ${op.content.substring(0, 50)}...`);
+                        continue;
+                    }
+
+                    const memory = await memoryService.addMemory(op.content.trim(), embedding, {
                         threadId,
                         messageId: assistantMessageId,
                         metadata: {
                             source: 'auto',
                             tags: ['conversation-summary'],
-                            durability: memoryItem.durability,
+                            durability: op.durability,
                         },
                     });
                     createdMemories.push({ id: memory.id, content: memory.content });
-                    const durabilityLabel = memoryItem.durability === 'temporary' ? '[temporary]' : '[permanent]';
-                    console.log(`Stored new memory ${durabilityLabel}: ${memoryItem.content.substring(0, 50)}...`);
+                    const durabilityLabel = op.durability === 'temporary' ? '[temporary]' : '[permanent]';
+                    console.log(`Stored new memory ${durabilityLabel}: ${op.content.substring(0, 50)}...`);
+                } catch (error) {
+                    console.error('Error storing memory:', error);
                 }
             }
         } catch (error) {
-            console.error('Error summarizing and storing memories:', error);
+            console.error('[Memory] Error summarizing and storing memories:', error);
         }
 
-        return createdMemories;
+        console.log(`[Memory] Completed - created: ${createdMemories.length}, deleted: ${deletedMemories.length}`);
+        return { created: createdMemories, deleted: deletedMemories };
     }
 
     // WebSocket-based chat generation
@@ -1725,25 +1847,37 @@ export class APIServer {
             // IMPORTANT: Fetch fresh messages from database to include the just-saved assistant response
             // Without this, the first message in a thread won't trigger memory extraction
             // because the original 'messages' parameter only contains the user message
-            const freshMessages = databaseService.getMessagesByThreadId(threadId).map(m => m.message);
+            const dbMessages = databaseService.getMessagesByThreadId(threadId);
+            console.log(`[Memory] DB messages count: ${dbMessages.length}, IDs: ${dbMessages.map(m => m.id).join(', ')}`);
+            const freshMessages = dbMessages.map(m => m.message);
+            console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
             this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
-                .then(createdMemories => {
-                    // Always mark message as having been processed for memory extraction (even if no memories were created)
+                .then(result => {
+                    // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
                     // This prevents duplicate extraction attempts
                     const metadataUpdate: {
                         memoryExtracted: boolean;
                         memoryExtractedAt: string;
                         createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                        deletedMemories?: Array<{ id: string; content: string; type: 'created' }>;
                     } = {
                         memoryExtracted: true,
                         memoryExtractedAt: new Date().toISOString(),
                     };
 
-                    if (createdMemories.length > 0) {
-                        metadataUpdate.createdMemories = createdMemories.map(m => ({
+                    if (result.created.length > 0) {
+                        metadataUpdate.createdMemories = result.created.map(m => ({
                             id: m.id,
                             content: m.content,
                             type: 'created' as const,
+                        }));
+                    }
+
+                    if (result.deleted.length > 0) {
+                        metadataUpdate.deletedMemories = result.deleted.map(m => ({
+                            id: m.id,
+                            content: m.content,
+                            type: 'created' as const, // Using 'created' type for consistency with existing interface
                         }));
                     }
 

@@ -109,6 +109,7 @@
             "memory": "メモリ",
             "usedMemories": "使用したメモリ",
             "createdMemories": "作成したメモリ",
+            "deletedMemories": "削除したメモリ",
             "noMemories": "関連メモリなし"
         },
         "imageMenu": {

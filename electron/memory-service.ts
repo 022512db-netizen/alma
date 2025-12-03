@@ -403,16 +403,23 @@ export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
     return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution.`;
 }
 
-// Type for parsed memory from LLM response
+// Type for parsed memory operation from LLM response
+export type MemoryOperation = 'add' | 'delete';
+
 export interface ParsedMemory {
     content: string;
     durability: 'permanent' | 'temporary';
+    operation: MemoryOperation;
 }
 
-// Prompt for summarizing conversations
-export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory extraction assistant. Your task is to extract important information from the conversation that should be remembered for future interactions.
+// Prompt for summarizing conversations and managing memories
+export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory management assistant. Your task is to:
+1. Extract important information from the conversation that should be remembered
+2. Identify any requests to forget/delete existing memories
 
-## Types of Memories
+## Memory Operations
+
+### ADD - New memories to store
 
 **Permanent memories** (long-term, unlikely to change):
 - User's core preferences, habits, or personality traits
@@ -427,7 +434,20 @@ export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory extraction assistan
 - Time-sensitive information
 - Current focus or context that may change soon
 
-## What to Extract
+### DELETE - Memories to remove
+
+Detect when the user wants to forget/delete memories:
+- "Forget that I...", "Delete the memory about...", "I don't want you to remember..."
+- "That's no longer true", "I was wrong about...", "Please remove..."
+- Corrections that invalidate previous information
+- Explicit requests to clear certain memories
+
+**IMPORTANT for DELETE**: The content field should be a specific description that would match the stored memory. Use distinctive keywords. For example:
+- If user says "forget where I'm from", use "User is from" or "User's hometown" (NOT "User's location")
+- If user says "forget my job", use "User works as" or "User's occupation"
+- Be specific to maximize matching accuracy
+
+## What to Extract (for ADD)
 
 1. User preferences, habits, or personal information shared
 2. Important decisions or conclusions reached
@@ -438,24 +458,26 @@ export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory extraction assistan
 ## Guidelines
 
 - Prioritize permanent memories - they are more valuable for long-term use
-- Include temporary memories when they provide useful context, but mark them appropriately
+- Include temporary memories when they provide useful context
+- For DELETE operations, describe what memory should be removed (will be matched semantically)
 - Be concise but include all relevant details
-- Format each memory as a single, self-contained statement
-- If there's nothing worth remembering, respond with "NO_MEMORY"
+- If there's nothing to add or delete, respond with "NO_MEMORY"
 
 ## Response Format
 
-Respond with a JSON array of memory objects, or ["NO_MEMORY"] if nothing important.
+Respond with a JSON array of memory operation objects, or ["NO_MEMORY"] if nothing to do.
 
-Each memory object should have:
-- "content": the memory text (string)
-- "durability": either "permanent" or "temporary"
+Each object should have:
+- "operation": either "add" or "delete"
+- "content": the memory text (for add) or description of memory to delete (for delete)
+- "durability": "permanent" or "temporary" (only required for "add" operation)
 
 Example:
 [
-  {"content": "User prefers TypeScript over JavaScript", "durability": "permanent"},
-  {"content": "User is currently working on the Alma project", "durability": "temporary"},
-  {"content": "User's name is John", "durability": "permanent"}
+  {"operation": "add", "content": "User prefers TypeScript over JavaScript", "durability": "permanent"},
+  {"operation": "add", "content": "User is currently working on the Alma project", "durability": "temporary"},
+  {"operation": "delete", "content": "User's name is Mike"},
+  {"operation": "add", "content": "User's name is John", "durability": "permanent"}
 ]`;
 
 export const memoryService = new MemoryService();
