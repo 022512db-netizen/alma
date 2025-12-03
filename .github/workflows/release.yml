@@ -130,6 +130,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       # Download all build artifacts
       - name: Download macOS arm64 artifacts
@@ -226,7 +229,19 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
+          echo "Fetching commits between ${{ steps.prev_tag.outputs.prev_tag }} and ${{ steps.version.outputs.version }}"
           COMMITS=$(git log ${{ steps.prev_tag.outputs.prev_tag }}..${{ steps.version.outputs.version }} --pretty=format:"%s" --no-merges 2>/dev/null || git log --pretty=format:"%s" --no-merges -20)
+
+          echo "Found commits:"
+          echo "$COMMITS"
+
+          if [ -z "$COMMITS" ]; then
+            echo "No commits found, using fallback"
+            echo "### Changes" > /tmp/changelog.md
+            echo "" >> /tmp/changelog.md
+            echo "- Various improvements and bug fixes" >> /tmp/changelog.md
+            exit 0
+          fi
 
           # Create the prompt using heredoc
           PROMPT=$(cat <<PROMPT_EOF
