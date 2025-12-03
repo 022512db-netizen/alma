@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { BRAND_TITLE, BRAND_SUBTITLE } from '@/constants/branding';
 
 const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/c369118dab2c6ef5e8b376704b3070df.mp4';
 const BACKGROUND_AUDIO_URL = 'https://assets.alma.now/audios/My%20Favorite%20Things%20-%20Sleeping%20at%20Last%20(1).flac';
-const TITLE_COPY = 'Alma';
-const SUBTITLE_COPY = 'Another AI Chat app choice prepared for you by yetone.';
 const TITLE_DELAY = 10_000;
 const TITLE_FADE_DURATION = 5_000;
 const SUBTITLE_DELAY_AFTER_TITLE = 3_000;
@@ -220,7 +219,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
                             transitionDuration: `${TITLE_FADE_DURATION}ms`,
                         }}
                     >
-                        {TITLE_COPY}
+                        {BRAND_TITLE}
                     </div>
                     <div
                         className={cn(
@@ -232,7 +231,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
                             transitionDuration: `${SUBTITLE_FADE_DURATION}ms`,
                         }}
                     >
-                        {SUBTITLE_COPY}
+                        {BRAND_SUBTITLE}
                     </div>
                 </div>
 
