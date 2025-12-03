@@ -80,8 +80,8 @@ export function UpdateAvailableBadge({ className }: UpdateAvailableBadgeProps) {
     return (
         <div
             className={cn(
-                'flex items-center gap-1 rounded-full border border-white/40 bg-amber-500/90 px-1 py-1 text-white shadow-lg shadow-black/30 backdrop-blur',
-                'dark:border-white/20 dark:bg-amber-400/90',
+                'flex items-center gap-1 rounded-full border border-white/20 bg-black/20 px-1 py-1 text-white shadow-lg shadow-black/20 backdrop-blur-md',
+                'dark:border-white/10 dark:bg-white/10',
                 className
             )}
             style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
