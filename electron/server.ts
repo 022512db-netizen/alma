@@ -1722,7 +1722,11 @@ export class APIServer {
 
             // === MEMORY STORAGE: After generation, summarize and store memories ===
             // Do this in the background to not block the response
-            this.summarizeAndStoreMemories(threadId, messages, model, provider, messageStorageId)
+            // IMPORTANT: Fetch fresh messages from database to include the just-saved assistant response
+            // Without this, the first message in a thread won't trigger memory extraction
+            // because the original 'messages' parameter only contains the user message
+            const freshMessages = databaseService.getMessagesByThreadId(threadId).map(m => m.message);
+            this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
                 .then(createdMemories => {
                     // Always mark message as having been processed for memory extraction (even if no memories were created)
                     // This prevents duplicate extraction attempts
