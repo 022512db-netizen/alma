@@ -1,7 +1,12 @@
 {
     "app": {
         "name": "Alma",
-        "description": "AIプロバイダー管理デスクトップアプリ"
+        "description": "AIプロバイダー管理デスクトップアプリ",
+        "updateBadge": {
+            "label": "Update Available",
+            "updating": "Updating…",
+            "dismiss": "Dismiss"
+        }
     },
     "navigation": {
         "main": "メイン",

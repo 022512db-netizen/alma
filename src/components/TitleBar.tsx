@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Minus, X, Maximize2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
+import { UpdateAvailableBadge } from '@/components/UpdateAvailableBadge';
 
 declare global {
     interface Window {
@@ -115,6 +116,10 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false }: TitleBarP
                     </div>
                 </>
             )}
+
+            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+                <UpdateAvailableBadge />
+            </div>
         </div>
     );
 }

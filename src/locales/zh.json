@@ -1,7 +1,12 @@
 {
     "app": {
         "name": "Alma",
-        "description": "优雅的 AI 提供商编排桌面应用"
+        "description": "优雅的 AI 提供商编排桌面应用",
+        "updateBadge": {
+            "label": "Update Available",
+            "updating": "Updating…",
+            "dismiss": "Dismiss"
+        }
     },
     "navigation": {
         "main": "主页",

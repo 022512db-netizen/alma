@@ -1,7 +1,12 @@
 {
     "app": {
         "name": "Alma",
-        "description": "An elegant desktop for AI provider orchestration"
+        "description": "An elegant desktop for AI provider orchestration",
+        "updateBadge": {
+            "label": "Update Available",
+            "updating": "Updating…",
+            "dismiss": "Dismiss"
+        }
     },
     "navigation": {
         "main": "Home",
