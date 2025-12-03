@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { BRAND_TITLE, BRAND_SUBTITLE } from '@/constants/branding';
 
-const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/c369118dab2c6ef5e8b376704b3070df.mp4';
+const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/12%E6%9C%883%E6%97%A5%20(3).mp4';
 const BACKGROUND_AUDIO_URL = 'https://assets.alma.now/audios/My%20Favorite%20Things%20-%20Sleeping%20at%20Last%20(1).flac';
 const TITLE_DELAY = 10_000;
 const TITLE_FADE_DURATION = 5_000;
@@ -202,7 +202,15 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
                 isExiting ? 'pointer-events-none opacity-0' : 'opacity-100'
             )}
         >
-            <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" src={BACKGROUND_VIDEO_URL} autoPlay loop muted playsInline />
+            <video
+                ref={videoRef}
+                className="absolute inset-0 h-full w-full scale-[1.1] object-cover"
+                src={BACKGROUND_VIDEO_URL}
+                autoPlay
+                loop
+                muted
+                playsInline
+            />
             <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-black/60 to-black/80" />
 
             <audio ref={audioRef} src={BACKGROUND_AUDIO_URL} autoPlay loop />
