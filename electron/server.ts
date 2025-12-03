@@ -1507,25 +1507,24 @@ export class APIServer {
                 }
             }
 
-            // Inject memory context as a system message if we have relevant memories
-            let messagesWithMemory = messages;
+            // Build Alma identity system prompt
+            const currentDate = new Date().toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+            });
+            const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone. Today is ${currentDate}.`;
+
+            // Build combined system prompt with memory context
+            let systemPrompt = almaSystemPrompt;
             if (memoryContext) {
-                const memorySystemMessage: UIMessage = {
-                    id: `memory-context-${Date.now()}`,
-                    role: 'system' as const,
-                    parts: [{ type: 'text', text: memoryContext }],
-                };
-                // Insert memory context at the beginning, after any existing system messages
-                const firstNonSystemIndex = messages.findIndex(m => m.role !== 'system');
-                if (firstNonSystemIndex === -1) {
-                    messagesWithMemory = [...messages, memorySystemMessage];
-                } else if (firstNonSystemIndex === 0) {
-                    messagesWithMemory = [memorySystemMessage, ...messages];
-                } else {
-                    messagesWithMemory = [...messages.slice(0, firstNonSystemIndex), memorySystemMessage, ...messages.slice(firstNonSystemIndex)];
-                }
-                console.log('Injected memory context into conversation');
+                systemPrompt = `${almaSystemPrompt}\n\n${memoryContext}`;
+                console.log('Injected memory context into system prompt');
             }
+
+            // Keep messages as-is (no longer injecting system messages into the array)
+            const messagesWithMemory = messages;
+            console.log('System prompt:', systemPrompt);
 
             // Normalize then convert messages to ensure image support
             let modelMessages = convertToModelMessages(messagesWithMemory, selectedTools ? { tools: selectedTools } : undefined);
@@ -1577,6 +1576,7 @@ export class APIServer {
             const generationRequestedAt = performance.now();
             const result = streamText({
                 model: aiModel,
+                system: systemPrompt,
                 messages: modelMessages,
                 abortSignal: abortController.signal,
                 tools: selectedTools,
