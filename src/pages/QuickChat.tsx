@@ -617,13 +617,13 @@ export function QuickChat() {
             >
                 <span className="text-sm font-medium text-muted-foreground">Quick Chat</span>
                 <div className="flex items-center gap-1" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={handleNewChat} title="New chat">
+                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleNewChat} title="New chat">
                         <PlusIcon className="h-3 w-3" />
                     </Button>
-                    <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={() => handleExpand(currentThread?.id)} title="Expand to main window">
+                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => handleExpand(currentThread?.id)} title="Expand to main window">
                         <ExpandIcon className="h-3 w-3" />
                     </Button>
-                    <Button size="sm" variant="ghost" className="h-6 w-6 p-0" onClick={handleClose} title="Close (Esc)">
+                    <Button size="icon" variant="ghost" className="h-6 w-6" onClick={handleClose} title="Close (Esc)">
                         <XIcon className="h-3 w-3" />
                     </Button>
                 </div>
