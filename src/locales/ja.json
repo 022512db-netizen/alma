@@ -105,7 +105,11 @@
             "branchCreated": "ブランチを作成しました",
             "creatingBranch": "ブランチを作成中…",
             "createBranch": "ブランチを作成",
-            "deleteMessage": "メッセージを削除"
+            "deleteMessage": "メッセージを削除",
+            "memory": "メモリ",
+            "usedMemories": "使用したメモリ",
+            "createdMemories": "作成したメモリ",
+            "noMemories": "関連メモリなし"
         },
         "imageMenu": {
             "copyImage": "画像をコピー",
@@ -336,7 +340,9 @@
             "noMemories": "メモリーはまだありません。会話から自動的に作成されるか、手動で追加できます。",
             "auto": "自動",
             "manual": "手動",
-            "accessedTimes": "{{count}}回アクセス"
+            "accessedTimes": "{{count}}回アクセス",
+            "fromChat": "チャットから",
+            "viewMessage": "メッセージを見る"
         },
         "general": {
             "title": "一般"

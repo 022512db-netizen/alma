@@ -105,7 +105,11 @@
             "branchCreated": "分支已创建",
             "creatingBranch": "正在创建分支…",
             "createBranch": "创建分支",
-            "deleteMessage": "删除消息"
+            "deleteMessage": "删除消息",
+            "memory": "记忆",
+            "usedMemories": "使用的记忆",
+            "createdMemories": "创建的记忆",
+            "noMemories": "无关联记忆"
         },
         "imageMenu": {
             "copyImage": "复制图片",
@@ -341,7 +345,9 @@
             "noMemories": "暂无记忆。记忆会从您的对话中自动创建，或者您可以手动添加。",
             "auto": "自动",
             "manual": "手动",
-            "accessedTimes": "已访问 {{count}} 次"
+            "accessedTimes": "已访问 {{count}} 次",
+            "fromChat": "来自对话",
+            "viewMessage": "查看消息"
         },
         "general": {
             "title": "通用"

@@ -18,6 +18,7 @@ import {
     ExternalLink,
     Save,
     Info,
+    Brain,
 } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -577,6 +578,17 @@ export function ChatMessageCard({
     const usagePopoverRef = useRef<HTMLDivElement | null>(null);
     const usageHoverTimeoutRef = useRef<number | null>(null);
     const [usagePopoverPosition, setUsagePopoverPosition] = useState<{ top: number; left: number } | null>(null);
+
+    // Memory popover state
+    const memoryButtonRef = useRef<HTMLButtonElement | null>(null);
+    const memoryPopoverRef = useRef<HTMLDivElement | null>(null);
+    const memoryHoverTimeoutRef = useRef<number | null>(null);
+    const [memoryPopoverPosition, setMemoryPopoverPosition] = useState<{ top: number; left: number } | null>(null);
+
+    // Get memory info from message metadata
+    const usedMemories = message.metadata?.usedMemories || [];
+    const createdMemories = message.metadata?.createdMemories || [];
+    const hasMemories = usedMemories.length > 0 || createdMemories.length > 0;
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
             if (!menuRef.current) return;
@@ -716,6 +728,95 @@ export function ChatMessageCard({
           ].filter(row => row.value !== 'N/A')
         : [];
 
+    // Memory popover event handlers
+    const cancelScheduledHideMemoryDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        if (memoryHoverTimeoutRef.current !== null) {
+            window.clearTimeout(memoryHoverTimeoutRef.current);
+            memoryHoverTimeoutRef.current = null;
+        }
+    }, []);
+
+    const scheduleHideMemoryDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        cancelScheduledHideMemoryDetail();
+        memoryHoverTimeoutRef.current = window.setTimeout(() => {
+            memoryHoverTimeoutRef.current = null;
+            setMemoryPopoverPosition(null);
+        }, 80);
+    }, [cancelScheduledHideMemoryDetail]);
+
+    const computeMemoryPopoverPosition = useCallback(() => {
+        if (typeof window === 'undefined' || !memoryButtonRef.current) {
+            return;
+        }
+        const rect = memoryButtonRef.current.getBoundingClientRect();
+        const gap = 10;
+        const width = 280;
+        const preferRight = !isUser;
+        const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
+        const canPlaceLeft = rect.left - gap - width >= gap;
+        let placeRight = preferRight;
+        if (preferRight) {
+            if (!canPlaceRight && canPlaceLeft) {
+                placeRight = false;
+            }
+        } else if (!canPlaceLeft && canPlaceRight) {
+            placeRight = true;
+        } else if (canPlaceLeft) {
+            placeRight = false;
+        }
+        if (!canPlaceRight && !canPlaceLeft) {
+            placeRight = true;
+        }
+
+        let left = placeRight ? rect.right + gap : rect.left - gap - width;
+        const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+        left = Math.min(Math.max(left, gap), maxLeft);
+        const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
+        setMemoryPopoverPosition({ top, left });
+    }, [isUser]);
+
+    const handleMemoryMouseEnter = useCallback(() => {
+        if (!hasMemories) return;
+        cancelScheduledHideMemoryDetail();
+        computeMemoryPopoverPosition();
+    }, [hasMemories, cancelScheduledHideMemoryDetail, computeMemoryPopoverPosition]);
+
+    const handleMemoryMouseLeave = useCallback(() => {
+        if (!hasMemories) return;
+        scheduleHideMemoryDetail();
+    }, [hasMemories, scheduleHideMemoryDetail]);
+
+    const handleMemoryDetailMouseEnter = useCallback(() => {
+        cancelScheduledHideMemoryDetail();
+    }, [cancelScheduledHideMemoryDetail]);
+
+    const handleMemoryDetailMouseLeave = useCallback(() => {
+        if (!hasMemories) return;
+        scheduleHideMemoryDetail();
+    }, [hasMemories, scheduleHideMemoryDetail]);
+
+    useEffect(() => {
+        return () => {
+            cancelScheduledHideMemoryDetail();
+        };
+    }, [cancelScheduledHideMemoryDetail]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !memoryPopoverPosition) return;
+        const handleDismiss = () => {
+            cancelScheduledHideMemoryDetail();
+            setMemoryPopoverPosition(null);
+        };
+        window.addEventListener('scroll', handleDismiss, true);
+        window.addEventListener('resize', handleDismiss);
+        return () => {
+            window.removeEventListener('scroll', handleDismiss, true);
+            window.removeEventListener('resize', handleDismiss);
+        };
+    }, [memoryPopoverPosition, cancelScheduledHideMemoryDetail]);
+
     const cancelScheduledHideUsageDetail = useCallback(() => {
         if (typeof window === 'undefined') return;
         if (usageHoverTimeoutRef.current !== null) {
@@ -838,6 +939,60 @@ export function ChatMessageCard({
               )
             : null;
 
+    const memoryDetailPortal =
+        memoryPopoverPosition && hasMemories && typeof document !== 'undefined'
+            ? createPortal(
+                  <div
+                      ref={memoryPopoverRef}
+                      role="status"
+                      className="fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/90 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_15px_35px_rgba(0,0,0,0.22)] text-xs text-foreground"
+                      style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left, transform: 'translateY(-50%)' }}
+                      onMouseEnter={handleMemoryDetailMouseEnter}
+                      onMouseLeave={handleMemoryDetailMouseLeave}
+                  >
+                      <div className="px-4 py-3">
+                          {usedMemories.length > 0 && (
+                              <div className="mb-3">
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-purple-500 dark:text-purple-400 flex items-center gap-1.5">
+                                      <Brain className="size-3" />
+                                      {t('chat.messageMenu.usedMemories')}
+                                  </div>
+                                  <div className="mt-2 flex flex-col gap-2">
+                                      {usedMemories.map((memory, index) => (
+                                          <div
+                                              key={memory.id || index}
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-purple-300 dark:border-purple-600 pl-2"
+                                          >
+                                              {memory.content}
+                                          </div>
+                                      ))}
+                                  </div>
+                              </div>
+                          )}
+                          {createdMemories.length > 0 && (
+                              <div>
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-green-500 dark:text-green-400 flex items-center gap-1.5">
+                                      <Brain className="size-3" />
+                                      {t('chat.messageMenu.createdMemories')}
+                                  </div>
+                                  <div className="mt-2 flex flex-col gap-2">
+                                      {createdMemories.map((memory, index) => (
+                                          <div
+                                              key={memory.id || index}
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-green-300 dark:border-green-600 pl-2"
+                                          >
+                                              {memory.content}
+                                          </div>
+                                      ))}
+                                  </div>
+                              </div>
+                          )}
+                      </div>
+                  </div>,
+                  document.body
+              )
+            : null;
+
     return (
         <div
             className={`relative flex flex-col min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
@@ -853,6 +1008,23 @@ export function ChatMessageCard({
                 }`}
             >
                 <div className="pointer-events-auto flex items-center gap-1 text-muted-foreground">
+                    {hasMemories && (
+                        <Button
+                            ref={memoryButtonRef}
+                            size="icon"
+                            variant="ghost"
+                            className="text-purple-500 dark:text-purple-400"
+                            title={t('chat.messageMenu.memory')}
+                            onMouseEnter={handleMemoryMouseEnter}
+                            onMouseLeave={handleMemoryMouseLeave}
+                            onClick={e => {
+                                e.stopPropagation();
+                            }}
+                        >
+                            <Brain className="size-3" />
+                        </Button>
+                    )}
+
                     {canCopy && (
                         <Button
                             size="icon"
@@ -1128,6 +1300,7 @@ export function ChatMessageCard({
                 </div>
             </div>
             {usageDetailPortal}
+            {memoryDetailPortal}
         </div>
     );
 }

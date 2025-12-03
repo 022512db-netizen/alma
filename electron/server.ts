@@ -1301,7 +1301,7 @@ export class APIServer {
             autoSummarize: true,
             autoRetrieve: true,
             maxRetrievedMemories: 5,
-            similarityThreshold: 0.3,
+            similarityThreshold: 0.25,
         };
 
         try {
@@ -1322,17 +1322,21 @@ export class APIServer {
     }
 
     // Retrieve relevant memories and format them for context injection
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    private async retrieveMemoriesForContext(userMessage: string, _threadId: string): Promise<string> {
+    // Returns both the formatted context and the used memory info for tracking
+    private async retrieveMemoriesForContext(
+        userMessage: string,
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        _threadId: string
+    ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
         const memorySettings = this.getMemorySettings();
         if (!memorySettings.enabled || !memorySettings.autoRetrieve) {
-            return '';
+            return { context: '', usedMemories: [] };
         }
 
         const embeddingProvider = this.getEmbeddingProvider();
         if (!embeddingProvider) {
             console.log('No embedding provider available for memory retrieval');
-            return '';
+            return { context: '', usedMemories: [] };
         }
 
         try {
@@ -1344,32 +1348,42 @@ export class APIServer {
 
             if (relevantMemories.length > 0) {
                 console.log(`Retrieved ${relevantMemories.length} relevant memories for context`);
-                return formatMemoriesForContext(relevantMemories);
+                const usedMemories = relevantMemories.map(m => ({ id: m.id, content: m.content }));
+                return { context: formatMemoriesForContext(relevantMemories), usedMemories };
             }
         } catch (error) {
             console.error('Error retrieving memories:', error);
         }
 
-        return '';
+        return { context: '', usedMemories: [] };
     }
 
     // Summarize conversation and store as new memories
-    private async summarizeAndStoreMemories(threadId: string, messages: UIMessage[], model: string, provider: Provider): Promise<void> {
+    // Returns the created memories for tracking in message metadata
+    private async summarizeAndStoreMemories(
+        threadId: string,
+        messages: UIMessage[],
+        model: string,
+        provider: Provider,
+        assistantMessageId?: string
+    ): Promise<Array<{ id: string; content: string }>> {
         const memorySettings = this.getMemorySettings();
         if (!memorySettings.enabled || !memorySettings.autoSummarize) {
-            return;
+            return [];
         }
 
         const embeddingProvider = this.getEmbeddingProvider();
         if (!embeddingProvider) {
             console.log('No embedding provider available for memory storage');
-            return;
+            return [];
         }
+
+        const createdMemories: Array<{ id: string; content: string }> = [];
 
         try {
             // Get the last few messages for summarization (user + assistant)
             const recentMessages = messages.slice(-4);
-            if (recentMessages.length < 2) return;
+            if (recentMessages.length < 2) return [];
 
             const conversationText = recentMessages
                 .map(m => {
@@ -1412,19 +1426,23 @@ export class APIServer {
             for (const memoryContent of memoriesToStore) {
                 if (memoryContent.trim().length > 0) {
                     const embedding = await memoryService.generateEmbedding(memoryContent.trim(), embeddingProvider);
-                    await memoryService.addMemory(memoryContent.trim(), embedding, {
+                    const memory = await memoryService.addMemory(memoryContent.trim(), embedding, {
                         threadId,
+                        messageId: assistantMessageId,
                         metadata: {
                             source: 'auto',
                             tags: ['conversation-summary'],
                         },
                     });
+                    createdMemories.push({ id: memory.id, content: memory.content });
                     console.log(`Stored new memory: ${memoryContent.substring(0, 50)}...`);
                 }
             }
         } catch (error) {
             console.error('Error summarizing and storing memories:', error);
         }
+
+        return createdMemories;
     }
 
     // WebSocket-based chat generation
@@ -1467,10 +1485,13 @@ export class APIServer {
             // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
             const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
             let memoryContext = '';
+            let usedMemories: Array<{ id: string; content: string }> = [];
             if (lastUserMessage) {
                 const userText = this.extractTextFromUIMessage(lastUserMessage);
                 if (userText.trim()) {
-                    memoryContext = await this.retrieveMemoriesForContext(userText, threadId);
+                    const memoryResult = await this.retrieveMemoriesForContext(userText, threadId);
+                    memoryContext = memoryResult.context;
+                    usedMemories = memoryResult.usedMemories;
                 }
             }
 
@@ -1648,11 +1669,33 @@ export class APIServer {
                 }
             }
 
+            // Update assistant message metadata with used memories
+            if (usedMemories.length > 0) {
+                const updatedWithMemories = databaseService.updateMessageMetadata(messageStorageId, {
+                    usedMemories: usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const })),
+                });
+                if (updatedWithMemories) {
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedWithMemories));
+                }
+            }
+
             // === MEMORY STORAGE: After generation, summarize and store memories ===
             // Do this in the background to not block the response
-            this.summarizeAndStoreMemories(threadId, messages, model, provider).catch(err => {
-                console.error('Background memory summarization failed:', err);
-            });
+            this.summarizeAndStoreMemories(threadId, messages, model, provider, messageStorageId)
+                .then(createdMemories => {
+                    if (createdMemories.length > 0) {
+                        // Update the assistant message metadata with created memories
+                        const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, {
+                            createdMemories: createdMemories.map(m => ({ id: m.id, content: m.content, type: 'created' as const })),
+                        });
+                        if (updatedAssistantMsg) {
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsg));
+                        }
+                    }
+                })
+                .catch(err => {
+                    console.error('Background memory summarization failed:', err);
+                });
 
             // Clean up and set thread as not generating
             this.activeGenerations.delete(threadId);

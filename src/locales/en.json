@@ -105,7 +105,11 @@
             "branchCreated": "Branch Created",
             "creatingBranch": "Creating Branch…",
             "createBranch": "Create Branch",
-            "deleteMessage": "Delete Message"
+            "deleteMessage": "Delete Message",
+            "memory": "Memory",
+            "usedMemories": "Used Memories",
+            "createdMemories": "Created Memories",
+            "noMemories": "No memories associated"
         },
         "imageMenu": {
             "copyImage": "Copy Image",
@@ -341,7 +345,9 @@
             "noMemories": "No memories yet. Memories will be automatically created from your conversations or you can add them manually.",
             "auto": "Auto",
             "manual": "Manual",
-            "accessedTimes": "Accessed {{count}} times"
+            "accessedTimes": "Accessed {{count}} times",
+            "fromChat": "From chat",
+            "viewMessage": "View message"
         },
         "general": {
             "title": "General"

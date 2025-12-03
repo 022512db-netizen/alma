@@ -13,6 +13,12 @@ export interface ChatMessageUsageMetadata {
     tokensPerSecond?: number;
 }
 
+export interface ChatMessageMemoryInfo {
+    id: string;
+    content: string;
+    type: 'created' | 'updated' | 'used';
+}
+
 export interface ChatMessageMetadata {
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;
@@ -21,6 +27,9 @@ export interface ChatMessageMetadata {
     depth?: number;
     versionIndex?: number;
     versionCount?: number;
+    // Memory associations
+    createdMemories?: ChatMessageMemoryInfo[];
+    usedMemories?: ChatMessageMemoryInfo[];
 }
 
 export const chatThreads = sqliteTable('chat_threads', {

@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useI18n } from '@/hooks';
 import type { AppSettings } from '@/types';
-import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain } from 'lucide-react';
+import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare } from 'lucide-react';
 
 interface MemorySettingsProps {
     settings: AppSettings;
@@ -25,6 +25,7 @@ interface Memory {
         lastAccessedAt?: string;
     };
     threadId?: string;
+    messageId?: string;
     createdAt: string;
     updatedAt: string;
 }
@@ -443,7 +444,7 @@ export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
                                                         </Button>
                                                     </div>
                                                 </div>
-                                                <div className="flex items-center gap-3 text-xs text-gray-500">
+                                                <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500">
                                                     <span
                                                         className={`px-2 py-0.5 rounded ${
                                                             memory.metadata.source === 'auto'
@@ -456,6 +457,18 @@ export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
                                                     <span>{formatDate(memory.createdAt)}</span>
                                                     {memory.metadata.accessCount && memory.metadata.accessCount > 0 && (
                                                         <span>{t('settings.memory.accessedTimes', { count: memory.metadata.accessCount })}</span>
+                                                    )}
+                                                    {(memory.threadId || memory.messageId) && (
+                                                        <span
+                                                            className="flex items-center gap-1 px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 cursor-help"
+                                                            title={`Thread: ${memory.threadId || 'N/A'}\nMessage: ${memory.messageId || 'N/A'}`}
+                                                        >
+                                                            <MessageSquare className="w-3 h-3" />
+                                                            {t('settings.memory.fromChat')}
+                                                            {memory.threadId && (
+                                                                <span className="font-mono text-[10px] opacity-70">#{memory.threadId.slice(-6)}</span>
+                                                            )}
+                                                        </span>
                                                     )}
                                                 </div>
                                             </>
