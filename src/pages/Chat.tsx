@@ -27,7 +27,6 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import type { ToolKey } from '@/constants/tools';
 import { sortToolKeys } from '@/constants/tools';
 import { useReveal } from '@/contexts/RevealContext';
-import { BRAND_TITLE, BRAND_SUBTITLE } from '@/constants/branding';
 
 // Per-thread state storage
 const threadStates = new Map<
@@ -580,17 +579,8 @@ export function Chat({
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
                 }}
             >
-                <div ref={messagesContentRef} className={currentThread.messages.length === 0 ? 'flex h-full flex-col' : 'space-y-4 pb-4'}>
-                    {currentThread.messages.length === 0 ? (
-                        <div className="flex flex-1 flex-col items-center justify-center text-center">
-                            <div className="text-5xl font-medium text-foreground/90" style={{ fontFamily: '"Slabo 27px", serif' }}>
-                                {BRAND_TITLE}
-                            </div>
-                            <div className="mt-3 max-w-md text-base text-muted-foreground" style={{ fontFamily: '"Slabo 27px", serif' }}>
-                                {BRAND_SUBTITLE}
-                            </div>
-                        </div>
-                    ) : (
+                <div ref={messagesContentRef} className="space-y-4 pb-4">
+                    {currentThread.messages.length > 0 && (
                         <>
                             {currentThread.messages.map(message => (
                                 <ChatMessageCard
