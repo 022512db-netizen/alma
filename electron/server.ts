@@ -22,6 +22,8 @@ import {
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
+import { memoryService, type EmbeddingProvider, formatMemoriesForContext, MEMORY_SUMMARIZATION_PROMPT } from './memory-service';
+import type { MemoryMetadata } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
@@ -230,6 +232,16 @@ export class APIServer {
 
         // Chat completions endpoint
         this.app.post('/api/chat/completions', this.chatCompletions.bind(this));
+
+        // Memory routes
+        this.app.get('/api/memories', this.getMemories.bind(this));
+        this.app.get('/api/memories/stats', this.getMemoryStats.bind(this));
+        this.app.get('/api/memories/:id', this.getMemory.bind(this));
+        this.app.post('/api/memories', this.createMemory.bind(this));
+        this.app.post('/api/memories/search', this.searchMemories.bind(this));
+        this.app.put('/api/memories/:id', this.updateMemory.bind(this));
+        this.app.delete('/api/memories/:id', this.deleteMemory_.bind(this));
+        this.app.delete('/api/memories', this.clearMemories.bind(this));
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -1267,6 +1279,154 @@ export class APIServer {
         }
     }
 
+    // Extract text from UIMessage for memory operations
+    private extractTextFromUIMessage(message: UIMessage): string {
+        if (!message.parts) return '';
+        return message.parts
+            .filter((part): part is { type: 'text'; text: string } => part.type === 'text' && typeof part.text === 'string')
+            .map(part => part.text)
+            .join('\n');
+    }
+
+    // Get memory settings from app settings
+    private getMemorySettings(): {
+        enabled: boolean;
+        autoSummarize: boolean;
+        autoRetrieve: boolean;
+        maxRetrievedMemories: number;
+        similarityThreshold: number;
+    } {
+        const defaults = {
+            enabled: true,
+            autoSummarize: true,
+            autoRetrieve: true,
+            maxRetrievedMemories: 5,
+            similarityThreshold: 0.3,
+        };
+
+        try {
+            const settings = databaseService.getSettings();
+            if (!settings) return defaults;
+
+            const parsed = JSON.parse(settings.settingsData);
+            return {
+                enabled: parsed.memory?.enabled ?? defaults.enabled,
+                autoSummarize: parsed.memory?.autoSummarize ?? defaults.autoSummarize,
+                autoRetrieve: parsed.memory?.autoRetrieve ?? defaults.autoRetrieve,
+                maxRetrievedMemories: parsed.memory?.maxRetrievedMemories ?? defaults.maxRetrievedMemories,
+                similarityThreshold: parsed.memory?.similarityThreshold ?? defaults.similarityThreshold,
+            };
+        } catch {
+            return defaults;
+        }
+    }
+
+    // Retrieve relevant memories and format them for context injection
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    private async retrieveMemoriesForContext(userMessage: string, _threadId: string): Promise<string> {
+        const memorySettings = this.getMemorySettings();
+        if (!memorySettings.enabled || !memorySettings.autoRetrieve) {
+            return '';
+        }
+
+        const embeddingProvider = this.getEmbeddingProvider();
+        if (!embeddingProvider) {
+            console.log('No embedding provider available for memory retrieval');
+            return '';
+        }
+
+        try {
+            const queryEmbedding = await memoryService.generateEmbedding(userMessage, embeddingProvider);
+            const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
+                limit: memorySettings.maxRetrievedMemories,
+                threshold: memorySettings.similarityThreshold,
+            });
+
+            if (relevantMemories.length > 0) {
+                console.log(`Retrieved ${relevantMemories.length} relevant memories for context`);
+                return formatMemoriesForContext(relevantMemories);
+            }
+        } catch (error) {
+            console.error('Error retrieving memories:', error);
+        }
+
+        return '';
+    }
+
+    // Summarize conversation and store as new memories
+    private async summarizeAndStoreMemories(threadId: string, messages: UIMessage[], model: string, provider: Provider): Promise<void> {
+        const memorySettings = this.getMemorySettings();
+        if (!memorySettings.enabled || !memorySettings.autoSummarize) {
+            return;
+        }
+
+        const embeddingProvider = this.getEmbeddingProvider();
+        if (!embeddingProvider) {
+            console.log('No embedding provider available for memory storage');
+            return;
+        }
+
+        try {
+            // Get the last few messages for summarization (user + assistant)
+            const recentMessages = messages.slice(-4);
+            if (recentMessages.length < 2) return;
+
+            const conversationText = recentMessages
+                .map(m => {
+                    const text = this.extractTextFromUIMessage(m);
+                    return `${m.role}: ${text}`;
+                })
+                .join('\n\n');
+
+            // Use AI to extract memories
+            const [, modelId] = model.split(':', 2);
+            const aiModel = this.getAIModel(provider, modelId);
+
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    { role: 'system', content: MEMORY_SUMMARIZATION_PROMPT },
+                    { role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` },
+                ],
+            });
+
+            // Parse the response
+            const responseText = result.text.trim();
+            let memoriesToStore: string[] = [];
+
+            try {
+                // Try to parse as JSON array
+                const parsed = JSON.parse(responseText);
+                if (Array.isArray(parsed)) {
+                    memoriesToStore = parsed.filter(m => typeof m === 'string' && m !== 'NO_MEMORY');
+                }
+            } catch {
+                // If not valid JSON, check if it's a simple NO_MEMORY response
+                if (!responseText.includes('NO_MEMORY')) {
+                    // Try to extract any useful text as a single memory
+                    memoriesToStore = [responseText];
+                }
+            }
+
+            // Store each extracted memory
+            for (const memoryContent of memoriesToStore) {
+                if (memoryContent.trim().length > 0) {
+                    const embedding = await memoryService.generateEmbedding(memoryContent.trim(), embeddingProvider);
+                    await memoryService.addMemory(memoryContent.trim(), embedding, {
+                        threadId,
+                        metadata: {
+                            source: 'auto',
+                            tags: ['conversation-summary'],
+                        },
+                    });
+                    console.log(`Stored new memory: ${memoryContent.substring(0, 50)}...`);
+                }
+            }
+        } catch (error) {
+            console.error('Error summarizing and storing memories:', error);
+        }
+    }
+
     // WebSocket-based chat generation
     async generateChatResponse(
         threadId: string,
@@ -1304,8 +1464,38 @@ export class APIServer {
 
             const selectedTools = this.resolveToolSelection(opts?.toolKeys);
 
+            // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
+            const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
+            let memoryContext = '';
+            if (lastUserMessage) {
+                const userText = this.extractTextFromUIMessage(lastUserMessage);
+                if (userText.trim()) {
+                    memoryContext = await this.retrieveMemoriesForContext(userText, threadId);
+                }
+            }
+
+            // Inject memory context as a system message if we have relevant memories
+            let messagesWithMemory = messages;
+            if (memoryContext) {
+                const memorySystemMessage: UIMessage = {
+                    id: `memory-context-${Date.now()}`,
+                    role: 'system' as const,
+                    parts: [{ type: 'text', text: memoryContext }],
+                };
+                // Insert memory context at the beginning, after any existing system messages
+                const firstNonSystemIndex = messages.findIndex(m => m.role !== 'system');
+                if (firstNonSystemIndex === -1) {
+                    messagesWithMemory = [...messages, memorySystemMessage];
+                } else if (firstNonSystemIndex === 0) {
+                    messagesWithMemory = [memorySystemMessage, ...messages];
+                } else {
+                    messagesWithMemory = [...messages.slice(0, firstNonSystemIndex), memorySystemMessage, ...messages.slice(firstNonSystemIndex)];
+                }
+                console.log('Injected memory context into conversation');
+            }
+
             // Normalize then convert messages to ensure image support
-            let modelMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
+            let modelMessages = convertToModelMessages(messagesWithMemory, selectedTools ? { tools: selectedTools } : undefined);
             modelMessages = this.decodeTextFileDataUrls(modelMessages);
             console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
 
@@ -1458,6 +1648,12 @@ export class APIServer {
                 }
             }
 
+            // === MEMORY STORAGE: After generation, summarize and store memories ===
+            // Do this in the background to not block the response
+            this.summarizeAndStoreMemories(threadId, messages, model, provider).catch(err => {
+                console.error('Background memory summarization failed:', err);
+            });
+
             // Clean up and set thread as not generating
             this.activeGenerations.delete(threadId);
             databaseService.updateThread(threadId, { isGenerating: false });
@@ -1495,6 +1691,237 @@ export class APIServer {
                       }
                     : undefined
             );
+        }
+    }
+
+    // Memory API handlers
+    private async getMemories(req: express.Request, res: express.Response) {
+        try {
+            const threadId = req.query.threadId as string | undefined;
+            const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+
+            const memories = memoryService.getAllMemories({ threadId, limit });
+            res.json(memories);
+        } catch (error) {
+            console.error('Error getting memories:', error);
+            res.status(500).json({ error: 'Failed to get memories' });
+        }
+    }
+
+    private async getMemory(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const memory = memoryService.getMemoryById(id);
+
+            if (!memory) {
+                return res.status(404).json({ error: 'Memory not found' });
+            }
+
+            res.json(memory);
+        } catch (error) {
+            console.error('Error getting memory:', error);
+            res.status(500).json({ error: 'Failed to get memory' });
+        }
+    }
+
+    private async getMemoryStats(_req: express.Request, res: express.Response) {
+        try {
+            const stats = memoryService.getStats();
+            res.json(stats);
+        } catch (error) {
+            console.error('Error getting memory stats:', error);
+            res.status(500).json({ error: 'Failed to get memory stats' });
+        }
+    }
+
+    private getEmbeddingProvider(): EmbeddingProvider | null {
+        // Find the first OpenAI-compatible provider with an API key for embeddings
+        const providers = databaseService.getAllProviders();
+
+        // Prefer OpenAI provider
+        const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
+        if (openaiProvider) {
+            return {
+                type: 'openai',
+                apiKey: openaiProvider.apiKey,
+                baseURL: openaiProvider.baseURL || undefined,
+                model: 'text-embedding-3-small',
+            };
+        }
+
+        // Fall back to custom provider if it has baseURL
+        const customProvider = providers.find(p => p.type === 'custom' && p.enabled && p.apiKey && p.baseURL);
+        if (customProvider) {
+            return {
+                type: 'custom',
+                apiKey: customProvider.apiKey,
+                baseURL: customProvider.baseURL || undefined,
+                model: 'text-embedding-3-small',
+            };
+        }
+
+        return null;
+    }
+
+    private async createMemory(req: express.Request, res: express.Response) {
+        try {
+            const { content, threadId, messageId, metadata } = req.body as {
+                content: string;
+                threadId?: string;
+                messageId?: string;
+                metadata?: Partial<MemoryMetadata>;
+            };
+
+            if (!content || typeof content !== 'string' || content.trim().length === 0) {
+                return res.status(400).json({ error: 'Content is required' });
+            }
+
+            const embeddingProvider = this.getEmbeddingProvider();
+            if (!embeddingProvider) {
+                return res.status(400).json({
+                    error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                });
+            }
+
+            // Generate embedding
+            const embedding = await memoryService.generateEmbedding(content.trim(), embeddingProvider);
+
+            // Create memory
+            const memory = await memoryService.addMemory(content.trim(), embedding, {
+                threadId,
+                messageId,
+                metadata,
+            });
+
+            res.status(201).json(memory);
+        } catch (error) {
+            console.error('Error creating memory:', error);
+            res.status(500).json({ error: 'Failed to create memory' });
+        }
+    }
+
+    private async searchMemories(req: express.Request, res: express.Response) {
+        try {
+            const { query, limit, threshold, threadId, tags } = req.body as {
+                query: string;
+                limit?: number;
+                threshold?: number;
+                threadId?: string;
+                tags?: string[];
+            };
+
+            if (!query || typeof query !== 'string' || query.trim().length === 0) {
+                return res.status(400).json({ error: 'Query is required' });
+            }
+
+            const embeddingProvider = this.getEmbeddingProvider();
+            if (!embeddingProvider) {
+                return res.status(400).json({
+                    error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                });
+            }
+
+            // Generate query embedding
+            const queryEmbedding = await memoryService.generateEmbedding(query.trim(), embeddingProvider);
+
+            // Search memories
+            const results = await memoryService.searchMemories(queryEmbedding, {
+                limit,
+                threshold,
+                threadId,
+                tags,
+            });
+
+            res.json(results);
+        } catch (error) {
+            console.error('Error searching memories:', error);
+            res.status(500).json({ error: 'Failed to search memories' });
+        }
+    }
+
+    private async updateMemory(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { content, metadata } = req.body as {
+                content?: string;
+                metadata?: Partial<MemoryMetadata>;
+            };
+
+            const existing = memoryService.getMemoryById(id);
+            if (!existing) {
+                return res.status(404).json({ error: 'Memory not found' });
+            }
+
+            const newContent = content?.trim() || existing.content;
+
+            // If content changed, regenerate embedding
+            let embedding: number[] | undefined;
+            if (content && content.trim() !== existing.content) {
+                const embeddingProvider = this.getEmbeddingProvider();
+                if (!embeddingProvider) {
+                    return res.status(400).json({
+                        error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                    });
+                }
+                embedding = await memoryService.generateEmbedding(newContent, embeddingProvider);
+            }
+
+            // Get existing embedding if not regenerating
+            if (!embedding) {
+                // Re-use existing embedding - need to fetch from vector table
+                // For now, regenerate if content changes, otherwise keep existing
+                const embeddingProvider = this.getEmbeddingProvider();
+                if (!embeddingProvider) {
+                    return res.status(400).json({
+                        error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                    });
+                }
+                embedding = await memoryService.generateEmbedding(newContent, embeddingProvider);
+            }
+
+            const updated = await memoryService.updateMemory(id, newContent, embedding, metadata);
+
+            if (!updated) {
+                return res.status(500).json({ error: 'Failed to update memory' });
+            }
+
+            res.json(updated);
+        } catch (error) {
+            console.error('Error updating memory:', error);
+            res.status(500).json({ error: 'Failed to update memory' });
+        }
+    }
+
+    private async deleteMemory_(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = memoryService.deleteMemory(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Memory not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting memory:', error);
+            res.status(500).json({ error: 'Failed to delete memory' });
+        }
+    }
+
+    private async clearMemories(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.query as { threadId?: string };
+
+            if (threadId) {
+                const deleted = memoryService.deleteMemoriesByThreadId(threadId);
+                res.json({ deleted });
+            } else {
+                memoryService.clearAllMemories();
+                res.json({ message: 'All memories cleared' });
+            }
+        } catch (error) {
+            console.error('Error clearing memories:', error);
+            res.status(500).json({ error: 'Failed to clear memories' });
         }
     }
 

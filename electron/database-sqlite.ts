@@ -23,6 +23,7 @@ import {
     ChatMessageMetadata,
 } from './database-schema';
 import { UIMessage } from 'ai';
+import { memoryService } from './memory-service';
 
 const _require = createRequire(import.meta.url);
 const DatabaseConstructor = _require('better-sqlite3');
@@ -59,10 +60,17 @@ export class DatabaseService {
             this.db = drizzle(sqlite);
             console.log('Connected to SQLite database at:', this.dbPath);
             this.createTables();
+
+            // Initialize memory service with the same SQLite connection
+            await memoryService.initialize(sqlite);
         } catch (err) {
             console.error('Error opening database:', err);
             throw err;
         }
+    }
+
+    getSqlite(): Database.Database | null {
+        return this.sqlite;
     }
 
     private createTables(): void {

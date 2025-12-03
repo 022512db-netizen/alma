@@ -91,6 +91,16 @@ export interface AppSettings {
         quickChat: string;
         searchThreads: string;
     };
+
+    // Memory settings (for semantic memory/RAG)
+    memory: {
+        enabled: boolean; // Master toggle for memory features
+        autoSummarize: boolean; // Automatically summarize conversations and store memories
+        autoRetrieve: boolean; // Automatically retrieve relevant memories before chat
+        maxRetrievedMemories: number; // Maximum number of memories to inject (1-20)
+        similarityThreshold: number; // Minimum similarity score for retrieval (0-1)
+        summarizationModel?: string; // Optional model override for summarization
+    };
 }
 
 // Re-export API types

@@ -71,6 +71,13 @@ const defaultSettings: AppSettings = {
         quickChat: 'Ctrl+Shift+Space',
         searchThreads: 'Ctrl+F',
     },
+    memory: {
+        enabled: true,
+        autoSummarize: true,
+        autoRetrieve: true,
+        maxRetrievedMemories: 5,
+        similarityThreshold: 0.3,
+    },
 };
 
 export class SettingsAPIService {

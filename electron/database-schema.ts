@@ -96,3 +96,30 @@ export type NewProvider = InferInsertModel<typeof providers>;
 export interface ChatThreadWithMessages extends ChatThread {
     messages: ChatMessage[];
 }
+
+// Memory schema for semantic search with sqlite-vec
+export const memories = sqliteTable('memories', {
+    id: text('id').primaryKey(),
+    content: text('content').notNull(), // The text content of the memory
+    metadata: text('metadata', { mode: 'json' }).$type<MemoryMetadata>().notNull(),
+    threadId: text('thread_id').references(() => chatThreads.id, { onDelete: 'set null' }), // Optional thread reference
+    messageId: text('message_id'), // Optional message reference
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export interface MemoryMetadata {
+    source?: 'chat' | 'manual' | 'auto'; // Where the memory came from
+    tags?: string[]; // Optional tags for categorization
+    importance?: number; // 0-1 scale for memory importance
+    lastAccessedAt?: string; // When the memory was last retrieved
+    accessCount?: number; // How many times the memory was retrieved
+    [key: string]: unknown; // Allow additional metadata
+}
+
+export type Memory = InferSelectModel<typeof memories>;
+export type NewMemory = InferInsertModel<typeof memories>;
+
+export interface MemoryWithScore extends Memory {
+    score: number; // Similarity score from vector search
+}
