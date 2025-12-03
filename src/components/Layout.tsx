@@ -276,7 +276,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                         <TooltipContent side="left">
                             <div className="flex items-center gap-2">
                                 <span>{t('chat.compose')}</span>
-                                <span className="text-muted-foreground bg-muted px-1.5 py-0.5 rounded text-ui-2xs font-mono">
+                                <span className="text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded text-ui-2xs font-mono">
                                     {settings?.keybindings?.newChatThread}
                                 </span>
                             </div>
