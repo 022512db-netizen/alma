@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog } from 'electron';
-import electronUpdater from 'electron-updater';
+import { existsSync } from 'fs';
+import { join } from 'path';
+import type { AppUpdater } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
-
-const { autoUpdater } = electronUpdater;
 
 const AUTO_UPDATE_LOGGER = {
     log: (message: string) => console.log('[auto-update]', message),
@@ -11,20 +11,39 @@ const AUTO_UPDATE_LOGGER = {
     error: (message: string) => console.error('[auto-update]', message),
 };
 
-// Configure electron-updater logger
-autoUpdater.logger = {
-    info: AUTO_UPDATE_LOGGER.info,
-    warn: AUTO_UPDATE_LOGGER.warn,
-    error: AUTO_UPDATE_LOGGER.error,
-    debug: AUTO_UPDATE_LOGGER.log,
-};
-
 const SUPPORTED_PLATFORMS = new Set(['darwin', 'win32', 'linux']);
-const UNSUPPORTED_MESSAGE = 'Auto-update is only available for packaged builds.';
+const UNSUPPORTED_MESSAGE = 'Auto-update is only available for distribution builds.';
+
+// Lazy-loaded autoUpdater instance to avoid ENOENT errors in dev mode
+let autoUpdater: AppUpdater | null = null;
+
+function getAutoUpdater(): AppUpdater {
+    if (!autoUpdater) {
+        // Dynamic import to avoid loading electron-updater in dev mode
+        // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
+        const electronUpdater = require('electron-updater');
+        autoUpdater = electronUpdater.autoUpdater;
+        // Configure electron-updater logger
+        autoUpdater!.logger = {
+            info: AUTO_UPDATE_LOGGER.info,
+            warn: AUTO_UPDATE_LOGGER.warn,
+            error: AUTO_UPDATE_LOGGER.error,
+            debug: AUTO_UPDATE_LOGGER.log,
+        };
+    }
+    return autoUpdater!;
+}
 
 let autoUpdaterInitialized = false;
 let manualCheckInProgress = false;
-let lastStatus: AutoUpdateStatusPayload = isAutoUpdateSupported() ? { status: 'idle' } : { status: 'unsupported', detail: UNSUPPORTED_MESSAGE };
+let lastStatus: AutoUpdateStatusPayload | null = null;
+
+function getInitialStatus(): AutoUpdateStatusPayload {
+    if (lastStatus === null) {
+        lastStatus = isAutoUpdateSupported() ? { status: 'idle' } : { status: 'unsupported', detail: UNSUPPORTED_MESSAGE };
+    }
+    return lastStatus;
+}
 
 function broadcastStatus(payload: AutoUpdateStatusPayload) {
     lastStatus = payload;
@@ -34,12 +53,14 @@ function broadcastStatus(payload: AutoUpdateStatusPayload) {
 }
 
 function registerAutoUpdaterListeners() {
-    autoUpdater.on('checking-for-update', () => {
+    const updater = getAutoUpdater();
+
+    updater.on('checking-for-update', () => {
         AUTO_UPDATE_LOGGER.info('Checking for updates...');
         broadcastStatus({ status: 'checking', triggeredByUser: manualCheckInProgress });
     });
 
-    autoUpdater.on('update-available', info => {
+    updater.on('update-available', info => {
         AUTO_UPDATE_LOGGER.info(`Update available: ${info.version}`);
         broadcastStatus({
             status: 'update-available',
@@ -48,12 +69,12 @@ function registerAutoUpdaterListeners() {
         });
     });
 
-    autoUpdater.on('update-not-available', info => {
+    updater.on('update-not-available', info => {
         AUTO_UPDATE_LOGGER.info(`No update available. Current version: ${info.version}`);
         broadcastStatus({ status: 'update-not-available', triggeredByUser: manualCheckInProgress });
     });
 
-    autoUpdater.on('download-progress', progress => {
+    updater.on('download-progress', progress => {
         AUTO_UPDATE_LOGGER.info(`Download progress: ${progress.percent.toFixed(2)}% (${progress.transferred}/${progress.total})`);
         broadcastStatus({
             status: 'downloading',
@@ -64,7 +85,7 @@ function registerAutoUpdaterListeners() {
         });
     });
 
-    autoUpdater.on('update-downloaded', info => {
+    updater.on('update-downloaded', info => {
         AUTO_UPDATE_LOGGER.info(`Update downloaded: ${info.version}`);
         broadcastStatus({
             status: 'update-downloaded',
@@ -84,23 +105,32 @@ function registerAutoUpdaterListeners() {
             })
             .then(({ response }) => {
                 if (response === 0) {
-                    autoUpdater.quitAndInstall(false, true);
+                    updater.quitAndInstall(false, true);
                 }
             });
     });
 
-    autoUpdater.on('error', error => {
+    updater.on('error', error => {
         AUTO_UPDATE_LOGGER.error(`Update error: ${error.message}`);
         broadcastStatus({ status: 'error', detail: error.message, triggeredByUser: manualCheckInProgress });
     });
 }
 
+function hasUpdateConfig(): boolean {
+    if (!app.isPackaged) {
+        return false;
+    }
+    // Check if app-update.yml exists in the resources directory
+    const updateConfigPath = join(process.resourcesPath, 'app-update.yml');
+    return existsSync(updateConfigPath);
+}
+
 export function isAutoUpdateSupported() {
-    return app.isPackaged && SUPPORTED_PLATFORMS.has(process.platform);
+    return app.isPackaged && SUPPORTED_PLATFORMS.has(process.platform) && hasUpdateConfig();
 }
 
 export function getLastAutoUpdateStatus(): AutoUpdateStatusPayload {
-    return lastStatus;
+    return getInitialStatus();
 }
 
 export function getAppInfo(): AppInfo {
@@ -122,15 +152,17 @@ export function initializeAutoUpdater() {
         return;
     }
 
+    const updater = getAutoUpdater();
+
     // Configure auto-updater
-    autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    updater.autoDownload = true;
+    updater.autoInstallOnAppQuit = true;
 
     registerAutoUpdaterListeners();
 
     // Check for updates on startup (after 3 seconds)
     setTimeout(() => {
-        autoUpdater.checkForUpdates().catch(error => {
+        updater.checkForUpdates().catch(error => {
             AUTO_UPDATE_LOGGER.error(`Failed to check for updates: ${error.message}`);
         });
     }, 3000);
@@ -138,7 +170,7 @@ export function initializeAutoUpdater() {
     // Check for updates every 30 minutes
     setInterval(
         () => {
-            autoUpdater.checkForUpdates().catch(error => {
+            updater.checkForUpdates().catch(error => {
                 AUTO_UPDATE_LOGGER.error(`Failed to check for updates: ${error.message}`);
             });
         },
@@ -163,13 +195,15 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
 
     manualCheckInProgress = true;
 
+    const updater = getAutoUpdater();
+
     return new Promise(resolve => {
         const cleanup = () => {
             manualCheckInProgress = false;
-            autoUpdater.removeListener('update-available', onAvailable);
-            autoUpdater.removeListener('update-not-available', onNotAvailable);
-            autoUpdater.removeListener('update-downloaded', onDownloaded);
-            autoUpdater.removeListener('error', onError);
+            updater.removeListener('update-available', onAvailable);
+            updater.removeListener('update-not-available', onNotAvailable);
+            updater.removeListener('update-downloaded', onDownloaded);
+            updater.removeListener('error', onError);
         };
 
         const onAvailable = (info: { version: string }) => {
@@ -192,15 +226,15 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
             resolve({ status: 'error', message: error.message });
         };
 
-        autoUpdater.once('update-available', onAvailable);
-        autoUpdater.once('update-not-available', onNotAvailable);
-        autoUpdater.once('update-downloaded', onDownloaded);
-        autoUpdater.once('error', onError);
+        updater.once('update-available', onAvailable);
+        updater.once('update-not-available', onNotAvailable);
+        updater.once('update-downloaded', onDownloaded);
+        updater.once('error', onError);
 
-        autoUpdater.checkForUpdates().catch(onError);
+        updater.checkForUpdates().catch(onError);
     });
 }
 
 export function quitAndInstall() {
-    autoUpdater.quitAndInstall(false, true);
+    getAutoUpdater().quitAndInstall(false, true);
 }
