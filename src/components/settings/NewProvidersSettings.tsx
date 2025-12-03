@@ -420,7 +420,7 @@ export function NewProvidersSettings() {
 
                         return (
                             <TabsContent key={predefinedProvider.id} value={predefinedProvider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col">
-                                <Card className="flex h-full flex-col overflow-visible p-6">
+                                <Card className="flex h-full flex-col overflow-hidden p-6">
                                     <div className="flex items-center justify-between">
                                         <div>
                                             <h3 className="flex items-center gap-2 text-lg font-medium">
@@ -439,8 +439,8 @@ export function NewProvidersSettings() {
                                     </div>
 
                                     {provider && (
-                                        <div className="flex-1 min-h-0">
-                                            <div className="h-full space-y-4 overflow-visible pb-3 pr-3 pt-1">
+                                        <div className="flex-1 min-h-0 overflow-hidden">
+                                            <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">API Key</label>
                                                     <div className="flex items-center gap-2">
@@ -545,7 +545,7 @@ export function NewProvidersSettings() {
                     {sortedCustomProviders.map(provider => (
                         <TabsContent key={provider.id} value={provider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col">
                             <Card className="flex h-full flex-col overflow-hidden p-6">
-                                <div className="flex items-center justify-between">
+                                <div className="flex items-start justify-between">
                                     <div>
                                         <h3 className="flex items-center gap-2 text-lg font-medium">
                                             {provider.name}
@@ -569,8 +569,8 @@ export function NewProvidersSettings() {
                                     </div>
                                 </div>
 
-                                <div className="flex-1 min-h-0 bt-6">
-                                    <div className="h-full space-y-4 overflow-y-auto pb-3 pr-3 pt-1">
+                                <div className="flex-1 min-h-0 overflow-hidden mt-6">
+                                    <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
                                         <div>
                                             <label className="block text-sm font-medium mb-2">Provider Name</label>
                                             <Input
