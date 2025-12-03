@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog } from 'electron';
-import { autoUpdater } from 'electron-updater';
+import electronUpdater from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
+
+const { autoUpdater } = electronUpdater;
 
 const AUTO_UPDATE_LOGGER = {
     log: (message: string) => console.log('[auto-update]', message),
