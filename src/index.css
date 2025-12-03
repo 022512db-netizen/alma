@@ -2,6 +2,14 @@
 @import 'tw-animate-css';
 @source "../node_modules/streamdown/dist/index.js";
 
+@font-face {
+    font-family: 'Slabo 27px';
+    src: url('/fonts/Slabo27px-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
 @keyframes shimmer {
     0% {
         transform: translateX(-100%);

@@ -9,6 +9,7 @@ import { QuickChat } from '@/pages/QuickChat';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { RevealProvider, useReveal } from '@/contexts/RevealContext';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
@@ -23,9 +24,10 @@ const getOnboardingDismissed = () => {
     return window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === 'true';
 };
 
-export function App() {
+function AppContent() {
     const [isMainVisible, setIsMainVisible] = useState<boolean>(() => getOnboardingDismissed());
     const [isOnboardingVisible, setIsOnboardingVisible] = useState<boolean>(() => !getOnboardingDismissed());
+    const { startReveal } = useReveal();
 
     useEffect(() => {
         // Sync initial state when running in environments where window is defined late.
@@ -36,6 +38,8 @@ export function App() {
 
     const handleRevealMain = () => {
         setIsMainVisible(true);
+        // Start reveal animation when onboarding begins to fade out
+        startReveal();
     };
 
     const handleOnboardingComplete = () => {
@@ -111,56 +115,61 @@ export function App() {
     }, [isOnboardingVisible]);
 
     return (
+        <div className="relative h-screen">
+            <HashRouter>
+                <div className={cn('h-full transition-opacity duration-700 ease-in-out', isMainVisible ? 'opacity-100' : 'pointer-events-none opacity-0')}>
+                    <Routes>
+                        <Route path="/settings" element={<SettingsWindow />} />
+                        <Route path="/quick-chat" element={<QuickChat />} />
+                        <Route
+                            path="*"
+                            element={
+                                <Routes>
+                                    <Route
+                                        path="/"
+                                        element={
+                                            <Layout>
+                                                <Main />
+                                            </Layout>
+                                        }
+                                    />
+                                    <Route
+                                        path="/chat/:threadId"
+                                        element={
+                                            <ChatLayout>
+                                                <Chat />
+                                            </ChatLayout>
+                                        }
+                                    />
+                                    <Route
+                                        path="/chat"
+                                        element={
+                                            <ChatLayout>
+                                                <Chat />
+                                            </ChatLayout>
+                                        }
+                                    />
+                                </Routes>
+                            }
+                        />
+                    </Routes>
+                </div>
+            </HashRouter>
+
+            {isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
+        </div>
+    );
+}
+
+export function App() {
+    const initialRevealed = getOnboardingDismissed();
+
+    return (
         <SWRConfig value={swrConfig}>
             <ThemeProvider>
-                <div className="relative h-screen">
-                    <HashRouter>
-                        <div
-                            className={cn(
-                                'h-full transition-opacity duration-700 ease-in-out',
-                                isMainVisible ? 'opacity-100' : 'pointer-events-none opacity-0'
-                            )}
-                        >
-                            <Routes>
-                                <Route path="/settings" element={<SettingsWindow />} />
-                                <Route path="/quick-chat" element={<QuickChat />} />
-                                <Route
-                                    path="*"
-                                    element={
-                                        <Routes>
-                                            <Route
-                                                path="/"
-                                                element={
-                                                    <Layout>
-                                                        <Main />
-                                                    </Layout>
-                                                }
-                                            />
-                                            <Route
-                                                path="/chat/:threadId"
-                                                element={
-                                                    <ChatLayout>
-                                                        <Chat />
-                                                    </ChatLayout>
-                                                }
-                                            />
-                                            <Route
-                                                path="/chat"
-                                                element={
-                                                    <ChatLayout>
-                                                        <Chat />
-                                                    </ChatLayout>
-                                                }
-                                            />
-                                        </Routes>
-                                    }
-                                />
-                            </Routes>
-                        </div>
-                    </HashRouter>
-
-                    {isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
-                </div>
+                <RevealProvider initialRevealed={initialRevealed}>
+                    <AppContent />
+                </RevealProvider>
             </ThemeProvider>
         </SWRConfig>
     );
