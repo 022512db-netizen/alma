@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { BRAND_TITLE, BRAND_SUBTITLE } from '@/constants/branding';
 
-const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/baa35135c698637859a98329ea52dfac.mp4';
+const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/2842fbceda5c00dcc84c4c956649cbeb.mp4';
 const BACKGROUND_AUDIO_URL = 'https://assets.alma.now/audios/My%20Favorite%20Things%20-%20Sleeping%20at%20Last%20(1).flac';
 const TITLE_DELAY = 10_000;
 const TITLE_FADE_DURATION = 5_000;
@@ -102,7 +102,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
         }
 
         const handleCanPlay = () => {
-            video.playbackRate = 0.6;
+            video.playbackRate = 0.3;
             video.play().catch(() => {
                 // Autoplay might fail before user interaction; ignore silently.
             });
