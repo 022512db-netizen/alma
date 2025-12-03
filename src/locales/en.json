@@ -345,6 +345,10 @@
             "noMemories": "No memories yet. Memories will be automatically created from your conversations or you can add them manually.",
             "auto": "Auto",
             "manual": "Manual",
+            "permanent": "Permanent",
+            "temporary": "Temporary",
+            "permanentDesc": "Long-term memory that is unlikely to change (e.g., preferences, personal facts)",
+            "temporaryDesc": "Short-term memory that may become outdated (e.g., current projects, ongoing tasks)",
             "accessedTimes": "Accessed {{count}} times",
             "fromChat": "From chat",
             "viewMessage": "View message"

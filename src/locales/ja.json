@@ -340,6 +340,10 @@
             "noMemories": "メモリーはまだありません。会話から自動的に作成されるか、手動で追加できます。",
             "auto": "自動",
             "manual": "手動",
+            "permanent": "永続",
+            "temporary": "一時",
+            "permanentDesc": "変わりにくい長期記憶（好み、個人情報など）",
+            "temporaryDesc": "古くなる可能性のある短期記憶（現在のプロジェクト、進行中のタスクなど）",
             "accessedTimes": "{{count}}回アクセス",
             "fromChat": "チャットから",
             "viewMessage": "メッセージを見る"

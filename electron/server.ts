@@ -22,8 +22,8 @@ import {
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
-import { memoryService, type EmbeddingProvider, formatMemoriesForContext, MEMORY_SUMMARIZATION_PROMPT } from './memory-service';
-import type { MemoryMetadata } from './database-schema';
+import { memoryService, type EmbeddingProvider, formatMemoriesForContext, MEMORY_SUMMARIZATION_PROMPT, type ParsedMemory } from './memory-service';
+import type { MemoryMetadata, MemoryDurability } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
@@ -1373,6 +1373,15 @@ export class APIServer {
             return [];
         }
 
+        // Check if memories have already been extracted for this message
+        if (assistantMessageId) {
+            const existingMessage = databaseService.getMessageById(assistantMessageId);
+            if (existingMessage?.metadata?.memoryExtracted) {
+                console.log(`Skipping memory extraction for message ${assistantMessageId} - already extracted`);
+                return [];
+            }
+        }
+
         const embeddingProvider = this.getEmbeddingProvider();
         if (!embeddingProvider) {
             console.log('No embedding provider available for memory storage');
@@ -1407,10 +1416,10 @@ export class APIServer {
 
             // Parse the response
             const responseText = result.text.trim();
-            let memoriesToStore: string[] = [];
+            let memoriesToStore: ParsedMemory[] = [];
 
-            // Best effort JSON array parsing
-            const parseMemoryResponse = (text: string): string[] => {
+            // Best effort JSON array parsing - supports both new format (objects with durability) and legacy format (strings)
+            const parseMemoryResponse = (text: string): ParsedMemory[] => {
                 // Extract JSON array from text (handles markdown code blocks, surrounding text, etc.)
                 const arrayMatch = text.match(/\[[\s\S]*\]/);
                 if (!arrayMatch) return [];
@@ -1418,7 +1427,25 @@ export class APIServer {
                 try {
                     const parsed = bestEffortJsonParse(arrayMatch[0]);
                     if (Array.isArray(parsed)) {
-                        return parsed.filter(m => typeof m === 'string' && m !== 'NO_MEMORY');
+                        return parsed
+                            .filter(m => {
+                                // Filter out NO_MEMORY entries
+                                if (typeof m === 'string') return m !== 'NO_MEMORY';
+                                if (typeof m === 'object' && m !== null) return m.content !== 'NO_MEMORY';
+                                return false;
+                            })
+                            .map(m => {
+                                // Handle both new format (object) and legacy format (string)
+                                if (typeof m === 'string') {
+                                    return { content: m, durability: 'permanent' as const };
+                                }
+                                if (typeof m === 'object' && m !== null && typeof m.content === 'string') {
+                                    const durability: MemoryDurability = m.durability === 'temporary' ? 'temporary' : 'permanent';
+                                    return { content: m.content, durability };
+                                }
+                                return null;
+                            })
+                            .filter((m): m is ParsedMemory => m !== null);
                     }
                 } catch {
                     // Not valid JSON
@@ -1431,23 +1458,25 @@ export class APIServer {
                 memoriesToStore = parsed;
             } else if (!responseText.includes('NO_MEMORY') && !responseText.includes('[')) {
                 // Fallback: use as single memory only if it doesn't look like a failed JSON array
-                memoriesToStore = [responseText];
+                memoriesToStore = [{ content: responseText, durability: 'permanent' }];
             }
 
-            // Store each extracted memory
-            for (const memoryContent of memoriesToStore) {
-                if (memoryContent.trim().length > 0) {
-                    const embedding = await memoryService.generateEmbedding(memoryContent.trim(), embeddingProvider);
-                    const memory = await memoryService.addMemory(memoryContent.trim(), embedding, {
+            // Store each extracted memory with durability metadata
+            for (const memoryItem of memoriesToStore) {
+                if (memoryItem.content.trim().length > 0) {
+                    const embedding = await memoryService.generateEmbedding(memoryItem.content.trim(), embeddingProvider);
+                    const memory = await memoryService.addMemory(memoryItem.content.trim(), embedding, {
                         threadId,
                         messageId: assistantMessageId,
                         metadata: {
                             source: 'auto',
                             tags: ['conversation-summary'],
+                            durability: memoryItem.durability,
                         },
                     });
                     createdMemories.push({ id: memory.id, content: memory.content });
-                    console.log(`Stored new memory: ${memoryContent.substring(0, 50)}...`);
+                    const durabilityLabel = memoryItem.durability === 'temporary' ? '[temporary]' : '[permanent]';
+                    console.log(`Stored new memory ${durabilityLabel}: ${memoryItem.content.substring(0, 50)}...`);
                 }
             }
         } catch (error) {
@@ -1695,14 +1724,28 @@ export class APIServer {
             // Do this in the background to not block the response
             this.summarizeAndStoreMemories(threadId, messages, model, provider, messageStorageId)
                 .then(createdMemories => {
+                    // Always mark message as having been processed for memory extraction (even if no memories were created)
+                    // This prevents duplicate extraction attempts
+                    const metadataUpdate: {
+                        memoryExtracted: boolean;
+                        memoryExtractedAt: string;
+                        createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                    } = {
+                        memoryExtracted: true,
+                        memoryExtractedAt: new Date().toISOString(),
+                    };
+
                     if (createdMemories.length > 0) {
-                        // Update the assistant message metadata with created memories
-                        const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, {
-                            createdMemories: createdMemories.map(m => ({ id: m.id, content: m.content, type: 'created' as const })),
-                        });
-                        if (updatedAssistantMsg) {
-                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsg));
-                        }
+                        metadataUpdate.createdMemories = createdMemories.map(m => ({
+                            id: m.id,
+                            content: m.content,
+                            type: 'created' as const,
+                        }));
+                    }
+
+                    const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, metadataUpdate);
+                    if (updatedAssistantMsg) {
+                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsg));
                     }
                 })
                 .catch(err => {

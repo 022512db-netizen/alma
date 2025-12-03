@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useI18n } from '@/hooks';
 import type { AppSettings } from '@/types';
-import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare } from 'lucide-react';
+import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity } from 'lucide-react';
 
 interface MemorySettingsProps {
     settings: AppSettings;
@@ -23,6 +23,7 @@ interface Memory {
         importance?: number;
         accessCount?: number;
         lastAccessedAt?: string;
+        durability?: 'permanent' | 'temporary';
     };
     threadId?: string;
     messageId?: string;
@@ -377,9 +378,24 @@ export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
                                         >
                                             <div className="flex justify-between items-start">
                                                 <p className="text-sm flex-1">{memory.content}</p>
-                                                <span className="text-xs text-blue-600 dark:text-blue-400 ml-2 whitespace-nowrap">
-                                                    {Math.round(memory.score * 100)}% {t('settings.memory.match')}
-                                                </span>
+                                                <div className="flex items-center gap-2 ml-2">
+                                                    <span
+                                                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-xs ${
+                                                            memory.metadata.durability === 'temporary'
+                                                                ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
+                                                                : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
+                                                        }`}
+                                                    >
+                                                        {memory.metadata.durability === 'temporary' ? (
+                                                            <Clock className="w-3 h-3" />
+                                                        ) : (
+                                                            <Infinity className="w-3 h-3" />
+                                                        )}
+                                                    </span>
+                                                    <span className="text-xs text-blue-600 dark:text-blue-400 whitespace-nowrap">
+                                                        {Math.round(memory.score * 100)}% {t('settings.memory.match')}
+                                                    </span>
+                                                </div>
                                             </div>
                                         </div>
                                     ))}
@@ -453,6 +469,27 @@ export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
                                                         }`}
                                                     >
                                                         {memory.metadata.source === 'auto' ? t('settings.memory.auto') : t('settings.memory.manual')}
+                                                    </span>
+                                                    <span
+                                                        className={`flex items-center gap-1 px-2 py-0.5 rounded ${
+                                                            memory.metadata.durability === 'temporary'
+                                                                ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
+                                                                : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
+                                                        }`}
+                                                        title={
+                                                            memory.metadata.durability === 'temporary'
+                                                                ? t('settings.memory.temporaryDesc')
+                                                                : t('settings.memory.permanentDesc')
+                                                        }
+                                                    >
+                                                        {memory.metadata.durability === 'temporary' ? (
+                                                            <Clock className="w-3 h-3" />
+                                                        ) : (
+                                                            <Infinity className="w-3 h-3" />
+                                                        )}
+                                                        {memory.metadata.durability === 'temporary'
+                                                            ? t('settings.memory.temporary')
+                                                            : t('settings.memory.permanent')}
                                                     </span>
                                                     <span>{formatDate(memory.createdAt)}</span>
                                                     {memory.metadata.accessCount && memory.metadata.accessCount > 0 && (

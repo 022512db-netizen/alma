@@ -396,30 +396,66 @@ export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
     const memoryTexts = memories.map((m, i) => {
         const meta = m.metadata as MemoryMetadata;
         const tags = meta.tags?.length ? ` [${meta.tags.join(', ')}]` : '';
-        return `${i + 1}. ${m.content}${tags}`;
+        const durabilityTag = meta.durability === 'temporary' ? ' (temporary)' : '';
+        return `${i + 1}. ${m.content}${tags}${durabilityTag}`;
     });
 
-    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses.`;
+    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution.`;
+}
+
+// Type for parsed memory from LLM response
+export interface ParsedMemory {
+    content: string;
+    durability: 'permanent' | 'temporary';
 }
 
 // Prompt for summarizing conversations
 export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory extraction assistant. Your task is to extract important information from the conversation that should be remembered for future interactions.
 
-Extract and summarize:
+## Types of Memories
+
+**Permanent memories** (long-term, unlikely to change):
+- User's core preferences, habits, or personality traits
+- Personal facts (name, occupation, location, family)
+- Long-term goals and values
+- Technical preferences and coding style
+- Important decisions or principles
+
+**Temporary memories** (short-term, may become outdated):
+- Current projects or tasks being worked on
+- Ongoing situations or temporary states
+- Time-sensitive information
+- Current focus or context that may change soon
+
+## What to Extract
+
 1. User preferences, habits, or personal information shared
 2. Important decisions or conclusions reached
 3. Specific facts, names, or details mentioned
 4. User's goals, projects, or ongoing tasks
 5. Any corrections or clarifications the user made
 
-Guidelines:
-- Be concise but include all relevant details
-- Focus on information that would be useful in future conversations
-- Ignore trivial or temporary information
-- If there's nothing worth remembering, respond with "NO_MEMORY"
-- Format each memory as a single, self-contained statement
+## Guidelines
 
-Respond with a JSON array of memory strings, or ["NO_MEMORY"] if nothing important.
-Example: ["User prefers TypeScript over JavaScript", "User is working on a project called Alma"]`;
+- Prioritize permanent memories - they are more valuable for long-term use
+- Include temporary memories when they provide useful context, but mark them appropriately
+- Be concise but include all relevant details
+- Format each memory as a single, self-contained statement
+- If there's nothing worth remembering, respond with "NO_MEMORY"
+
+## Response Format
+
+Respond with a JSON array of memory objects, or ["NO_MEMORY"] if nothing important.
+
+Each memory object should have:
+- "content": the memory text (string)
+- "durability": either "permanent" or "temporary"
+
+Example:
+[
+  {"content": "User prefers TypeScript over JavaScript", "durability": "permanent"},
+  {"content": "User is currently working on the Alma project", "durability": "temporary"},
+  {"content": "User's name is John", "durability": "permanent"}
+]`;
 
 export const memoryService = new MemoryService();

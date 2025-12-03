@@ -30,6 +30,9 @@ export interface ChatMessageMetadata {
     // Memory associations
     createdMemories?: ChatMessageMemoryInfo[];
     usedMemories?: ChatMessageMemoryInfo[];
+    // Flag to indicate if memories have been extracted from this message (prevents duplicate extraction)
+    memoryExtracted?: boolean;
+    memoryExtractedAt?: string; // ISO timestamp of when memory was extracted
 }
 
 export const chatThreads = sqliteTable('chat_threads', {
@@ -117,12 +120,17 @@ export const memories = sqliteTable('memories', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Memory durability types
+export type MemoryDurability = 'permanent' | 'temporary';
+
 export interface MemoryMetadata {
     source?: 'chat' | 'manual' | 'auto'; // Where the memory came from
     tags?: string[]; // Optional tags for categorization
     importance?: number; // 0-1 scale for memory importance
     lastAccessedAt?: string; // When the memory was last retrieved
     accessCount?: number; // How many times the memory was retrieved
+    durability?: MemoryDurability; // Whether the memory is long-term (permanent) or short-term (temporary)
+    expiresAt?: string; // Optional expiration time for temporary memories
     [key: string]: unknown; // Allow additional metadata
 }
 
