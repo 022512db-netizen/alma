@@ -302,6 +302,11 @@
                 "unsupported": "Auto-update not supported on this build."
             }
         },
+        "memory": {
+            "title": "Memory",
+            "description": "Manage AI memory and context settings",
+            "comingSoon": "Coming soon, stay tuned!"
+        },
         "general": {
             "title": "General"
         },

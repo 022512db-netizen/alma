@@ -8,7 +8,8 @@ import { NetworkSettings } from '@/components/settings/NetworkSettings';
 import { NewProvidersSettings } from '@/components/settings/NewProvidersSettings';
 import { KeybindingSettings } from '@/components/settings/KeybindingSettings';
 import { AboutSettings } from '@/components/settings/AboutSettings';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info } from 'lucide-react';
+import { MemorySettings } from '@/components/settings/MemorySettings';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -39,6 +40,12 @@ export function SettingsWindow() {
             name: t('settings.chat.title'),
             icon: <MessageCircleMore size={18} strokeWidth={1.6} />,
             component: ChatSettings,
+        },
+        {
+            id: 'memory',
+            name: t('settings.memory.title'),
+            icon: <Brain size={18} strokeWidth={1.6} />,
+            component: MemorySettings,
         },
         {
             id: 'ui',

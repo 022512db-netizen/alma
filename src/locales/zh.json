@@ -302,6 +302,11 @@
                 "unsupported": "当前构建不支持自动更新。"
             }
         },
+        "memory": {
+            "title": "记忆",
+            "description": "管理 AI 记忆和上下文设置",
+            "comingSoon": "正在开发中，敬请期待！"
+        },
         "general": {
             "title": "通用"
         },

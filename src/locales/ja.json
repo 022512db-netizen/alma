@@ -297,6 +297,11 @@
                 "unsupported": "このビルドでは自動更新を利用できません。"
             }
         },
+        "memory": {
+            "title": "メモリー",
+            "description": "AI のメモリーとコンテキスト設定を管理",
+            "comingSoon": "開発中です、お楽しみに！"
+        },
         "general": {
             "title": "一般"
         },
