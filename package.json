@@ -4,7 +4,10 @@
     "version": "0.0.1",
     "type": "module",
     "description": "AI Provider Management Desktop App",
-    "author": "yetone",
+    "author": {
+        "name": "yetone",
+        "email": "yetoneful@gmail.com"
+    },
     "license": "MIT",
     "repository": {
         "type": "git",
