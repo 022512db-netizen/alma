@@ -12,7 +12,7 @@ export function TypingIndicator({ className }: TypingIndicatorProps) {
         <div className={cn('flex items-start justify-start', className)}>
             <div className="flex flex-col gap-1 max-w-[80%] px-4 py-4">
                 <div
-                    className="flex items-center gap-2 bg-muted/30 fleeting highlight"
+                    className="flex items-center gap-2 fleeting highlight"
                     style={{
                         animationDuration: '1.6s',
                     }}
