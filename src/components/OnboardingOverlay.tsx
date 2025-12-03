@@ -3,10 +3,10 @@ import { Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/38e5c41c-1cc9-4762-81dd-224e8806c19f.mp4';
+const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/2300182480deba92ed4fb545b2023d40%20(1).mp4';
 const BACKGROUND_AUDIO_URL = 'https://assets.alma.now/audios/My%20Favorite%20Things%20-%20Sleeping%20at%20Last%20(1).flac';
 const TITLE_COPY = 'Alma';
-const SUBTITLE_COPY = 'This is another AI Chat app choice prepared for you by yetone.';
+const SUBTITLE_COPY = 'Another AI Chat app choice prepared for you by yetone.';
 const TITLE_DELAY = 10_000;
 const TITLE_FADE_DURATION = 3_000;
 const SUBTITLE_DELAY_AFTER_TITLE = 2_000;
@@ -38,6 +38,31 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
             window.clearTimeout(titleTimer);
         };
     }, []);
+
+    // Handle spacebar to skip animations sequentially
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.code !== 'Space' || isExiting) {
+                return;
+            }
+
+            e.preventDefault();
+
+            // Skip to next stage in sequence
+            if (!titleVisible) {
+                setTitleVisible(true);
+            } else if (!subtitleVisible) {
+                setSubtitleVisible(true);
+            } else if (!buttonVisible) {
+                setButtonVisible(true);
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            window.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [titleVisible, subtitleVisible, buttonVisible, isExiting]);
 
     useEffect(() => {
         if (!titleVisible) {
@@ -78,7 +103,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
         }
 
         const handleCanPlay = () => {
-            video.playbackRate = 0.5;
+            video.playbackRate = 0.6;
             video.play().catch(() => {
                 // Autoplay might fail before user interaction; ignore silently.
             });
@@ -224,8 +249,9 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
                         <Button
                             size="lg"
                             className={cn(
-                                'min-w-[240px] bg-white/90 text-black shadow-2xl backdrop-blur-sm hover:bg-white focus-visible:ring-white/30',
-                                buttonVisible ? 'pointer-events-auto visible opacity-100' : 'pointer-events-none invisible opacity-0'
+                                'min-w-[240px] bg-white/90 text-black shadow-2xl hover:bg-white focus-visible:ring-white/30',
+                                buttonVisible ? 'pointer-events-auto visible opacity-100' : 'pointer-events-none invisible opacity-0',
+                                isExiting && 'backdrop-blur-none'
                             )}
                             style={{
                                 transition: `opacity ${BUTTON_FADE_DURATION}ms ease-out, visibility ${BUTTON_FADE_DURATION}ms ease-out`,

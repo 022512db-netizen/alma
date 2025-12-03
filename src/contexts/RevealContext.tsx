@@ -1,10 +1,10 @@
 import { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
 
-const INITIAL_DELAY = 800; // Wait after onboarding fades out before showing elements
-const SIDEBAR_DELAY = 500;
-const BUTTONS_DELAY = 300;
-const CONTENT_DELAY = 300;
-const FADE_DURATION = 1200;
+const INITIAL_DELAY = 300; // Wait after onboarding fades out before showing elements
+const SIDEBAR_DELAY = 100;
+const BUTTONS_DELAY = 100;
+const CONTENT_DELAY = 100;
+const FADE_DURATION = 500;
 
 interface RevealState {
     sidebarVisible: boolean;
