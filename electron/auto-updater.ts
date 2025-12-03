@@ -4,6 +4,10 @@ import { join } from 'path';
 import type { AppUpdater } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 
+// In dev mode, use the dev-app-update.yml config file
+// __dirname in dev mode points to out/main, so we need to go up two levels
+const DEV_UPDATE_CONFIG_PATH = join(__dirname, '..', '..', 'dev-app-update.yml');
+
 const AUTO_UPDATE_LOGGER = {
     log: (message: string) => console.log('[auto-update]', message),
     info: (message: string) => console.info('[auto-update]', message),
@@ -30,6 +34,13 @@ function getAutoUpdater(): AppUpdater {
             error: AUTO_UPDATE_LOGGER.error,
             debug: AUTO_UPDATE_LOGGER.log,
         };
+
+        // In dev mode, use the dev-app-update.yml config file
+        if (!app.isPackaged && existsSync(DEV_UPDATE_CONFIG_PATH)) {
+            autoUpdater!.updateConfigPath = DEV_UPDATE_CONFIG_PATH;
+            autoUpdater!.forceDevUpdateConfig = true;
+            AUTO_UPDATE_LOGGER.info(`Using dev update config: ${DEV_UPDATE_CONFIG_PATH}`);
+        }
     }
     return autoUpdater!;
 }
@@ -117,16 +128,17 @@ function registerAutoUpdaterListeners() {
 }
 
 function hasUpdateConfig(): boolean {
-    if (!app.isPackaged) {
-        return false;
+    if (app.isPackaged) {
+        // Check if app-update.yml exists in the resources directory
+        const updateConfigPath = join(process.resourcesPath, 'app-update.yml');
+        return existsSync(updateConfigPath);
     }
-    // Check if app-update.yml exists in the resources directory
-    const updateConfigPath = join(process.resourcesPath, 'app-update.yml');
-    return existsSync(updateConfigPath);
+    // In dev mode, check if dev-app-update.yml exists
+    return existsSync(DEV_UPDATE_CONFIG_PATH);
 }
 
 export function isAutoUpdateSupported() {
-    return app.isPackaged && SUPPORTED_PLATFORMS.has(process.platform) && hasUpdateConfig();
+    return SUPPORTED_PLATFORMS.has(process.platform) && hasUpdateConfig();
 }
 
 export function getLastAutoUpdateStatus(): AutoUpdateStatusPayload {
