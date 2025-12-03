@@ -389,8 +389,8 @@ export function NewProvidersSettings() {
             </div>
 
             <div className="flex-1 min-h-0 overflow-x-auto overflow-y-visible">
-                <Tabs value={activeTab} orientation="vertical" onValueChange={setActiveTab} className="flex h-full min-h-0 w-full flex-row gap-6">
-                    <TabsList className="sticky top-0 flex max-h-full min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border bg-muted p-2 shadow-sm self-start">
+                <Tabs value={activeTab} orientation="vertical" onValueChange={setActiveTab} className="flex h-full min-h-0 w-full flex-row items-start gap-6">
+                    <TabsList className="sticky top-0 flex max-h-full min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border border-border/50 bg-background p-2 shadow-sm self-start">
                         {sidebarProviders.map(item => {
                             const statusMeta = getProviderStatusMeta(item.providerInstance);
                             return (
@@ -419,11 +419,7 @@ export function NewProvidersSettings() {
                         const provider = getProviderForPredefined(predefinedProvider);
 
                         return (
-                            <TabsContent
-                                key={predefinedProvider.id}
-                                value={predefinedProvider.id}
-                                className="flex h-full min-h-0 min-w-0 flex-1 flex-col lg:mt-0"
-                            >
+                            <TabsContent key={predefinedProvider.id} value={predefinedProvider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col">
                                 <Card className="flex h-full flex-col overflow-visible p-6">
                                     <div className="flex items-center justify-between">
                                         <div>
@@ -547,7 +543,7 @@ export function NewProvidersSettings() {
                     })}
 
                     {sortedCustomProviders.map(provider => (
-                        <TabsContent key={provider.id} value={provider.id} className="flex h-full min-h-0 min-w-0 flex-1 flex-col lg:mt-0">
+                        <TabsContent key={provider.id} value={provider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col">
                             <Card className="flex h-full flex-col overflow-hidden p-6">
                                 <div className="flex items-center justify-between">
                                     <div>
