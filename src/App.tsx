@@ -27,19 +27,20 @@ const getOnboardingDismissed = () => {
 function AppContent() {
     const [isMainVisible, setIsMainVisible] = useState<boolean>(() => getOnboardingDismissed());
     const [isOnboardingVisible, setIsOnboardingVisible] = useState<boolean>(() => !getOnboardingDismissed());
-    const { startReveal } = useReveal();
+    const { startReveal, hideAllImmediately } = useReveal();
 
     useEffect(() => {
         // Sync initial state when running in environments where window is defined late.
         const dismissed = getOnboardingDismissed();
         setIsMainVisible(dismissed);
         setIsOnboardingVisible(!dismissed);
-    }, []);
+        if (!dismissed) {
+            hideAllImmediately();
+        }
+    }, [hideAllImmediately]);
 
     const handleRevealMain = () => {
         setIsMainVisible(true);
-        // Start reveal animation when onboarding begins to fade out
-        startReveal();
     };
 
     const handleOnboardingComplete = () => {
@@ -49,6 +50,8 @@ function AppContent() {
 
         setIsOnboardingVisible(false);
         setIsMainVisible(true);
+        // Start reveal animation after onboarding has completely faded out
+        startReveal();
     };
 
     useEffect(() => {
@@ -88,6 +91,7 @@ function AppContent() {
 
                 if (spacePressCount >= 7) {
                     resetSequence();
+                    hideAllImmediately();
                     setIsOnboardingVisible(true);
                     setIsMainVisible(false);
                     return;

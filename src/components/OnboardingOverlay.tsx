@@ -3,18 +3,18 @@ import { Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/2300182480deba92ed4fb545b2023d40%20(1).mp4';
+const BACKGROUND_VIDEO_URL = 'https://assets.alma.now/videos/12%E6%9C%883%E6%97%A5%20(3).mp4';
 const BACKGROUND_AUDIO_URL = 'https://assets.alma.now/audios/My%20Favorite%20Things%20-%20Sleeping%20at%20Last%20(1).flac';
 const TITLE_COPY = 'Alma';
 const SUBTITLE_COPY = 'Another AI Chat app choice prepared for you by yetone.';
 const TITLE_DELAY = 10_000;
-const TITLE_FADE_DURATION = 3_000;
-const SUBTITLE_DELAY_AFTER_TITLE = 2_000;
-const SUBTITLE_FADE_DURATION = 3_000;
+const TITLE_FADE_DURATION = 5_000;
+const SUBTITLE_DELAY_AFTER_TITLE = 3_000;
+const SUBTITLE_FADE_DURATION = 5_000;
 const BUTTON_FADE_DURATION = 15_000;
 const BUTTON_DELAY_AFTER_SUBTITLE = 2_000;
-const EXIT_DURATION = 1_200;
-const AUDIO_FADE_DURATION = 1_000;
+const EXIT_DURATION = 2_500;
+const AUDIO_FADE_DURATION = 3_000;
 
 interface OnboardingOverlayProps {
     onBeginReveal?: () => void;
@@ -103,7 +103,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
         }
 
         const handleCanPlay = () => {
-            video.playbackRate = 0.6;
+            video.playbackRate = 0.3;
             video.play().catch(() => {
                 // Autoplay might fail before user interaction; ignore silently.
             });
@@ -199,7 +199,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
     return (
         <div
             className={cn(
-                'pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center overflow-hidden bg-black transition-opacity duration-700',
+                'pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center overflow-hidden bg-black transition-opacity duration-[2000ms]',
                 isExiting ? 'pointer-events-none opacity-0' : 'opacity-100'
             )}
         >

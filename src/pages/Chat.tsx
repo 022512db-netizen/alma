@@ -26,6 +26,7 @@ import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUt
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import type { ToolKey } from '@/constants/tools';
 import { sortToolKeys } from '@/constants/tools';
+import { useReveal } from '@/contexts/RevealContext';
 
 // Per-thread state storage
 const threadStates = new Map<
@@ -96,6 +97,7 @@ export function Chat({
     deletingMessageIds,
 }: ChatProps) {
     const { t } = useI18n();
+    const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
     const [input, setInput] = useState('');
@@ -569,7 +571,14 @@ export function Chat({
 
     return (
         <div className="flex flex-col h-full p-4 pt-0 min-w-0 relative">
-            <div ref={messagesContainerRef} className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
+            <div
+                ref={messagesContainerRef}
+                className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-opacity ease-out"
+                style={{
+                    opacity: messagesVisible ? 1 : 0,
+                    transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
+                }}
+            >
                 <div ref={messagesContentRef} className="space-y-4 pb-4">
                     {currentThread.messages.map(message => (
                         <ChatMessageCard
@@ -628,7 +637,14 @@ export function Chat({
                 </Button>
             )}
 
-            <div ref={inputContainerRef} className="relative w-full">
+            <div
+                ref={inputContainerRef}
+                className="relative w-full transition-opacity ease-out"
+                style={{
+                    opacity: inputVisible ? 1 : 0,
+                    transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
+                }}
+            >
                 {sanitizedGenerationError && (
                     <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                         <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
