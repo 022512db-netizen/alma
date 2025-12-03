@@ -806,7 +806,11 @@ export function ChatMessageCard({
 
     useEffect(() => {
         if (typeof window === 'undefined' || !memoryPopoverPosition) return;
-        const handleDismiss = () => {
+        const handleDismiss = (e: Event) => {
+            // Don't dismiss if scrolling inside the popover
+            if (memoryPopoverRef.current && memoryPopoverRef.current.contains(e.target as Node)) {
+                return;
+            }
             cancelScheduledHideMemoryDetail();
             setMemoryPopoverPosition(null);
         };
