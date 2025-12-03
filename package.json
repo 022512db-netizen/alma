@@ -1,23 +1,27 @@
 {
     "name": "alma",
     "private": true,
-    "version": "0.0.0",
+    "version": "0.0.1",
     "type": "module",
+    "description": "AI Provider Management Desktop App",
+    "author": "yetone",
+    "license": "MIT",
     "repository": {
         "type": "git",
         "url": "https://github.com/yetone/alma.git"
     },
     "scripts": {
-        "dev": "electron-forge start",
-        "start": "electron-forge start",
-        "build": "tsc && electron-forge make",
-        "package": "electron-forge package",
-        "make": "electron-forge make",
-        "publish": "electron-forge publish",
+        "dev": "electron-vite dev",
+        "start": "electron-vite dev",
+        "build": "electron-vite build",
+        "preview": "electron-vite preview",
+        "package": "electron-vite build && electron-builder --dir",
+        "make": "electron-vite build && electron-builder",
+        "publish": "electron-vite build && electron-builder --publish always",
         "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
-        "preview": "vite preview",
         "postinstall": "electron-rebuild -f -o better-sqlite3",
         "test": "vitest run",
+        "typecheck": "tsc --noEmit",
         "websearch:beijing": "tsx electron/tools/webSearch.integration.ts"
     },
     "pnpm": {
@@ -101,13 +105,6 @@
         "zod": "^4.0.17"
     },
     "devDependencies": {
-        "@electron-forge/cli": "^7.10.2",
-        "@electron-forge/maker-deb": "^7.10.2",
-        "@electron-forge/maker-dmg": "^7.10.2",
-        "@electron-forge/maker-squirrel": "^7.10.2",
-        "@electron-forge/maker-zip": "^7.10.2",
-        "@electron-forge/plugin-vite": "^7.10.2",
-        "@electron-forge/publisher-github": "^7.10.2",
         "@types/jsdom": "^21.1.7",
         "@types/react": "^18.2.64",
         "@types/react-dom": "^18.2.21",
@@ -117,6 +114,8 @@
         "@typescript-eslint/parser": "^7.1.1",
         "@vitejs/plugin-react": "^4.2.1",
         "electron": "^30.0.1",
+        "electron-builder": "^26.0.12",
+        "electron-vite": "^4.0.1",
         "eslint": "^8.57.0",
         "eslint-config-prettier": "^10.1.8",
         "eslint-plugin-prettier": "^5.5.4",
@@ -129,5 +128,5 @@
         "vite": "^5.1.6",
         "vitest": "^4.0.14"
     },
-    "main": ".vite/build/main.cjs"
+    "main": "out/main/index.js"
 }

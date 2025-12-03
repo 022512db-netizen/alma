@@ -1,0 +1,7 @@
+{
+    "permissions": {
+        "allow": ["Bash(curl:*)", "Bash(pnpm package:*)", "Bash(pnpm add:*)", "Bash(pnpm store prune:*)", "Bash(pnpm install:*)"],
+        "deny": [],
+        "ask": []
+    }
+}

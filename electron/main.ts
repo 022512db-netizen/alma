@@ -1,17 +1,13 @@
 import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell } from 'electron';
 import fs from 'fs';
 import os from 'os';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { APIServer } from './server';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo } from './auto-updater';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-
-declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
-declare const MAIN_WINDOW_VITE_NAME: string;
+// Use createRequire for CommonJS modules that need require()
+const _require = createRequire(import.meta.url);
 
 type LiquidGlassInstance = (typeof import('electron-liquid-glass'))['default'];
 let cachedLiquidGlass: LiquidGlassInstance | null | undefined;
@@ -26,7 +22,7 @@ function getLiquidGlass(): LiquidGlassInstance | null {
     }
 
     try {
-        const moduleExports = require('electron-liquid-glass') as { default: LiquidGlassInstance } | LiquidGlassInstance;
+        const moduleExports = _require('electron-liquid-glass') as { default: LiquidGlassInstance } | LiquidGlassInstance;
         cachedLiquidGlass = 'default' in moduleExports ? moduleExports.default : moduleExports;
         return cachedLiquidGlass;
     } catch (error) {
@@ -59,23 +55,22 @@ function applyLiquidGlassEffect(targetWindow: BrowserWindow) {
     }
 }
 
-// The built directory structure
+// The built directory structure for electron-vite
 //
-// ├─┬ .vite
-// │ ├── build
-// │ │ ├── main.js
-// │ │ └── preload.js
+// ├─┬ out
+// │ ├─┬ main
+// │ │ └── index.js
+// │ ├─┬ preload
+// │ │ └── index.js
 // │ └─┬ renderer
-// │   └─┬ main_window
-// │     └── index.html
-process.env.APP_ROOT = path.join(__dirname, '../..');
+// │   └── index.html
+process.env.APP_ROOT = app.isPackaged ? path.join(__dirname, '../..') : path.join(__dirname, '..');
 
-export const VITE_DEV_SERVER_URL = MAIN_WINDOW_VITE_DEV_SERVER_URL;
-export const RENDERER_DIST = path.join(process.env.APP_ROOT, '.vite/renderer', MAIN_WINDOW_VITE_NAME);
+export const VITE_DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL;
+export const RENDERER_DIST = path.join(process.env.APP_ROOT, app.isPackaged ? 'out/renderer' : '../out/renderer');
 
-process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, 'public') : RENDERER_DIST;
+process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL ? path.join(process.env.APP_ROOT, app.isPackaged ? '' : '..', 'public') : RENDERER_DIST;
 
-const DEFAULT_PUBLIC_DIR = process.env.APP_ROOT ? path.join(process.env.APP_ROOT, 'public') : path.join(__dirname, '../..', 'public');
 const APP_ICON_FILES: Partial<Record<NodeJS.Platform, string[]>> = {
     darwin: ['alma.png', 'alma.icns'],
     win32: ['alma.ico', 'alma.png'],
@@ -85,12 +80,16 @@ function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform): str
     const iconFileNames = APP_ICON_FILES[targetPlatform] ?? ['alma.png'];
     const iconDirs = new Set<string>();
 
-    if (process.env.VITE_PUBLIC) {
-        iconDirs.add(path.join(process.env.VITE_PUBLIC, 'AppIcons'));
+    if (app.isPackaged) {
+        // In packaged app, icons are in resources/AppIcons
+        iconDirs.add(path.join(process.resourcesPath, 'AppIcons'));
+    } else {
+        // In development, icons are in public/AppIcons
+        iconDirs.add(path.join(__dirname, '../../public/AppIcons'));
     }
 
-    if (DEFAULT_PUBLIC_DIR) {
-        iconDirs.add(path.join(DEFAULT_PUBLIC_DIR, 'AppIcons'));
+    if (process.env.VITE_PUBLIC) {
+        iconDirs.add(path.join(process.env.VITE_PUBLIC, 'AppIcons'));
     }
 
     const candidates = Array.from(iconDirs)
@@ -103,7 +102,7 @@ function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform): str
         }
     }
 
-    return path.join(DEFAULT_PUBLIC_DIR, 'AppIcons', 'alma.png');
+    return app.isPackaged ? path.join(process.resourcesPath, 'AppIcons', 'alma.png') : path.join(__dirname, '../../public/AppIcons/alma.png');
 }
 
 let win: BrowserWindow | null;
@@ -132,7 +131,7 @@ function createWindow() {
                   }
                 : undefined,
         webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
+            preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
             contextIsolation: true,
         },
@@ -274,7 +273,7 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         trafficLightPosition: process.platform === 'darwin' ? { x: 20, y: 20 } : undefined,
         webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
+            preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
             contextIsolation: true,
         },
@@ -358,7 +357,7 @@ function createQuickChatWindow() {
         focusable: true,
         show: false, // Don't show immediately
         webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
+            preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
             contextIsolation: true,
         },

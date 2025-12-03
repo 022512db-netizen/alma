@@ -24,8 +24,8 @@ import {
 } from './database-schema';
 import { UIMessage } from 'ai';
 
-const require = createRequire(import.meta.url);
-const DatabaseConstructor = require('better-sqlite3');
+const _require = createRequire(import.meta.url);
+const DatabaseConstructor = _require('better-sqlite3');
 
 // Re-export types for backward compatibility
 export type { ChatThread, ChatMessage, ChatThreadWithMessages, Provider };

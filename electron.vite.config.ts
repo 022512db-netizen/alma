@@ -1,0 +1,51 @@
+import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import path from 'node:path';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { builtinModules } from 'node:module';
+
+const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core'];
+
+export default defineConfig({
+    main: {
+        plugins: [externalizeDepsPlugin()],
+        build: {
+            rollupOptions: {
+                input: {
+                    index: path.resolve(__dirname, 'electron/main.ts'),
+                },
+                external: ['electron', 'electron/common', ...builtinModules.flatMap(moduleId => [moduleId, `node:${moduleId}`]), ...additionalExternalModules],
+            },
+        },
+    },
+    preload: {
+        plugins: [externalizeDepsPlugin()],
+        build: {
+            rollupOptions: {
+                input: {
+                    index: path.resolve(__dirname, 'electron/preload.ts'),
+                },
+                output: {
+                    format: 'cjs',
+                    entryFileNames: '[name].js',
+                },
+            },
+        },
+    },
+    renderer: {
+        root: '.',
+        build: {
+            rollupOptions: {
+                input: {
+                    index: path.resolve(__dirname, 'index.html'),
+                },
+            },
+        },
+        resolve: {
+            alias: {
+                '@': path.resolve(__dirname, './src'),
+            },
+        },
+        plugins: [tailwindcss(), react()],
+    },
+});

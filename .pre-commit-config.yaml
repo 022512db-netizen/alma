@@ -6,7 +6,9 @@ repos:
           - id: trailing-whitespace
           - id: end-of-file-fixer
           - id: check-yaml
+            exclude: pnpm-lock\.yaml$
           - id: check-json
+            exclude: tsconfig.*\.json$
           - id: check-merge-conflict
           - id: check-added-large-files
             args: ['--maxkb=1024']

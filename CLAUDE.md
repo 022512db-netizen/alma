@@ -5,9 +5,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Development Commands
 
 - `pnpm dev` or `npm run dev` - Start development server with hot reload
-- `pnpm build` or `npm run build` - Type-check then package the desktop app via Electron Forge + Vite
+- `pnpm build` or `npm run build` - Build the app via electron-vite
+- `pnpm package` or `npm run package` - Build and package the app (creates unpacked directory)
+- `pnpm make` or `npm run make` - Build and create distributable installers
 - `pnpm lint` or `npm run lint` - Run ESLint with TypeScript support
 - `pnpm preview` or `npm run preview` - Preview production build
+- `pnpm typecheck` or `npm run typecheck` - Run TypeScript type checking
 
 ## Project Architecture
 
@@ -17,7 +20,7 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 
 - **Frontend**: React 18 with TypeScript, React Router v7 for navigation
 - **Desktop Shell**: Electron 30 with main/renderer process separation
-- **Build System**: Electron Forge 7 with the Vite plugin for main, preload, and renderer bundles
+- **Build System**: electron-vite for development and building, electron-builder for packaging
 - **UI Framework**: Tailwind CSS v4 + shadcn/ui components (New York style)
 - **Package Manager**: Uses pnpm (preferred) with lockfile
 
@@ -29,9 +32,8 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
     - `components/ui/` - shadcn/ui component library
     - `lib/` - Utilities and helpers
 - `electron/` - Electron main and preload process code
-- `dist/` - Standalone web build (via `vite build`)
-- `.vite/` - Electron Forge build output (main/preload bundles + renderer assets)
-- `out/` - Packaged application artifacts created by Electron Forge makers
+- `out/` - electron-vite build output (main/preload/renderer bundles)
+- `dist-electron/` - Packaged application artifacts created by electron-builder
 
 ### Architecture Patterns
 
@@ -86,9 +88,9 @@ The application uses SQLite for local data persistence:
 
 ### Build & Distribution
 
-- Electron Forge configured with DMG (macOS), Squirrel (Windows), ZIP/Deb (macOS/Linux) makers
-- Development uses `electron-forge start`, which runs the Vite dev server plus Electron with HMR
-- Production builds rely on Electron Forge's Vite plugin to compile all processes before packaging
+- electron-builder configured with DMG/ZIP (macOS), NSIS (Windows), DEB/AppImage (Linux) targets
+- Development uses `electron-vite dev`, which runs the Vite dev server plus Electron with HMR
+- Production builds use `electron-vite build` followed by `electron-builder` for packaging
 
 ### API Endpoints & WebSocket Architecture
 

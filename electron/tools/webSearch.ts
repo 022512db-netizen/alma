@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 
-const require = createRequire(import.meta.url);
-const TurndownService: typeof import('turndown') = require('turndown');
+const _require = createRequire(import.meta.url);
+const TurndownService: typeof import('turndown') = _require('turndown');
 const turndown = new TurndownService({
     codeBlockStyle: 'fenced',
     headingStyle: 'atx',
 });
-const { gfm } = require('turndown-plugin-gfm') as {
+const { gfm } = _require('turndown-plugin-gfm') as {
     gfm: Parameters<(typeof turndown)['use']>[0];
 };
 turndown.use(gfm);
