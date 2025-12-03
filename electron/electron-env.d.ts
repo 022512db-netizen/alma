@@ -58,5 +58,7 @@ interface Window {
         getInfo: () => Promise<import('../src/types/auto-update').AppInfo>;
         checkForUpdates: () => Promise<import('../src/types/auto-update').ManualUpdateResult>;
         onAutoUpdateStatus: (callback: (payload: import('../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
+        setAutoStart: (enabled: boolean) => Promise<boolean>;
+        getAutoStart: () => Promise<boolean>;
     };
 }

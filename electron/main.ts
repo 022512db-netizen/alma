@@ -507,6 +507,32 @@ ipcMain.handle('initialize-quick-chat-shortcut', (_, shortcut?: string) => {
     return true;
 });
 
+// IPC handler for setting auto-start (login item)
+ipcMain.handle('set-auto-start', (_, enabled: boolean) => {
+    try {
+        app.setLoginItemSettings({
+            openAtLogin: enabled,
+            openAsHidden: false,
+        });
+        console.log(`Auto-start ${enabled ? 'enabled' : 'disabled'}`);
+        return true;
+    } catch (error) {
+        console.error('Failed to set auto-start:', error);
+        return false;
+    }
+});
+
+// IPC handler for getting current auto-start status
+ipcMain.handle('get-auto-start', () => {
+    try {
+        const settings = app.getLoginItemSettings();
+        return settings.openAtLogin;
+    } catch (error) {
+        console.error('Failed to get auto-start status:', error);
+        return false;
+    }
+});
+
 // Open file in system's default application IPC handler
 ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
     try {

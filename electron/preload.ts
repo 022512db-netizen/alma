@@ -83,4 +83,6 @@ contextBridge.exposeInMainWorld('almaApp', {
         ipcRenderer.on('auto-update-status', handler);
         return () => ipcRenderer.removeListener('auto-update-status', handler);
     },
+    setAutoStart: (enabled: boolean) => ipcRenderer.invoke('set-auto-start', enabled) as Promise<boolean>,
+    getAutoStart: () => ipcRenderer.invoke('get-auto-start') as Promise<boolean>,
 });

@@ -12,7 +12,16 @@ interface GeneralSettingsProps {
 export function GeneralSettings({ settings, onUpdate }: GeneralSettingsProps) {
     const { t, changeLanguage, getCurrentLanguage, getSupportedLanguages } = useI18n();
 
-    const handleGeneralUpdate = (field: keyof AppSettings['general'], value: string | boolean | number) => {
+    const handleGeneralUpdate = async (field: keyof AppSettings['general'], value: string | boolean | number) => {
+        // Handle auto-start setting via Electron API
+        if (field === 'autoStart' && typeof value === 'boolean') {
+            try {
+                await window.almaApp.setAutoStart(value);
+            } catch (error) {
+                console.error('Failed to set auto-start:', error);
+            }
+        }
+
         onUpdate({
             general: {
                 ...settings.general,
