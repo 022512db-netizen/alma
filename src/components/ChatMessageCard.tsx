@@ -958,7 +958,7 @@ export function ChatMessageCard({
                       <div className="px-4 py-3">
                           {usedMemories.length > 0 && (
                               <div className="mb-3">
-                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-purple-500 dark:text-purple-400 flex items-center gap-1.5">
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-500/70 dark:text-violet-400/60 flex items-center gap-1.5">
                                       <Brain className="size-3" />
                                       {t('chat.messageMenu.usedMemories')}
                                   </div>
@@ -966,7 +966,7 @@ export function ChatMessageCard({
                                       {usedMemories.map((memory, index) => (
                                           <div
                                               key={memory.id || index}
-                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-purple-300 dark:border-purple-600 pl-2"
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-violet-400/30 dark:border-violet-500/30 pl-2"
                                           >
                                               {memory.content}
                                           </div>
@@ -976,7 +976,7 @@ export function ChatMessageCard({
                           )}
                           {createdMemories.length > 0 && (
                               <div>
-                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-green-500 dark:text-green-400 flex items-center gap-1.5">
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600/70 dark:text-emerald-400/60 flex items-center gap-1.5">
                                       <Brain className="size-3" />
                                       {t('chat.messageMenu.createdMemories')}
                                   </div>
@@ -984,7 +984,7 @@ export function ChatMessageCard({
                                       {createdMemories.map((memory, index) => (
                                           <div
                                               key={memory.id || index}
-                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-green-300 dark:border-green-600 pl-2"
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-emerald-400/30 dark:border-emerald-500/30 pl-2"
                                           >
                                               {memory.content}
                                           </div>
