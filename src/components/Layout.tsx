@@ -177,7 +177,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
             {/* Right area: titlebar above (without control buttons), content below */}
             <div
                 className="flex-1 flex flex-col transition-all duration-500 ease-in-out min-w-0"
-                style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 6 }}
+                style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 10 }}
             >
                 <div
                     className={cn(

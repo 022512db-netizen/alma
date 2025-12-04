@@ -240,7 +240,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             ref={sidebarRef}
             className={cn(
                 // Container: restore light mode background
-                'm-2 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg flex flex-col relative overflow-hidden h-[calc(100vh-1rem)]',
+                'm-2.5 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg flex flex-col relative overflow-hidden h-[calc(100vh-1.25rem)]',
                 // Subtle bright edge to mimic macOS liquid glass
                 'border border-white/30 dark:border-white/20',
                 // Highlight edge gradients (restored for dark mode as well)

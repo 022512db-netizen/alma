@@ -570,7 +570,7 @@ export function Chat({
     }
 
     return (
-        <div className="flex flex-col h-full p-4 pt-0 min-w-0 relative">
+        <div className="flex flex-col h-full px-3 pb-3 pt-0 min-w-0 relative">
             <div
                 ref={messagesContainerRef}
                 className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-opacity ease-out"
