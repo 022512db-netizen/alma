@@ -828,6 +828,41 @@
                 font-style: italic;
             }
 
+            /* Coming Soon Overlay */
+            .download-card-coming-soon {
+                position: relative;
+            }
+
+            .platform-notice {
+                font-size: 0.8rem;
+                color: var(--muted);
+                text-align: center;
+                font-style: italic;
+                margin-top: auto;
+            }
+
+            /* Download note highlight animation */
+            .download-note-animated {
+                display: inline;
+            }
+
+            .download-note-animated .highlight-word {
+                display: inline;
+                transition:
+                    color 0.2s ease,
+                    text-shadow 0.2s ease;
+            }
+
+            .download-note-animated .highlight-word.active {
+                color: var(--primary);
+                text-shadow: 0 0 8px rgba(114, 153, 160, 0.4);
+            }
+
+            body.dark .download-note-animated .highlight-word.active {
+                color: var(--primary-dark);
+                text-shadow: 0 0 8px rgba(97, 175, 239, 0.4);
+            }
+
             /* Footer */
             footer {
                 padding: 4rem 2rem;
@@ -1160,7 +1195,7 @@
                 </div>
 
                 <!-- Windows -->
-                <div class="download-card download-card-disabled">
+                <div class="download-card download-card-coming-soon" data-coming-soon>
                     <div class="download-card-header">
                         <svg class="platform-icon" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M3 12V6.75l6-1.32v6.48L3 12zm0 .75l6 .09v6.81l-6-1.07V12.75zM10 5.43V12h11V3L10 5.43zm0 13.57V19l11 2V12H10v7z" />
@@ -1177,7 +1212,7 @@
                 </div>
 
                 <!-- Linux -->
-                <div class="download-card download-card-disabled">
+                <div class="download-card download-card-coming-soon" data-coming-soon>
                     <div class="download-card-header">
                         <svg class="platform-icon" viewBox="0 0 24 24" fill="currentColor">
                             <path
@@ -1199,7 +1234,7 @@
                     <p class="platform-notice">Coming soon</p>
                 </div>
             </div>
-            <p class="download-note" style="margin-top: 2rem">
+            <p class="download-note" id="download-note" style="margin-top: 2rem">
                 Currently, Alma has only been tested on macOS with Apple Silicon (M-series chips).<br />
                 Windows and Linux support will be available soon after cross-platform compatibility testing.
             </p>
@@ -1345,6 +1380,70 @@
                     }
                 });
             });
+
+            // Coming soon hover animation
+            (function () {
+                const downloadNote = document.getElementById('download-note');
+                const comingSoonCards = document.querySelectorAll('[data-coming-soon]');
+                if (!downloadNote || comingSoonCards.length === 0) return;
+
+                // Wrap words in spans for animation
+                const originalHTML = downloadNote.innerHTML;
+                const lines = originalHTML.split('<br>');
+                const wrappedLines = lines.map(line => {
+                    const words = line.split(/(\s+)/);
+                    return words
+                        .map(word => {
+                            if (word.trim() === '') return word;
+                            return `<span class="highlight-word">${word}</span>`;
+                        })
+                        .join('');
+                });
+                downloadNote.innerHTML = wrappedLines.join('<br>');
+
+                const highlightWords = downloadNote.querySelectorAll('.highlight-word');
+                let animationTimeout = null;
+
+                function animateHighlight() {
+                    if (animationTimeout) clearTimeout(animationTimeout);
+
+                    highlightWords.forEach(word => word.classList.remove('active'));
+
+                    let index = 0;
+                    const delay = 50;
+
+                    function highlightNext() {
+                        if (index > 0) {
+                            highlightWords[index - 1].classList.remove('active');
+                        }
+                        if (index < highlightWords.length) {
+                            highlightWords[index].classList.add('active');
+                            index++;
+                            animationTimeout = setTimeout(highlightNext, delay);
+                        } else {
+                            // Remove last highlight after animation completes
+                            setTimeout(() => {
+                                highlightWords[highlightWords.length - 1].classList.remove('active');
+                            }, delay);
+                        }
+                    }
+
+                    highlightNext();
+                }
+
+                function stopAnimation() {
+                    if (animationTimeout) {
+                        clearTimeout(animationTimeout);
+                        animationTimeout = null;
+                    }
+                    highlightWords.forEach(word => word.classList.remove('active'));
+                }
+
+                comingSoonCards.forEach(card => {
+                    card.addEventListener('mouseenter', animateHighlight);
+                    card.addEventListener('mouseleave', stopAnimation);
+                });
+            })();
         </script>
     </body>
 </html>

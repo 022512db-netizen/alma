@@ -190,13 +190,71 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: build-mac-arm64
-          path: dist-electron
+          path: dist-electron-mac-arm64
 
       - name: Download macOS x64 artifacts
         uses: actions/download-artifact@v4
         with:
           name: build-mac-x64
-          path: dist-electron
+          path: dist-electron-mac-x64
+
+      - name: Merge macOS artifacts and yml files
+        run: |
+          # Copy all mac artifacts to dist-electron
+          mkdir -p dist-electron
+          cp dist-electron-mac-arm64/*.dmg dist-electron/ 2>/dev/null || true
+          cp dist-electron-mac-arm64/*.zip dist-electron/ 2>/dev/null || true
+          cp dist-electron-mac-arm64/*.blockmap dist-electron/ 2>/dev/null || true
+          cp dist-electron-mac-x64/*.dmg dist-electron/ 2>/dev/null || true
+          cp dist-electron-mac-x64/*.zip dist-electron/ 2>/dev/null || true
+          cp dist-electron-mac-x64/*.blockmap dist-electron/ 2>/dev/null || true
+
+          # Merge latest-mac.yml files
+          # Extract version and releaseDate from arm64 yml (they should be the same)
+          ARM64_YML="dist-electron-mac-arm64/latest-mac.yml"
+          X64_YML="dist-electron-mac-x64/latest-mac.yml"
+          MERGED_YML="dist-electron/latest-mac.yml"
+
+          if [ -f "$ARM64_YML" ] && [ -f "$X64_YML" ]; then
+            echo "Merging latest-mac.yml files..."
+
+            # Get version from arm64 yml
+            VERSION=$(grep "^version:" "$ARM64_YML" | head -1)
+
+            # Get releaseDate from arm64 yml
+            RELEASE_DATE=$(grep "^releaseDate:" "$ARM64_YML" | head -1)
+
+            # Extract files section from both ymls
+            # Parse arm64 files
+            ARM64_FILES=$(awk '/^files:/{flag=1; next} /^[a-zA-Z]/ && flag{flag=0} flag' "$ARM64_YML")
+            # Parse x64 files
+            X64_FILES=$(awk '/^files:/{flag=1; next} /^[a-zA-Z]/ && flag{flag=0} flag' "$X64_YML")
+
+            # Get path and sha512 from arm64 (for universal auto-update, prefer arm64)
+            PATH_LINE=$(grep "^path:" "$ARM64_YML" | head -1)
+            SHA512_LINE=$(grep "^sha512:" "$ARM64_YML" | head -1)
+
+            # Create merged yml
+            echo "$VERSION" > "$MERGED_YML"
+            echo "files:" >> "$MERGED_YML"
+            echo "$ARM64_FILES" >> "$MERGED_YML"
+            echo "$X64_FILES" >> "$MERGED_YML"
+            echo "$PATH_LINE" >> "$MERGED_YML"
+            echo "$SHA512_LINE" >> "$MERGED_YML"
+            echo "$RELEASE_DATE" >> "$MERGED_YML"
+
+            echo "Merged latest-mac.yml:"
+            cat "$MERGED_YML"
+          elif [ -f "$ARM64_YML" ]; then
+            cp "$ARM64_YML" "$MERGED_YML"
+            echo "Only arm64 yml found, using it directly"
+          elif [ -f "$X64_YML" ]; then
+            cp "$X64_YML" "$MERGED_YML"
+            echo "Only x64 yml found, using it directly"
+          fi
+
+          # Clean up temp directories
+          rm -rf dist-electron-mac-arm64 dist-electron-mac-x64
 
       - name: Download Windows x64 artifacts
         uses: actions/download-artifact@v4
