@@ -86,7 +86,7 @@ export const MessageContent = ({ children, className, ...props }: MessageContent
             )}
             {...props}
         >
-            <div ref={contentRef} className="is-user:dark min-w-0 overflow-hidden">
+            <div ref={contentRef} className="is-user:dark min-w-0">
                 {children}
             </div>
         </div>
