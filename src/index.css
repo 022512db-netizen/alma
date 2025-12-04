@@ -610,6 +610,16 @@
     }
 }
 
+/* Simpler animation for lists to avoid DOM reconciliation issues */
+@keyframes streamingListReveal {
+    0% {
+        opacity: 0;
+    }
+    100% {
+        opacity: 1;
+    }
+}
+
 @keyframes streamingCursorPulse {
     0%,
     100% {
@@ -649,8 +659,15 @@
 }
 
 /* Smooth text appearance for child elements */
-.streaming-response > * {
+/* Exclude ol/ul to avoid DOM reconciliation issues with nested li elements during streaming */
+.streaming-response > *:not(ol):not(ul) {
     animation: streamingTextReveal var(--streaming-fade-duration) var(--streaming-fade-curve) backwards;
+}
+
+/* For lists, only apply opacity animation without transform to avoid DOM issues */
+.streaming-response > ol,
+.streaming-response > ul {
+    animation: streamingListReveal var(--streaming-fade-duration) var(--streaming-fade-curve) backwards;
 }
 
 /* Staggered animation delays for recent elements - creates wave effect */
