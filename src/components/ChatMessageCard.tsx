@@ -991,9 +991,9 @@ export function ChatMessageCard({
                       onMouseEnter={handleMemoryDetailMouseEnter}
                       onMouseLeave={handleMemoryDetailMouseLeave}
                   >
-                      <div className="px-4 py-3">
+                      <div className="px-4 py-3 flex flex-col gap-3">
                           {usedMemories.length > 0 && (
-                              <div className="mb-3">
+                              <div>
                                   <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-500/70 dark:text-violet-400/60 flex items-center gap-1.5">
                                       <Brain className="size-3" />
                                       {t('chat.messageMenu.usedMemories')}
