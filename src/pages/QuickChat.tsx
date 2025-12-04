@@ -767,7 +767,6 @@ export function QuickChat() {
                                 <PromptInputFileUpload
                                     onFileSelect={handleFileSelect}
                                     disabled={!selectedModel || isLoading}
-                                    className="h-7 w-7"
                                     accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
                                     maxSizeInMB={10}
                                 />

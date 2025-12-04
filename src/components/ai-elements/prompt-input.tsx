@@ -103,11 +103,17 @@ export const PromptInputTools = ({ className, ...props }: PromptInputToolsProps)
 export type PromptInputButtonProps = ComponentProps<typeof Button>;
 
 export const PromptInputButton = ({ variant = 'ghost', className, size, ...props }: PromptInputButtonProps) => {
-    const newSize = (size ?? Children.count(props.children) > 1) ? 'default' : 'icon';
+    const newSize = size ?? (Children.count(props.children) > 1 ? 'default' : 'icon');
 
     return (
         <Button
-            className={cn('shrink-0 gap-1.5 rounded-lg', variant === 'ghost' && 'text-muted-foreground', newSize === 'default' && 'px-3', className)}
+            className={cn(
+                'shrink-0 gap-1.5 rounded-lg',
+                variant === 'ghost' && 'text-muted-foreground',
+                newSize === 'icon' && 'h-9 w-9 p-1.5',
+                newSize === 'default' && 'px-3',
+                className
+            )}
             size={newSize}
             type="button"
             variant={variant}
@@ -321,7 +327,7 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
                 disabled={disabled}
                 className={cn('text-muted-foreground hover:text-foreground', className)}
                 variant="ghost"
-                size="icon"
+                size="sm"
                 title={isImageOnly ? 'Upload Image' : 'Upload File'}
             >
                 {isImageOnly ? <ImageIcon className="size-4" /> : <PaperclipIcon className="size-4" />}
