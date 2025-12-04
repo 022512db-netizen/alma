@@ -236,6 +236,7 @@ export class APIServer {
 
         // Memory routes
         this.app.get('/api/memories', this.getMemories.bind(this));
+        this.app.get('/api/memories/status', this.getMemoryServiceStatus.bind(this));
         this.app.get('/api/memories/stats', this.getMemoryStats.bind(this));
         this.app.get('/api/memories/:id', this.getMemory.bind(this));
         this.app.post('/api/memories', this.createMemory.bind(this));
@@ -1982,16 +1983,37 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
     }
 
     // Memory API handlers
+    private async getMemoryServiceStatus(_req: express.Request, res: express.Response) {
+        const status = memoryService.getStatus();
+        res.json({
+            ready: memoryService.isReady(),
+            ...status,
+        });
+    }
+
     private async getMemories(req: express.Request, res: express.Response) {
         try {
+            // Check if memory service is ready
+            if (!memoryService.isReady()) {
+                const status = memoryService.getStatus();
+                return res.status(503).json({
+                    error: 'Memory service not available',
+                    details: status.error || 'Service not initialized',
+                    serviceStatus: status,
+                });
+            }
+
             const threadId = req.query.threadId as string | undefined;
             const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
 
             const memories = memoryService.getAllMemories({ threadId, limit });
             res.json(memories);
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error getting memories:', error);
-            res.status(500).json({ error: 'Failed to get memories' });
+            res.status(500).json({
+                error: 'Failed to get memories',
+                details: error?.message || 'Unknown error',
+            });
         }
     }
 
@@ -2013,11 +2035,24 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
 
     private async getMemoryStats(_req: express.Request, res: express.Response) {
         try {
+            // Check if memory service is ready
+            if (!memoryService.isReady()) {
+                const status = memoryService.getStatus();
+                return res.status(503).json({
+                    error: 'Memory service not available',
+                    details: status.error || 'Service not initialized',
+                    serviceStatus: status,
+                });
+            }
+
             const stats = memoryService.getStats();
             res.json(stats);
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error getting memory stats:', error);
-            res.status(500).json({ error: 'Failed to get memory stats' });
+            res.status(500).json({
+                error: 'Failed to get memory stats',
+                details: error?.message || 'Unknown error',
+            });
         }
     }
 
@@ -2052,6 +2087,16 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
 
     private async createMemory(req: express.Request, res: express.Response) {
         try {
+            // Check if memory service is ready
+            if (!memoryService.isReady()) {
+                const status = memoryService.getStatus();
+                return res.status(503).json({
+                    error: 'Memory service not available',
+                    details: status.error || 'Service not initialized',
+                    serviceStatus: status,
+                });
+            }
+
             const { content, threadId, messageId, metadata } = req.body as {
                 content: string;
                 threadId?: string;
@@ -2081,14 +2126,27 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             });
 
             res.status(201).json(memory);
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error creating memory:', error);
-            res.status(500).json({ error: 'Failed to create memory' });
+            res.status(500).json({
+                error: 'Failed to create memory',
+                details: error?.message || 'Unknown error',
+            });
         }
     }
 
     private async searchMemories(req: express.Request, res: express.Response) {
         try {
+            // Check if memory service is ready
+            if (!memoryService.isReady()) {
+                const status = memoryService.getStatus();
+                return res.status(503).json({
+                    error: 'Memory service not available',
+                    details: status.error || 'Service not initialized',
+                    serviceStatus: status,
+                });
+            }
+
             const { query, limit, threshold, threadId, tags } = req.body as {
                 query: string;
                 limit?: number;
@@ -2120,9 +2178,12 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             });
 
             res.json(results);
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error searching memories:', error);
-            res.status(500).json({ error: 'Failed to search memories' });
+            res.status(500).json({
+                error: 'Failed to search memories',
+                details: error?.message || 'Unknown error',
+            });
         }
     }
 

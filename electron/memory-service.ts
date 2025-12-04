@@ -21,6 +21,9 @@ function getSqliteVecLoadablePath(): string {
     const packageName = `sqlite-vec-${os}-${cpuArch}`;
     const fileName = `vec0.${extensionSuffix}`;
 
+    console.log(`[sqlite-vec] Looking for extension: platform=${platform}, arch=${arch}, os=${os}, packageName=${packageName}`);
+    console.log(`[sqlite-vec] app.isPackaged=${app?.isPackaged}, resourcesPath=${process.resourcesPath}`);
+
     // Try multiple possible paths
     const possiblePaths: string[] = [];
 
@@ -31,6 +34,7 @@ function getSqliteVecLoadablePath(): string {
             path.join(resourcesPath, 'app.asar.unpacked', 'node_modules', packageName, fileName),
             path.join(resourcesPath, 'app.asar.unpacked', 'node_modules', 'sqlite-vec', '..', packageName, fileName)
         );
+        console.log(`[sqlite-vec] Packaged app paths to try:`, possiblePaths);
     }
 
     // Development paths - use require.resolve to find the package
@@ -38,26 +42,36 @@ function getSqliteVecLoadablePath(): string {
         const sqliteVecPath = _require.resolve('sqlite-vec');
         const nodeModulesPath = path.dirname(path.dirname(sqliteVecPath));
         possiblePaths.push(path.join(nodeModulesPath, packageName, fileName));
-    } catch {
-        // Ignore resolve errors
+        console.log(`[sqlite-vec] Dev path from require.resolve: ${path.join(nodeModulesPath, packageName, fileName)}`);
+    } catch (err) {
+        console.log(`[sqlite-vec] require.resolve('sqlite-vec') failed:`, err);
     }
 
     // Try each path
     for (const loadablePath of possiblePaths) {
         try {
-            if (statSync(loadablePath, { throwIfNoEntry: false })) {
-                console.log(`Found sqlite-vec extension at: ${loadablePath}`);
+            const stat = statSync(loadablePath, { throwIfNoEntry: false });
+            if (stat) {
+                console.log(`[sqlite-vec] Found extension at: ${loadablePath} (size: ${stat.size}, mode: ${stat.mode.toString(8)})`);
                 return loadablePath;
+            } else {
+                console.log(`[sqlite-vec] Path does not exist: ${loadablePath}`);
             }
-        } catch {
-            // Continue to next path
+        } catch (err) {
+            console.log(`[sqlite-vec] Error checking path ${loadablePath}:`, err);
         }
     }
 
     // Fall back to sqlite-vec's default loader (for dev environment)
-    const sqliteVec = _require('sqlite-vec');
-    if (typeof sqliteVec.getLoadablePath === 'function') {
-        return sqliteVec.getLoadablePath();
+    try {
+        const sqliteVec = _require('sqlite-vec');
+        if (typeof sqliteVec.getLoadablePath === 'function') {
+            const fallbackPath = sqliteVec.getLoadablePath();
+            console.log(`[sqlite-vec] Using fallback getLoadablePath(): ${fallbackPath}`);
+            return fallbackPath;
+        }
+    } catch (err) {
+        console.log(`[sqlite-vec] Fallback getLoadablePath() failed:`, err);
     }
 
     throw new Error(`sqlite-vec extension not found. Tried paths: ${possiblePaths.join(', ')}`);
@@ -90,6 +104,20 @@ export class MemoryService {
     private sqlite: Database.Database | null = null;
     private db: ReturnType<typeof drizzle> | null = null;
     private initialized = false;
+    private initializationError: Error | null = null;
+
+    // Check if the service is ready to use
+    isReady(): boolean {
+        return this.initialized && this.initializationError === null;
+    }
+
+    // Get initialization status for API responses
+    getStatus(): { initialized: boolean; error: string | null } {
+        return {
+            initialized: this.initialized,
+            error: this.initializationError?.message || null,
+        };
+    }
 
     async initialize(sqlite: Database.Database): Promise<void> {
         if (this.initialized) return;
@@ -100,15 +128,28 @@ export class MemoryService {
         try {
             // Load sqlite-vec extension using our custom path resolver
             const extensionPath = getSqliteVecLoadablePath();
-            sqlite.loadExtension(extensionPath);
-            console.log('sqlite-vec extension loaded successfully from:', extensionPath);
+            console.log(`[sqlite-vec] Attempting to load extension from: ${extensionPath}`);
+
+            try {
+                sqlite.loadExtension(extensionPath);
+                console.log('[sqlite-vec] Extension loaded successfully');
+            } catch (loadErr: any) {
+                console.error('[sqlite-vec] loadExtension failed:', loadErr);
+                console.error('[sqlite-vec] Error message:', loadErr?.message);
+                console.error('[sqlite-vec] Error code:', loadErr?.code);
+                this.initializationError = loadErr;
+                throw loadErr;
+            }
 
             // Create tables
             this.createTables();
             this.initialized = true;
+            this.initializationError = null;
             console.log('MemoryService initialized');
-        } catch (err) {
+        } catch (err: any) {
             console.error('Error initializing MemoryService:', err);
+            console.error('Error stack:', err?.stack);
+            this.initializationError = err;
             throw err;
         }
     }
