@@ -62,6 +62,51 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      # Verify and install platform-specific sqlite-vec package
+      - name: Verify sqlite-vec platform package (macOS)
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            EXPECTED_PKG="sqlite-vec-darwin-arm64"
+          else
+            EXPECTED_PKG="sqlite-vec-darwin-x64"
+          fi
+
+          if [ ! -d "node_modules/$EXPECTED_PKG" ]; then
+            echo "Required package $EXPECTED_PKG not found, installing..."
+            pnpm add "$EXPECTED_PKG@0.1.7-alpha.2" --save-prod
+          else
+            echo "$EXPECTED_PKG is already installed"
+            ls -la "node_modules/$EXPECTED_PKG/"
+          fi
+
+      - name: Verify sqlite-vec platform package (Windows)
+        if: matrix.platform == 'win'
+        shell: bash
+        run: |
+          EXPECTED_PKG="sqlite-vec-windows-x64"
+          if [ ! -d "node_modules/$EXPECTED_PKG" ]; then
+            echo "Required package $EXPECTED_PKG not found, installing..."
+            pnpm add "$EXPECTED_PKG@0.1.7-alpha.2" --save-prod
+          else
+            echo "$EXPECTED_PKG is already installed"
+            ls -la "node_modules/$EXPECTED_PKG/"
+          fi
+
+      - name: Verify sqlite-vec platform package (Linux)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          EXPECTED_PKG="sqlite-vec-linux-x64"
+          if [ ! -d "node_modules/$EXPECTED_PKG" ]; then
+            echo "Required package $EXPECTED_PKG not found, installing..."
+            pnpm add "$EXPECTED_PKG@0.1.7-alpha.2" --save-prod
+          else
+            echo "$EXPECTED_PKG is already installed"
+            ls -la "node_modules/$EXPECTED_PKG/"
+          fi
+
       # macOS: Import certificates for code signing
       - name: Import macOS certificates
         if: matrix.platform == 'mac'
