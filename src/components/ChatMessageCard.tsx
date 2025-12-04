@@ -987,7 +987,7 @@ export function ChatMessageCard({
                   <div
                       ref={memoryPopoverRef}
                       role="status"
-                      className="fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/90 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_15px_35px_rgba(0,0,0,0.22)] text-xs text-foreground"
+                      className="fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto select-none rounded-xl border bg-popover text-popover-foreground shadow-md text-xs"
                       style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left, transform: 'translateY(-50%)' }}
                       onMouseEnter={handleMemoryDetailMouseEnter}
                       onMouseLeave={handleMemoryDetailMouseLeave}
