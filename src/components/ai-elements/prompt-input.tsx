@@ -12,7 +12,7 @@ import { Children, forwardRef, useRef } from 'react';
 export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
 
 export const PromptInput = ({ className, ...props }: PromptInputProps) => (
-    <form className={cn('w-full divide-y overflow-hidden rounded-xl border bg-background shadow-sm', className)} {...props} />
+    <form className={cn('relative w-full divide-y overflow-hidden rounded-xl border bg-background shadow-sm', className)} {...props} />
 );
 
 export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {

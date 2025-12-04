@@ -736,7 +736,7 @@ export function Chat({
                             </PromptInputModelSelect>
                         </PromptInputTools>
                         <PromptInputSubmit
-                            className="prompt-submit-button absolute right-1 bottom-1 rounded-full"
+                            className="prompt-submit-button absolute right-1.5 bottom-1.5 rounded-md"
                             status={generationError ? 'error' : localIsLoading ? 'streaming' : 'ready'}
                             disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
                         />

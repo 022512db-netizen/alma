@@ -797,7 +797,7 @@ export function QuickChat() {
                                 </PromptInputModelSelect>
                             </PromptInputTools>
                             <PromptInputSubmit
-                                className="h-7 w-7"
+                                className="h-7 w-7 absolute right-1.5 bottom-1.5 rounded-md"
                                 status={generationError ? 'error' : isLoading ? 'streaming' : 'ready'}
                                 disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
                             />
