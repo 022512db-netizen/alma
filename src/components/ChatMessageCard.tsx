@@ -1036,7 +1036,7 @@ export function ChatMessageCard({
                             ref={memoryButtonRef}
                             size="icon"
                             variant="ghost"
-                            className="text-purple-500 dark:text-purple-400"
+                            className="text-muted-foreground"
                             title={t('chat.messageMenu.memory')}
                             onMouseEnter={handleMemoryMouseEnter}
                             onMouseLeave={handleMemoryMouseLeave}
