@@ -421,7 +421,7 @@ export function NewProvidersSettings() {
                         return (
                             <TabsContent key={predefinedProvider.id} value={predefinedProvider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col">
                                 <Card className="flex h-full flex-col overflow-hidden p-6">
-                                    <div className="flex items-center justify-between">
+                                    <div className="flex items-start justify-between">
                                         <div>
                                             <h3 className="flex items-center gap-2 text-lg font-medium">
                                                 {predefinedProvider.name}
@@ -429,7 +429,7 @@ export function NewProvidersSettings() {
                                             </h3>
                                             <p className="mt-1 text-sm text-gray-600">{predefinedProvider.description}</p>
                                         </div>
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 pt-1">
                                             {!provider ? (
                                                 <Button onClick={() => createPredefinedProvider(predefinedProvider)}>Enable Provider</Button>
                                             ) : (

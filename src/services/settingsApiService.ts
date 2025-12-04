@@ -22,7 +22,7 @@ const defaultSettings: AppSettings = {
         enableMarkdown: true,
         modelUsageHistory: {},
         soundEffects: {
-            enabled: true,
+            enabled: false,
             volume: 0.3,
             pitch: 1.0,
             speed: 1.0,
