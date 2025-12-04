@@ -9,6 +9,14 @@ interface AboutSettingsProps {
     onUpdate: (updates: Partial<AppSettings>) => void;
 }
 
+function formatBytes(bytes: number): string {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
+}
+
 const TIMESTAMP_STATUSES: AutoUpdateStatus[] = ['update-available', 'update-not-available', 'update-downloaded', 'error'];
 
 export function AboutSettings(props: AboutSettingsProps) {
@@ -111,6 +119,24 @@ export function AboutSettings(props: AboutSettingsProps) {
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.statusLabel')}</p>
                         <p className="text-base font-medium">{statusMessage}</p>
+                        {status.status === 'downloading' && status.percent !== undefined && (
+                            <div className="mt-2 space-y-1">
+                                <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                                    <div
+                                        className="h-full bg-primary transition-all duration-300"
+                                        style={{ width: `${Math.min(100, Math.max(0, status.percent))}%` }}
+                                    />
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    {status.percent.toFixed(1)}%
+                                    {status.transferred !== undefined && status.total !== undefined && (
+                                        <span className="ml-2">
+                                            ({formatBytes(status.transferred)} / {formatBytes(status.total)})
+                                        </span>
+                                    )}
+                                </p>
+                            </div>
+                        )}
                     </div>
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.lastChecked')}</p>

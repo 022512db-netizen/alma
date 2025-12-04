@@ -61,6 +61,8 @@ export function UpdateAvailableBadge({ className }: UpdateAvailableBadgeProps) {
         try {
             setIsTriggeringUpdate(true);
             await window.almaApp.checkForUpdates();
+            // Open settings window to about tab to show download progress
+            window.settingsWindow?.open('about');
         } catch (error) {
             console.error('Failed to trigger update:', error);
         } finally {
