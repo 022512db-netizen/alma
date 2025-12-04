@@ -1,2 +1,5 @@
 name = "alma"
-pages_build_output_dir = "website"
+compatibility_date = "2024-12-01"
+
+[assets]
+directory = "website"
