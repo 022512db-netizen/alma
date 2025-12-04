@@ -5,7 +5,7 @@ import { BroadcastMessage } from '@/services';
 import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
-import { AlertTriangle, ArrowDown, XIcon } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Pencil, XIcon } from 'lucide-react';
 import {
     PromptInput,
     PromptInputFileUpload,
@@ -690,6 +690,31 @@ export function Chat({
                                 </button>
                             </div>
                         ))}
+                    </div>
+                )}
+
+                {/* Edit mode indicator */}
+                {editingTargetId && (
+                    <div className="mb-2 flex items-center justify-between rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
+                        <div className="flex items-center gap-2 text-sm text-foreground">
+                            <Pencil className="h-4 w-4" />
+                            <span>{t('chat.editMode')}</span>
+                        </div>
+                        <button
+                            type="button"
+                            aria-label={t('common.cancel')}
+                            className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            onClick={() => {
+                                setEditingTargetId(null);
+                                handleInputChange('');
+                                setAttachedFiles([]);
+                                if (threadId) {
+                                    saveThreadState(threadId, { input: '', attachedFiles: [] });
+                                }
+                            }}
+                        >
+                            <XIcon className="h-4 w-4" />
+                        </button>
                     </div>
                 )}
 

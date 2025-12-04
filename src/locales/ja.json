@@ -73,6 +73,7 @@
     "chat": {
         "title": "チャット",
         "newChat": "新しいチャット",
+        "editMode": "編集",
         "sendMessage": "メッセージを送信",
         "typing": "メッセージを入力...",
         "clearHistory": "履歴をクリア",

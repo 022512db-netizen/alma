@@ -73,6 +73,7 @@
     "chat": {
         "title": "Chat",
         "newChat": "New Chat",
+        "editMode": "Edit",
         "sendMessage": "Send Message",
         "typing": "Type a message...",
         "clearHistory": "Clear History",

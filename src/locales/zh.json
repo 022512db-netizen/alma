@@ -73,6 +73,7 @@
     "chat": {
         "title": "聊天",
         "newChat": "新建聊天",
+        "editMode": "编辑",
         "sendMessage": "发送消息",
         "typing": "输入消息...",
         "clearHistory": "清除历史",
