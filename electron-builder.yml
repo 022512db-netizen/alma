@@ -14,7 +14,14 @@ files:
   - '!{electron-builder.yml}'
 asarUnpack:
   - '**/*.node'
+  - '**/*.dylib'
+  - '**/*.so'
+  - '**/*.dll'
   - '**/better-sqlite3/**'
+  - '**/sqlite-vec/**'
+  - '**/sqlite-vec-darwin-*/**'
+  - '**/sqlite-vec-linux-*/**'
+  - '**/sqlite-vec-windows-*/**'
 extraResources:
   - from: public/AppIcons
     to: AppIcons

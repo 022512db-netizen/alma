@@ -62,7 +62,12 @@ export class DatabaseService {
             this.createTables();
 
             // Initialize memory service with the same SQLite connection
-            await memoryService.initialize(sqlite);
+            // Don't let memory service failure block the main database
+            try {
+                await memoryService.initialize(sqlite);
+            } catch (memoryErr) {
+                console.error('Failed to initialize memory service (sqlite-vec). Memory features will be disabled:', memoryErr);
+            }
         } catch (err) {
             console.error('Error opening database:', err);
             throw err;

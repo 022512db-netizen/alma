@@ -5,8 +5,62 @@ import { memories, type Memory, type NewMemory, type MemoryMetadata, type Memory
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq, desc, sql } from 'drizzle-orm';
 import { networkFetch } from './network';
+import { app } from 'electron';
+import path from 'node:path';
+import { arch, platform } from 'node:process';
+import { statSync } from 'node:fs';
 
 const _require = createRequire(import.meta.url);
+
+// Helper to get sqlite-vec loadable path that works in both dev and packaged environments
+function getSqliteVecLoadablePath(): string {
+    const extensionSuffix = platform === 'win32' ? 'dll' : platform === 'darwin' ? 'dylib' : 'so';
+    const os = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'macos' : 'linux';
+    const cpuArch = arch === 'arm64' ? 'aarch64' : 'x86_64';
+    const packageName = `sqlite-vec-${os}-${cpuArch}`;
+    const fileName = `vec0.${extensionSuffix}`;
+
+    // Try multiple possible paths
+    const possiblePaths: string[] = [];
+
+    if (app?.isPackaged) {
+        // In packaged app, files are in app.asar.unpacked/node_modules/
+        const resourcesPath = process.resourcesPath || path.dirname(app.getPath('exe'));
+        possiblePaths.push(
+            path.join(resourcesPath, 'app.asar.unpacked', 'node_modules', packageName, fileName),
+            path.join(resourcesPath, 'app.asar.unpacked', 'node_modules', 'sqlite-vec', '..', packageName, fileName)
+        );
+    }
+
+    // Development paths - use require.resolve to find the package
+    try {
+        const sqliteVecPath = _require.resolve('sqlite-vec');
+        const nodeModulesPath = path.dirname(path.dirname(sqliteVecPath));
+        possiblePaths.push(path.join(nodeModulesPath, packageName, fileName));
+    } catch {
+        // Ignore resolve errors
+    }
+
+    // Try each path
+    for (const loadablePath of possiblePaths) {
+        try {
+            if (statSync(loadablePath, { throwIfNoEntry: false })) {
+                console.log(`Found sqlite-vec extension at: ${loadablePath}`);
+                return loadablePath;
+            }
+        } catch {
+            // Continue to next path
+        }
+    }
+
+    // Fall back to sqlite-vec's default loader (for dev environment)
+    const sqliteVec = _require('sqlite-vec');
+    if (typeof sqliteVec.getLoadablePath === 'function') {
+        return sqliteVec.getLoadablePath();
+    }
+
+    throw new Error(`sqlite-vec extension not found. Tried paths: ${possiblePaths.join(', ')}`);
+}
 
 // Vector dimensions - OpenAI text-embedding-3-small uses 1536 dimensions
 const EMBEDDING_DIMENSIONS = 1536;
@@ -43,10 +97,10 @@ export class MemoryService {
         this.db = drizzle(sqlite);
 
         try {
-            // Load sqlite-vec extension
-            const sqliteVec = _require('sqlite-vec');
-            sqliteVec.load(sqlite);
-            console.log('sqlite-vec extension loaded successfully');
+            // Load sqlite-vec extension using our custom path resolver
+            const extensionPath = getSqliteVecLoadablePath();
+            sqlite.loadExtension(extensionPath);
+            console.log('sqlite-vec extension loaded successfully from:', extensionPath);
 
             // Create tables
             this.createTables();
