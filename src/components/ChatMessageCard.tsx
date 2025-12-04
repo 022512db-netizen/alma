@@ -4,6 +4,7 @@ import { Response } from '@/components/ai-elements/response';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     Copy,
     RotateCcw,
@@ -1073,7 +1074,6 @@ export function ChatMessageCard({
                             size="icon"
                             variant="ghost"
                             className="text-muted-foreground"
-                            title={t('chat.messageMenu.memory')}
                             onMouseEnter={handleMemoryMouseEnter}
                             onMouseLeave={handleMemoryMouseLeave}
                             onClick={e => {
@@ -1085,141 +1085,169 @@ export function ChatMessageCard({
                     )}
 
                     {canCopy && (
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            className={`transition-all duration-200 ${copySuccess ? 'text-green-600 dark:text-green-400 scale-110' : ''}`}
-                            title={t('chat.messageMenu.copy')}
-                            onClick={async e => {
-                                e.stopPropagation();
-                                try {
-                                    await navigator.clipboard.writeText(plainText);
-                                    setCopySuccess(true);
-                                    setTimeout(() => setCopySuccess(false), 1500);
-                                } catch (err) {
-                                    console.error('Copy failed:', err);
-                                }
-                            }}
-                        >
-                            {copySuccess ? <Check className="size-3" /> : <Copy className="size-3" />}
-                        </Button>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className={`transition-all duration-200 ${copySuccess ? 'text-green-600 dark:text-green-400 scale-110' : ''}`}
+                                    onClick={async e => {
+                                        e.stopPropagation();
+                                        try {
+                                            await navigator.clipboard.writeText(plainText);
+                                            setCopySuccess(true);
+                                            setTimeout(() => setCopySuccess(false), 1500);
+                                        } catch (err) {
+                                            console.error('Copy failed:', err);
+                                        }
+                                    }}
+                                >
+                                    {copySuccess ? <Check className="size-3" /> : <Copy className="size-3" />}
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('chat.messageMenu.copy')}</TooltipContent>
+                        </Tooltip>
                     )}
 
                     {!isUser && (
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            title={canGenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}
-                            disabled={!canGenerate || messageIsStreaming}
-                            onClick={async e => {
-                                e.stopPropagation();
-                                try {
-                                    await retryAssistantMessage(message);
-                                } catch (err) {
-                                    console.error('Regenerate failed:', err);
-                                }
-                            }}
-                        >
-                            <RotateCcw className="size-3" />
-                        </Button>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    disabled={!canGenerate || messageIsStreaming}
+                                    onClick={async e => {
+                                        e.stopPropagation();
+                                        try {
+                                            await retryAssistantMessage(message);
+                                        } catch (err) {
+                                            console.error('Regenerate failed:', err);
+                                        }
+                                    }}
+                                >
+                                    <RotateCcw className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{canGenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}</TooltipContent>
+                        </Tooltip>
                     )}
 
                     {isUser && (nextAssistantResponse || isLastMessage) && (
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            title={t('chat.messageMenu.regenerate')}
-                            disabled={!canGenerate}
-                            onClick={async e => {
-                                e.stopPropagation();
-                                if (!canGenerate) return;
-                                try {
-                                    if (nextAssistantResponse) {
-                                        await retryAssistantMessage(nextAssistantResponse);
-                                    } else if (isLastMessage) {
-                                        await retryFromConversationEnd();
-                                    }
-                                } catch (err) {
-                                    console.error('Regenerate failed:', err);
-                                }
-                            }}
-                        >
-                            <RotateCcw className="size-3" />
-                        </Button>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    disabled={!canGenerate}
+                                    onClick={async e => {
+                                        e.stopPropagation();
+                                        if (!canGenerate) return;
+                                        try {
+                                            if (nextAssistantResponse) {
+                                                await retryAssistantMessage(nextAssistantResponse);
+                                            } else if (isLastMessage) {
+                                                await retryFromConversationEnd();
+                                            }
+                                        } catch (err) {
+                                            console.error('Regenerate failed:', err);
+                                        }
+                                    }}
+                                >
+                                    <RotateCcw className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('chat.messageMenu.regenerate')}</TooltipContent>
+                        </Tooltip>
                     )}
 
                     {isUser && (
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            title={t('common.edit')}
-                            onClick={e => {
-                                e.stopPropagation();
-                                // Move user text content into input for editing
-                                if (onEditRequest) {
-                                    onEditRequest({
-                                        text: plainText,
-                                        messageId: message.id,
-                                        fileParts: (message.message.parts || []).filter(isFilePart),
-                                    });
-                                }
-                            }}
-                        >
-                            <Pencil className="size-3" />
-                        </Button>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        // Move user text content into input for editing
+                                        if (onEditRequest) {
+                                            onEditRequest({
+                                                text: plainText,
+                                                messageId: message.id,
+                                                fileParts: (message.message.parts || []).filter(isFilePart),
+                                            });
+                                        }
+                                    }}
+                                >
+                                    <Pencil className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('common.edit')}</TooltipContent>
+                        </Tooltip>
                     )}
 
                     {/* Version switcher: prev/index/next */}
                     {typeof message.metadata?.versionCount === 'number' && (message.metadata.versionCount as number) > 1 && (
                         <div className="flex items-center gap-0.5 ml-1 text-xs text-muted-foreground">
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                title={t('chat.messageMenu.previousVersion')}
-                                onClick={async e => {
-                                    e.stopPropagation();
-                                    try {
-                                        await chatThreadManager.switchMessageVersion(message.id, 'prev');
-                                    } catch (err) {
-                                        console.error('Switch version failed:', err);
-                                    }
-                                }}
-                            >
-                                ‹
-                            </Button>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        onClick={async e => {
+                                            e.stopPropagation();
+                                            try {
+                                                await chatThreadManager.switchMessageVersion(message.id, 'prev');
+                                            } catch (err) {
+                                                console.error('Switch version failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        ‹
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{t('chat.messageMenu.previousVersion')}</TooltipContent>
+                            </Tooltip>
                             <span className="tabular-nums w-10 text-center">
                                 {(Number(message.metadata?.versionIndex) || 0) + 1}/{message.metadata?.versionCount}
                             </span>
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                title={t('chat.messageMenu.nextVersion')}
-                                onClick={async e => {
-                                    e.stopPropagation();
-                                    try {
-                                        await chatThreadManager.switchMessageVersion(message.id, 'next');
-                                    } catch (err) {
-                                        console.error('Switch version failed:', err);
-                                    }
-                                }}
-                            >
-                                ›
-                            </Button>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        onClick={async e => {
+                                            e.stopPropagation();
+                                            try {
+                                                await chatThreadManager.switchMessageVersion(message.id, 'next');
+                                            } catch (err) {
+                                                console.error('Switch version failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        ›
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{t('chat.messageMenu.nextVersion')}</TooltipContent>
+                            </Tooltip>
                         </div>
                     )}
 
                     <div className="relative" ref={anchorRef}>
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            title={t('chat.messageMenu.more')}
-                            onClick={e => {
-                                e.stopPropagation();
-                                setMenuOpen(v => !v);
-                            }}
-                        >
-                            <MoreHorizontal className="size-3" />
-                        </Button>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        setMenuOpen(v => !v);
+                                    }}
+                                >
+                                    <MoreHorizontal className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('chat.messageMenu.more')}</TooltipContent>
+                        </Tooltip>
 
                         {menuOpen &&
                             typeof document !== 'undefined' &&
