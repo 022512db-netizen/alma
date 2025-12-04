@@ -84,6 +84,7 @@ export function QuickChat() {
     const inputContainerRef = useRef<HTMLDivElement>(null);
     const [inputHeight, setInputHeight] = useState(0);
     const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
+    const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
     const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
     const lastThreadIdRef = useRef<string | null>(null);
@@ -300,6 +301,7 @@ export function QuickChat() {
                 const threadData = message.data as Pick<ChatThread, 'id' | 'isGenerating'>;
                 if (threadData.id !== threadId) return;
                 setIsLoading(threadData.isGenerating);
+                // Don't clear retryingMessageId here - let it clear when message is no longer in the list
                 return;
             }
 
@@ -312,6 +314,7 @@ export function QuickChat() {
                 console.error('Generation error:', errorText);
                 setGenerationError(errorText);
                 setIsLoading(false);
+                setRetryingMessageId(null);
                 return;
             }
 
@@ -356,6 +359,15 @@ export function QuickChat() {
             unsubscribe();
         };
     }, [currentThread?.id, markMessageDeleting, applyPendingDeletions, t, refreshThread]);
+
+    // Clear retryingMessageId when the message is no longer in the thread (replaced by new response)
+    useEffect(() => {
+        if (!retryingMessageId || !currentThread) return;
+        const messageStillExists = currentThread.messages.some(m => m.id === retryingMessageId);
+        if (!messageStillExists) {
+            setRetryingMessageId(null);
+        }
+    }, [retryingMessageId, currentThread]);
 
     useEffect(() => {
         if (models.length > 0 && !selectedModel) {
@@ -634,32 +646,42 @@ export function QuickChat() {
                 {currentThread && currentThread.messages && currentThread.messages.length > 0 ? (
                     <div className="h-full overflow-y-auto overflow-x-hidden px-2 py-2" ref={messagesContainerRef}>
                         <div ref={messagesContentRef} className="space-y-2 pb-4">
-                            {currentThread.messages.map(message => (
-                                <ChatMessageCard
-                                    key={message.id}
-                                    currentThread={currentThread}
-                                    message={message}
-                                    isLoading={isLoading}
-                                    selectedModel={selectedModel}
-                                    selectedTools={selectedTools}
-                                    isDeleting={deletingMessageIds.has(message.id)}
-                                    onEditRequest={({ text, fileParts }) => {
-                                        setInput(text);
-                                        setAttachedFiles(filePartsToAttachments(fileParts ?? []));
-                                        // Focus input for editing
-                                        setTimeout(() => {
-                                            if (textAreaRef.current) {
-                                                textAreaRef.current.focus();
-                                                const len = textAreaRef.current.value.length;
-                                                textAreaRef.current.setSelectionRange(len, len);
-                                            }
-                                        }, 0);
-                                    }}
-                                />
-                            ))}
-                            {isLoading &&
+                            {currentThread.messages.map(message => {
+                                // Hide message that is being retried (optimistic UI)
+                                if (retryingMessageId && message.id === retryingMessageId) {
+                                    return null;
+                                }
+                                return (
+                                    <ChatMessageCard
+                                        key={message.id}
+                                        currentThread={currentThread}
+                                        message={message}
+                                        isLoading={isLoading}
+                                        selectedModel={selectedModel}
+                                        selectedTools={selectedTools}
+                                        isDeleting={deletingMessageIds.has(message.id)}
+                                        onEditRequest={({ text, fileParts }) => {
+                                            setInput(text);
+                                            setAttachedFiles(filePartsToAttachments(fileParts ?? []));
+                                            // Focus input for editing
+                                            setTimeout(() => {
+                                                if (textAreaRef.current) {
+                                                    textAreaRef.current.focus();
+                                                    const len = textAreaRef.current.value.length;
+                                                    textAreaRef.current.setSelectionRange(len, len);
+                                                }
+                                            }, 0);
+                                        }}
+                                        onRetryStart={messageId => {
+                                            setRetryingMessageId(messageId);
+                                            setIsLoading(true);
+                                        }}
+                                    />
+                                );
+                            })}
+                            {(isLoading || retryingMessageId) &&
                                 currentThread.messages.length > 0 &&
-                                currentThread.messages[currentThread.messages.length - 1].message.role === 'user' && <TypingIndicator />}
+                                (retryingMessageId || currentThread.messages[currentThread.messages.length - 1].message.role === 'user') && <TypingIndicator />}
                             <div ref={messagesEndRef} />
                         </div>
                     </div>

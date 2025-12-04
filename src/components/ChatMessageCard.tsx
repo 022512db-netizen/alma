@@ -547,6 +547,7 @@ interface ChatMessageProps {
     selectedTools?: ToolKey[];
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
+    onRetryStart?: (messageId: string) => void;
     isDeleting?: boolean;
 }
 
@@ -558,6 +559,7 @@ export function ChatMessageCard({
     selectedTools = [],
     onEditRequest,
     onBranchRequest,
+    onRetryStart,
     isDeleting = false,
 }: ChatMessageProps) {
     // Determine if this message is currently streaming
@@ -681,6 +683,8 @@ export function ChatMessageCard({
     const retryAssistantMessage = useCallback(
         async (targetMessage: ChatMessage) => {
             if (!modelForGeneration) return;
+            // Optimistically set loading state immediately with the message being retried
+            onRetryStart?.(targetMessage.id);
             const depth =
                 typeof targetMessage.metadata?.depth === 'number'
                     ? targetMessage.metadata.depth
@@ -693,11 +697,15 @@ export function ChatMessageCard({
                 tools: selectedTools,
             });
         },
-        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools]
+        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, onRetryStart]
     );
 
     const retryFromConversationEnd = useCallback(async () => {
         if (!modelForGeneration) return;
+        // For retry from end, find the last assistant message to mark as retrying
+        const lastAssistantMessage = [...currentThread.messages].reverse().find(m => m.message.role === 'assistant');
+        // Optimistically set loading state immediately
+        onRetryStart?.(lastAssistantMessage?.id ?? '');
         await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
         await chatThreadManager.generateResponse(
             currentThread.id,
@@ -705,7 +713,7 @@ export function ChatMessageCard({
             currentThread.messages.map(m => m.message),
             { tools: selectedTools }
         );
-    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools]);
+    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, onRetryStart]);
 
     const markdownText = (message.message.parts || [])
         .map(p => {

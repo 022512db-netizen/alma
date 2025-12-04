@@ -637,17 +637,6 @@
     position: relative;
 }
 
-/* Subtle pulsing glow on the container during streaming */
-.streaming-response::before {
-    content: '';
-    position: absolute;
-    inset: -4px;
-    border-radius: 8px;
-    pointer-events: none;
-    animation: streamingGlow 2s ease-in-out infinite;
-    opacity: 0.5;
-}
-
 /* Animated typing cursor at the end of streaming content */
 .streaming-response > *:last-child::after {
     content: '▎';

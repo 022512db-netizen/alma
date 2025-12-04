@@ -106,6 +106,7 @@ export function Chat({
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ToolKey[]>([]);
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
+    const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
     const [inputHeight, setInputHeight] = useState(0);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
@@ -306,6 +307,7 @@ export function Chat({
                 const threadData = message.data as ChatThread;
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
+                // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error') {
                 const errorData = message.data as { threadId?: string; error: string };
                 if (errorData.threadId && errorData.threadId !== threadId) return;
@@ -313,6 +315,7 @@ export function Chat({
                 console.error('Generation error:', errorText);
                 setGenerationError(errorText);
                 handleIsLoadingChange(false);
+                setRetryingMessageId(null);
             }
         });
 
@@ -320,6 +323,15 @@ export function Chat({
             unsubscribeThreads();
         };
     }, [threadId, handleIsLoadingChange, t]);
+
+    // Clear retryingMessageId when the message is no longer in the thread (replaced by new response)
+    useEffect(() => {
+        if (!retryingMessageId || !currentThread) return;
+        const messageStillExists = currentThread.messages.some(m => m.id === retryingMessageId);
+        if (!messageStillExists) {
+            setRetryingMessageId(null);
+        }
+    }, [retryingMessageId, currentThread]);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -582,43 +594,53 @@ export function Chat({
                 <div ref={messagesContentRef} className="space-y-4 pb-4">
                     {currentThread.messages.length > 0 && (
                         <>
-                            {currentThread.messages.map(message => (
-                                <ChatMessageCard
-                                    key={message.id}
-                                    currentThread={currentThread}
-                                    message={message}
-                                    isLoading={localIsLoading}
-                                    selectedModel={selectedModel}
-                                    selectedTools={selectedTools}
-                                    isDeleting={Boolean(deletingMessageIds?.has(message.id))}
-                                    onEditRequest={({ text, messageId, fileParts }) => {
-                                        handleInputChange(text);
-                                        setEditingTargetId(messageId);
+                            {currentThread.messages.map(message => {
+                                // Hide message that is being retried (optimistic UI)
+                                if (retryingMessageId && message.id === retryingMessageId) {
+                                    return null;
+                                }
+                                return (
+                                    <ChatMessageCard
+                                        key={message.id}
+                                        currentThread={currentThread}
+                                        message={message}
+                                        isLoading={localIsLoading}
+                                        selectedModel={selectedModel}
+                                        selectedTools={selectedTools}
+                                        isDeleting={Boolean(deletingMessageIds?.has(message.id))}
+                                        onEditRequest={({ text, messageId, fileParts }) => {
+                                            handleInputChange(text);
+                                            setEditingTargetId(messageId);
 
-                                        const restoredAttachments = filePartsToAttachments(fileParts ?? []);
-                                        setAttachedFiles(restoredAttachments);
-                                        if (threadId) {
-                                            saveThreadState(threadId, { attachedFiles: restoredAttachments });
-                                        }
-
-                                        // Focus input for editing
-                                        setTimeout(() => {
-                                            textAreaRef.current?.focus();
-                                            // Move caret to end
-                                            const el = textAreaRef.current;
-                                            if (el) {
-                                                const len = el.value.length;
-                                                el.setSelectionRange(len, len);
+                                            const restoredAttachments = filePartsToAttachments(fileParts ?? []);
+                                            setAttachedFiles(restoredAttachments);
+                                            if (threadId) {
+                                                saveThreadState(threadId, { attachedFiles: restoredAttachments });
                                             }
-                                        }, 0);
-                                    }}
-                                    onBranchRequest={handleBranchRequest}
-                                />
-                            ))}
-                            {localIsLoading &&
+
+                                            // Focus input for editing
+                                            setTimeout(() => {
+                                                textAreaRef.current?.focus();
+                                                // Move caret to end
+                                                const el = textAreaRef.current;
+                                                if (el) {
+                                                    const len = el.value.length;
+                                                    el.setSelectionRange(len, len);
+                                                }
+                                            }, 0);
+                                        }}
+                                        onBranchRequest={handleBranchRequest}
+                                        onRetryStart={messageId => {
+                                            setRetryingMessageId(messageId);
+                                            handleIsLoadingChange(true);
+                                        }}
+                                    />
+                                );
+                            })}
+                            {(localIsLoading || retryingMessageId) &&
                                 currentThread.messages &&
                                 currentThread.messages.length > 0 &&
-                                currentThread.messages[currentThread.messages.length - 1].message.role === 'user' && <TypingIndicator />}
+                                (retryingMessageId || currentThread.messages[currentThread.messages.length - 1].message.role === 'user') && <TypingIndicator />}
                         </>
                     )}
                     <div ref={messagesEndRef} />
