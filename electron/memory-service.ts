@@ -15,8 +15,9 @@ const _require = createRequire(import.meta.url);
 // Helper to get sqlite-vec loadable path that works in both dev and packaged environments
 function getSqliteVecLoadablePath(): string {
     const extensionSuffix = platform === 'win32' ? 'dll' : platform === 'darwin' ? 'dylib' : 'so';
-    const os = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'macos' : 'linux';
-    const cpuArch = arch === 'arm64' ? 'aarch64' : 'x86_64';
+    // Note: sqlite-vec npm packages use 'darwin' (not 'macos') and 'arm64' (not 'aarch64')
+    const os = platform === 'win32' ? 'windows' : platform;
+    const cpuArch = arch;
     const packageName = `sqlite-vec-${os}-${cpuArch}`;
     const fileName = `vec0.${extensionSuffix}`;
 
