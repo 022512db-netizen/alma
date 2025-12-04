@@ -30,9 +30,10 @@ interface ChatThreadInfo {
 interface TitleBarProps {
     chatThreadInfo?: ChatThreadInfo;
     showBottomShadow?: boolean;
+    sidebarCollapsed?: boolean;
 }
 
-export function TitleBar({ chatThreadInfo, showBottomShadow = false }: TitleBarProps) {
+export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarCollapsed = false }: TitleBarProps) {
     const { t } = useI18n();
     const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
 
@@ -62,16 +63,26 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false }: TitleBarP
             {isMac && (
                 <div className="flex-1 flex items-center justify-center gap-4">
                     {chatThreadInfo ? (
-                        <>
-                            <div className="text-center">
-                                <h1 className="text-sm font-medium text-foreground truncate max-w-[200px]">{chatThreadInfo.title}</h1>
-                                <div className="text-xs text-muted-foreground">
-                                    {chatThreadInfo.messageCount} {t('chat.messages')}
-                                </div>
+                        <div className="text-center">
+                            <h1
+                                className={cn(
+                                    'text-sm font-medium text-foreground truncate max-w-[200px] transition-all duration-500 ease-out',
+                                    sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
+                                )}
+                            >
+                                {chatThreadInfo.title}
+                            </h1>
+                            <div className="text-xs text-muted-foreground">
+                                {chatThreadInfo.messageCount} {t('chat.messages')}
                             </div>
-                        </>
+                        </div>
                     ) : (
-                        <div className="flex items-center gap-4">
+                        <div
+                            className={cn(
+                                'flex items-center gap-4 transition-all duration-500 ease-out',
+                                sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none'
+                            )}
+                        >
                             <h1 className="text-sm font-medium text-foreground">{t('app.name')}</h1>
                         </div>
                     )}
@@ -83,16 +94,26 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false }: TitleBarP
                 <>
                     <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
                         {chatThreadInfo ? (
-                            <>
-                                <div className="min-w-0">
-                                    <h1 className="text-sm font-medium text-foreground truncate">{chatThreadInfo.title}</h1>
-                                    <div className="text-xs text-muted-foreground">
-                                        {chatThreadInfo.messageCount} {t('chat.messages')}
-                                    </div>
+                            <div className="min-w-0">
+                                <h1
+                                    className={cn(
+                                        'text-sm font-medium text-foreground truncate transition-all duration-500 ease-out',
+                                        sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
+                                    )}
+                                >
+                                    {chatThreadInfo.title}
+                                </h1>
+                                <div className="text-xs text-muted-foreground">
+                                    {chatThreadInfo.messageCount} {t('chat.messages')}
                                 </div>
-                            </>
+                            </div>
                         ) : (
-                            <div className="flex items-center gap-4">
+                            <div
+                                className={cn(
+                                    'flex items-center gap-4 transition-all duration-500 ease-out',
+                                    sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none'
+                                )}
+                            >
                                 <h1 className="text-sm font-medium text-foreground">{t('app.name')}</h1>
                             </div>
                         )}

@@ -188,7 +188,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                     style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
                 >
                     <div className="absolute inset-0 -bottom-2">
-                        <TitleBar chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} />
+                        <TitleBar chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} sidebarCollapsed={sidebarCollapsed} />
                     </div>
                 </div>
                 <div
