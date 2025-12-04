@@ -242,7 +242,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                                 <PanelLeftDashed size={14} className={`transition-transform duration-300 ${sidebarCollapsed ? 'rotate-180' : ''}`} />
                             </Button>
                         </TooltipTrigger>
-                        <TooltipContent side="left">{sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}</TooltipContent>
+                        <TooltipContent side="bottom">{sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}</TooltipContent>
                     </Tooltip>
                 </div>
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
@@ -258,7 +258,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                                 <SearchIcon size={14} />
                             </Button>
                         </TooltipTrigger>
-                        <TooltipContent side="left">Search threads</TooltipContent>
+                        <TooltipContent side="bottom">Search threads</TooltipContent>
                     </Tooltip>
                 </div>
                 <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
@@ -273,9 +273,9 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                                 <SquarePen size={14} />
                             </Button>
                         </TooltipTrigger>
-                        <TooltipContent side="left">
+                        <TooltipContent side="bottom">
                             <div className="flex items-center gap-2">
-                                <span>{t('chat.compose')}</span>
+                                <span>{t('chat.newChat')}</span>
                                 <span className="text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded text-ui-2xs font-mono">
                                     {settings?.keybindings?.newChatThread}
                                 </span>
