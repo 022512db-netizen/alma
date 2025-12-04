@@ -214,23 +214,29 @@
                 display: inline-flex;
                 align-items: center;
                 gap: 0.5rem;
-                padding: 0.875rem 1.75rem;
-                border-radius: 12px;
-                font-weight: 600;
-                font-size: 1rem;
+                padding: 0.625rem 1.25rem;
+                border-radius: 6px;
+                font-weight: 500;
+                font-size: 0.875rem;
                 text-decoration: none;
-                transition: all 0.2s ease;
+                transition:
+                    background-color 0.15s ease,
+                    border-color 0.15s ease;
                 cursor: pointer;
-                border: none;
             }
 
             .btn-primary {
                 background: var(--primary);
                 color: white;
+                border: 1px solid transparent;
             }
 
             .btn-primary:hover {
-                opacity: 0.9;
+                background: #628a90;
+            }
+
+            .btn-primary:active {
+                background: #5a7f85;
             }
 
             body.dark .btn-primary {
@@ -239,27 +245,41 @@
             }
 
             body.dark .btn-primary:hover {
-                opacity: 0.9;
+                background: #7bb8e8;
+            }
+
+            body.dark .btn-primary:active {
+                background: #5a9fd4;
             }
 
             .btn-secondary {
-                background: var(--card);
+                background: transparent;
                 color: var(--foreground);
                 border: 1px solid var(--border);
             }
 
             .btn-secondary:hover {
-                background: var(--border);
+                border-color: #c0c8d0;
+                background: rgba(0, 0, 0, 0.02);
+            }
+
+            .btn-secondary:active {
+                background: rgba(0, 0, 0, 0.04);
             }
 
             body.dark .btn-secondary {
-                background: var(--card-dark);
+                background: transparent;
                 color: var(--foreground-dark);
-                border-color: var(--border-dark);
+                border-color: rgba(255, 255, 255, 0.15);
             }
 
             body.dark .btn-secondary:hover {
-                background: var(--border-dark);
+                border-color: rgba(255, 255, 255, 0.25);
+                background: rgba(255, 255, 255, 0.04);
+            }
+
+            body.dark .btn-secondary:active {
+                background: rgba(255, 255, 255, 0.06);
             }
 
             .section-title {
