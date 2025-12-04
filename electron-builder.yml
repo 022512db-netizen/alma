@@ -34,14 +34,8 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   target:
-    - target: dmg
-      arch:
-        - x64
-        - arm64
-    - target: zip
-      arch:
-        - x64
-        - arm64
+    - dmg
+    - zip
   artifactName: '${name}-${version}-${os}-${arch}.${ext}'
 dmg:
   artifactName: '${name}-${version}-${os}-${arch}.${ext}'
