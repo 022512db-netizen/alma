@@ -179,6 +179,18 @@ importers:
       sqlite-vec:
         specifier: 0.1.7-alpha.2
         version: 0.1.7-alpha.2
+      sqlite-vec-darwin-arm64:
+        specifier: 0.1.7-alpha.2
+        version: 0.1.7-alpha.2
+      sqlite-vec-darwin-x64:
+        specifier: 0.1.7-alpha.2
+        version: 0.1.7-alpha.2
+      sqlite-vec-linux-x64:
+        specifier: 0.1.7-alpha.2
+        version: 0.1.7-alpha.2
+      sqlite-vec-windows-x64:
+        specifier: 0.1.7-alpha.2
+        version: 0.1.7-alpha.2
       streamdown:
         specifier: 1.6.10
         version: 1.6.10(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(react@18.3.1)
@@ -10940,20 +10952,16 @@ snapshots:
   sprintf-js@1.1.3:
     optional: true
 
-  sqlite-vec-darwin-arm64@0.1.7-alpha.2:
-    optional: true
+  sqlite-vec-darwin-arm64@0.1.7-alpha.2: {}
 
-  sqlite-vec-darwin-x64@0.1.7-alpha.2:
-    optional: true
+  sqlite-vec-darwin-x64@0.1.7-alpha.2: {}
 
   sqlite-vec-linux-arm64@0.1.7-alpha.2:
     optional: true
 
-  sqlite-vec-linux-x64@0.1.7-alpha.2:
-    optional: true
+  sqlite-vec-linux-x64@0.1.7-alpha.2: {}
 
-  sqlite-vec-windows-x64@0.1.7-alpha.2:
-    optional: true
+  sqlite-vec-windows-x64@0.1.7-alpha.2: {}
 
   sqlite-vec@0.1.7-alpha.2:
     optionalDependencies:
