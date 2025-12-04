@@ -403,7 +403,13 @@ export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
                                             <div className="flex justify-between items-start">
                                                 <p className="text-sm flex-1">{memory.content}</p>
                                                 <div className="flex items-center gap-2 ml-2">
-                                                    <span className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-border/60 text-xs text-muted-foreground">
+                                                    <span
+                                                        className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-xs ${
+                                                            memory.metadata.durability === 'temporary'
+                                                                ? 'border-stone-200/50 dark:border-stone-700/40 text-stone-400 dark:text-stone-500 bg-stone-50/30 dark:bg-stone-800/20'
+                                                                : 'border-slate-200/50 dark:border-slate-700/40 text-slate-400 dark:text-slate-500 bg-slate-50/30 dark:bg-slate-800/20'
+                                                        }`}
+                                                    >
                                                         {memory.metadata.durability === 'temporary' ? (
                                                             <Clock className="w-3 h-3" />
                                                         ) : (
@@ -489,7 +495,13 @@ export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
                                                     </span>
                                                     <Tooltip>
                                                         <TooltipTrigger asChild>
-                                                            <span className="flex items-center gap-1 px-2 py-0.5 rounded border border-border/60 text-muted-foreground cursor-help">
+                                                            <span
+                                                                className={`flex items-center gap-1 px-2 py-0.5 rounded border cursor-help ${
+                                                                    memory.metadata.durability === 'temporary'
+                                                                        ? 'border-stone-200/50 dark:border-stone-700/40 text-stone-400 dark:text-stone-500 bg-stone-50/30 dark:bg-stone-800/20'
+                                                                        : 'border-slate-200/50 dark:border-slate-700/40 text-slate-400 dark:text-slate-500 bg-slate-50/30 dark:bg-slate-800/20'
+                                                                }`}
+                                                            >
                                                                 {memory.metadata.durability === 'temporary' ? (
                                                                     <Clock className="w-3 h-3" />
                                                                 ) : (
