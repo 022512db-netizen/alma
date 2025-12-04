@@ -802,6 +802,32 @@
                 color: var(--primary-dark);
             }
 
+            .download-card-disabled {
+                opacity: 0.6;
+            }
+
+            .download-card-disabled:hover {
+                border-color: var(--border);
+            }
+
+            body.dark .download-card-disabled:hover {
+                border-color: var(--border-dark);
+            }
+
+            .download-btn-disabled {
+                cursor: not-allowed;
+                opacity: 0.5;
+                pointer-events: none;
+            }
+
+            .platform-notice {
+                font-size: 0.8rem;
+                color: var(--muted);
+                text-align: center;
+                margin-top: -0.5rem;
+                font-style: italic;
+            }
+
             /* Footer */
             footer {
                 padding: 4rem 2rem;
@@ -1134,7 +1160,7 @@
                 </div>
 
                 <!-- Windows -->
-                <div class="download-card">
+                <div class="download-card download-card-disabled">
                     <div class="download-card-header">
                         <svg class="platform-icon" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M3 12V6.75l6-1.32v6.48L3 12zm0 .75l6 .09v6.81l-6-1.07V12.75zM10 5.43V12h11V3L10 5.43zm0 13.57V19l11 2V12H10v7z" />
@@ -1142,15 +1168,16 @@
                         <h3>Windows</h3>
                     </div>
                     <div class="download-options">
-                        <a href="javascript:void(0)" class="download-btn" id="win-x64-exe" data-loading="true">
+                        <div class="download-btn download-btn-disabled">
                             <span class="btn-arch">x64</span>
                             <span class="btn-ext">.exe</span>
-                        </a>
+                        </div>
                     </div>
+                    <p class="platform-notice">Coming soon</p>
                 </div>
 
                 <!-- Linux -->
-                <div class="download-card">
+                <div class="download-card download-card-disabled">
                     <div class="download-card-header">
                         <svg class="platform-icon" viewBox="0 0 24 24" fill="currentColor">
                             <path
@@ -1160,17 +1187,22 @@
                         <h3>Linux</h3>
                     </div>
                     <div class="download-options">
-                        <a href="javascript:void(0)" class="download-btn" id="linux-appimage" data-loading="true">
+                        <div class="download-btn download-btn-disabled">
                             <span class="btn-arch">x64</span>
                             <span class="btn-ext">.AppImage</span>
-                        </a>
-                        <a href="javascript:void(0)" class="download-btn" id="linux-deb" data-loading="true">
+                        </div>
+                        <div class="download-btn download-btn-disabled">
                             <span class="btn-arch">x64</span>
                             <span class="btn-ext">.deb</span>
-                        </a>
+                        </div>
                     </div>
+                    <p class="platform-notice">Coming soon</p>
                 </div>
             </div>
+            <p class="download-note" style="margin-top: 2rem">
+                Currently, Alma has only been tested on macOS with Apple Silicon (M-series chips).<br />
+                Windows and Linux support will be available soon after cross-platform compatibility testing.
+            </p>
         </section>
 
         <footer>
