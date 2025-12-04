@@ -69,6 +69,29 @@
                 color: var(--foreground-dark);
             }
 
+            /* View Transitions API for theme toggle */
+            ::view-transition-old(root),
+            ::view-transition-new(root) {
+                animation: none;
+                mix-blend-mode: normal;
+            }
+
+            ::view-transition-old(root) {
+                z-index: 1;
+            }
+
+            ::view-transition-new(root) {
+                z-index: 999;
+            }
+
+            .dark::view-transition-old(root) {
+                z-index: 999;
+            }
+
+            .dark::view-transition-new(root) {
+                z-index: 1;
+            }
+
             /* Navigation */
             nav {
                 position: fixed;
@@ -1421,10 +1444,40 @@
         </footer>
 
         <script>
-            // Theme toggle
+            // Theme toggle with View Transitions API
             function toggleTheme() {
-                document.body.classList.toggle('dark');
-                localStorage.setItem('theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+                const isDark = document.body.classList.contains('dark');
+                const targetTheme = isDark ? 'light' : 'dark';
+
+                // Check if View Transitions API is supported
+                if (!document.startViewTransition) {
+                    // Fallback for unsupported browsers
+                    document.body.classList.toggle('dark');
+                    localStorage.setItem('theme', targetTheme);
+                    return;
+                }
+
+                // Use View Transitions API with circle clip-path animation
+                const transition = document.startViewTransition(() => {
+                    document.body.classList.toggle('dark');
+                    localStorage.setItem('theme', targetTheme);
+                });
+
+                // Animate with clip-path from top-left corner
+                transition.ready.then(() => {
+                    const clipStart = 'circle(0% at 0 0)';
+                    const clipEnd = 'circle(150% at 0 0)';
+
+                    // New theme reveals from top-left
+                    document.documentElement.animate(
+                        { clipPath: [clipStart, clipEnd] },
+                        {
+                            duration: 1200,
+                            easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+                            pseudoElement: '::view-transition-new(root)',
+                        }
+                    );
+                });
             }
 
             // Load saved theme
