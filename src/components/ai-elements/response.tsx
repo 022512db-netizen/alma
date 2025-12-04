@@ -75,7 +75,9 @@ export const Response = memo(
             };
         }, []);
 
-        return <Streamdown className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)} {...props} />;
+        return (
+            <Streamdown className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)} {...props} />
+        );
     },
     (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.isStreaming === nextProps.isStreaming
 );

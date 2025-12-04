@@ -54,9 +54,9 @@
     --popover: #eef2f6;
     --popover-foreground: #1a1a1a;
     /* --primary: oklch(0.205 0 0); */
-    --primary: oklch(0.62 0.08 166);
-    --primary-foreground: #fafafa;
-    --secondary: #e2e8f0;
+    --primary: #7299a0;
+    --primary-foreground: #f8fafc;
+    --secondary: #e8ecf1;
     --secondary-foreground: #1e293b;
     --muted: #f1f5f9;
     --muted-foreground: #64748b;
@@ -66,7 +66,7 @@
     --destructive-foreground: oklch(0.577 0.245 27.325);
     --border: #e2e8f0;
     --input: #e2e8f0;
-    --ring: oklch(0.72 0.08 176);
+    --ring: #94a3b8;
     --chart-1: oklch(0.646 0.222 41.116);
     --chart-2: oklch(0.6 0.118 184.704);
     --chart-3: oklch(0.398 0.07 227.392);
@@ -567,4 +567,116 @@
     .message-menu {
         animation: none !important;
     }
+
+    .streaming-response {
+        --streaming-shimmer: none;
+    }
+
+    .streaming-response > * {
+        animation: none !important;
+    }
+
+    .streaming-response::before {
+        animation: none !important;
+    }
+
+    .streaming-response > *:last-child::after {
+        animation: none !important;
+        opacity: 0.5;
+    }
+}
+
+/* Streaming response text fade-in animation */
+:root {
+    --streaming-fade-duration: 0.5s;
+    --streaming-fade-curve: cubic-bezier(0.22, 1, 0.36, 1);
+    --streaming-glow-color: color-mix(in srgb, var(--primary) 15%, transparent);
+}
+
+@keyframes streamingTextReveal {
+    0% {
+        opacity: 0;
+        transform: translateY(4px);
+        filter: blur(2px);
+    }
+    50% {
+        opacity: 0.7;
+        filter: blur(0.5px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0);
+        filter: blur(0);
+    }
+}
+
+@keyframes streamingCursorPulse {
+    0%,
+    100% {
+        opacity: 0.4;
+        transform: scaleY(1);
+    }
+    50% {
+        opacity: 0.8;
+        transform: scaleY(1.1);
+    }
+}
+
+@keyframes streamingGlow {
+    0%,
+    100% {
+        box-shadow: 0 0 0 0 var(--streaming-glow-color);
+    }
+    50% {
+        box-shadow: 0 0 12px 2px var(--streaming-glow-color);
+    }
+}
+
+/* Streaming response container */
+.streaming-response {
+    position: relative;
+}
+
+/* Subtle pulsing glow on the container during streaming */
+.streaming-response::before {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border-radius: 8px;
+    pointer-events: none;
+    animation: streamingGlow 2s ease-in-out infinite;
+    opacity: 0.5;
+}
+
+/* Animated typing cursor at the end of streaming content */
+.streaming-response > *:last-child::after {
+    content: '▎';
+    display: inline;
+    margin-left: 1px;
+    color: var(--primary);
+    opacity: 0.7;
+    animation: streamingCursorPulse 1s ease-in-out infinite;
+    font-weight: 300;
+}
+
+/* Smooth text appearance for child elements */
+.streaming-response > * {
+    animation: streamingTextReveal var(--streaming-fade-duration) var(--streaming-fade-curve) backwards;
+}
+
+/* Staggered animation delays for recent elements - creates wave effect */
+.streaming-response > *:nth-last-child(1) {
+    animation-delay: 0s;
+}
+
+.streaming-response > *:nth-last-child(2) {
+    animation-delay: 0.08s;
+}
+
+.streaming-response > *:nth-last-child(3) {
+    animation-delay: 0.15s;
+}
+
+.streaming-response > *:nth-last-child(4) {
+    animation-delay: 0.2s;
 }

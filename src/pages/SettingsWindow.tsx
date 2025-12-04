@@ -197,7 +197,7 @@ export function SettingsWindow() {
             {/* Sidebar (match main window visual style) */}
             <div
                 className="m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative overflow-hidden h-[calc(100vh-1rem)]
-                bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg
+                bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg
                 border border-white/30 dark:border-white/20
                 before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden
                 after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none

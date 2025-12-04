@@ -390,14 +390,14 @@ export function NewProvidersSettings() {
 
             <div className="flex-1 min-h-0 overflow-x-auto overflow-y-visible">
                 <Tabs value={activeTab} orientation="vertical" onValueChange={setActiveTab} className="flex h-full min-h-0 w-full flex-row items-start gap-6">
-                    <TabsList className="sticky top-0 flex max-h-full min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border border-border/50 bg-background p-2 shadow-sm self-start">
+                    <TabsList className="sticky top-0 flex max-h-full min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border border-border/50 bg-white/60 dark:bg-background p-2 shadow-sm self-start">
                         {sidebarProviders.map(item => {
                             const statusMeta = getProviderStatusMeta(item.providerInstance);
                             return (
                                 <TabsTrigger
                                     key={item.id}
                                     value={item.id}
-                                    className="w-full justify-between rounded-lg border bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/5"
+                                    className="w-full justify-between rounded-lg border bg-white/70 dark:bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/10"
                                 >
                                     <div className="flex w-full items-center gap-3">
                                         <div className="flex flex-1 min-w-0 items-center gap-2 text-sm font-semibold">
