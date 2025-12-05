@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useEffect, useRef } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useRef } from 'react';
 import { Streamdown } from 'streamdown';
 import { typingSoundManager } from '@/lib/typingSounds';
 import { useSettings } from '@/hooks/useSettings';
@@ -10,8 +10,41 @@ type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
 };
 
+// Custom link component that opens URLs in the default browser
+// Preserves streamdown's default link styles: "wrap-anywhere font-medium text-primary underline"
+const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const handleClick = useCallback(
+        (e: React.MouseEvent<HTMLAnchorElement>) => {
+            if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+                e.preventDefault();
+                window.systemFile?.openExternal(href).catch(err => {
+                    console.error('Failed to open external URL:', err);
+                });
+            }
+        },
+        [href]
+    );
+
+    const isIncomplete = href === 'streamdown:incomplete-link';
+
+    return (
+        <a
+            href={href}
+            className={cn('wrap-anywhere font-medium text-primary underline', className)}
+            data-incomplete={isIncomplete}
+            data-streamdown="link"
+            rel="noreferrer"
+            target="_blank"
+            onClick={handleClick}
+            {...props}
+        >
+            {children}
+        </a>
+    );
+};
+
 export const Response = memo(
-    ({ className, isStreaming = false, ...props }: ResponseProps) => {
+    ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
         const soundActiveRef = useRef(false);
         const previousContentRef = useRef(props.children);
         const contentLengthRef = useRef(0);
@@ -75,8 +108,18 @@ export const Response = memo(
             };
         }, []);
 
+        // Merge custom components with the ExternalLink component
+        const mergedComponents = {
+            a: ExternalLink,
+            ...components,
+        };
+
         return (
-            <Streamdown className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)} {...props} />
+            <Streamdown
+                className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                components={mergedComponents}
+                {...props}
+            />
         );
     },
     (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.isStreaming === nextProps.isStreaming

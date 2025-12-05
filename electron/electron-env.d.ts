@@ -53,6 +53,7 @@ interface Window {
     };
     systemFile: {
         openInPreview: (filePath: string) => Promise<boolean>;
+        openExternal: (url: string) => Promise<boolean>;
     };
     almaApp: {
         getInfo: () => Promise<import('../src/types/auto-update').AppInfo>;

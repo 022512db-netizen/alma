@@ -531,6 +531,17 @@ ipcMain.handle('get-auto-start', () => {
     }
 });
 
+// Open external URL in default browser IPC handler
+ipcMain.handle('open-external-url', async (_, url: string) => {
+    try {
+        await shell.openExternal(url);
+        return true;
+    } catch (error) {
+        console.error('Failed to open external URL:', error);
+        return false;
+    }
+});
+
 // Open file in system's default application IPC handler
 ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
     try {

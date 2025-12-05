@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
 // Expose system file operations API
 contextBridge.exposeInMainWorld('systemFile', {
     openInPreview: (filePath: string) => ipcRenderer.invoke('open-in-system-preview', filePath),
+    openExternal: (url: string) => ipcRenderer.invoke('open-external-url', url),
 });
 
 contextBridge.exposeInMainWorld('almaApp', {
