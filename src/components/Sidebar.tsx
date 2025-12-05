@@ -7,6 +7,7 @@ import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
+import { ThreadTitle } from './ThreadTitle';
 
 interface SidebarProps {
     className?: string;
@@ -24,7 +25,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const navigate = useNavigate();
     const location = useLocation();
     const { settings } = useSettings();
-    const { threads, highlightedThread, deleteThread } = useThreads();
+    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
     const [startWidth, setStartWidth] = useState(0);
@@ -280,7 +281,14 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                 >
                                     {!collapsed && (
                                         <div className="flex-1 text-left w-full pr-4">
-                                            <div className={cn('truncate text-sm font-medium transition-all duration-200')}>{thread.title}</div>
+                                            <div className={cn('truncate text-sm font-medium transition-all duration-200')}>
+                                                <ThreadTitle
+                                                    title={thread.title}
+                                                    isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                    newTitle={titleGeneratedMap.get(thread.id)}
+                                                    onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                />
+                                            </div>
                                             <div className="truncate text-xs text-muted-foreground">{thread.isGenerating ? t('common.loading') : ''}</div>
                                         </div>
                                     )}

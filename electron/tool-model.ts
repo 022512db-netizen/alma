@@ -1,27 +1,15 @@
 import { databaseService, type Provider } from './database-sqlite';
 
-// Preferred tool model patterns for each provider type (fast models that maintain quality)
-// These are patterns to match against model IDs - ordered by preference
-const PREFERRED_TOOL_MODEL_PATTERNS: Record<string, string[]> = {
-    openai: ['gpt-4o-mini'],
-    anthropic: ['claude-3-5-haiku', 'claude-3-haiku'],
-    google: ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-flash'],
+// Preferred tool models for each provider type (fast models that maintain quality)
+// These are exact model IDs or patterns - ordered by preference (newest/best first)
+const PREFERRED_TOOL_MODELS: Record<string, string[]> = {
+    openai: ['gpt-4o-mini', 'gpt-4o-mini-2024-07-18'],
+    anthropic: ['claude-haiku-4-5-20251001', 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307'],
+    google: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-exp', 'gemini-1.5-flash'],
 };
 
 // Provider type priority order for auto-detection
 const PROVIDER_PRIORITY: Array<Provider['type']> = ['openai', 'anthropic', 'google', 'openrouter', 'custom'];
-
-// Find the best matching model from provider's models list
-function findMatchingModel(models: Provider['models'], patterns: string[]): string | undefined {
-    for (const pattern of patterns) {
-        // Find a model that contains the pattern (case-insensitive)
-        const match = models.find(m => m.id.toLowerCase().includes(pattern.toLowerCase()));
-        if (match) {
-            return match.id;
-        }
-    }
-    return undefined;
-}
 
 export interface ToolModelResult {
     model: string | null; // format: providerId:modelId
@@ -72,20 +60,13 @@ export function getAutoDetectedToolModel(): string | null {
         });
 
     for (const provider of enabledProviders) {
-        const patterns = PREFERRED_TOOL_MODEL_PATTERNS[provider.type];
-        if (!patterns) continue;
+        const preferredModels = PREFERRED_TOOL_MODELS[provider.type];
+        if (!preferredModels || preferredModels.length === 0) continue;
 
-        // Try to find a matching model from the provider's available models
-        if (provider.models && provider.models.length > 0) {
-            const matchedModel = findMatchingModel(provider.models, patterns);
-            if (matchedModel) {
-                return `${provider.id}:${matchedModel}`;
-            }
-        }
-
-        // Fallback: use the first pattern as the model ID directly
-        // This handles cases where the provider's models list might not be populated
-        return `${provider.id}:${patterns[0]}`;
+        // Use the first (most preferred) model for this provider type
+        // These are well-known model IDs that should always work with the provider
+        const toolModel = preferredModels[0];
+        return `${provider.id}:${toolModel}`;
     }
 
     return null;

@@ -1083,6 +1083,22 @@ export class APIServer {
 
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(message));
 
+            // === AUTO TITLE GENERATION: Generate title when first user message is added ===
+            if (role === 'user' && !replaceMessageId) {
+                const thread = databaseService.getThreadById(threadId);
+                if (thread && thread.title === 'New Chat') {
+                    // Check if this is the first user message
+                    const allMessages = databaseService.getMessagesByThreadId(threadId);
+                    const userMessages = allMessages.filter(m => m.message.role === 'user');
+                    if (userMessages.length === 1) {
+                        // Generate title in the background using the user message
+                        this.generateThreadTitle(threadId, [uiMessage]).catch(err => {
+                            console.error('Background title generation failed:', err);
+                        });
+                    }
+                }
+            }
+
             res.status(201).json(message);
         } catch (error) {
             console.error('Error adding message:', error);
@@ -1509,6 +1525,83 @@ export class APIServer {
         }
 
         return { context: '', usedMemories: [] };
+    }
+
+    // Generate a concise title for a thread based on conversation content
+    private async generateThreadTitle(threadId: string, messages: UIMessage[]): Promise<string | null> {
+        try {
+            // Get the tool model for title generation
+            const toolModelResult = getEffectiveToolModel();
+            if (!toolModelResult.model) {
+                console.log('[Title] No tool model available for title generation');
+                return null;
+            }
+
+            const [providerId, modelId] = toolModelResult.model.split(':', 2);
+            if (!providerId || !modelId) {
+                console.log('[Title] Invalid tool model format');
+                return null;
+            }
+
+            const provider = databaseService.getProviderById(providerId);
+            if (!provider || !provider.enabled) {
+                console.log('[Title] Tool model provider not found or disabled');
+                return null;
+            }
+
+            // Broadcast that title generation has started
+            this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
+
+            // Extract conversation content for title generation
+            const conversationText = messages
+                .slice(0, 4) // Use first few messages for context
+                .map(m => {
+                    const text = this.extractTextFromUIMessage(m);
+                    return `${m.role}: ${text.substring(0, 500)}`; // Limit text length
+                })
+                .join('\n\n');
+
+            const aiModel = this.getAIModel(provider, modelId);
+
+            console.log(`[Title] Generating title for thread ${threadId} using ${toolModelResult.model}`);
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'system',
+                        content: `You are a helpful assistant that generates concise, descriptive titles for chat conversations.
+Generate a short title (3-8 words) that captures the main topic or purpose of the conversation.
+The title should be clear and informative, not generic.
+Do NOT use quotes around the title.
+Do NOT include any explanation, just output the title directly.`,
+                    },
+                    {
+                        role: 'user',
+                        content: `Generate a concise title for this conversation:\n\n${conversationText}`,
+                    },
+                ],
+            });
+
+            const title = result.text.trim().replace(/^["']|["']$/g, ''); // Remove any surrounding quotes
+            console.log(`[Title] Generated title: "${title}"`);
+
+            // Update the thread with the new title
+            if (title && title.length > 0 && title.length <= 100) {
+                databaseService.updateThread(threadId, { title });
+                // Broadcast title generation complete with the new title
+                this.broadcastThreadSync('title_generated', { id: threadId, title, isGeneratingTitle: false });
+                return title;
+            }
+
+            // Broadcast that title generation has finished (even if no title was generated)
+            this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
+            return null;
+        } catch (error) {
+            console.error('[Title] Error generating thread title:', error);
+            // Broadcast that title generation has finished due to error
+            this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
+            return null;
+        }
     }
 
     // Summarize conversation, store new memories, and delete memories as requested
@@ -2242,6 +2335,16 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         }
     }
 
+    private isValidUrl(urlString: string | undefined): boolean {
+        if (!urlString) return false;
+        try {
+            new URL(urlString);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
     private getEmbeddingProvider(): EmbeddingProvider | null {
         // Find the first OpenAI-compatible provider with an API key for embeddings
         const providers = databaseService.getAllProviders();
@@ -2249,16 +2352,18 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         // Prefer OpenAI provider
         const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
         if (openaiProvider) {
+            // Validate baseURL if provided
+            const baseURL = openaiProvider.baseURL && this.isValidUrl(openaiProvider.baseURL) ? openaiProvider.baseURL : undefined;
             return {
                 type: 'openai',
                 apiKey: openaiProvider.apiKey,
-                baseURL: openaiProvider.baseURL || undefined,
+                baseURL,
                 model: 'text-embedding-3-small',
             };
         }
 
-        // Fall back to custom provider if it has baseURL
-        const customProvider = providers.find(p => p.type === 'custom' && p.enabled && p.apiKey && p.baseURL);
+        // Fall back to custom provider if it has a valid baseURL
+        const customProvider = providers.find(p => p.type === 'custom' && p.enabled && p.apiKey && p.baseURL && this.isValidUrl(p.baseURL));
         if (customProvider) {
             return {
                 type: 'custom',

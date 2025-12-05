@@ -4,9 +4,17 @@ import useSWR from 'swr';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { BroadcastMessage, ChatMessage } from '@/services';
 
+export interface TitleGenerationState {
+    threadId: string;
+    newTitle: string;
+}
+
 export interface UseThreadsReturn {
     threads: ChatThread[];
     highlightedThread: string | null;
+    generatingTitleThreadIds: Set<string>;
+    titleGeneratedMap: Map<string, string>; // threadId -> newTitle
+    clearTitleGenerated: (threadId: string) => void;
     deleteThread: (threadId: string, isActive?: boolean) => Promise<boolean>;
     isLoading: boolean;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,8 +29,19 @@ const fetchThreads = async (): Promise<ChatThread[]> => {
 export function useThreads(): UseThreadsReturn {
     const navigate = useNavigate();
     const [highlightedThread, setHighlightedThread] = useState<string | null>(null);
+    const [generatingTitleThreadIds, setGeneratingTitleThreadIds] = useState<Set<string>>(new Set());
+    const [titleGeneratedMap, setTitleGeneratedMap] = useState<Map<string, string>>(new Map());
 
     const { data: threads = [], isLoading, error, mutate } = useSWR('threads', fetchThreads);
+
+    const clearTitleGenerated = useCallback((threadId: string) => {
+        setTitleGeneratedMap(prev => {
+            if (!prev.has(threadId)) return prev;
+            const next = new Map(prev);
+            next.delete(threadId);
+            return next;
+        });
+    }, []);
 
     useEffect(() => {
         const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
@@ -32,6 +51,36 @@ export function useThreads(): UseThreadsReturn {
                 message.type === 'thread_deleted' ||
                 message.type === 'thread_generating'
             ) {
+                mutate();
+            }
+
+            // Handle title generation status
+            if (message.type === 'title_generating') {
+                const data = message.data as { id: string; isGeneratingTitle: boolean };
+                setGeneratingTitleThreadIds(prev => {
+                    const next = new Set(prev);
+                    if (data.isGeneratingTitle) {
+                        next.add(data.id);
+                    } else {
+                        next.delete(data.id);
+                    }
+                    return next;
+                });
+            }
+
+            // Handle title generated - store the new title for animation
+            if (message.type === 'title_generated') {
+                const data = message.data as { id: string; title: string; isGeneratingTitle: boolean };
+                setGeneratingTitleThreadIds(prev => {
+                    const next = new Set(prev);
+                    next.delete(data.id);
+                    return next;
+                });
+                setTitleGeneratedMap(prev => {
+                    const next = new Map(prev);
+                    next.set(data.id, data.title);
+                    return next;
+                });
                 mutate();
             }
 
@@ -62,6 +111,9 @@ export function useThreads(): UseThreadsReturn {
     return {
         threads,
         highlightedThread,
+        generatingTitleThreadIds,
+        titleGeneratedMap,
+        clearTitleGenerated,
         deleteThread,
         isLoading,
         error,

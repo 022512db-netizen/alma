@@ -180,18 +180,8 @@ class NewChatThreadManager {
                 replaceMessageId: options?.replaceMessageId,
             });
 
-            // Auto-generate title for first user message
-            if (message.role === 'user') {
-                const thread = await chatApiClient.getThread(threadId);
-                if (thread.title === 'New Chat' && thread.messages.filter(m => m.message.role === 'user').length === 1) {
-                    // Extract text content for title generation
-                    let textContent = '';
-                    const textPart = message.parts.find(part => part.type === 'text');
-                    textContent = textPart ? textPart.text : 'Image message';
-                    const title = textContent.length > 30 ? textContent.substring(0, 30) + '...' : textContent;
-                    await this.updateThreadTitle(threadId, title);
-                }
-            }
+            // Title generation is now handled by the backend using the tool model
+            // after the first assistant response is generated
 
             return newMessage;
         } catch (error) {

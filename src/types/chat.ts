@@ -8,6 +8,8 @@ export interface BroadcastMessage {
         | 'thread_deleted'
         | 'thread_generating'
         | 'thread_focus'
+        | 'title_generating'
+        | 'title_generated'
         | 'message_added'
         | 'message_updated'
         | 'message_streaming'
