@@ -568,7 +568,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                 </div>
                                 <Progress value={(rebuildProgress.current / rebuildProgress.total) * 100} className="h-2" />
                                 <div className="flex justify-end mt-2">
-                                    <Button onClick={handleCancelRebuild} variant="ghost" size="sm">
+                                    <Button onClick={handleCancelRebuild} variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
                                         <X className="w-4 h-4 mr-1" />
                                         {t('settings.memory.cancel')}
                                     </Button>
