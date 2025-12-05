@@ -203,12 +203,11 @@ export function SettingsWindow() {
                 after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none
                 dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]"
             >
-                <div className="px-6 pt-12 pb-6 border-b border-border" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-                    <h1 className="text-base font-semibold tracking-tight text-sidebar-foreground">{t('settings.title')}</h1>
-                </div>
+                {/* Drag region */}
+                <div className="h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
 
                 {/* Navigation menu */}
-                <div className="flex-1 overflow-y-auto py-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                <div className="flex-1 overflow-y-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     {settingsTabs.map(tab => {
                         const isActive = activeTab === tab.id;
                         return (
