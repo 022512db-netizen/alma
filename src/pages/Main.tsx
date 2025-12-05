@@ -21,8 +21,13 @@ export function Main() {
     return (
         <div className="flex items-center justify-center h-full">
             <div className="text-center max-w-md mx-auto p-8">
-                <h1 className="text-4xl font-bold mb-6 text-foreground">Alma</h1>
-                <p className="text-muted-foreground mb-8">{t('app.description')}</p>
+                <img src="/AppIcons/alma.png" alt="Alma" className="w-24 h-24 mx-auto mb-4" />
+                <h1 className="text-4xl font-bold mb-6 text-foreground" style={{ fontFamily: '"Slabo 27px", serif' }}>
+                    Alma
+                </h1>
+                <p className="text-muted-foreground mb-8" style={{ fontFamily: '"Slabo 27px", serif' }}>
+                    {t('app.description')}
+                </p>
                 <div className="space-y-4">
                     <Button size="lg" className="w-full" onClick={handleNewChat}>
                         {t('chat.newChat')}

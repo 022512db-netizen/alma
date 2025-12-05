@@ -194,6 +194,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 return;
             }
 
+            // Navigate to main page immediately if deleting active thread
+            if (isActive) {
+                navigate('/');
+            }
+
             const fallbackIndex = threads.findIndex(item => item.id === thread.id);
             markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined);
 
@@ -207,7 +212,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 cancelThreadDeletion(thread.id);
             }
         },
-        [cancelThreadDeletion, deleteThread, markThreadDeleting, t, threads]
+        [cancelThreadDeletion, deleteThread, markThreadDeleting, navigate, t, threads]
     );
 
     const renderedThreads = useMemo(() => {
