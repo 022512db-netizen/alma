@@ -278,11 +278,34 @@ export class MemoryService {
         onProgress?.(this.rebuildProgress);
 
         try {
-            // Clear existing embeddings
-            this.sqlite.exec('DELETE FROM memory_embeddings');
+            // First, generate embedding for the first memory to detect dimensions
+            const firstEmbedding = await this.generateEmbedding(allMemories[0].content, provider);
+            const newDimensions = firstEmbedding.length;
 
-            // Rebuild each memory's embedding
-            for (let i = 0; i < allMemories.length; i++) {
+            console.log(`[MemoryService] New embedding model dimensions: ${newDimensions}`);
+
+            // Drop and recreate the vector table with new dimensions
+            this.sqlite.exec('DROP TABLE IF EXISTS memory_embeddings');
+            this.sqlite.exec(`
+                CREATE VIRTUAL TABLE memory_embeddings USING vec0(
+                    memory_id TEXT PRIMARY KEY,
+                    embedding FLOAT[${newDimensions}]
+                )
+            `);
+
+            // Insert first embedding
+            const firstEmbeddingJson = JSON.stringify(firstEmbedding);
+            this.sqlite.exec(`
+                INSERT INTO memory_embeddings (memory_id, embedding)
+                VALUES ('${allMemories[0].id}', '${firstEmbeddingJson}')
+            `);
+
+            // Update progress for first memory
+            this.rebuildProgress.current = 1;
+            onProgress?.(this.rebuildProgress);
+
+            // Rebuild remaining memories' embeddings
+            for (let i = 1; i < allMemories.length; i++) {
                 // Check if aborted
                 if (this.rebuildAbortController?.signal.aborted) {
                     throw new Error('Rebuild cancelled');
