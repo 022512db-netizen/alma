@@ -539,7 +539,13 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                     <div className="flex-1">
                                         <p className="text-sm text-yellow-600 dark:text-yellow-400 font-medium">{t('settings.memory.embeddingModelChanged')}</p>
                                         <p className="text-xs text-muted-foreground mt-1">{t('settings.memory.rebuildRequired')}</p>
-                                        <Button onClick={handleRebuild} disabled={isStartingRebuild} variant="outline" size="sm" className="mt-3">
+                                        <Button
+                                            onClick={handleRebuild}
+                                            disabled={isStartingRebuild}
+                                            variant="outline"
+                                            size="sm"
+                                            className="mt-3 hover:bg-yellow-500/10 hover:border-yellow-500/50"
+                                        >
                                             {isStartingRebuild ? (
                                                 <>
                                                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
