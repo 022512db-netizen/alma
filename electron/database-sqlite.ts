@@ -402,6 +402,26 @@ export class DatabaseService {
         return result;
     }
 
+    updateMessageContent(messageId: string, message: UIMessage): ChatMessage | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.getMessageById(messageId);
+        if (!existing) {
+            return undefined;
+        }
+
+        const now = new Date().toISOString();
+        const result = this.db.update(chatMessages).set({ message, updatedAt: now }).where(eq(chatMessages.id, messageId)).returning().get();
+
+        if (!result) {
+            return undefined;
+        }
+
+        return result;
+    }
+
     deleteMessage(messageId: string): boolean {
         if (!this.db) {
             throw new Error('Database not initialized');

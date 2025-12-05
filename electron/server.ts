@@ -1379,6 +1379,29 @@ export class APIServer {
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
 
+            // Update the last message to mark reasoning as complete (not streaming)
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            if (messages.length > 0) {
+                const lastMessage = messages[messages.length - 1];
+                if (lastMessage.message.parts) {
+                    let updated = false;
+                    const updatedParts = lastMessage.message.parts.map(part => {
+                        if (part.type === 'reasoning' && (part as any).state === 'streaming') {
+                            updated = true;
+                            return { ...part, state: 'done' as const };
+                        }
+                        return part;
+                    });
+                    if (updated) {
+                        const updatedMessage = { ...lastMessage.message, parts: updatedParts };
+                        const result = databaseService.updateMessageContent(lastMessage.id, updatedMessage as any);
+                        if (result) {
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(result));
+                        }
+                    }
+                }
+            }
+
             console.log(`Generation stopped for thread: ${threadId}`);
         }
     }
@@ -1931,6 +1954,12 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                     console.error('UI message stream error:', streamError);
                 },
             })) {
+                // Check if generation was aborted
+                if (abortController.signal.aborted) {
+                    console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
+                    break;
+                }
+
                 this.annotateToolCallDurations(uiMessage, toolTimingTracker);
                 if (!uiMessage.id) {
                     uiMessage.id = uiMessageId;
@@ -1957,6 +1986,13 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                 } else {
                     this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
                 }
+            }
+
+            // Skip post-generation processing if aborted
+            if (abortController.signal.aborted) {
+                console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
+                // Clean up is already done in stopGeneration(), just return
+                return;
             }
 
             let totalUsage: LanguageModelUsage | undefined;
