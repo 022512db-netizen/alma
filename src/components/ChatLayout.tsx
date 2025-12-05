@@ -6,6 +6,9 @@ import { BroadcastMessage } from '@/services';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
+import { cn } from '@/lib/utils';
+
+const THREAD_TRANSITION_DURATION = 150;
 
 interface ChatLayoutProps {
     children: React.ReactNode;
@@ -24,6 +27,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
     const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
+
+    // Thread transition animation state
+    const [contentOpacity, setContentOpacity] = useState(1);
+    const [isTransitioning, setIsTransitioning] = useState(false);
+    const prevThreadIdRef = useRef<string | undefined>(threadId);
+    const pendingThreadIdRef = useRef<string | undefined>(undefined);
 
     const clearDeletionState = useCallback(() => {
         setDeletingMessageIds(() => new Set());
@@ -149,21 +158,51 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         };
     }, [threadId, clearDeletionState]);
 
+    // Handle thread transition with fade animation
     useEffect(() => {
-        if (threadId) {
-            chatThreadManager.getThread(threadId).then(thread => {
+        const loadThread = async (id: string | undefined) => {
+            if (id) {
+                const thread = await chatThreadManager.getThread(id);
                 if (thread) {
                     setCurrentThread(applyPendingDeletions(thread));
                     if (thread.model) {
                         setSelectedModel(thread.model);
                     }
                 } else {
-                    console.warn('Thread not found:', threadId);
+                    console.warn('Thread not found:', id);
                     setCurrentThread(null);
                 }
-            });
+            } else {
+                setCurrentThread(null);
+            }
+        };
+
+        // If threadId changed and we have a previous thread, animate the transition
+        if (threadId !== prevThreadIdRef.current && prevThreadIdRef.current !== undefined) {
+            // Start fade out
+            setIsTransitioning(true);
+            setContentOpacity(0);
+            pendingThreadIdRef.current = threadId;
+
+            // After fade out completes, load new thread and fade in
+            const timer = setTimeout(() => {
+                loadThread(pendingThreadIdRef.current).then(() => {
+                    // Small delay to ensure content is rendered before fading in
+                    requestAnimationFrame(() => {
+                        setContentOpacity(1);
+                        setTimeout(() => {
+                            setIsTransitioning(false);
+                        }, THREAD_TRANSITION_DURATION);
+                    });
+                });
+            }, THREAD_TRANSITION_DURATION);
+
+            prevThreadIdRef.current = threadId;
+            return () => clearTimeout(timer);
         } else {
-            setCurrentThread(null);
+            // Initial load or no previous thread - just load directly
+            prevThreadIdRef.current = threadId;
+            loadThread(threadId);
         }
     }, [threadId, applyPendingDeletions]);
 
@@ -242,20 +281,28 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     return (
         <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow}>
-            {React.isValidElement(children)
-                ? React.cloneElement(children, {
-                      currentThread,
-                      models,
-                      selectedModel,
-                      setSelectedModel: handleModelChange,
-                      isLoading,
-                      setIsLoading: handleSetIsLoading,
-                      loadModels,
-                      onShowShadowChange: handleShowShadowChange,
-                      updateThread: applyThreadUpdate,
-                      deletingMessageIds,
-                  })
-                : children}
+            <div
+                className={cn('h-full transition-opacity ease-out', isTransitioning && 'pointer-events-none')}
+                style={{
+                    opacity: contentOpacity,
+                    transitionDuration: `${THREAD_TRANSITION_DURATION}ms`,
+                }}
+            >
+                {React.isValidElement(children)
+                    ? React.cloneElement(children, {
+                          currentThread,
+                          models,
+                          selectedModel,
+                          setSelectedModel: handleModelChange,
+                          isLoading,
+                          setIsLoading: handleSetIsLoading,
+                          loadModels,
+                          onShowShadowChange: handleShowShadowChange,
+                          updateThread: applyThreadUpdate,
+                          deletingMessageIds,
+                      })
+                    : children}
+            </div>
         </Layout>
     );
 }
