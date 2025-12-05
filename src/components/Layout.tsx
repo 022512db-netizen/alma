@@ -223,7 +223,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                 )}
                 style={{
                     top: '4px',
-                    left: sidebarCollapsed ? (isMac ? '100px' : '0px') : `${sidebarWidth - 100}px`,
+                    left: sidebarCollapsed ? (isMac ? '74px' : '0px') : `${sidebarWidth - 100}px`,
                     paddingLeft: '8px',
                     paddingRight: '8px',
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
