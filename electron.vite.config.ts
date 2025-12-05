@@ -10,6 +10,23 @@ export default defineConfig({
     main: {
         plugins: [externalizeDepsPlugin()],
         build: {
+            minify: 'terser',
+            terserOptions: {
+                compress: {
+                    drop_console: false,
+                    drop_debugger: true,
+                    passes: 2,
+                },
+                mangle: {
+                    toplevel: true,
+                    properties: {
+                        regex: /^_/,
+                    },
+                },
+                format: {
+                    comments: false,
+                },
+            },
             rollupOptions: {
                 input: {
                     index: path.resolve(__dirname, 'electron/main.ts'),
@@ -21,6 +38,20 @@ export default defineConfig({
     preload: {
         plugins: [externalizeDepsPlugin()],
         build: {
+            minify: 'terser',
+            terserOptions: {
+                compress: {
+                    drop_console: false,
+                    drop_debugger: true,
+                    passes: 2,
+                },
+                mangle: {
+                    toplevel: true,
+                },
+                format: {
+                    comments: false,
+                },
+            },
             rollupOptions: {
                 input: {
                     index: path.resolve(__dirname, 'electron/preload.ts'),

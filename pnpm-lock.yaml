@@ -276,6 +276,9 @@ importers:
       tailwindcss:
         specifier: ^4.1.12
         version: 4.1.12
+      terser:
+        specifier: ^5.44.1
+        version: 5.44.1
       tsx:
         specifier: ^4.20.6
         version: 4.20.6
@@ -6560,7 +6563,6 @@ snapshots:
     dependencies:
       '@jridgewell/gen-mapping': 0.3.13
       '@jridgewell/trace-mapping': 0.3.30
-    optional: true
 
   '@jridgewell/sourcemap-codec@1.5.5': {}
 
@@ -8195,8 +8197,7 @@ snapshots:
 
   commander@14.0.2: {}
 
-  commander@2.20.3:
-    optional: true
+  commander@2.20.3: {}
 
   commander@5.1.0: {}
 
@@ -11438,7 +11439,6 @@ snapshots:
       acorn: 8.15.0
       commander: 2.20.3
       source-map-support: 0.5.21
-    optional: true
 
   text-table@0.2.0: {}
 
