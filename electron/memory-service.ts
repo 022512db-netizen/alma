@@ -282,7 +282,7 @@ export class MemoryService {
             const firstEmbedding = await this.generateEmbedding(allMemories[0].content, provider);
             const newDimensions = firstEmbedding.length;
 
-            console.log(`[MemoryService] New embedding model dimensions: ${newDimensions}`);
+            console.log(`[MemoryService] New embedding model: ${provider.model || 'text-embedding-3-small'}, dimensions: ${newDimensions}`);
 
             // Drop and recreate the vector table with new dimensions
             this.sqlite.exec('DROP TABLE IF EXISTS memory_embeddings');
