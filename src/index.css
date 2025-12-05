@@ -120,7 +120,7 @@
     --destructive-foreground: #0f1118;
     --border: #3e4451;
     --input: #4b5263;
-    --ring: #528bff;
+    --ring: #61afef40;
     --chart-1: #61afef;
     --chart-2: #c678dd;
     --chart-3: #e5c07b;
@@ -196,7 +196,12 @@
 
 @layer base {
     * {
-        @apply border-border outline-ring/50;
+        @apply border-border;
+    }
+
+    *:focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
     }
 
     html,
