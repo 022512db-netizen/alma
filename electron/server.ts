@@ -1836,12 +1836,11 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             }
 
             // Build Alma identity system prompt
-            const currentDate = new Date().toLocaleDateString('en-US', {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-            });
-            const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone. Today is ${currentDate}.`;
+            const now = new Date();
+            const currentDate = now.toISOString().split('T')[0]; // YYYY-MM-DD format
+            const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
+
+IMPORTANT - Today's date is ${currentDate}. This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.`;
 
             // Build combined system prompt with memory context
             let systemPrompt = almaSystemPrompt;
