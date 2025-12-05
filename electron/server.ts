@@ -2463,7 +2463,7 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
     }
 
     private getEmbeddingProvider(): EmbeddingProvider | null {
-        // Find the first OpenAI-compatible provider with an API key for embeddings
+        // Find the first embedding-capable provider with an API key
         const providers = databaseService.getAllProviders();
 
         // Get configured embedding model from settings
@@ -2492,13 +2492,20 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
             }
         }
 
+        // Helper to map provider type to EmbeddingProvider type
+        const mapProviderType = (type: string): 'openai' | 'google' | 'custom' => {
+            if (type === 'openai') return 'openai';
+            if (type === 'google') return 'google';
+            return 'custom';
+        };
+
         // If a specific provider is configured, try to use it
         if (configuredProviderId) {
             const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && p.apiKey);
             if (configuredProvider) {
                 const baseURL = configuredProvider.baseURL && this.isValidUrl(configuredProvider.baseURL) ? configuredProvider.baseURL : undefined;
                 return {
-                    type: configuredProvider.type === 'openai' ? 'openai' : 'custom',
+                    type: mapProviderType(configuredProvider.type),
                     apiKey: configuredProvider.apiKey,
                     baseURL,
                     model: embeddingModel,
@@ -2516,6 +2523,16 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 apiKey: openaiProvider.apiKey,
                 baseURL,
                 model: embeddingModel,
+            };
+        }
+
+        // Try Google provider
+        const googleProvider = providers.find(p => p.type === 'google' && p.enabled && p.apiKey);
+        if (googleProvider) {
+            return {
+                type: 'google',
+                apiKey: googleProvider.apiKey,
+                model: embeddingModel || 'text-embedding-004',
             };
         }
 

@@ -81,7 +81,7 @@ function getSqliteVecLoadablePath(): string {
 const EMBEDDING_DIMENSIONS = 1536;
 
 export interface EmbeddingProvider {
-    type: 'openai' | 'custom';
+    type: 'openai' | 'google' | 'custom';
     apiKey: string;
     baseURL?: string;
     model?: string;
@@ -363,8 +363,16 @@ export class MemoryService {
         this.rebuildProgress = { status: 'idle', total: 0, current: 0 };
     }
 
-    // Generate embedding using OpenAI-compatible API
+    // Generate embedding using provider-specific API
     async generateEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
+        if (provider.type === 'google') {
+            return this.generateGoogleEmbedding(text, provider);
+        }
+        return this.generateOpenAIEmbedding(text, provider);
+    }
+
+    // Generate embedding using OpenAI-compatible API
+    private async generateOpenAIEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
         const baseURL = provider.baseURL || 'https://api.openai.com/v1';
         const model = provider.model || 'text-embedding-3-small';
 
@@ -387,6 +395,33 @@ export class MemoryService {
 
         const data = await response.json();
         return data.data[0].embedding;
+    }
+
+    // Generate embedding using Google Gemini API
+    private async generateGoogleEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
+        const model = provider.model || 'text-embedding-004';
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent?key=${provider.apiKey}`;
+
+        const response = await networkFetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                model: `models/${model}`,
+                content: {
+                    parts: [{ text }],
+                },
+            }),
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            throw new Error(`Google Embedding API error: ${response.status} - ${errorText}`);
+        }
+
+        const data = await response.json();
+        return data.embedding.values;
     }
 
     // Add a new memory with embedding
