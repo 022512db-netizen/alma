@@ -2382,6 +2382,20 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         // Find the first OpenAI-compatible provider with an API key for embeddings
         const providers = databaseService.getAllProviders();
 
+        // Get configured embedding model from settings, default to text-embedding-3-small
+        const settingsResult = databaseService.getSettings();
+        let embeddingModel = 'text-embedding-3-small';
+        if (settingsResult) {
+            try {
+                const parsed = JSON.parse(settingsResult.settingsData);
+                if (parsed.memory?.embeddingModel) {
+                    embeddingModel = parsed.memory.embeddingModel;
+                }
+            } catch {
+                // Ignore parse errors, use default
+            }
+        }
+
         // Prefer OpenAI provider
         const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
         if (openaiProvider) {
@@ -2391,7 +2405,7 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 type: 'openai',
                 apiKey: openaiProvider.apiKey,
                 baseURL,
-                model: 'text-embedding-3-small',
+                model: embeddingModel,
             };
         }
 
@@ -2402,7 +2416,7 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 type: 'custom',
                 apiKey: customProvider.apiKey,
                 baseURL: customProvider.baseURL || undefined,
-                model: 'text-embedding-3-small',
+                model: embeddingModel,
             };
         }
 

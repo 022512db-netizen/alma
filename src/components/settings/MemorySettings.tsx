@@ -10,6 +10,7 @@ import { useI18n } from '@/hooks';
 import type { AppSettings, ChatThread } from '@/types';
 import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity } from 'lucide-react';
 import { ToolModelSelector } from './ToolModelSelector';
+import { EmbeddingModelSelector } from './EmbeddingModelSelector';
 
 interface MemorySettingsProps {
     settings: AppSettings;
@@ -353,6 +354,13 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                             showProviderGuide={false}
                             onNavigateToProviders={onNavigateToProviders}
                         />
+                    </Card>
+
+                    {/* Memory Embedding Model */}
+                    <Card className="p-6">
+                        <h3 className="text-lg font-medium mb-2">{t('settings.memory.embeddingModel')}</h3>
+                        <p className="text-xs text-gray-500 mb-4">{t('settings.memory.embeddingModelDesc')}</p>
+                        <EmbeddingModelSelector value={settings.memory.embeddingModel} onChange={value => handleMemoryUpdate('embeddingModel', value || '')} />
                     </Card>
 
                     {/* Memory Statistics */}

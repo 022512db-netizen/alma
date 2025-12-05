@@ -101,6 +101,7 @@ export interface AppSettings {
         similarityThreshold: number; // Minimum similarity score for retrieval (0-1)
         summarizationModel?: string; // Optional model override for summarization
         toolModel?: string; // Optional tool model override for memory operations (format: providerId:modelId)
+        embeddingModel?: string; // Optional embedding model override (default: text-embedding-3-small)
     };
 
     // Tool model settings
