@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useProviders, useI18n, useToolModel } from '@/hooks';
-import { AlertCircle, Settings, ChevronDown, Check, Search } from 'lucide-react';
+import { AlertCircle, Settings, ChevronDown, Check, Search, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities } from '@/services';
 
@@ -162,7 +162,12 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                     disabled={isLoading}
                 >
                     <span className="flex items-center gap-2 truncate">
-                        {displayText ? (
+                        {isLoading ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <span className="text-muted-foreground">{t('common.loading')}</span>
+                            </>
+                        ) : displayText ? (
                             <>
                                 <span className="truncate font-mono text-sm">{displayText}</span>
                                 {!value && autoDetectedModel && (
@@ -173,7 +178,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                             <span className="text-muted-foreground">{placeholder || t('settings.toolModel.selectModel')}</span>
                         )}
                     </span>
-                    <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    {!isLoading && <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />}
                 </Button>
 
                 {isOpen && (

@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useProviders, useI18n } from '@/hooks';
-import { ChevronDown, Check, Search } from 'lucide-react';
+import { ChevronDown, Check, Search, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities } from '@/services';
 
@@ -254,7 +254,12 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     disabled={isLoading}
                 >
                     <span className="flex items-center gap-2 truncate">
-                        {displayText ? (
+                        {isLoading ? (
+                            <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <span className="text-muted-foreground">{t('common.loading')}</span>
+                            </>
+                        ) : displayText ? (
                             <>
                                 <span className="truncate font-mono text-sm">{displayText}</span>
                                 {!value && <span className="text-xs text-muted-foreground shrink-0">({t('settings.memory.defaultModel')})</span>}
@@ -263,7 +268,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                             <span className="text-muted-foreground">{placeholder || t('settings.memory.selectEmbeddingModel')}</span>
                         )}
                     </span>
-                    <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                    {!isLoading && <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />}
                 </Button>
 
                 {isOpen && (
