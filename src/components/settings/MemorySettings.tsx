@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Card } from '@/components/ui/card';
 import { Slider } from '@/components/ui/slider';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -6,11 +6,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Progress } from '@/components/ui/progress';
 import { useI18n } from '@/hooks';
 import type { AppSettings, ChatThread } from '@/types';
-import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity } from 'lucide-react';
+import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity, AlertTriangle, Loader2 } from 'lucide-react';
 import { ToolModelSelector } from './ToolModelSelector';
 import { EmbeddingModelSelector } from './EmbeddingModelSelector';
+import { apiClient, type RebuildProgress } from '@/services';
 
 interface MemorySettingsProps {
     settings: AppSettings;
@@ -57,6 +59,15 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [baseURL, setBaseURL] = useState<string | null>(null);
     const [threads, setThreads] = useState<ChatThread[]>([]);
 
+    // Rebuild state
+    const [rebuildProgress, setRebuildProgress] = useState<RebuildProgress>({ status: 'idle', total: 0, current: 0 });
+    const [storedEmbeddingModel, setStoredEmbeddingModel] = useState<string | null>(null);
+    const [isStartingRebuild, setIsStartingRebuild] = useState(false);
+    const wsRef = useRef<WebSocket | null>(null);
+
+    // Check if embedding model has changed and needs rebuild
+    const needsRebuild = storedEmbeddingModel !== null && settings.memory.embeddingModel && storedEmbeddingModel !== settings.memory.embeddingModel;
+
     // Initialize baseURL
     useEffect(() => {
         const initBaseURL = async () => {
@@ -67,6 +78,82 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
         };
         initBaseURL();
     }, []);
+
+    // Fetch stored embedding model
+    useEffect(() => {
+        const fetchStoredModel = async () => {
+            try {
+                const result = await apiClient.getStoredEmbeddingModel();
+                setStoredEmbeddingModel(result.model);
+            } catch (error) {
+                console.error('Failed to fetch stored embedding model:', error);
+            }
+        };
+        fetchStoredModel();
+    }, []);
+
+    // Setup WebSocket for rebuild progress
+    useEffect(() => {
+        const setupWebSocket = async () => {
+            await apiClient.ensureInitialized();
+            const wsURL = apiClient.getWebSocketURL('/ws/memory');
+            if (!wsURL) return;
+
+            const ws = new WebSocket(wsURL);
+            wsRef.current = ws;
+
+            ws.onmessage = event => {
+                try {
+                    const message = JSON.parse(event.data);
+                    if (message.type === 'memory-rebuild-progress') {
+                        setRebuildProgress(message.data);
+                        // Update stored model when rebuild completes
+                        if (message.data.status === 'completed') {
+                            setStoredEmbeddingModel(settings.memory.embeddingModel || null);
+                        }
+                    }
+                } catch (error) {
+                    console.error('Failed to parse WebSocket message:', error);
+                }
+            };
+
+            ws.onerror = error => {
+                console.error('Memory WebSocket error:', error);
+            };
+        };
+
+        setupWebSocket();
+
+        return () => {
+            if (wsRef.current) {
+                wsRef.current.close();
+            }
+        };
+    }, [settings.memory.embeddingModel]);
+
+    // Handle rebuild
+    const handleRebuild = async () => {
+        setIsStartingRebuild(true);
+        try {
+            const result = await apiClient.rebuildMemoryEmbeddings();
+            if (!result.success) {
+                console.error('Rebuild failed:', result.error);
+            }
+        } catch (error) {
+            console.error('Failed to start rebuild:', error);
+        } finally {
+            setIsStartingRebuild(false);
+        }
+    };
+
+    // Handle cancel rebuild
+    const handleCancelRebuild = async () => {
+        try {
+            await apiClient.cancelRebuild();
+        } catch (error) {
+            console.error('Failed to cancel rebuild:', error);
+        }
+    };
 
     const handleMemoryUpdate = (field: keyof AppSettings['memory'], value: boolean | number | string) => {
         onUpdate({
@@ -361,6 +448,78 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                         <h3 className="text-lg font-medium mb-2">{t('settings.memory.embeddingModel')}</h3>
                         <p className="text-xs text-gray-500 mb-4">{t('settings.memory.embeddingModelDesc')}</p>
                         <EmbeddingModelSelector value={settings.memory.embeddingModel} onChange={value => handleMemoryUpdate('embeddingModel', value || '')} />
+
+                        {/* Rebuild warning and progress */}
+                        {needsRebuild && rebuildProgress.status === 'idle' && (
+                            <div className="mt-4 p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-lg">
+                                <div className="flex items-start gap-3">
+                                    <AlertTriangle className="w-5 h-5 text-yellow-500 shrink-0 mt-0.5" />
+                                    <div className="flex-1">
+                                        <p className="text-sm text-yellow-600 dark:text-yellow-400 font-medium">{t('settings.memory.embeddingModelChanged')}</p>
+                                        <p className="text-xs text-muted-foreground mt-1">{t('settings.memory.rebuildRequired')}</p>
+                                        <Button onClick={handleRebuild} disabled={isStartingRebuild} variant="outline" size="sm" className="mt-3">
+                                            {isStartingRebuild ? (
+                                                <>
+                                                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                    {t('settings.memory.starting')}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <RefreshCw className="w-4 h-4 mr-2" />
+                                                    {t('settings.memory.rebuildEmbeddings')}
+                                                </>
+                                            )}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Rebuild in progress */}
+                        {rebuildProgress.status === 'rebuilding' && (
+                            <div className="mt-4 p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg">
+                                <div className="flex items-center justify-between mb-2">
+                                    <span className="text-sm font-medium text-blue-600 dark:text-blue-400">{t('settings.memory.rebuilding')}</span>
+                                    <span className="text-xs text-muted-foreground">
+                                        {rebuildProgress.current} / {rebuildProgress.total}
+                                    </span>
+                                </div>
+                                <Progress value={(rebuildProgress.current / rebuildProgress.total) * 100} className="h-2" />
+                                <div className="flex justify-end mt-2">
+                                    <Button onClick={handleCancelRebuild} variant="ghost" size="sm">
+                                        <X className="w-4 h-4 mr-1" />
+                                        {t('settings.memory.cancel')}
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Rebuild completed */}
+                        {rebuildProgress.status === 'completed' && (
+                            <div className="mt-4 p-4 bg-green-500/10 border border-green-500/30 rounded-lg">
+                                <div className="flex items-center gap-2">
+                                    <Check className="w-5 h-5 text-green-500" />
+                                    <span className="text-sm text-green-600 dark:text-green-400">{t('settings.memory.rebuildCompleted')}</span>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Rebuild error */}
+                        {rebuildProgress.status === 'error' && (
+                            <div className="mt-4 p-4 bg-red-500/10 border border-red-500/30 rounded-lg">
+                                <div className="flex items-start gap-3">
+                                    <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+                                    <div className="flex-1">
+                                        <p className="text-sm text-red-600 dark:text-red-400 font-medium">{t('settings.memory.rebuildFailed')}</p>
+                                        {rebuildProgress.error && <p className="text-xs text-muted-foreground mt-1">{rebuildProgress.error}</p>}
+                                        <Button onClick={handleRebuild} variant="outline" size="sm" className="mt-3">
+                                            <RefreshCw className="w-4 h-4 mr-2" />
+                                            {t('settings.memory.retry')}
+                                        </Button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
                     </Card>
 
                     {/* Memory Statistics */}

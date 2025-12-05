@@ -1,5 +1,5 @@
 // Export all services
-export { apiClient } from './apiClient';
+export { apiClient, type RebuildProgress } from './apiClient';
 export { chatApiClient } from './chatApiClient';
 export { settingsApiService } from './settingsApiService';
 

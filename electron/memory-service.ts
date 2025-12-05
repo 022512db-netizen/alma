@@ -100,22 +100,42 @@ export interface AddMemoryOptions {
     metadata?: Partial<MemoryMetadata>;
 }
 
+export interface RebuildProgress {
+    status: 'idle' | 'rebuilding' | 'completed' | 'error';
+    total: number;
+    current: number;
+    error?: string;
+}
+
 export class MemoryService {
     private sqlite: Database.Database | null = null;
     private db: ReturnType<typeof drizzle> | null = null;
     private initialized = false;
     private initializationError: Error | null = null;
+    private rebuildProgress: RebuildProgress = { status: 'idle', total: 0, current: 0 };
+    private rebuildAbortController: AbortController | null = null;
 
-    // Check if the service is ready to use
+    // Check if the service is ready to use (not during rebuild)
     isReady(): boolean {
-        return this.initialized && this.initializationError === null;
+        return this.initialized && this.initializationError === null && this.rebuildProgress.status !== 'rebuilding';
+    }
+
+    // Check if rebuild is in progress
+    isRebuilding(): boolean {
+        return this.rebuildProgress.status === 'rebuilding';
+    }
+
+    // Get rebuild progress
+    getRebuildProgress(): RebuildProgress {
+        return { ...this.rebuildProgress };
     }
 
     // Get initialization status for API responses
-    getStatus(): { initialized: boolean; error: string | null } {
+    getStatus(): { initialized: boolean; error: string | null; rebuilding: boolean } {
         return {
             initialized: this.initialized,
             error: this.initializationError?.message || null,
+            rebuilding: this.rebuildProgress.status === 'rebuilding',
         };
     }
 
@@ -180,6 +200,14 @@ export class MemoryService {
             )
         `;
 
+        // Create metadata table to store embedding model info
+        const createMetadataTable = `
+            CREATE TABLE IF NOT EXISTS memory_metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        `;
+
         // Create indexes
         const createIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_memories_thread_id ON memories(thread_id)',
@@ -189,9 +217,127 @@ export class MemoryService {
 
         this.sqlite.exec(createMemoriesTable);
         this.sqlite.exec(createVectorTable);
+        this.sqlite.exec(createMetadataTable);
         createIndexes.forEach(index => this.sqlite!.exec(index));
 
         console.log('Memory tables created');
+    }
+
+    // Get the stored embedding model
+    getStoredEmbeddingModel(): string | null {
+        if (!this.sqlite) return null;
+        try {
+            const result = this.sqlite.prepare('SELECT value FROM memory_metadata WHERE key = ?').get('embedding_model') as { value: string } | undefined;
+            return result?.value || null;
+        } catch {
+            return null;
+        }
+    }
+
+    // Set the stored embedding model
+    setStoredEmbeddingModel(model: string): void {
+        if (!this.sqlite) return;
+        this.sqlite.prepare('INSERT OR REPLACE INTO memory_metadata (key, value) VALUES (?, ?)').run('embedding_model', model);
+    }
+
+    // Check if embedding model has changed
+    hasEmbeddingModelChanged(currentModel: string): boolean {
+        const storedModel = this.getStoredEmbeddingModel();
+        // If no stored model, consider it as not changed (first time setup)
+        if (!storedModel) return false;
+        return storedModel !== currentModel;
+    }
+
+    // Rebuild all embeddings with a new model
+    async rebuildEmbeddings(provider: EmbeddingProvider, onProgress?: (progress: RebuildProgress) => void): Promise<{ success: boolean; error?: string }> {
+        if (!this.db || !this.sqlite) {
+            return { success: false, error: 'MemoryService not initialized' };
+        }
+
+        if (this.rebuildProgress.status === 'rebuilding') {
+            return { success: false, error: 'Rebuild already in progress' };
+        }
+
+        // Get all memories
+        const allMemories = this.db.select().from(memories).all();
+
+        if (allMemories.length === 0) {
+            // No memories to rebuild, just update the stored model
+            this.setStoredEmbeddingModel(provider.model || 'text-embedding-3-small');
+            return { success: true };
+        }
+
+        // Initialize progress
+        this.rebuildProgress = {
+            status: 'rebuilding',
+            total: allMemories.length,
+            current: 0,
+        };
+        this.rebuildAbortController = new AbortController();
+
+        onProgress?.(this.rebuildProgress);
+
+        try {
+            // Clear existing embeddings
+            this.sqlite.exec('DELETE FROM memory_embeddings');
+
+            // Rebuild each memory's embedding
+            for (let i = 0; i < allMemories.length; i++) {
+                // Check if aborted
+                if (this.rebuildAbortController?.signal.aborted) {
+                    throw new Error('Rebuild cancelled');
+                }
+
+                const memory = allMemories[i];
+
+                try {
+                    // Generate new embedding
+                    const embedding = await this.generateEmbedding(memory.content, provider);
+
+                    // Insert new embedding
+                    const embeddingJson = JSON.stringify(embedding);
+                    this.sqlite.exec(`
+                        INSERT INTO memory_embeddings (memory_id, embedding)
+                        VALUES ('${memory.id}', '${embeddingJson}')
+                    `);
+                } catch (err: any) {
+                    console.error(`Error rebuilding embedding for memory ${memory.id}:`, err);
+                    // Continue with other memories even if one fails
+                }
+
+                // Update progress
+                this.rebuildProgress.current = i + 1;
+                onProgress?.(this.rebuildProgress);
+            }
+
+            // Update stored embedding model
+            this.setStoredEmbeddingModel(provider.model || 'text-embedding-3-small');
+
+            this.rebuildProgress.status = 'completed';
+            onProgress?.(this.rebuildProgress);
+
+            return { success: true };
+        } catch (err: any) {
+            this.rebuildProgress.status = 'error';
+            this.rebuildProgress.error = err.message;
+            onProgress?.(this.rebuildProgress);
+
+            return { success: false, error: err.message };
+        } finally {
+            this.rebuildAbortController = null;
+        }
+    }
+
+    // Cancel ongoing rebuild
+    cancelRebuild(): void {
+        if (this.rebuildAbortController) {
+            this.rebuildAbortController.abort();
+        }
+    }
+
+    // Reset rebuild progress
+    resetRebuildProgress(): void {
+        this.rebuildProgress = { status: 'idle', total: 0, current: 0 };
     }
 
     // Generate embedding using OpenAI-compatible API

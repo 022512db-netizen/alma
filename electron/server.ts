@@ -95,6 +95,7 @@ export class APIServer {
     private threadSyncClients = new Set<WebSocket>();
     private settingsSyncClients = new Set<WebSocket>();
     private providerSyncClients = new Set<WebSocket>();
+    private memorySyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
 
     constructor(port: number = 3001) {
@@ -251,9 +252,13 @@ export class APIServer {
         this.app.get('/api/memories', this.getMemories.bind(this));
         this.app.get('/api/memories/status', this.getMemoryServiceStatus.bind(this));
         this.app.get('/api/memories/stats', this.getMemoryStats.bind(this));
+        this.app.get('/api/memories/embedding-model', this.getStoredEmbeddingModel.bind(this));
+        this.app.get('/api/memories/rebuild-progress', this.getRebuildProgress.bind(this));
         this.app.get('/api/memories/:id', this.getMemory.bind(this));
         this.app.post('/api/memories', this.createMemory.bind(this));
         this.app.post('/api/memories/search', this.searchMemories.bind(this));
+        this.app.post('/api/memories/rebuild', this.rebuildMemoryEmbeddings.bind(this));
+        this.app.post('/api/memories/cancel-rebuild', this.cancelRebuild.bind(this));
         this.app.put('/api/memories/:id', this.updateMemory.bind(this));
         this.app.delete('/api/memories/:id', this.deleteMemory_.bind(this));
         this.app.delete('/api/memories', this.clearMemories.bind(this));
@@ -1287,6 +1292,19 @@ export class APIServer {
         });
     }
 
+    private broadcastToClients(type: string, data: any) {
+        const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        this.memorySyncClients.forEach(client => {
+            if (client.readyState === WebSocket.OPEN) {
+                try {
+                    client.send(message);
+                } catch (error) {
+                    console.error('Failed to broadcast memory sync message:', error);
+                }
+            }
+        });
+    }
+
     // Setup WebSocket server
     private setupWebSocket() {
         if (!this.server) return;
@@ -1348,6 +1366,15 @@ export class APIServer {
                 ws.on('close', () => {
                     this.providerSyncClients.delete(ws);
                     console.log('Provider sync client disconnected');
+                });
+            } else if (path === '/ws/memory') {
+                // Memory sync WebSocket (for rebuild progress)
+                this.memorySyncClients.add(ws);
+                console.log('Memory sync client connected');
+
+                ws.on('close', () => {
+                    this.memorySyncClients.delete(ws);
+                    console.log('Memory sync client disconnected');
                 });
             }
 
@@ -2365,6 +2392,63 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 error: 'Failed to get memory stats',
                 details: error?.message || 'Unknown error',
             });
+        }
+    }
+
+    private async getStoredEmbeddingModel(_req: express.Request, res: express.Response) {
+        try {
+            const storedModel = memoryService.getStoredEmbeddingModel();
+            res.json({ model: storedModel });
+        } catch (error: any) {
+            console.error('Error getting stored embedding model:', error);
+            res.status(500).json({ error: 'Failed to get stored embedding model' });
+        }
+    }
+
+    private async getRebuildProgress(_req: express.Request, res: express.Response) {
+        try {
+            const progress = memoryService.getRebuildProgress();
+            res.json(progress);
+        } catch (error: any) {
+            console.error('Error getting rebuild progress:', error);
+            res.status(500).json({ error: 'Failed to get rebuild progress' });
+        }
+    }
+
+    private async rebuildMemoryEmbeddings(_req: express.Request, res: express.Response) {
+        try {
+            const embeddingProvider = this.getEmbeddingProvider();
+            if (!embeddingProvider) {
+                return res.status(400).json({
+                    error: 'No embedding provider available',
+                    details: 'Please configure an OpenAI or custom provider with an API key',
+                });
+            }
+
+            // Start rebuild asynchronously
+            const result = await memoryService.rebuildEmbeddings(embeddingProvider, progress => {
+                // Broadcast progress via WebSocket
+                this.broadcastToClients('memory-rebuild-progress', progress);
+            });
+
+            if (result.success) {
+                res.json({ success: true, message: 'Embedding rebuild completed' });
+            } else {
+                res.status(500).json({ success: false, error: result.error });
+            }
+        } catch (error: any) {
+            console.error('Error rebuilding memory embeddings:', error);
+            res.status(500).json({ error: 'Failed to rebuild memory embeddings', details: error?.message });
+        }
+    }
+
+    private async cancelRebuild(_req: express.Request, res: express.Response) {
+        try {
+            memoryService.cancelRebuild();
+            res.json({ success: true, message: 'Rebuild cancelled' });
+        } catch (error: any) {
+            console.error('Error cancelling rebuild:', error);
+            res.status(500).json({ error: 'Failed to cancel rebuild' });
         }
     }
 

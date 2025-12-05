@@ -170,6 +170,46 @@ class APIClient {
     async getMemoryToolModel(): Promise<{ model: string | null; isAutoDetected: boolean }> {
         return this.request<{ model: string | null; isAutoDetected: boolean }>('/api/tool-model/memory');
     }
+
+    // Memory embedding management
+    async getStoredEmbeddingModel(): Promise<{ model: string | null }> {
+        return this.request<{ model: string | null }>('/api/memories/embedding-model');
+    }
+
+    async getRebuildProgress(): Promise<RebuildProgress> {
+        return this.request<RebuildProgress>('/api/memories/rebuild-progress');
+    }
+
+    async rebuildMemoryEmbeddings(): Promise<{ success: boolean; error?: string }> {
+        return this.request<{ success: boolean; error?: string }>('/api/memories/rebuild', {
+            method: 'POST',
+        });
+    }
+
+    async cancelRebuild(): Promise<{ success: boolean }> {
+        return this.request<{ success: boolean }>('/api/memories/cancel-rebuild', {
+            method: 'POST',
+        });
+    }
+
+    // WebSocket URL helper
+    getWebSocketURL(path: string): string | null {
+        if (!this.baseURL) return null;
+        return this.baseURL.replace(/^http/, 'ws') + path;
+    }
+
+    async ensureInitialized(): Promise<void> {
+        if (!this.baseURL) {
+            await this.initialize();
+        }
+    }
+}
+
+export interface RebuildProgress {
+    status: 'idle' | 'rebuilding' | 'completed' | 'error';
+    total: number;
+    current: number;
+    error?: string;
 }
 
 export const apiClient = new APIClient();
