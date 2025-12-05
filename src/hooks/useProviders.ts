@@ -12,9 +12,12 @@ export function useProviders() {
         swrConfig
     );
 
+    // Consider loading if data hasn't been fetched yet
+    const isActuallyLoading = isLoading || data === undefined;
+
     return {
         providers: data || [],
-        isLoading,
+        isLoading: isActuallyLoading,
         isValidating,
         error,
         mutate,

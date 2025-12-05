@@ -370,7 +370,10 @@
             "configure": "設定",
             "memoryToolModel": "メモリーツールモデル",
             "memoryToolModelDesc": "メモリー操作用のツールモデルを上書きします。空白の場合は汎用ツールモデルを使用します。",
-            "useDefault": "デフォルトツールモデルを使用"
+            "useDefault": "デフォルトツールモデルを使用",
+            "searchModels": "モデルを検索...",
+            "noResults": "モデルが見つかりません",
+            "noModels": "利用可能なモデルがありません"
         },
         "providers": {
             "title": "プロバイダー",

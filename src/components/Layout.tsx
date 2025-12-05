@@ -290,8 +290,8 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
             {/* Thread search modal */}
             <ThreadSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
 
-            {/* Tool model reminder */}
-            {!toolModelReminderDismissed && (
+            {/* Tool model reminder - only show in Chat pages */}
+            {chatThreadInfo && !toolModelReminderDismissed && (
                 <ToolModelReminder
                     onConfigure={() => {
                         if (window.settingsWindow) {

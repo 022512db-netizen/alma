@@ -12,9 +12,12 @@ export function useModels() {
         swrConfig
     );
 
+    // Consider loading if data hasn't been fetched yet
+    const isActuallyLoading = isLoading || data === undefined;
+
     return {
         models: data || [],
-        isLoading,
+        isLoading: isActuallyLoading,
         isValidating,
         error,
         mutate,

@@ -375,7 +375,10 @@
             "configure": "配置",
             "memoryToolModel": "记忆工具模型",
             "memoryToolModelDesc": "为记忆操作指定专用工具模型。留空则使用通用工具模型。",
-            "useDefault": "使用默认工具模型"
+            "useDefault": "使用默认工具模型",
+            "searchModels": "搜索模型...",
+            "noResults": "未找到模型",
+            "noModels": "暂无可用模型"
         },
         "providers": {
             "title": "提供商",

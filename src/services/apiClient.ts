@@ -161,6 +161,15 @@ class APIClient {
     async health(): Promise<{ status: string; timestamp: string }> {
         return this.request<{ status: string; timestamp: string }>('/api/health');
     }
+
+    // Tool model
+    async getToolModel(): Promise<{ model: string | null; isAutoDetected: boolean }> {
+        return this.request<{ model: string | null; isAutoDetected: boolean }>('/api/tool-model');
+    }
+
+    async getMemoryToolModel(): Promise<{ model: string | null; isAutoDetected: boolean }> {
+        return this.request<{ model: string | null; isAutoDetected: boolean }>('/api/tool-model/memory');
+    }
 }
 
 export const apiClient = new APIClient();

@@ -375,7 +375,10 @@
             "configure": "Configure",
             "memoryToolModel": "Memory Tool Model",
             "memoryToolModelDesc": "Override the default tool model for memory operations. Leave empty to use the general tool model.",
-            "useDefault": "Use Default Tool Model"
+            "useDefault": "Use Default Tool Model",
+            "searchModels": "Search models...",
+            "noResults": "No models found",
+            "noModels": "No models available"
         },
         "providers": {
             "title": "Providers",

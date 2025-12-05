@@ -29,6 +29,7 @@ import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
 import { getModelCapabilities, supportsImageOutput, supportsReasoning, type ModelCapabilities } from './model-capabilities';
+import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -228,6 +229,10 @@ export class APIServer {
         this.app.get('/api/settings', this.getSettings.bind(this));
         this.app.put('/api/settings', this.updateSettings.bind(this));
         this.app.post('/api/settings/reset', this.resetSettings.bind(this));
+
+        // Tool model routes
+        this.app.get('/api/tool-model', this.getToolModel.bind(this));
+        this.app.get('/api/tool-model/memory', this.getMemoryToolModelEndpoint.bind(this));
 
         // Health check
         this.app.get('/api/health', (_req, res) => {
@@ -1191,6 +1196,27 @@ export class APIServer {
         } catch (error) {
             console.error('Error resetting settings:', error);
             res.status(500).json({ error: 'Failed to reset settings' });
+        }
+    }
+
+    // Tool model endpoints
+    private getToolModel(_req: express.Request, res: express.Response) {
+        try {
+            const result = getEffectiveToolModel();
+            res.json(result);
+        } catch (error) {
+            console.error('Error getting tool model:', error);
+            res.status(500).json({ error: 'Failed to get tool model' });
+        }
+    }
+
+    private getMemoryToolModelEndpoint(_req: express.Request, res: express.Response) {
+        try {
+            const result = getMemoryToolModel();
+            res.json(result);
+        } catch (error) {
+            console.error('Error getting memory tool model:', error);
+            res.status(500).json({ error: 'Failed to get memory tool model' });
         }
     }
 
