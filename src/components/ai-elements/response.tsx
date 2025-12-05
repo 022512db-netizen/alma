@@ -3,7 +3,7 @@
 import { cn } from '@/lib/utils';
 import { type ComponentProps, memo, useCallback, useEffect, useRef } from 'react';
 import { Streamdown } from 'streamdown';
-import { typingSoundManager } from '@/lib/typingSounds';
+import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
@@ -45,10 +45,19 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
 
 export const Response = memo(
     ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
-        const soundActiveRef = useRef(false);
         const previousContentRef = useRef(props.children);
-        const contentLengthRef = useRef(0);
+        const charCounterRef = useRef(0);
         const { settings } = useSettings();
+
+        // Initialize synth with settings
+        useEffect(() => {
+            const soundConfig = settings?.chat.soundEffects;
+            if (soundConfig?.enabled && soundConfig.synthPreset !== 'off') {
+                chatSynthManager.initialize();
+                chatSynthManager.setVolume(soundConfig.volume);
+                chatSynthManager.setPreset(soundConfig.synthPreset);
+            }
+        }, [settings?.chat.soundEffects]);
 
         useEffect(() => {
             const currentContent = typeof props.children === 'string' ? props.children : '';
@@ -56,55 +65,34 @@ export const Response = memo(
             const contentChanged = currentContent !== previousContent;
             const contentIncreased = currentContent.length > previousContent.length;
 
-            // Update content length
-            contentLengthRef.current = currentContent.length;
+            if (isStreaming && contentChanged && contentIncreased) {
+                const soundConfig = settings?.chat.soundEffects;
+                if (soundConfig?.enabled && soundConfig.synthPreset !== 'off') {
+                    // Calculate number of new characters
+                    const newCharsCount = currentContent.length - previousContent.length;
 
-            if (isStreaming && contentChanged && contentIncreased && settings?.chat.soundEffects) {
-                const cfg = settings.chat.soundEffects;
-                // Use text-driven mode for animalese to preserve cadence and map chars to phonemes
-                if (cfg.style === 'animalese') {
-                    const appended = currentContent.slice(previousContent.length);
-                    // Start text-driven scheduler once
-                    if (!soundActiveRef.current) {
-                        typingSoundManager
-                            .startTextStreaming(cfg)
-                            .then(() => {
-                                soundActiveRef.current = true;
-                                typingSoundManager.enqueueText(appended);
-                            })
-                            .catch(err => console.warn('Failed to start animalese text sound:', err));
-                    } else {
-                        typingSoundManager.enqueueText(appended);
-                    }
-                } else {
-                    // Legacy free-running mode for other styles
-                    if (!soundActiveRef.current) {
-                        typingSoundManager
-                            .startStreaming(cfg)
-                            .then(() => {
-                                soundActiveRef.current = true;
-                            })
-                            .catch(err => {
-                                console.warn('Failed to start typing sound:', err);
-                            });
+                    // Play a note every 2 characters (like ryos)
+                    for (let i = 0; i < newCharsCount; i++) {
+                        charCounterRef.current++;
+                        if (charCounterRef.current % 2 === 0) {
+                            chatSynthManager.playNote();
+                        }
                     }
                 }
-            } else if (!isStreaming && soundActiveRef.current) {
-                // Streaming finished - stop sound
-                typingSoundManager.stopStreaming();
-                soundActiveRef.current = false;
+            }
+
+            // Reset counter when streaming stops
+            if (!isStreaming && previousContentRef.current !== props.children) {
+                charCounterRef.current = 0;
             }
 
             previousContentRef.current = props.children;
         }, [isStreaming, props.children, settings?.chat.soundEffects]);
 
-        // Cleanup on unmount
+        // Reset counter on unmount
         useEffect(() => {
             return () => {
-                if (soundActiveRef.current) {
-                    typingSoundManager.stopStreaming();
-                    soundActiveRef.current = false;
-                }
+                charCounterRef.current = 0;
             };
         }, []);
 

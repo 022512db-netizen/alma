@@ -26,9 +26,7 @@ export interface AppSettings {
         soundEffects: {
             enabled: boolean;
             volume: number;
-            pitch: number;
-            speed: number;
-            style: 'soft' | 'animalese';
+            synthPreset: 'classic' | 'ethereal' | 'digital' | 'retro' | 'off';
         };
     };
 

@@ -7,7 +7,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
-import { typingSoundManager } from '@/lib/typingSounds';
+import { chatSynthManager, SYNTH_PRESETS } from '@/hooks/useChatSynth';
 import { Play } from 'lucide-react';
 
 interface ChatSettingsProps {
@@ -34,8 +34,16 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
         });
     };
 
-    const handlePlayDemo = async (style: AppSettings['chat']['soundEffects']['style']) => {
-        await typingSoundManager.playDemoSound(style, settings.chat.soundEffects.volume, settings.chat.soundEffects.pitch);
+    const handlePlayDemo = async (preset: string) => {
+        await chatSynthManager.initialize();
+        chatSynthManager.setVolume(settings.chat.soundEffects.volume);
+        chatSynthManager.setPreset(preset);
+        // Play a sequence of demo notes
+        for (let i = 0; i < 5; i++) {
+            setTimeout(() => {
+                chatSynthManager.playNote();
+            }, i * 120);
+        }
     };
 
     return (
@@ -111,59 +119,65 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <Checkbox checked={settings.chat.soundEffects.enabled} onCheckedChange={checked => handleSoundConfigUpdate({ enabled: !!checked })} />
                         <span className="text-sm font-medium">Enable streaming sound effects</span>
                     </label>
-                    <p className="text-xs text-gray-500 ml-7">Play dynamic typing sounds during AI response streaming</p>
+                    <p className="text-xs text-gray-500 ml-7">Play synthesized sounds during AI response streaming</p>
 
                     {settings.chat.soundEffects.enabled && (
                         <div className="space-y-4 ml-7">
                             <div>
-                                <label className="block text-sm font-medium mb-2">Sound Style</label>
+                                <label className="block text-sm font-medium mb-2">Sound Preset</label>
                                 <RadioGroup
-                                    value={settings.chat.soundEffects.style}
-                                    onValueChange={value => handleSoundConfigUpdate({ style: value as 'animalese' | 'soft' })}
+                                    value={settings.chat.soundEffects.synthPreset}
+                                    onValueChange={value =>
+                                        handleSoundConfigUpdate({ synthPreset: value as 'classic' | 'ethereal' | 'digital' | 'retro' | 'off' })
+                                    }
                                     className="space-y-3"
                                 >
-                                    {[
-                                        { value: 'animalese', label: 'Animalese', description: 'Cute villager-speak inspired chirps' },
-                                        { value: 'soft', label: 'Soft', description: 'Gentle, subtle typing sounds' },
-                                    ].map(style => (
-                                        <div
-                                            key={style.value}
-                                            className="flex items-center justify-between p-3 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800"
-                                        >
-                                            <div className="flex items-center gap-3">
-                                                <RadioGroupItem value={style.value} id={`sound-${style.value}`} />
-                                                <div className="grid gap-1.5 leading-none">
-                                                    <Label htmlFor={`sound-${style.value}`} className="text-sm font-medium cursor-pointer">
-                                                        {style.label}
-                                                    </Label>
-                                                    <p className="text-xs text-gray-500">{style.description}</p>
-                                                </div>
-                                            </div>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={() => handlePlayDemo(style.value as 'animalese' | 'soft')}
-                                                className="flex items-center gap-1 px-3 py-1"
-                                                disabled={!settings.chat.soundEffects.enabled}
+                                    {Object.entries(SYNTH_PRESETS)
+                                        .filter(([key]) => key !== 'off')
+                                        .map(([key, preset]) => (
+                                            <div
+                                                key={key}
+                                                className="flex items-center justify-between p-3 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800"
                                             >
-                                                <Play className="w-3 h-3" />
-                                                {t('settings.preview')}
-                                            </Button>
-                                        </div>
-                                    ))}
+                                                <div className="flex items-center gap-3">
+                                                    <RadioGroupItem value={key} id={`synth-${key}`} />
+                                                    <div className="grid gap-1.5 leading-none">
+                                                        <Label htmlFor={`synth-${key}`} className="text-sm font-medium cursor-pointer">
+                                                            {preset.name}
+                                                        </Label>
+                                                        <p className="text-xs text-gray-500">
+                                                            {key === 'classic' && 'Warm triangle wave with gentle reverb'}
+                                                            {key === 'ethereal' && 'Soft sine wave with spacious atmosphere'}
+                                                            {key === 'digital' && 'Crisp square wave with minimal effects'}
+                                                            {key === 'retro' && 'Nostalgic sawtooth with warm filtering'}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => handlePlayDemo(key)}
+                                                    className="flex items-center gap-1 px-3 py-1"
+                                                    disabled={!settings.chat.soundEffects.enabled}
+                                                >
+                                                    <Play className="w-3 h-3" />
+                                                    {t('settings.preview')}
+                                                </Button>
+                                            </div>
+                                        ))}
                                 </RadioGroup>
-                                <p className="text-xs text-gray-500 mt-2">Choose the style of typing sound and click "{t('settings.preview')}" to preview</p>
+                                <p className="text-xs text-gray-500 mt-2">Choose a synth preset and click "{t('settings.preview')}" to hear it</p>
                             </div>
 
                             <div>
-                                <div className="flex items-center justify-between mb-2">
+                                <div className="flex items-center justify-between mb-6">
                                     <label className="text-sm font-medium">Volume: {Math.round(settings.chat.soundEffects.volume * 100)}%</label>
                                     <Button
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        onClick={() => handlePlayDemo(settings.chat.soundEffects.style)}
+                                        onClick={() => handlePlayDemo(settings.chat.soundEffects.synthPreset)}
                                         className="flex items-center gap-1 px-2 py-1 text-xs"
                                         disabled={!settings.chat.soundEffects.enabled}
                                     >
@@ -174,51 +188,12 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                 <Slider
                                     min={0}
                                     max={1}
-                                    step={0.1}
+                                    step={0.05}
                                     value={[settings.chat.soundEffects.volume]}
                                     onValueChange={value => handleSoundConfigUpdate({ volume: value[0] })}
                                     className="w-full"
                                 />
-                                <p className="text-xs text-gray-500 mt-1">Adjust sound volume</p>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium mb-2">Speed: {Math.round(settings.chat.soundEffects.speed * 100)}%</label>
-                                <Slider
-                                    min={0.5}
-                                    max={2}
-                                    step={0.1}
-                                    value={[settings.chat.soundEffects.speed]}
-                                    onValueChange={value => handleSoundConfigUpdate({ speed: value[0] })}
-                                    className="w-full"
-                                />
-                                <p className="text-xs text-gray-500 mt-1">Control typing sound frequency</p>
-                            </div>
-
-                            <div>
-                                <div className="flex items-center justify-between mb-2">
-                                    <label className="text-sm font-medium">Pitch: {Math.round(settings.chat.soundEffects.pitch * 100)}%</label>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => handlePlayDemo(settings.chat.soundEffects.style)}
-                                        className="flex items-center gap-1 px-2 py-1 text-xs"
-                                        disabled={!settings.chat.soundEffects.enabled}
-                                    >
-                                        <Play className="w-3 h-3" />
-                                        {t('settings.preview')}
-                                    </Button>
-                                </div>
-                                <Slider
-                                    min={0.5}
-                                    max={2}
-                                    step={0.1}
-                                    value={[settings.chat.soundEffects.pitch]}
-                                    onValueChange={value => handleSoundConfigUpdate({ pitch: value[0] })}
-                                    className="w-full"
-                                />
-                                <p className="text-xs text-gray-500 mt-1">Adjust sound pitch</p>
+                                <p className="text-xs text-gray-500 mt-1">Adjust synth volume</p>
                             </div>
                         </div>
                     )}

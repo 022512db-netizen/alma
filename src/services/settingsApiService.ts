@@ -23,10 +23,8 @@ const defaultSettings: AppSettings = {
         modelUsageHistory: {},
         soundEffects: {
             enabled: false,
-            volume: 0.3,
-            pitch: 1.0,
-            speed: 1.0,
-            style: 'animalese',
+            volume: 1.0,
+            synthPreset: 'classic',
         },
     },
     ui: {
@@ -118,10 +116,11 @@ export class SettingsAPIService {
             // Merge with default settings to ensure all fields exist
             const mergedSettings = this.deepMerge(defaultSettings, settings);
             this.normalizeUIFontSize(mergedSettings);
-            // Sanitize deprecated sound styles to supported ones
-            const style = mergedSettings.chat?.soundEffects?.style;
-            if (style !== 'animalese' && style !== 'soft') {
-                mergedSettings.chat.soundEffects.style = 'animalese';
+            // Sanitize deprecated sound presets to supported ones
+            const preset = mergedSettings.chat?.soundEffects?.synthPreset;
+            const allowedPresets = ['classic', 'ethereal', 'digital', 'retro', 'off'];
+            if (!allowedPresets.includes(preset)) {
+                mergedSettings.chat.soundEffects.synthPreset = 'classic';
             }
             return this.migrateFromLocalStorage(mergedSettings);
         } catch (error) {
@@ -238,16 +237,18 @@ export class SettingsAPIService {
             if (storedConfig) {
                 const soundConfig = JSON.parse(storedConfig);
 
-                // Migrate old localStorage sound config to settings
-                // Coerce legacy styles to supported set
-                const allowedStyles = new Set(['animalese', 'soft']);
-                const migratedStyle = allowedStyles.has(soundConfig.style) ? soundConfig.style : 'animalese';
+                // Migrate old localStorage sound config to new synth-based settings
+                // Old style values are mapped to new presets
+                const styleToPresetMap: Record<string, string> = {
+                    animalese: 'classic',
+                    soft: 'ethereal',
+                };
+                const migratedPreset = styleToPresetMap[soundConfig.style] || 'classic';
+
                 settings.chat.soundEffects = {
                     enabled: soundConfig.enabled ?? defaultSettings.chat.soundEffects.enabled,
                     volume: soundConfig.volume ?? defaultSettings.chat.soundEffects.volume,
-                    pitch: soundConfig.pitch ?? defaultSettings.chat.soundEffects.pitch,
-                    speed: soundConfig.speed ?? defaultSettings.chat.soundEffects.speed,
-                    style: migratedStyle,
+                    synthPreset: migratedPreset as 'classic' | 'ethereal' | 'digital' | 'retro' | 'off',
                 };
 
                 // Remove old localStorage entry
