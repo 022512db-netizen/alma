@@ -13,7 +13,7 @@ import { keybindingManager } from '@/lib/keybindings';
 import { getPlatformDefaultKeybindings } from '@/lib/settings';
 import { useCallback, useEffect, useState } from 'react';
 import { ThreadSearchModal } from '@/components/ThreadSearchModal';
-import { useReveal } from '@/contexts/RevealContext';
+import { useReveal } from '@/contexts/useRevealContext';
 import { cn } from '@/lib/utils';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
 

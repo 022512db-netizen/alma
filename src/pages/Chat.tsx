@@ -26,7 +26,7 @@ import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUt
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import type { ToolKey } from '@/constants/tools';
 import { sortToolKeys } from '@/constants/tools';
-import { useReveal } from '@/contexts/RevealContext';
+import { useReveal } from '@/contexts/useRevealContext';
 
 // Per-thread state storage
 const threadStates = new Map<

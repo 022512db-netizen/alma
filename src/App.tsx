@@ -9,7 +9,8 @@ import { QuickChat } from '@/pages/QuickChat';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
 import { ThemeProvider } from '@/contexts/ThemeContext';
-import { RevealProvider, useReveal } from '@/contexts/RevealContext';
+import { RevealProvider } from '@/contexts/RevealContext';
+import { useReveal } from '@/contexts/useRevealContext';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
@@ -116,7 +117,7 @@ function AppContent() {
                 window.clearTimeout(resetTimer);
             }
         };
-    }, [isOnboardingVisible]);
+    }, [isOnboardingVisible, hideAllImmediately]);
 
     return (
         <div className="relative h-screen">
