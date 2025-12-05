@@ -52,6 +52,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState<(Memory & { score: number })[]>([]);
     const [isSearching, setIsSearching] = useState(false);
+    const [searchError, setSearchError] = useState<string | null>(null);
     const [newMemoryContent, setNewMemoryContent] = useState('');
     const [isAddingMemory, setIsAddingMemory] = useState(false);
     const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
@@ -244,6 +245,8 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const handleSearch = async () => {
         if (!baseURL || !searchQuery.trim()) return;
         setIsSearching(true);
+        setSearchError(null);
+        setSearchResults([]);
         try {
             const response = await fetch(`${baseURL}/api/memories/search`, {
                 method: 'POST',
@@ -253,9 +256,13 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
             if (response.ok) {
                 const data = await response.json();
                 setSearchResults(data);
+            } else {
+                const errorData = await response.json().catch(() => ({ error: response.statusText }));
+                setSearchError(errorData.error || errorData.message || `Search failed: ${response.status}`);
             }
         } catch (error) {
             console.error('Failed to search memories:', error);
+            setSearchError(error instanceof Error ? error.message : 'Failed to search memories');
         } finally {
             setIsSearching(false);
         }
@@ -585,9 +592,17 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                     onKeyDown={e => e.key === 'Enter' && handleSearch()}
                                 />
                                 <Button onClick={handleSearch} disabled={isSearching || !searchQuery.trim()}>
-                                    <Search className="w-4 h-4" />
+                                    {isSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                                 </Button>
                             </div>
+                            {searchError && (
+                                <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10">
+                                    <div className="flex items-start gap-2">
+                                        <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                                        <p className="text-sm text-red-600 dark:text-red-400">{searchError}</p>
+                                    </div>
+                                </div>
+                            )}
                             {searchResults.length > 0 && (
                                 <div className="space-y-2 mt-4">
                                     <h4 className="text-sm font-medium text-muted-foreground">
