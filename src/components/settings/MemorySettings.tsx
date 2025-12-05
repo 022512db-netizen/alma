@@ -584,10 +584,10 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
 
                         {/* Rebuild completed */}
                         {rebuildProgress.status === 'completed' && (
-                            <div className="mt-4 p-4 bg-green-500/10 border border-green-500/30 rounded-lg">
+                            <div className="mt-4 p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-lg">
                                 <div className="flex items-center gap-2">
-                                    <Check className="w-5 h-5 text-green-500" />
-                                    <span className="text-sm text-green-600 dark:text-green-400">{t('settings.memory.rebuildCompleted')}</span>
+                                    <Check className="w-5 h-5 text-emerald-600/70 dark:text-emerald-400/70" />
+                                    <span className="text-sm text-emerald-700/80 dark:text-emerald-400/80">{t('settings.memory.rebuildCompleted')}</span>
                                 </div>
                             </div>
                         )}
