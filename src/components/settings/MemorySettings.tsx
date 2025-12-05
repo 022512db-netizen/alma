@@ -559,9 +559,9 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
 
                         {/* Rebuild in progress */}
                         {rebuildProgress.status === 'rebuilding' && (
-                            <div className="mt-4 p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg">
+                            <div className="mt-4 p-4 bg-primary/5 border border-primary/20 rounded-lg">
                                 <div className="flex items-center justify-between mb-2">
-                                    <span className="text-sm font-medium text-blue-600 dark:text-blue-400">{t('settings.memory.rebuilding')}</span>
+                                    <span className="text-sm font-medium text-primary/80">{t('settings.memory.rebuilding')}</span>
                                     <span className="text-xs text-muted-foreground">
                                         {rebuildProgress.current} / {rebuildProgress.total}
                                     </span>
