@@ -20,18 +20,82 @@ importers:
       '@ai-sdk/openai-compatible':
         specifier: ^1.0.11
         version: 1.0.11(zod@4.0.17)
-      '@ai-sdk/react':
-        specifier: ^2.0.21
-        version: 2.0.21(react@18.3.1)(zod@4.0.17)
-      '@electron/rebuild':
-        specifier: ^4.0.1
-        version: 4.0.1
       '@mozilla/readability':
         specifier: ^0.6.0
         version: 0.6.0
       '@openrouter/ai-sdk-provider':
         specifier: ^1.1.2
         version: 1.1.2(ai@5.0.15(zod@4.0.17))(zod@4.0.17)
+      ai:
+        specifier: ^5.0.15
+        version: 5.0.15(zod@4.0.17)
+      best-effort-json-parser:
+        specifier: ^1.2.1
+        version: 1.2.1
+      better-sqlite3:
+        specifier: ^12.2.0
+        version: 12.2.0
+      bufferutil:
+        specifier: ^4.0.9
+        version: 4.0.9
+      chromium-bidi:
+        specifier: ^11.0.1
+        version: 11.0.1(devtools-protocol@0.0.1551306)
+      cors:
+        specifier: ^2.8.5
+        version: 2.8.5
+      drizzle-orm:
+        specifier: ^0.44.4
+        version: 0.44.4(@opentelemetry/api@1.9.0)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.2.0)
+      electron-liquid-glass:
+        specifier: ^1.1.1
+        version: 1.1.1
+      electron-updater:
+        specifier: ^6.6.2
+        version: 6.6.2
+      express:
+        specifier: ^5.1.0
+        version: 5.1.0
+      fast-glob:
+        specifier: ^3.3.3
+        version: 3.3.3
+      node-gyp-build:
+        specifier: ^4.8.4
+        version: 4.8.4
+      playwright:
+        specifier: ^1.57.0
+        version: 1.57.0
+      socks:
+        specifier: ^2.8.7
+        version: 2.8.7
+      sqlite-vec:
+        specifier: 0.1.7-alpha.2
+        version: 0.1.7-alpha.2
+      turndown:
+        specifier: ^7.2.2
+        version: 7.2.2
+      turndown-plugin-gfm:
+        specifier: ^1.0.2
+        version: 1.0.2
+      undici:
+        specifier: ^7.16.0
+        version: 7.16.0
+      utf-8-validate:
+        specifier: ^6.0.5
+        version: 6.0.5
+      ws:
+        specifier: ^8.18.3
+        version: 8.18.3(bufferutil@4.0.9)(utf-8-validate@6.0.5)
+      zod:
+        specifier: ^4.0.17
+        version: 4.0.17
+    devDependencies:
+      '@ai-sdk/react':
+        specifier: ^2.0.21
+        version: 2.0.21(react@18.3.1)(zod@4.0.17)
+      '@electron/rebuild':
+        specifier: ^4.0.1
+        version: 4.0.1
       '@radix-ui/react-alert-dialog':
         specifier: ^1.1.15
         version: 1.1.15(@types/react-dom@18.3.7(@types/react@18.3.23))(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -95,136 +159,6 @@ importers:
       '@types/express':
         specifier: ^5.0.3
         version: 5.0.3
-      '@types/react-router-dom':
-        specifier: ^5.3.3
-        version: 5.3.3
-      '@types/ws':
-        specifier: ^8.18.1
-        version: 8.18.1
-      ai:
-        specifier: ^5.0.15
-        version: 5.0.15(zod@4.0.17)
-      best-effort-json-parser:
-        specifier: ^1.2.1
-        version: 1.2.1
-      better-sqlite3:
-        specifier: ^12.2.0
-        version: 12.2.0
-      bufferutil:
-        specifier: ^4.0.9
-        version: 4.0.9
-      chromium-bidi:
-        specifier: ^11.0.1
-        version: 11.0.1(devtools-protocol@0.0.1551306)
-      class-variance-authority:
-        specifier: ^0.7.1
-        version: 0.7.1
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.5
-      drizzle-kit:
-        specifier: ^0.31.4
-        version: 0.31.4
-      drizzle-orm:
-        specifier: ^0.44.4
-        version: 0.44.4(@opentelemetry/api@1.9.0)(@types/better-sqlite3@7.6.13)(better-sqlite3@12.2.0)
-      electron-liquid-glass:
-        specifier: ^1.1.1
-        version: 1.1.1
-      electron-updater:
-        specifier: ^6.6.2
-        version: 6.6.2
-      embla-carousel-react:
-        specifier: ^8.6.0
-        version: 8.6.0(react@18.3.1)
-      express:
-        specifier: ^5.1.0
-        version: 5.1.0
-      fast-glob:
-        specifier: ^3.3.3
-        version: 3.3.3
-      i18next:
-        specifier: ^25.3.6
-        version: 25.3.6(typescript@5.9.2)
-      i18next-browser-languagedetector:
-        specifier: ^8.2.0
-        version: 8.2.0
-      jotai:
-        specifier: ^2.13.1
-        version: 2.13.1(@babel/core@7.28.3)(@babel/template@7.27.2)(@types/react@18.3.23)(react@18.3.1)
-      lucide-react:
-        specifier: ^0.539.0
-        version: 0.539.0(react@18.3.1)
-      node-gyp-build:
-        specifier: ^4.8.4
-        version: 4.8.4
-      playwright:
-        specifier: ^1.57.0
-        version: 1.57.0
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
-      react-dom:
-        specifier: ^18.2.0
-        version: 18.3.1(react@18.3.1)
-      react-i18next:
-        specifier: ^15.6.1
-        version: 15.6.1(i18next@25.3.6(typescript@5.9.2))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)
-      react-router-dom:
-        specifier: ^7.8.1
-        version: 7.8.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      react-syntax-highlighter:
-        specifier: ^15.6.3
-        version: 15.6.3(react@18.3.1)
-      socks:
-        specifier: ^2.8.7
-        version: 2.8.7
-      sqlite-vec:
-        specifier: 0.1.7-alpha.2
-        version: 0.1.7-alpha.2
-      streamdown:
-        specifier: 1.6.10
-        version: 1.6.10(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(react@18.3.1)
-      swr:
-        specifier: ^2.3.6
-        version: 2.3.6(react@18.3.1)
-      tailwind-merge:
-        specifier: ^3.3.1
-        version: 3.3.1
-      tailwindcss:
-        specifier: ^4.1.12
-        version: 4.1.12
-      turndown:
-        specifier: ^7.2.2
-        version: 7.2.2
-      turndown-plugin-gfm:
-        specifier: ^1.0.2
-        version: 1.0.2
-      tw-animate-css:
-        specifier: ^1.3.7
-        version: 1.3.7
-      twemoji:
-        specifier: ^14.0.2
-        version: 14.0.2
-      undici:
-        specifier: ^7.16.0
-        version: 7.16.0
-      use-stick-to-bottom:
-        specifier: ^1.1.1
-        version: 1.1.1(react@18.3.1)
-      utf-8-validate:
-        specifier: ^6.0.5
-        version: 6.0.5
-      ws:
-        specifier: ^8.18.3
-        version: 8.18.3(bufferutil@4.0.9)(utf-8-validate@6.0.5)
-      zod:
-        specifier: ^4.0.17
-        version: 4.0.17
-    devDependencies:
       '@types/jsdom':
         specifier: ^21.1.7
         version: 21.1.7
@@ -234,12 +168,18 @@ importers:
       '@types/react-dom':
         specifier: ^18.2.21
         version: 18.3.7(@types/react@18.3.23)
+      '@types/react-router-dom':
+        specifier: ^5.3.3
+        version: 5.3.3
       '@types/react-syntax-highlighter':
         specifier: ^15.5.13
         version: 15.5.13
       '@types/turndown':
         specifier: ^5.0.6
         version: 5.0.6
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
       '@typescript-eslint/eslint-plugin':
         specifier: ^7.1.1
         version: 7.18.0(@typescript-eslint/parser@7.18.0(eslint@8.57.1)(typescript@5.9.2))(eslint@8.57.1)(typescript@5.9.2)
@@ -249,6 +189,15 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^4.2.1
         version: 4.7.0(vite@5.4.19(@types/node@24.3.0)(lightningcss@1.30.1)(terser@5.44.1))
+      class-variance-authority:
+        specifier: ^0.7.1
+        version: 0.7.1
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      drizzle-kit:
+        specifier: ^0.31.4
+        version: 0.31.4
       electron:
         specifier: ^30.0.1
         version: 30.5.1
@@ -258,6 +207,9 @@ importers:
       electron-vite:
         specifier: ^4.0.1
         version: 4.0.1(vite@5.4.19(@types/node@24.3.0)(lightningcss@1.30.1)(terser@5.44.1))
+      embla-carousel-react:
+        specifier: ^8.6.0
+        version: 8.6.0(react@18.3.1)
       eslint:
         specifier: ^8.57.0
         version: 8.57.1
@@ -276,21 +228,69 @@ importers:
       husky:
         specifier: ^9.1.7
         version: 9.1.7
+      i18next:
+        specifier: ^25.3.6
+        version: 25.3.6(typescript@5.9.2)
+      i18next-browser-languagedetector:
+        specifier: ^8.2.0
+        version: 8.2.0
+      jotai:
+        specifier: ^2.13.1
+        version: 2.13.1(@babel/core@7.28.3)(@babel/template@7.27.2)(@types/react@18.3.23)(react@18.3.1)
       jsdom:
         specifier: ^27.2.0
         version: 27.2.0(bufferutil@4.0.9)(utf-8-validate@6.0.5)
       lint-staged:
         specifier: ^16.2.7
         version: 16.2.7
+      lucide-react:
+        specifier: ^0.539.0
+        version: 0.539.0(react@18.3.1)
       prettier:
         specifier: ^3.6.2
         version: 3.6.2
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+      react-i18next:
+        specifier: ^15.6.1
+        version: 15.6.1(i18next@25.3.6(typescript@5.9.2))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)
+      react-router-dom:
+        specifier: ^7.8.1
+        version: 7.8.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react-syntax-highlighter:
+        specifier: ^15.6.3
+        version: 15.6.3(react@18.3.1)
+      streamdown:
+        specifier: 1.6.10
+        version: 1.6.10(@types/mdast@4.0.4)(micromark-util-types@2.0.2)(micromark@4.0.2)(react@18.3.1)
+      swr:
+        specifier: ^2.3.6
+        version: 2.3.6(react@18.3.1)
+      tailwind-merge:
+        specifier: ^3.3.1
+        version: 3.3.1
+      tailwindcss:
+        specifier: ^4.1.12
+        version: 4.1.12
       tsx:
         specifier: ^4.20.6
         version: 4.20.6
+      tw-animate-css:
+        specifier: ^1.3.7
+        version: 1.3.7
+      twemoji:
+        specifier: ^14.0.2
+        version: 14.0.2
       typescript:
         specifier: ^5.2.2
         version: 5.9.2
+      use-stick-to-bottom:
+        specifier: ^1.1.1
+        version: 1.1.1(react@18.3.1)
       vite:
         specifier: ^5.1.6
         version: 5.4.19(@types/node@24.3.0)(lightningcss@1.30.1)(terser@5.44.1)
