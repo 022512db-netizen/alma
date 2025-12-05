@@ -166,7 +166,7 @@ const KNOWN_MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
 const MODEL_CAPABILITY_PATTERNS: Array<{ pattern: RegExp; capabilities: ModelCapabilities }> = [
     // Gemini 2.x models generally support image output
     { pattern: /^gemini-.*image/, capabilities: { imageOutput: true, vision: true } },
-    { pattern: /.*nano.*banana.*/, capabilities: { imageOutput: true, vision: true } },
+    { pattern: /.*nano.*banana.*/, capabilities: { imageOutput: true, vision: true, reasoning: true } },
     // Claude models generally support vision
     { pattern: /^claude-/, capabilities: { vision: true, functionCalling: true, streaming: true } },
     // GPT-4o models support vision

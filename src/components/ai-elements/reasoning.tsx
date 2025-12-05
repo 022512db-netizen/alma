@@ -122,10 +122,12 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
 });
 
 export type ReasoningContentProps = ComponentProps<typeof CollapsibleContent> & {
-    children: string;
+    children: React.ReactNode;
+    /** If true, render children directly without wrapping in Response component */
+    rawContent?: boolean;
 };
 
-export const ReasoningContent = memo(({ className, children, ...props }: ReasoningContentProps) => (
+export const ReasoningContent = memo(({ className, children, rawContent, ...props }: ReasoningContentProps) => (
     <CollapsibleContent
         className={cn(
             'mt-4 text-sm',
@@ -134,7 +136,7 @@ export const ReasoningContent = memo(({ className, children, ...props }: Reasoni
         )}
         {...props}
     >
-        <Response className="grid gap-2">{children}</Response>
+        {rawContent ? <div className="grid gap-2">{children}</div> : <Response className="grid gap-2">{children as string}</Response>}
     </CollapsibleContent>
 ));
 

@@ -28,7 +28,7 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
-import { getModelCapabilities, supportsImageOutput, type ModelCapabilities } from './model-capabilities';
+import { getModelCapabilities, supportsImageOutput, supportsReasoning, type ModelCapabilities } from './model-capabilities';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -1879,6 +1879,22 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
 
             // Determine if model supports image output for responseModalities
             const modelSupportsImageOutput = supportsImageOutput(modelId, provider.type);
+            // Determine if model supports reasoning/thinking
+            const modelSupportsReasoning = supportsReasoning(modelId, provider.type);
+
+            // Build Google provider options
+            const googleProviderOptions: Record<string, any> = {};
+            if (provider.type === 'google') {
+                if (modelSupportsImageOutput) {
+                    googleProviderOptions.responseModalities = ['TEXT', 'IMAGE'];
+                }
+                if (modelSupportsReasoning) {
+                    googleProviderOptions.thinkingConfig = {
+                        thinkingBudget: 24576,
+                        includeThoughts: true,
+                    };
+                }
+            }
 
             // Stream the response with abort controller
             const generationRequestedAt = performance.now();
@@ -1889,13 +1905,11 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                 abortSignal: abortController.signal,
                 tools: selectedTools,
                 stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
-                // Only enable IMAGE modality for Google models that support image output
-                ...(provider.type === 'google' && modelSupportsImageOutput
+                // Add Google-specific provider options if any
+                ...(Object.keys(googleProviderOptions).length > 0
                     ? {
                           providerOptions: {
-                              google: {
-                                  responseModalities: ['TEXT', 'IMAGE'],
-                              },
+                              google: googleProviderOptions,
                           },
                       }
                     : {}),
@@ -1921,6 +1935,7 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                 if (!uiMessage.id) {
                     uiMessage.id = uiMessageId;
                 }
+
                 const nowTimestamp = performance.now();
                 if (uiMessage.role === 'assistant') {
                     if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {

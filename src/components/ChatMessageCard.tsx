@@ -44,6 +44,66 @@ function isReasoningPart(part: unknown): part is ReasoningUIPart {
     return isRecord(part) && part.type === 'reasoning';
 }
 
+function isImageFilePart(part: unknown): part is FileUIPart {
+    return isFilePart(part) && part.mediaType.includes('image');
+}
+
+/**
+ * Groups message parts to handle the AI SDK bug where image file parts
+ * appear interleaved with reasoning parts instead of after them.
+ *
+ * Due to the AI SDK bug (https://github.com/vercel/ai/issues/10595), we cannot
+ * reliably distinguish between thinking/preview images and output images.
+ * As a workaround:
+ * - If there are 2+ images after reasoning, the first one is treated as a thinking
+ *   preview image (inside reasoning block), and the rest are output images (outside).
+ * - If there is only 1 image after reasoning, it's treated as the final output image (outside).
+ */
+type UIPart = NonNullable<ChatMessage['message']['parts']>[number];
+type GroupedPart =
+    | { type: 'single'; part: UIPart; index: number }
+    | { type: 'reasoning-with-images'; reasoningPart: ReasoningUIPart; imageParts: FileUIPart[]; startIndex: number };
+
+function groupPartsForRendering(parts: NonNullable<ChatMessage['message']['parts']>): GroupedPart[] {
+    const groups: GroupedPart[] = [];
+    let i = 0;
+
+    while (i < parts.length) {
+        const part = parts[i];
+
+        if (isReasoningPart(part)) {
+            // Count consecutive images after reasoning
+            const allImageParts: FileUIPart[] = [];
+            let j = i + 1;
+
+            while (j < parts.length && isImageFilePart(parts[j])) {
+                allImageParts.push(parts[j] as FileUIPart);
+                j++;
+            }
+
+            // If there are 2+ images, first one goes inside reasoning as preview
+            // If there's only 1 image, it's the final output - keep it outside
+            const thinkingImages: FileUIPart[] = allImageParts.length >= 2 ? [allImageParts[0]] : [];
+            const skipCount = thinkingImages.length;
+
+            groups.push({
+                type: 'reasoning-with-images',
+                reasoningPart: part,
+                imageParts: thinkingImages,
+                startIndex: i,
+            });
+
+            // Skip past reasoning and thinking images only
+            i = i + 1 + skipCount;
+        } else {
+            groups.push({ type: 'single', part, index: i });
+            i++;
+        }
+    }
+
+    return groups;
+}
+
 function isDynamicToolPart(part: unknown): part is DynamicToolUIPart {
     return isRecord(part) && part.type === 'dynamic-tool';
 }
@@ -422,116 +482,149 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                         backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
                     }}
                 >
-                    {message.message.parts?.map((part, i) => {
-                        if (isToolUIPart(part) || isDynamicToolPart(part)) {
-                            return <ToolCallBlock key={`${message.id}-${i}`} part={part} />;
-                        }
-                        switch (part.type) {
-                            case 'text':
-                                return message.message.role === 'user' ? (
-                                    <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
-                                        {part.text}
-                                    </div>
-                                ) : (
-                                    <Response key={`${message.id}-${i}`} isStreaming={isStreaming} shikiTheme={['one-light', 'one-dark-pro']}>
-                                        {part.text}
-                                    </Response>
-                                );
-                            case 'reasoning':
+                    {(() => {
+                        const parts = message.message.parts;
+                        if (!parts) return null;
+
+                        const groupedParts = groupPartsForRendering(parts);
+
+                        return groupedParts.map(group => {
+                            if (group.type === 'reasoning-with-images') {
+                                const { reasoningPart, imageParts, startIndex } = group;
+                                const hasImages = imageParts.length > 0;
+
                                 return (
                                     <Reasoning
-                                        key={`${message.id}-${i}`}
-                                        isStreaming={part.state === 'streaming'}
+                                        key={`${message.id}-${startIndex}`}
+                                        isStreaming={reasoningPart.state === 'streaming'}
                                         duration={message.metadata.reasoningDuration}
                                     >
                                         <ReasoningTrigger />
-                                        <ReasoningContent className="border-l-2 border-gray-300 pl-4">{part.text}</ReasoningContent>
+                                        <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>
+                                            {hasImages ? (
+                                                <>
+                                                    <Response className="grid gap-2">{reasoningPart.text}</Response>
+                                                    {imageParts.map((imgPart, imgIdx) => (
+                                                        <img
+                                                            key={`${message.id}-${startIndex}-img-${imgIdx}`}
+                                                            src={imgPart.url}
+                                                            alt="Thinking image"
+                                                            className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
+                                                            onClick={() => openImageExternally(imgPart.url)}
+                                                            onContextMenu={event => handleImageContextMenu(event, imgPart.url, imgPart.filename)}
+                                                        />
+                                                    ))}
+                                                </>
+                                            ) : (
+                                                reasoningPart.text
+                                            )}
+                                        </ReasoningContent>
                                     </Reasoning>
                                 );
-                            case 'file':
-                                if (part.mediaType.includes('image')) {
-                                    const filePart = part as FileUIPart;
-                                    return (
-                                        <img
-                                            key={`${message.id}-${i}`}
-                                            src={part.url}
-                                            alt="Image"
-                                            className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
-                                            onClick={() => openImageExternally(part.url)}
-                                            onContextMenu={event => handleImageContextMenu(event, part.url, filePart.filename)}
-                                        />
-                                    );
-                                } else if (part.mediaType.startsWith('text/') || (part.mediaType === 'application/json' && part.url.startsWith('data:'))) {
-                                    // For text files, show content preview
-                                    let content = '';
-                                    try {
-                                        const dataUrlParts = part.url.split(',');
-                                        if (dataUrlParts.length === 2) {
-                                            const mimeInfo = dataUrlParts[0];
-                                            const data = dataUrlParts[1];
+                            }
 
-                                            if (mimeInfo.includes('base64')) {
-                                                // Decode base64 content
-                                                content = atob(data);
-                                            } else {
-                                                // Plain text content (URL encoded)
-                                                content = decodeURIComponent(data);
+                            const { part, index: i } = group;
+
+                            if (isToolUIPart(part) || isDynamicToolPart(part)) {
+                                return <ToolCallBlock key={`${message.id}-${i}`} part={part} />;
+                            }
+
+                            switch (part.type) {
+                                case 'text':
+                                    return message.message.role === 'user' ? (
+                                        <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
+                                            {part.text}
+                                        </div>
+                                    ) : (
+                                        <Response key={`${message.id}-${i}`} isStreaming={isStreaming} shikiTheme={['one-light', 'one-dark-pro']}>
+                                            {part.text}
+                                        </Response>
+                                    );
+                                case 'file':
+                                    if (part.mediaType.includes('image')) {
+                                        const filePart = part as FileUIPart;
+                                        return (
+                                            <img
+                                                key={`${message.id}-${i}`}
+                                                src={part.url}
+                                                alt="Image"
+                                                className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
+                                                onClick={() => openImageExternally(part.url)}
+                                                onContextMenu={event => handleImageContextMenu(event, part.url, filePart.filename)}
+                                            />
+                                        );
+                                    } else if (part.mediaType.startsWith('text/') || (part.mediaType === 'application/json' && part.url.startsWith('data:'))) {
+                                        // For text files, show content preview
+                                        let content = '';
+                                        try {
+                                            const dataUrlParts = part.url.split(',');
+                                            if (dataUrlParts.length === 2) {
+                                                const mimeInfo = dataUrlParts[0];
+                                                const data = dataUrlParts[1];
+
+                                                if (mimeInfo.includes('base64')) {
+                                                    // Decode base64 content
+                                                    content = atob(data);
+                                                } else {
+                                                    // Plain text content (URL encoded)
+                                                    content = decodeURIComponent(data);
+                                                }
                                             }
+                                        } catch (error) {
+                                            console.error('Failed to decode text file content:', error);
+                                            content = 'Error reading file content';
                                         }
-                                    } catch (error) {
-                                        console.error('Failed to decode text file content:', error);
-                                        content = 'Error reading file content';
+
+                                        const fileName = (part as FileUIPart).filename || 'text file';
+                                        return (
+                                            <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30">
+                                                <div className="flex items-center gap-2 mb-2">
+                                                    <FileTextIcon className="w-4 h-4" />
+                                                    <span className="text-sm font-medium">{fileName}</span>
+                                                </div>
+                                                <pre className="text-xs bg-background/50 p-2 rounded max-h-32 overflow-y-auto whitespace-pre-wrap">
+                                                    {content.length > 500 ? `${content.slice(0, 500)}...` : content}
+                                                </pre>
+                                            </div>
+                                        );
+                                    } else {
+                                        // For other files, show file card with download option
+                                        const fileName = (part as FileUIPart).filename || 'Unknown file';
+
+                                        return (
+                                            <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="p-2 bg-background/50 rounded">
+                                                        <FileIcon className="w-5 h-5" />
+                                                    </div>
+                                                    <div className="flex-1 min-w-0">
+                                                        <div className="text-sm font-medium truncate">{fileName}</div>
+                                                    </div>
+                                                    {part.url.startsWith('data:') && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            className="p-1 h-auto"
+                                                            onClick={() => {
+                                                                const link = document.createElement('a');
+                                                                link.href = part.url;
+                                                                link.download = fileName;
+                                                                link.click();
+                                                            }}
+                                                            title="Download file"
+                                                        >
+                                                            <DownloadIcon className="w-4 h-4" />
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
                                     }
-
-                                    const fileName = (part as FileUIPart).filename || 'text file';
-                                    return (
-                                        <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30">
-                                            <div className="flex items-center gap-2 mb-2">
-                                                <FileTextIcon className="w-4 h-4" />
-                                                <span className="text-sm font-medium">{fileName}</span>
-                                            </div>
-                                            <pre className="text-xs bg-background/50 p-2 rounded max-h-32 overflow-y-auto whitespace-pre-wrap">
-                                                {content.length > 500 ? `${content.slice(0, 500)}...` : content}
-                                            </pre>
-                                        </div>
-                                    );
-                                } else {
-                                    // For other files, show file card with download option
-                                    const fileName = (part as FileUIPart).filename || 'Unknown file';
-
-                                    return (
-                                        <div key={`${message.id}-${i}`} className="mt-2 border rounded-lg p-3 bg-muted/30 max-w-sm">
-                                            <div className="flex items-center gap-3">
-                                                <div className="p-2 bg-background/50 rounded">
-                                                    <FileIcon className="w-5 h-5" />
-                                                </div>
-                                                <div className="flex-1 min-w-0">
-                                                    <div className="text-sm font-medium truncate">{fileName}</div>
-                                                </div>
-                                                {part.url.startsWith('data:') && (
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        className="p-1 h-auto"
-                                                        onClick={() => {
-                                                            const link = document.createElement('a');
-                                                            link.href = part.url;
-                                                            link.download = fileName;
-                                                            link.click();
-                                                        }}
-                                                        title="Download file"
-                                                    >
-                                                        <DownloadIcon className="w-4 h-4" />
-                                                    </Button>
-                                                )}
-                                            </div>
-                                        </div>
-                                    );
-                                }
-                            default:
-                                return null;
-                        }
-                    })}
+                                default:
+                                    return null;
+                            }
+                        });
+                    })()}
                 </MessageContent>
             </Message>
             {imageMenuPortal}
