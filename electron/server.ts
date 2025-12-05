@@ -2382,21 +2382,47 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         // Find the first OpenAI-compatible provider with an API key for embeddings
         const providers = databaseService.getAllProviders();
 
-        // Get configured embedding model from settings, default to text-embedding-3-small
+        // Get configured embedding model from settings
+        // Format can be "providerId:modelId" or just "modelId" for backward compatibility
         const settingsResult = databaseService.getSettings();
+        let configuredProviderId: string | undefined;
         let embeddingModel = 'text-embedding-3-small';
+
         if (settingsResult) {
             try {
                 const parsed = JSON.parse(settingsResult.settingsData);
                 if (parsed.memory?.embeddingModel) {
-                    embeddingModel = parsed.memory.embeddingModel;
+                    const embeddingModelValue = parsed.memory.embeddingModel;
+                    if (embeddingModelValue.includes(':')) {
+                        // New format: providerId:modelId
+                        const [providerId, modelId] = embeddingModelValue.split(':', 2);
+                        configuredProviderId = providerId;
+                        embeddingModel = modelId;
+                    } else {
+                        // Old format: just modelId
+                        embeddingModel = embeddingModelValue;
+                    }
                 }
             } catch {
                 // Ignore parse errors, use default
             }
         }
 
-        // Prefer OpenAI provider
+        // If a specific provider is configured, try to use it
+        if (configuredProviderId) {
+            const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && p.apiKey);
+            if (configuredProvider) {
+                const baseURL = configuredProvider.baseURL && this.isValidUrl(configuredProvider.baseURL) ? configuredProvider.baseURL : undefined;
+                return {
+                    type: configuredProvider.type === 'openai' ? 'openai' : 'custom',
+                    apiKey: configuredProvider.apiKey,
+                    baseURL,
+                    model: embeddingModel,
+                };
+            }
+        }
+
+        // Fallback: Prefer OpenAI provider
         const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
         if (openaiProvider) {
             // Validate baseURL if provided

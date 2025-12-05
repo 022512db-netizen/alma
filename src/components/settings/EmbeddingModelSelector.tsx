@@ -1,56 +1,190 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useI18n } from '@/hooks';
+import { useProviders, useI18n } from '@/hooks';
 import { ChevronDown, Check, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { apiClient, ModelWithCapabilities } from '@/services';
 
 interface EmbeddingModelSelectorProps {
-    value?: string;
+    value?: string; // Format: "providerId:modelId" or just "modelId" for backward compatibility
     onChange: (value: string | undefined) => void;
     placeholder?: string;
 }
 
 interface EmbeddingModelOption {
-    id: string;
+    modelId: string;
     name: string;
-    provider: string;
-    dimensions: number;
+    providerId: string;
+    providerName: string;
+    value: string; // Format: "providerId:modelId"
 }
 
-// Common embedding models with their dimensions
-const EMBEDDING_MODELS: EmbeddingModelOption[] = [
-    // OpenAI models
-    { id: 'text-embedding-3-small', name: 'text-embedding-3-small', provider: 'OpenAI', dimensions: 1536 },
-    { id: 'text-embedding-3-large', name: 'text-embedding-3-large', provider: 'OpenAI', dimensions: 3072 },
-    { id: 'text-embedding-ada-002', name: 'text-embedding-ada-002', provider: 'OpenAI', dimensions: 1536 },
-];
+// Well-known OpenAI embedding models (as fallback)
+const OPENAI_EMBEDDING_MODELS = ['text-embedding-3-small', 'text-embedding-3-large', 'text-embedding-ada-002'];
 
-const DEFAULT_MODEL = 'text-embedding-3-small';
+const DEFAULT_MODEL_ID = 'text-embedding-3-small';
+
+// Check if a model is likely an embedding model based on its name
+function isEmbeddingModel(modelId: string): boolean {
+    const lowerModelId = modelId.toLowerCase();
+    return (
+        lowerModelId.includes('embed') ||
+        lowerModelId.includes('embedding') ||
+        lowerModelId.includes('text-embedding') ||
+        lowerModelId.includes('bge-') ||
+        lowerModelId.includes('e5-') ||
+        lowerModelId.includes('gte-') ||
+        lowerModelId.includes('instructor') ||
+        lowerModelId.includes('minilm') ||
+        lowerModelId.includes('nomic-embed') ||
+        lowerModelId.includes('mxbai-embed')
+    );
+}
 
 export function EmbeddingModelSelector({ value, onChange, placeholder }: EmbeddingModelSelectorProps) {
     const { t } = useI18n();
+    const { providers, isLoading: isProvidersLoading } = useProviders();
+
     const [isOpen, setIsOpen] = useState(false);
     const [search, setSearch] = useState('');
+    const [allProviderModels, setAllProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
+    const [isLoadingModels, setIsLoadingModels] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
 
-    const effectiveValue = value || DEFAULT_MODEL;
+    // Fetch all available models for each enabled provider that supports embeddings (OpenAI and custom)
+    useEffect(() => {
+        const embeddingProviders = providers.filter(p => p.enabled && p.apiKey && (p.type === 'openai' || p.type === 'custom'));
+        if (embeddingProviders.length === 0) {
+            setAllProviderModels({});
+            return;
+        }
+
+        setIsLoadingModels(true);
+        Promise.all(
+            embeddingProviders.map(async provider => {
+                try {
+                    const resp = await apiClient.getProviderModels(provider.id);
+                    return { providerId: provider.id, providerName: provider.name, providerType: provider.type, models: resp.models || [] };
+                } catch {
+                    // Fallback to stored models if API fails
+                    return {
+                        providerId: provider.id,
+                        providerName: provider.name,
+                        providerType: provider.type,
+                        models: provider.models.map(m => ({ id: m.id, name: m.name, capabilities: m.capabilities || {} })) as ModelWithCapabilities[],
+                    };
+                }
+            })
+        ).then(results => {
+            const modelsMap: Record<string, ModelWithCapabilities[]> = {};
+            for (const result of results) {
+                modelsMap[result.providerId] = result.models;
+            }
+            setAllProviderModels(modelsMap);
+            setIsLoadingModels(false);
+        });
+    }, [providers]);
+
+    // Build embedding model options from providers
+    const allEmbeddingModels = useMemo(() => {
+        const models: EmbeddingModelOption[] = [];
+
+        for (const provider of providers) {
+            if (!provider.enabled || !provider.apiKey) continue;
+            if (provider.type !== 'openai' && provider.type !== 'custom') continue;
+
+            const providerModels = allProviderModels[provider.id] || [];
+
+            // For OpenAI providers, filter to embedding models or use fallback list
+            if (provider.type === 'openai') {
+                const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id));
+
+                if (embeddingModels.length > 0) {
+                    for (const model of embeddingModels) {
+                        models.push({
+                            modelId: model.id,
+                            name: model.name || model.id,
+                            providerId: provider.id,
+                            providerName: provider.name,
+                            value: `${provider.id}:${model.id}`,
+                        });
+                    }
+                } else {
+                    // Fallback to well-known OpenAI embedding models
+                    for (const modelId of OPENAI_EMBEDDING_MODELS) {
+                        models.push({
+                            modelId: modelId,
+                            name: modelId,
+                            providerId: provider.id,
+                            providerName: provider.name,
+                            value: `${provider.id}:${modelId}`,
+                        });
+                    }
+                }
+            } else if (provider.type === 'custom') {
+                // For custom providers, show all models that look like embedding models
+                const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id));
+                for (const model of embeddingModels) {
+                    models.push({
+                        modelId: model.id,
+                        name: model.name || model.id,
+                        providerId: provider.id,
+                        providerName: provider.name,
+                        value: `${provider.id}:${model.id}`,
+                    });
+                }
+            }
+        }
+
+        return models;
+    }, [providers, allProviderModels]);
+
+    // Find the first OpenAI provider for default model
+    const defaultValue = useMemo(() => {
+        const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
+        if (openaiProvider) {
+            return `${openaiProvider.id}:${DEFAULT_MODEL_ID}`;
+        }
+        // Fallback to first available provider
+        const firstProvider = providers.find(p => p.enabled && p.apiKey && (p.type === 'openai' || p.type === 'custom'));
+        if (firstProvider) {
+            return `${firstProvider.id}:${DEFAULT_MODEL_ID}`;
+        }
+        return DEFAULT_MODEL_ID;
+    }, [providers]);
+
+    // Normalize value to handle backward compatibility (modelId only -> providerId:modelId)
+    const normalizedValue = useMemo(() => {
+        if (!value) return undefined;
+        // If value already contains ":", it's in the new format
+        if (value.includes(':')) return value;
+        // Otherwise, try to find a matching model and use its full value
+        const matchingModel = allEmbeddingModels.find(m => m.modelId === value);
+        if (matchingModel) return matchingModel.value;
+        // Fallback: prepend with first OpenAI provider
+        const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
+        if (openaiProvider) return `${openaiProvider.id}:${value}`;
+        return value;
+    }, [value, allEmbeddingModels, providers]);
+
+    const effectiveValue = normalizedValue || defaultValue;
 
     // Filter models by search
     const filteredModels = useMemo(() => {
-        if (!search.trim()) return EMBEDDING_MODELS;
+        if (!search.trim()) return allEmbeddingModels;
         const searchLower = search.toLowerCase();
-        return EMBEDDING_MODELS.filter(m => m.id.toLowerCase().includes(searchLower) || m.provider.toLowerCase().includes(searchLower));
-    }, [search]);
+        return allEmbeddingModels.filter(m => m.modelId.toLowerCase().includes(searchLower) || m.providerName.toLowerCase().includes(searchLower));
+    }, [allEmbeddingModels, search]);
 
     // Group models by provider
     const groupedModels = useMemo(() => {
         const groups: Record<string, EmbeddingModelOption[]> = {};
         for (const model of filteredModels) {
-            if (!groups[model.provider]) {
-                groups[model.provider] = [];
+            if (!groups[model.providerName]) {
+                groups[model.providerName] = [];
             }
-            groups[model.provider].push(model);
+            groups[model.providerName].push(model);
         }
         return groups;
     }, [filteredModels]);
@@ -58,10 +192,12 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
     // Get display text for current value
     const displayText = useMemo(() => {
         if (!effectiveValue) return null;
-        const model = EMBEDDING_MODELS.find(m => m.id === effectiveValue);
+        const model = allEmbeddingModels.find(m => m.value === effectiveValue);
         if (model) return model.name;
-        return effectiveValue;
-    }, [effectiveValue]);
+        // Fallback: show just the model ID part
+        const parts = effectiveValue.split(':');
+        return parts.length > 1 ? parts[1] : effectiveValue;
+    }, [effectiveValue, allEmbeddingModels]);
 
     // Close dropdown when clicking outside
     useEffect(() => {
@@ -74,6 +210,8 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    const isLoading = isProvidersLoading || isLoadingModels;
+
     return (
         <div className="space-y-2">
             <div ref={containerRef} className="relative">
@@ -83,6 +221,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     aria-expanded={isOpen}
                     className="w-full justify-between font-normal"
                     onClick={() => setIsOpen(!isOpen)}
+                    disabled={isLoading}
                 >
                     <span className="flex items-center gap-2 truncate">
                         {displayText ? (
@@ -133,22 +272,22 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                                 {Object.keys(groupedModels).length === 0 ? (
                                     <div className="py-6 text-center text-sm text-muted-foreground">{t('settings.memory.noEmbeddingModelsFound')}</div>
                                 ) : (
-                                    Object.entries(groupedModels).map(([provider, models]) => (
-                                        <div key={provider}>
-                                            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{provider}</div>
+                                    Object.entries(groupedModels).map(([providerName, models]) => (
+                                        <div key={providerName}>
+                                            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{providerName}</div>
                                             {models.map(model => {
-                                                const isSelected = effectiveValue === model.id;
-                                                const isDefault = model.id === DEFAULT_MODEL;
+                                                const isSelected = effectiveValue === model.value;
+                                                const isDefault = model.value === defaultValue;
                                                 return (
                                                     <button
-                                                        key={model.id}
+                                                        key={model.value}
                                                         className={cn(
                                                             'relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none transition-colors',
                                                             'hover:bg-primary/15 dark:hover:bg-primary/25',
                                                             isSelected && 'bg-primary/20 dark:bg-primary/30'
                                                         )}
                                                         onClick={() => {
-                                                            onChange(model.id);
+                                                            onChange(model.value);
                                                             setIsOpen(false);
                                                             setSearch('');
                                                         }}
@@ -158,10 +297,9 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                                                         </span>
                                                         <div className="flex flex-col items-start">
                                                             <span className="font-mono text-sm">{model.name}</span>
-                                                            <span className="text-xs text-muted-foreground">
-                                                                {model.dimensions} {t('settings.memory.dimensions')}
-                                                                {isDefault && ` • ${t('settings.memory.defaultModel')}`}
-                                                            </span>
+                                                            {isDefault && (
+                                                                <span className="text-xs text-muted-foreground">{t('settings.memory.defaultModel')}</span>
+                                                            )}
                                                         </div>
                                                     </button>
                                                 );
