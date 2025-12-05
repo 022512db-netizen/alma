@@ -258,7 +258,9 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                 setSearchResults(data);
             } else {
                 const errorData = await response.json().catch(() => ({ error: response.statusText }));
-                setSearchError(errorData.error || errorData.message || `Search failed: ${response.status}`);
+                const errorMessage = errorData.error || errorData.message || `Search failed: ${response.status}`;
+                const details = errorData.details ? `: ${errorData.details}` : '';
+                setSearchError(`${errorMessage}${details}`);
             }
         } catch (error) {
             console.error('Failed to search memories:', error);
