@@ -1529,25 +1529,30 @@ export class APIServer {
 
     // Generate a concise title for a thread based on conversation content
     private async generateThreadTitle(threadId: string, messages: UIMessage[]): Promise<string | null> {
+        const startTime = performance.now();
         try {
             // Get the tool model for title generation
             const toolModelResult = getEffectiveToolModel();
             if (!toolModelResult.model) {
-                console.log('[Title] No tool model available for title generation');
+                console.log('[ToolModel] No tool model available for title generation');
                 return null;
             }
 
             const [providerId, modelId] = toolModelResult.model.split(':', 2);
             if (!providerId || !modelId) {
-                console.log('[Title] Invalid tool model format');
+                console.log('[ToolModel] Invalid tool model format');
                 return null;
             }
 
             const provider = databaseService.getProviderById(providerId);
             if (!provider || !provider.enabled) {
-                console.log('[Title] Tool model provider not found or disabled');
+                console.log('[ToolModel] Tool model provider not found or disabled');
                 return null;
             }
+
+            console.log(`[ToolModel] Starting title generation for thread ${threadId}`);
+            console.log(`[ToolModel] Using model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`);
+            console.log(`[ToolModel] Task: Generate thread title`);
 
             // Broadcast that title generation has started
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
@@ -1563,7 +1568,6 @@ export class APIServer {
 
             const aiModel = this.getAIModel(provider, modelId);
 
-            console.log(`[Title] Generating title for thread ${threadId} using ${toolModelResult.model}`);
             const result = await generateText({
                 model: aiModel,
                 messages: [
@@ -1583,7 +1587,9 @@ Do NOT include any explanation, just output the title directly.`,
             });
 
             const title = result.text.trim().replace(/^["']|["']$/g, ''); // Remove any surrounding quotes
-            console.log(`[Title] Generated title: "${title}"`);
+            const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+            console.log(`[ToolModel] Title generation completed in ${duration}s`);
+            console.log(`[ToolModel] Generated title: "${title}"`);
 
             // Update the thread with the new title
             if (title && title.length > 0 && title.length <= 100) {
@@ -1597,7 +1603,8 @@ Do NOT include any explanation, just output the title directly.`,
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
         } catch (error) {
-            console.error('[Title] Error generating thread title:', error);
+            const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+            console.error(`[ToolModel] Title generation failed after ${duration}s:`, error);
             // Broadcast that title generation has finished due to error
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
@@ -1609,10 +1616,11 @@ Do NOT include any explanation, just output the title directly.`,
     private async summarizeAndStoreMemories(
         threadId: string,
         messages: UIMessage[],
-        model: string,
-        provider: Provider,
+        _model: string,
+        _provider: Provider,
         assistantMessageId?: string
     ): Promise<{ created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> }> {
+        const startTime = performance.now();
         const emptyResult = { created: [], deleted: [] };
         const memorySettings = this.getMemorySettings();
         console.log(`[Memory] Settings - enabled: ${memorySettings.enabled}, autoSummarize: ${memorySettings.autoSummarize}`);
@@ -1640,6 +1648,29 @@ Do NOT include any explanation, just output the title directly.`,
         }
         console.log(`[Memory] Using embedding provider: ${embeddingProvider.type}`);
 
+        // Get the memory tool model
+        const toolModelResult = getMemoryToolModel();
+        if (!toolModelResult.model) {
+            console.log('[ToolModel] No tool model available for memory extraction');
+            return emptyResult;
+        }
+
+        const [providerId, modelId] = toolModelResult.model.split(':', 2);
+        if (!providerId || !modelId) {
+            console.log('[ToolModel] Invalid tool model format for memory extraction');
+            return emptyResult;
+        }
+
+        const provider = databaseService.getProviderById(providerId);
+        if (!provider || !provider.enabled) {
+            console.log('[ToolModel] Tool model provider not found or disabled for memory extraction');
+            return emptyResult;
+        }
+
+        console.log(`[ToolModel] Starting memory extraction for thread ${threadId}`);
+        console.log(`[ToolModel] Using model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`);
+        console.log(`[ToolModel] Task: Extract memories from conversation`);
+
         const createdMemories: Array<{ id: string; content: string }> = [];
         const deletedMemories: Array<{ id: string; content: string }> = [];
 
@@ -1660,11 +1691,9 @@ Do NOT include any explanation, just output the title directly.`,
                 })
                 .join('\n\n');
 
-            // Use AI to extract memories
-            const [, modelId] = model.split(':', 2);
+            // Use tool model to extract memories
             const aiModel = this.getAIModel(provider, modelId);
 
-            console.log(`[Memory] Calling LLM with conversation:\n${conversationText.substring(0, 200)}...`);
             const result = await generateText({
                 model: aiModel,
                 messages: [
@@ -1672,6 +1701,9 @@ Do NOT include any explanation, just output the title directly.`,
                     { role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` },
                 ],
             });
+
+            const extractionDuration = ((performance.now() - startTime) / 1000).toFixed(2);
+            console.log(`[ToolModel] Memory extraction LLM call completed in ${extractionDuration}s`);
 
             // Parse the response
             const responseText = result.text.trim();
@@ -1900,7 +1932,8 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             console.error('[Memory] Error summarizing and storing memories:', error);
         }
 
-        console.log(`[Memory] Completed - created: ${createdMemories.length}, deleted: ${deletedMemories.length}`);
+        const totalDuration = ((performance.now() - startTime) / 1000).toFixed(2);
+        console.log(`[ToolModel] Memory extraction completed in ${totalDuration}s - created: ${createdMemories.length}, deleted: ${deletedMemories.length}`);
         return { created: createdMemories, deleted: deletedMemories };
     }
 
