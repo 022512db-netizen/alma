@@ -47,7 +47,7 @@ class APIClient {
         return this.request<ProviderConfig[]>('/api/providers');
     }
 
-    async createProvider(provider: Omit<ProviderConfig, 'id' | 'createdAt' | 'updatedAt'>): Promise<ProviderConfig> {
+    async createProvider(provider: Omit<ProviderConfig, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<ProviderConfig> {
         return this.request<ProviderConfig>('/api/providers', {
             method: 'POST',
             body: JSON.stringify(provider),

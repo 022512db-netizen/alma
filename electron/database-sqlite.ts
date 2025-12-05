@@ -161,6 +161,90 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN depth INTEGER NOT NULL DEFAULT 0');
         } catch {}
+
+        // Migration: Fix duplicate predefined providers
+        // This handles the bug where modifying baseURL caused new providers to be created
+        this.migrateDuplicatePredefinedProviders();
+    }
+
+    private migrateDuplicatePredefinedProviders(): void {
+        if (!this.sqlite) return;
+
+        const PREDEFINED_PROVIDER_IDS = ['openai', 'anthropic', 'gemini', 'openrouter'];
+
+        for (const predefinedId of PREDEFINED_PROVIDER_IDS) {
+            try {
+                // For most types, match by type. For google/gemini, match type='google'
+                const typeToMatch = predefinedId === 'gemini' ? 'google' : predefinedId;
+
+                // Find all providers of this type
+                const allProvidersOfType = this.sqlite.prepare('SELECT * FROM providers WHERE type = ? ORDER BY created_at ASC').all(typeToMatch) as any[];
+
+                // Only run migration if there are duplicates (more than 1 provider of same type)
+                // If there's only 1 provider, no migration needed - user's data should not be touched
+                if (allProvidersOfType.length <= 1) {
+                    continue;
+                }
+
+                console.log(`Found ${allProvidersOfType.length} duplicate providers of type ${typeToMatch}, cleaning up...`);
+
+                // Check if predefined provider with correct ID exists
+                const correctProvider = allProvidersOfType.find((p: any) => p.id === predefinedId);
+
+                if (correctProvider) {
+                    // Provider with correct ID already exists
+                    // Delete all other duplicates of the same type
+                    for (const dup of allProvidersOfType) {
+                        if (dup.id === predefinedId) continue;
+
+                        // If duplicate has better config (apiKey set), merge it first
+                        if (dup.api_key && !correctProvider.api_key) {
+                            this.sqlite
+                                .prepare('UPDATE providers SET api_key = ?, base_url = ?, models = ?, enabled = ? WHERE id = ?')
+                                .run(dup.api_key, dup.base_url, dup.models, dup.enabled ? 1 : 0, predefinedId);
+                            console.log(`Merged config from duplicate ${dup.id} into ${predefinedId}`);
+                        }
+
+                        // Delete the duplicate
+                        this.sqlite.prepare('DELETE FROM providers WHERE id = ?').run(dup.id);
+                        console.log(`Deleted duplicate provider ${dup.id} (type: ${typeToMatch})`);
+                    }
+                } else {
+                    // No provider with correct ID exists, need to rename one
+                    // Find the best candidate: prefer one with apiKey set, otherwise use the oldest
+                    const candidateWithApiKey = allProvidersOfType.find((p: any) => p.api_key);
+                    const canonicalProvider = candidateWithApiKey || allProvidersOfType[0];
+
+                    // Update the canonical provider to have the correct predefined ID
+                    this.sqlite.prepare('UPDATE providers SET id = ? WHERE id = ?').run(predefinedId, canonicalProvider.id);
+
+                    console.log(`Migrated provider ${canonicalProvider.id} -> ${predefinedId}`);
+
+                    // Delete any remaining duplicates
+                    for (const dup of allProvidersOfType) {
+                        if (dup.id === canonicalProvider.id) continue;
+
+                        // If duplicate has apiKey and canonical doesn't, merge the config
+                        if (dup.api_key) {
+                            const canonical = this.sqlite.prepare('SELECT * FROM providers WHERE id = ?').get(predefinedId) as any;
+
+                            if (!canonical.api_key) {
+                                this.sqlite
+                                    .prepare('UPDATE providers SET api_key = ?, base_url = ?, models = ?, enabled = ? WHERE id = ?')
+                                    .run(dup.api_key, dup.base_url, dup.models, dup.enabled ? 1 : 0, predefinedId);
+                                console.log(`Merged config from duplicate ${dup.id} into ${predefinedId}`);
+                            }
+                        }
+
+                        // Delete the duplicate
+                        this.sqlite.prepare('DELETE FROM providers WHERE id = ?').run(dup.id);
+                        console.log(`Deleted duplicate provider ${dup.id} (type: ${typeToMatch})`);
+                    }
+                }
+            } catch (err) {
+                console.error(`Error migrating provider ${predefinedId}:`, err);
+            }
+        }
     }
 
     // Chat Threads CRUD
@@ -519,12 +603,18 @@ export class DatabaseService {
         return this.db.select().from(providers).where(eq(providers.enabled, true)).orderBy(desc(providers.createdAt)).all();
     }
 
-    createProvider(name: string, type: 'openai' | 'anthropic' | 'google' | 'custom', apiKey: string, baseURL?: string): Provider {
+    createProvider(
+        name: string,
+        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'custom',
+        apiKey: string,
+        baseURL?: string,
+        customId?: string
+    ): Provider {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
 
-        const id = this.generateId();
+        const id = customId || this.generateId();
         const now = new Date().toISOString();
 
         const newProvider: NewProvider = {

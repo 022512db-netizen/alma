@@ -217,6 +217,11 @@ export function NewProvidersSettings() {
     }, [activeTab, providers, loadProviderModels]);
 
     const getProviderForPredefined = (predefinedProvider: (typeof PREDEFINED_PROVIDERS)[number]) => {
+        // First try to match by id (for predefined providers that were created with their predefined id)
+        const byId = providers.find(p => p.id === predefinedProvider.id);
+        if (byId) return byId;
+        // Fallback: match by type for legacy providers or providers without matching id
+        // Only match if baseURL is empty/default OR matches the predefined baseURL
         return providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
     };
 
@@ -363,12 +368,14 @@ export function NewProvidersSettings() {
     };
 
     const createPredefinedProvider = async (predefinedProvider: {
+        id: string;
         name: string;
         type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'custom';
         baseURL: string;
     }) => {
         try {
             await apiClient.createProvider({
+                id: predefinedProvider.id,
                 name: predefinedProvider.name,
                 type: predefinedProvider.type,
                 apiKey: '',

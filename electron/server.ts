@@ -298,13 +298,13 @@ export class APIServer {
 
     private async createProvider(req: express.Request, res: express.Response) {
         try {
-            const { name, type, apiKey, baseURL } = req.body;
+            const { id, name, type, apiKey, baseURL } = req.body;
 
             if (!name || !type) {
                 return res.status(400).json({ error: 'Missing required fields' });
             }
 
-            const newProvider = databaseService.createProvider(name, type, apiKey || '', baseURL);
+            const newProvider = databaseService.createProvider(name, type, apiKey || '', baseURL, id);
 
             // Broadcast provider creation to all connected clients
             this.broadcastProviderSync('provider_created', newProvider);
