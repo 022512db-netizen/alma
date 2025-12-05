@@ -124,8 +124,7 @@ export function Chat({
         if (!messagesContainer) return;
         const isNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight <= 80;
         setFollowBottom(isNearBottom);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentThread?.id, messagesContainerRef.current]);
+    }, [currentThread?.id]);
 
     // Get or initialize thread state
     const getThreadState = useCallback((id: string) => {
@@ -296,8 +295,7 @@ export function Chat({
 
         messagesContainer.addEventListener('scroll', handleScroll, { passive: true });
         return () => messagesContainer.removeEventListener('scroll', handleScroll);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [onShowShadowChange, messagesContainerRef.current]);
+    }, [onShowShadowChange, currentThread?.id]);
 
     useEffect(() => {
         if (!threadId) return;

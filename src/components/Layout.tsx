@@ -194,7 +194,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                     </div>
                 </div>
                 <div
-                    className={cn('flex-1 overflow-auto min-w-0 ease-out', !immediate && 'transition-opacity', contentVisible ? 'opacity-100' : 'opacity-0')}
+                    className={cn('flex-1 overflow-hidden min-w-0 ease-out', !immediate && 'transition-opacity', contentVisible ? 'opacity-100' : 'opacity-0')}
                     style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
                 >
                     {children}
