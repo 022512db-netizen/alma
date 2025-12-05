@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
+import { MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { useI18n } from '@/hooks';
 import type { AppInfo, AppSettings, AutoUpdateStatus, AutoUpdateStatusPayload } from '@/types';
+
+const FEEDBACK_URL = 'https://feedback.alma.now';
 
 interface AboutSettingsProps {
     settings: AppSettings;
@@ -147,6 +150,21 @@ export function AboutSettings(props: AboutSettingsProps) {
                     <div className="text-sm text-muted-foreground">{!supportsAutoUpdate && <span>{t('settings.about.unsupportedHint')}</span>}</div>
                     <Button onClick={handleCheckUpdates} disabled={!supportsAutoUpdate || isChecking}>
                         {isChecking ? t('settings.about.checking') : t('settings.about.checkUpdates')}
+                    </Button>
+                </CardFooter>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <MessageSquare className="h-5 w-5" />
+                        {t('settings.about.feedback')}
+                    </CardTitle>
+                    <CardDescription>{t('settings.about.feedbackDesc')}</CardDescription>
+                </CardHeader>
+                <CardFooter>
+                    <Button variant="outline" className="w-full" onClick={() => window.systemFile?.openInPreview(FEEDBACK_URL)}>
+                        {t('settings.about.feedback')}
                     </Button>
                 </CardFooter>
             </Card>

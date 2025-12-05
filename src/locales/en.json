@@ -306,7 +306,9 @@
                 "downloaded": "Update downloaded. Restart to apply.",
                 "error": "Update failed",
                 "unsupported": "Auto-update not supported on this build."
-            }
+            },
+            "feedback": "Send Feedback",
+            "feedbackDesc": "Help us improve Alma by sharing your thoughts, reporting bugs, or requesting features."
         },
         "memory": {
             "title": "Memory",
