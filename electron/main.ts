@@ -281,11 +281,9 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
 
     // Load settings page
     if (VITE_DEV_SERVER_URL) {
-        settingsWin.loadURL(VITE_DEV_SERVER_URL + '#/settings');
+        settingsWin.loadURL(VITE_DEV_SERVER_URL + '/settings.html');
     } else {
-        settingsWin.loadFile(path.join(RENDERER_DIST, 'index.html'), {
-            hash: '#/settings',
-        });
+        settingsWin.loadFile(path.join(RENDERER_DIST, 'settings.html'));
     }
 
     // Send initial tab message after the page loads if specified

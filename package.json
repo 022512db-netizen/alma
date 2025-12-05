@@ -14,7 +14,7 @@
         "url": "https://github.com/yetone/alma.git"
     },
     "scripts": {
-        "dev": "electron-vite dev",
+        "dev": "electron-vite dev --watch",
         "start": "electron-vite dev",
         "build": "electron-vite build",
         "preview": "electron-vite preview",
