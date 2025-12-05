@@ -1720,9 +1720,9 @@ Do NOT include any explanation, just output the title directly.`,
             return emptyResult;
         }
 
-        console.log(`[ToolModel] Starting memory extraction for thread ${threadId}`);
-        console.log(`[ToolModel] Using model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`);
-        console.log(`[ToolModel] Task: Extract memories from conversation`);
+        console.log(
+            `[ToolModel] Starting memory extraction for thread ${threadId} with model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`
+        );
 
         const createdMemories: Array<{ id: string; content: string }> = [];
         const deletedMemories: Array<{ id: string; content: string }> = [];
@@ -1939,6 +1939,9 @@ Respond with ONLY a JSON object:
 
 Be strict - only mark as duplicate if the information is truly redundant.`;
 
+                        console.log(
+                            `[ToolModel] Starting deduplication check with model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`
+                        );
                         const dedupResult = await generateText({
                             model: aiModel,
                             messages: [{ role: 'user', content: dedupPrompt }],
