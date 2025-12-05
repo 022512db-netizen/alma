@@ -1,12 +1,22 @@
-import { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, ReactNode, useEffect, useRef } from 'react';
 
-const INITIAL_DELAY = 0; // Wait after onboarding fades out before showing elements
-const SIDEBAR_DELAY = 200;
-const BUTTONS_DELAY = 200;
-const CONTENT_DELAY = 200;
-const MESSAGES_DELAY = 200;
-const INPUT_DELAY = 200;
-const FADE_DURATION = 1000;
+// Slow timing for after onboarding (more dramatic reveal)
+const SLOW_INITIAL_DELAY = 0;
+const SLOW_SIDEBAR_DELAY = 200;
+const SLOW_BUTTONS_DELAY = 200;
+const SLOW_CONTENT_DELAY = 200;
+const SLOW_MESSAGES_DELAY = 200;
+const SLOW_INPUT_DELAY = 200;
+const SLOW_FADE_DURATION = 1000;
+
+// Fast timing for normal app startup (quick and snappy)
+const FAST_INITIAL_DELAY = 0;
+const FAST_SIDEBAR_DELAY = 50;
+const FAST_BUTTONS_DELAY = 50;
+const FAST_CONTENT_DELAY = 50;
+const FAST_MESSAGES_DELAY = 50;
+const FAST_INPUT_DELAY = 50;
+const FAST_FADE_DURATION = 300;
 
 interface RevealState {
     sidebarVisible: boolean;
@@ -20,7 +30,7 @@ interface RevealState {
 }
 
 interface RevealContextValue extends RevealState {
-    startReveal: () => void;
+    startReveal: (fast?: boolean) => void;
     skipReveal: () => void;
     hideAllImmediately: () => void;
 }
@@ -33,18 +43,26 @@ interface RevealProviderProps {
 }
 
 export function RevealProvider({ children, initialRevealed = true }: RevealProviderProps) {
+    // Track whether we should use fast timing (for normal startup without onboarding)
+    const useFastTimingRef = useRef(initialRevealed);
+
+    // Always start with elements hidden for the fade-in animation
     const [state, setState] = useState<RevealState>(() => ({
-        sidebarVisible: initialRevealed,
-        buttonsVisible: initialRevealed,
-        contentVisible: initialRevealed,
-        messagesVisible: initialRevealed,
-        inputVisible: initialRevealed,
-        isRevealing: false,
-        fadeDuration: FADE_DURATION,
-        immediate: !initialRevealed, // Start with immediate=true if not revealed yet
+        sidebarVisible: false,
+        buttonsVisible: false,
+        contentVisible: false,
+        messagesVisible: false,
+        inputVisible: false,
+        isRevealing: initialRevealed, // Start revealing immediately if already past onboarding
+        fadeDuration: initialRevealed ? FAST_FADE_DURATION : SLOW_FADE_DURATION,
+        immediate: false,
     }));
 
-    const startReveal = useCallback(() => {
+    const startReveal = useCallback((fast?: boolean) => {
+        // If fast is explicitly passed, use it; otherwise use slow timing (for onboarding)
+        const useFast = fast ?? false;
+        useFastTimingRef.current = useFast;
+
         // First, immediately hide all elements (no transition)
         setState(prev => ({
             ...prev,
@@ -54,6 +72,7 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
             messagesVisible: false,
             inputVisible: false,
             isRevealing: true,
+            fadeDuration: useFast ? FAST_FADE_DURATION : SLOW_FADE_DURATION,
             immediate: true,
         }));
 
@@ -76,7 +95,7 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
             messagesVisible: true,
             inputVisible: true,
             isRevealing: false,
-            fadeDuration: FADE_DURATION,
+            fadeDuration: FAST_FADE_DURATION,
             immediate: false,
         });
     }, []);
@@ -89,7 +108,7 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
             messagesVisible: false,
             inputVisible: false,
             isRevealing: false,
-            fadeDuration: FADE_DURATION,
+            fadeDuration: SLOW_FADE_DURATION,
             immediate: true,
         });
     }, []);
@@ -98,6 +117,17 @@ export function RevealProvider({ children, initialRevealed = true }: RevealProvi
         if (!state.isRevealing) {
             return;
         }
+
+        const useFast = useFastTimingRef.current;
+
+        // Select timing based on mode
+        const INITIAL_DELAY = useFast ? FAST_INITIAL_DELAY : SLOW_INITIAL_DELAY;
+        const SIDEBAR_DELAY = useFast ? FAST_SIDEBAR_DELAY : SLOW_SIDEBAR_DELAY;
+        const BUTTONS_DELAY = useFast ? FAST_BUTTONS_DELAY : SLOW_BUTTONS_DELAY;
+        const CONTENT_DELAY = useFast ? FAST_CONTENT_DELAY : SLOW_CONTENT_DELAY;
+        const MESSAGES_DELAY = useFast ? FAST_MESSAGES_DELAY : SLOW_MESSAGES_DELAY;
+        const INPUT_DELAY = useFast ? FAST_INPUT_DELAY : SLOW_INPUT_DELAY;
+        const FADE_DURATION = useFast ? FAST_FADE_DURATION : SLOW_FADE_DURATION;
 
         // Step 1: Show sidebar (after initial delay)
         const sidebarTimer = window.setTimeout(() => {
