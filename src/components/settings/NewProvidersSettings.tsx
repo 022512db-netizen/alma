@@ -6,15 +6,83 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { apiClient, ProviderConfig, ProviderModel } from '@/services';
+import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
-import { Search, Trash2, RefreshCw, Eye, EyeOff } from 'lucide-react';
+import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface ProviderWithModels extends ProviderConfig {
     availableModels: string[];
+    availableModelsWithCapabilities: ModelWithCapabilities[];
     isLoadingModels: boolean;
     modelsError?: string;
+}
+
+// Helper function to get capability badges for a model
+function getModelCapabilityBadges(capabilities: ModelCapabilities | undefined) {
+    if (!capabilities) return [];
+
+    const badges: Array<{ key: string; label: string; icon: React.ReactNode; color: string; tooltip: string }> = [];
+
+    // Subtle, muted style that works well in both light and dark modes
+    const badgeStyle = 'bg-muted/60 text-muted-foreground/80 border border-border/40';
+
+    if (capabilities.vision) {
+        badges.push({
+            key: 'vision',
+            label: 'Vision',
+            icon: <Eye className="h-3 w-3 opacity-70" />,
+            color: badgeStyle,
+            tooltip: 'Supports image input',
+        });
+    }
+
+    if (capabilities.imageOutput) {
+        badges.push({
+            key: 'image-gen',
+            label: 'Image',
+            icon: <ImageIcon className="h-3 w-3 opacity-70" />,
+            color: badgeStyle,
+            tooltip: 'Can generate images',
+        });
+    }
+
+    if (capabilities.functionCalling) {
+        badges.push({
+            key: 'tools',
+            label: 'Tools',
+            icon: <Wrench className="h-3 w-3 opacity-70" />,
+            color: badgeStyle,
+            tooltip: 'Supports function calling',
+        });
+    }
+
+    if (capabilities.reasoning) {
+        badges.push({
+            key: 'reasoning',
+            label: 'Reasoning',
+            icon: <Brain className="h-3 w-3 opacity-70" />,
+            color: badgeStyle,
+            tooltip: 'Extended thinking/reasoning',
+        });
+    }
+
+    if (capabilities.contextWindow) {
+        const ctxLabel =
+            capabilities.contextWindow >= 1000000
+                ? `${Math.round(capabilities.contextWindow / 1000000)}M`
+                : `${Math.round(capabilities.contextWindow / 1000)}K`;
+        badges.push({
+            key: 'context',
+            label: ctxLabel,
+            icon: <MessageSquare className="h-3 w-3 opacity-70" />,
+            color: badgeStyle,
+            tooltip: `${capabilities.contextWindow.toLocaleString()} token context window`,
+        });
+    }
+
+    return badges;
 }
 
 const PREDEFINED_PROVIDERS = [
@@ -75,6 +143,7 @@ export function NewProvidersSettings() {
         try {
             const response = await apiClient.getProviderModels(providerId);
             const availableModels = response.data;
+            const modelsWithCapabilities = response.models || availableModels.map(id => ({ id, name: id, capabilities: {} }));
 
             setProviders(prev =>
                 prev.map(p =>
@@ -82,6 +151,7 @@ export function NewProvidersSettings() {
                         ? {
                               ...p,
                               availableModels,
+                              availableModelsWithCapabilities: modelsWithCapabilities,
                               isLoadingModels: false,
                               modelsError: undefined,
                           }
@@ -117,6 +187,7 @@ export function NewProvidersSettings() {
                     ...provider,
                     models: provider.models || [],
                     availableModels: transformed?.availableModels || [],
+                    availableModelsWithCapabilities: transformed?.availableModelsWithCapabilities || [],
                     isLoadingModels: false,
                 };
             });
@@ -511,18 +582,49 @@ export function NewProvidersSettings() {
                                                                     Showing {filteredModels(provider.availableModels, provider.models).length} of{' '}
                                                                     {provider.availableModels.length} models (enabled models shown first)
                                                                 </p>
-                                                                {filteredModels(provider.availableModels, provider.models).map(model => {
-                                                                    const isEnabled = provider.models.some(m => m.id === model);
-                                                                    return (
-                                                                        <div key={model} className="flex items-center justify-between p-2 border rounded">
-                                                                            <span className="text-sm font-mono">{model}</span>
-                                                                            <Switch
-                                                                                checked={isEnabled}
-                                                                                onCheckedChange={enabled => handleModelToggle(provider.id, model, enabled)}
-                                                                            />
-                                                                        </div>
-                                                                    );
-                                                                })}
+                                                                <TooltipProvider>
+                                                                    {filteredModels(provider.availableModels, provider.models).map(model => {
+                                                                        const isEnabled = provider.models.some(m => m.id === model);
+                                                                        const modelWithCaps = provider.availableModelsWithCapabilities?.find(
+                                                                            m => m.id === model
+                                                                        );
+                                                                        const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
+                                                                        return (
+                                                                            <div
+                                                                                key={model}
+                                                                                className="flex items-center justify-between gap-2 p-2 border rounded"
+                                                                            >
+                                                                                <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                                                                                    <span className="text-sm font-mono truncate">{model}</span>
+                                                                                    {badges.length > 0 && (
+                                                                                        <div className="flex flex-wrap gap-1">
+                                                                                            {badges.map(badge => (
+                                                                                                <Tooltip key={badge.key}>
+                                                                                                    <TooltipTrigger asChild>
+                                                                                                        <span
+                                                                                                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
+                                                                                                        >
+                                                                                                            {badge.icon}
+                                                                                                            {badge.label}
+                                                                                                        </span>
+                                                                                                    </TooltipTrigger>
+                                                                                                    <TooltipContent side="top">
+                                                                                                        <p>{badge.tooltip}</p>
+                                                                                                    </TooltipContent>
+                                                                                                </Tooltip>
+                                                                                            ))}
+                                                                                        </div>
+                                                                                    )}
+                                                                                </div>
+                                                                                <Switch
+                                                                                    checked={isEnabled}
+                                                                                    onCheckedChange={enabled => handleModelToggle(provider.id, model, enabled)}
+                                                                                    className="flex-shrink-0"
+                                                                                />
+                                                                            </div>
+                                                                        );
+                                                                    })}
+                                                                </TooltipProvider>
                                                             </div>
                                                         )}
 
@@ -647,18 +749,44 @@ export function NewProvidersSettings() {
                                                             Showing {filteredModels(provider.availableModels, provider.models).length} of{' '}
                                                             {provider.availableModels.length} models (enabled models shown first)
                                                         </p>
-                                                        {filteredModels(provider.availableModels, provider.models).map(model => {
-                                                            const isEnabled = provider.models.some(m => m.id === model);
-                                                            return (
-                                                                <div key={model} className="flex items-center justify-between p-2 border rounded">
-                                                                    <span className="text-sm font-mono">{model}</span>
-                                                                    <Switch
-                                                                        checked={isEnabled}
-                                                                        onCheckedChange={enabled => handleModelToggle(provider.id, model, enabled)}
-                                                                    />
-                                                                </div>
-                                                            );
-                                                        })}
+                                                        <TooltipProvider>
+                                                            {filteredModels(provider.availableModels, provider.models).map(model => {
+                                                                const isEnabled = provider.models.some(m => m.id === model);
+                                                                const modelWithCaps = provider.availableModelsWithCapabilities?.find(m => m.id === model);
+                                                                const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
+                                                                return (
+                                                                    <div key={model} className="flex items-center justify-between gap-2 p-2 border rounded">
+                                                                        <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                                                                            <span className="text-sm font-mono truncate">{model}</span>
+                                                                            {badges.length > 0 && (
+                                                                                <div className="flex flex-wrap gap-1">
+                                                                                    {badges.map(badge => (
+                                                                                        <Tooltip key={badge.key}>
+                                                                                            <TooltipTrigger asChild>
+                                                                                                <span
+                                                                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
+                                                                                                >
+                                                                                                    {badge.icon}
+                                                                                                    {badge.label}
+                                                                                                </span>
+                                                                                            </TooltipTrigger>
+                                                                                            <TooltipContent side="top">
+                                                                                                <p>{badge.tooltip}</p>
+                                                                                            </TooltipContent>
+                                                                                        </Tooltip>
+                                                                                    ))}
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                        <Switch
+                                                                            checked={isEnabled}
+                                                                            onCheckedChange={enabled => handleModelToggle(provider.id, model, enabled)}
+                                                                            className="flex-shrink-0"
+                                                                        />
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                        </TooltipProvider>
                                                     </div>
                                                 )}
 

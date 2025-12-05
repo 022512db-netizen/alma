@@ -1,13 +1,32 @@
+export interface ModelCapabilities {
+    vision?: boolean;
+    imageOutput?: boolean;
+    functionCalling?: boolean;
+    jsonMode?: boolean;
+    streaming?: boolean;
+    reasoning?: boolean;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+}
+
 export interface ModelWithProvider {
     providerId: string;
     providerName: string;
     id: string;
     name: string;
+    capabilities?: ModelCapabilities;
 }
 
 export interface ProviderModel {
     id: string;
     name: string;
+    capabilities?: ModelCapabilities;
+}
+
+export interface ModelWithCapabilities {
+    id: string;
+    name: string;
+    capabilities: ModelCapabilities;
 }
 
 export interface ProviderConfig {

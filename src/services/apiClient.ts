@@ -1,4 +1,4 @@
-import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest, APIServerInfo } from '@/types';
+import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest, APIServerInfo, ModelWithCapabilities } from '@/types';
 
 class APIClient {
     private baseURL: string | null = null;
@@ -72,8 +72,8 @@ class APIClient {
         return this.request<{ data: Array<ModelWithProvider> }>('/api/models');
     }
 
-    async getProviderModels(providerId: string): Promise<{ data: string[] }> {
-        return this.request<{ data: string[] }>(`/api/providers/${providerId}/models`);
+    async getProviderModels(providerId: string): Promise<{ data: string[]; models?: ModelWithCapabilities[] }> {
+        return this.request<{ data: string[]; models?: ModelWithCapabilities[] }>(`/api/providers/${providerId}/models`);
     }
 
     async updateProviderModels(providerId: string, models: ProviderModel[]): Promise<ProviderConfig> {

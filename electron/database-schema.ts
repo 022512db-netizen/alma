@@ -72,11 +72,29 @@ export const appSettings = sqliteTable('app_settings', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Model capabilities stored per model
+export interface StoredModelCapabilities {
+    vision?: boolean;
+    imageOutput?: boolean;
+    functionCalling?: boolean;
+    jsonMode?: boolean;
+    streaming?: boolean;
+    reasoning?: boolean;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+}
+
+export interface StoredProviderModel {
+    id: string;
+    name: string;
+    capabilities?: StoredModelCapabilities;
+}
+
 export const providers = sqliteTable('providers', {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     type: text('type', { enum: ['openai', 'anthropic', 'google', 'openrouter', 'custom'] }).notNull(),
-    models: text('models', { mode: 'json' }).$type<{ id: string; name: string }[]>().notNull(),
+    models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(),
     apiKey: text('api_key').notNull(),
     baseURL: text('base_url'),
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),

@@ -28,8 +28,16 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
+import { getModelCapabilities, supportsImageOutput, type ModelCapabilities } from './model-capabilities';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
+
+// Model info with capabilities for API response
+interface ModelWithCapabilities {
+    id: string;
+    name: string;
+    capabilities: ModelCapabilities;
+}
 
 type ToolCallTimingTracker = {
     startTimes: Map<string, number>;
@@ -377,7 +385,7 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            let models: string[] = [];
+            let modelsWithCapabilities: ModelWithCapabilities[] = [];
 
             switch (provider.type) {
                 case 'openai': {
@@ -392,13 +400,23 @@ export class APIServer {
 
                         if (response.ok) {
                             const data = await response.json();
-                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            modelsWithCapabilities = modelIds.map((id: string) => ({
+                                id,
+                                name: id,
+                                capabilities: getModelCapabilities(id, 'openai'),
+                            }));
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching OpenAI models:', error);
-                        models = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
+                        const fallbackModels = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
+                        modelsWithCapabilities = fallbackModels.map(id => ({
+                            id,
+                            name: id,
+                            capabilities: getModelCapabilities(id, 'openai'),
+                        }));
                     }
                     break;
                 }
@@ -414,14 +432,19 @@ export class APIServer {
 
                         if (response.ok) {
                             const data = await response.json();
-                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            modelsWithCapabilities = modelIds.map((id: string) => ({
+                                id,
+                                name: id,
+                                capabilities: getModelCapabilities(id, 'anthropic'),
+                            }));
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching Anthropic models:', error);
                         // Fallback to known models if API call fails
-                        models = [
+                        const fallbackModels = [
                             // Claude 4 models (latest generation)
                             'claude-opus-4-1-20250805',
                             'claude-opus-4-20250514',
@@ -439,6 +462,11 @@ export class APIServer {
                             'claude-3-7-sonnet-latest',
                             'claude-3-5-haiku-latest',
                         ];
+                        modelsWithCapabilities = fallbackModels.map(id => ({
+                            id,
+                            name: id,
+                            capabilities: getModelCapabilities(id, 'anthropic'),
+                        }));
                     }
                     break;
                 }
@@ -447,13 +475,40 @@ export class APIServer {
                         const response = await networkFetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${provider.apiKey}`);
                         if (response.ok) {
                             const data = await response.json();
-                            models = data.models?.map((model: { name: string }) => model.name.replace('models/', '')) || [];
+                            // Google API returns more detailed model info
+                            interface GoogleModel {
+                                name: string;
+                                displayName?: string;
+                                supportedGenerationMethods?: string[];
+                            }
+                            modelsWithCapabilities =
+                                data.models?.map((model: GoogleModel) => {
+                                    const id = model.name.replace('models/', '');
+                                    const baseCapabilities = getModelCapabilities(id, 'google');
+                                    // Enhance capabilities from Google API response if available
+                                    const apiCapabilities: Partial<ModelCapabilities> = {};
+                                    if (model.supportedGenerationMethods) {
+                                        if (model.supportedGenerationMethods.includes('generateContent')) {
+                                            apiCapabilities.streaming = true;
+                                        }
+                                    }
+                                    return {
+                                        id,
+                                        name: model.displayName || id,
+                                        capabilities: { ...baseCapabilities, ...apiCapabilities },
+                                    };
+                                }) || [];
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching Google models:', error);
-                        models = ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'];
+                        const fallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'];
+                        modelsWithCapabilities = fallbackModels.map(id => ({
+                            id,
+                            name: id,
+                            capabilities: getModelCapabilities(id, 'google'),
+                        }));
                     }
                     break;
                 }
@@ -468,13 +523,50 @@ export class APIServer {
 
                         if (response.ok) {
                             const data = await response.json();
-                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                            // OpenRouter returns detailed model info
+                            interface OpenRouterModel {
+                                id: string;
+                                name?: string;
+                                context_length?: number;
+                                architecture?: {
+                                    modality?: string;
+                                    input_modalities?: string[];
+                                    output_modalities?: string[];
+                                };
+                            }
+                            modelsWithCapabilities =
+                                data.data?.map((model: OpenRouterModel) => {
+                                    const baseCapabilities = getModelCapabilities(model.id, 'openrouter');
+                                    // Enhance with OpenRouter API data
+                                    const apiCapabilities: Partial<ModelCapabilities> = {};
+                                    if (model.context_length) {
+                                        apiCapabilities.contextWindow = model.context_length;
+                                    }
+                                    if (model.architecture) {
+                                        if (model.architecture.input_modalities?.includes('image')) {
+                                            apiCapabilities.vision = true;
+                                        }
+                                        if (model.architecture.output_modalities?.includes('image')) {
+                                            apiCapabilities.imageOutput = true;
+                                        }
+                                    }
+                                    return {
+                                        id: model.id,
+                                        name: model.name || model.id,
+                                        capabilities: { ...baseCapabilities, ...apiCapabilities },
+                                    };
+                                }) || [];
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching OpenRouter models:', error);
-                        models = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
+                        const fallbackModels = ['openai/gpt-4o', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5'];
+                        modelsWithCapabilities = fallbackModels.map(id => ({
+                            id,
+                            name: id,
+                            capabilities: getModelCapabilities(id, 'openrouter'),
+                        }));
                     }
                     break;
                 }
@@ -492,13 +584,18 @@ export class APIServer {
 
                         if (response.ok) {
                             const data = await response.json();
-                            models = data.data?.map((model: { id: string }) => model.id) || [];
+                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            modelsWithCapabilities = modelIds.map((id: string) => ({
+                                id,
+                                name: id,
+                                capabilities: getModelCapabilities(id, 'custom'),
+                            }));
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching custom provider models:', error);
-                        models = [];
+                        modelsWithCapabilities = [];
                     }
                     break;
                 }
@@ -506,7 +603,12 @@ export class APIServer {
                     return res.status(400).json({ error: 'Unsupported provider type' });
             }
 
-            res.json({ data: models });
+            // Return both the legacy format (data: string[]) and new format (models: ModelWithCapabilities[])
+            // for backward compatibility
+            res.json({
+                data: modelsWithCapabilities.map(m => m.id),
+                models: modelsWithCapabilities,
+            });
         } catch (error) {
             console.error('Error getting provider models:', error);
             res.status(500).json({ error: 'Failed to get provider models' });
@@ -1775,6 +1877,9 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                 return uiMessage.parts.some(part => part?.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0);
             };
 
+            // Determine if model supports image output for responseModalities
+            const modelSupportsImageOutput = supportsImageOutput(modelId, provider.type);
+
             // Stream the response with abort controller
             const generationRequestedAt = performance.now();
             const result = streamText({
@@ -1784,11 +1889,16 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                 abortSignal: abortController.signal,
                 tools: selectedTools,
                 stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
-                providerOptions: {
-                    google: {
-                        responseModalities: ['TEXT', 'IMAGE'],
-                    },
-                },
+                // Only enable IMAGE modality for Google models that support image output
+                ...(provider.type === 'google' && modelSupportsImageOutput
+                    ? {
+                          providerOptions: {
+                              google: {
+                                  responseModalities: ['TEXT', 'IMAGE'],
+                              },
+                          },
+                      }
+                    : {}),
             });
 
             const toolTimingTracker: ToolCallTimingTracker = {

@@ -16,6 +16,8 @@ export type {
     ChatThread,
     ChatThreadWithMessages,
     ThreadSearchResult,
+    ModelCapabilities,
+    ModelWithCapabilities,
 } from '@/types';
 
 export type { SettingsAPIService } from './settingsApiService';
