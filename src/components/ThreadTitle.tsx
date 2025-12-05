@@ -95,7 +95,10 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
     }, [title, displayText, phase, newTitle]);
 
     return (
-        <span className={cn('truncate text-sm font-medium transition-all duration-200', phase === 'thinking' && 'animate-pulse opacity-70')}>
+        <span
+            className={cn('truncate text-sm font-medium transition-all duration-200', phase === 'thinking' && 'fleeting highlight')}
+            style={phase === 'thinking' ? { animationDuration: '1.6s' } : undefined}
+        >
             {displayText}
             {(phase === 'deleting' || phase === 'typing') && (
                 <span className="inline-block w-[2px] h-[1em] bg-foreground ml-[1px] animate-blink align-middle" />
