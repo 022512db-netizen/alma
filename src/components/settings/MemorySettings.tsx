@@ -80,12 +80,25 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [showEmbeddingChangeDialog, setShowEmbeddingChangeDialog] = useState(false);
     const [pendingEmbeddingModel, setPendingEmbeddingModel] = useState<string | undefined>(undefined);
 
-    // Initialize baseURL
+    // Initialize baseURL and check if embedding rebuild is needed
     useEffect(() => {
         const initBaseURL = async () => {
             if (typeof window !== 'undefined' && window.apiServer) {
                 const info = await window.apiServer.getInfo();
                 setBaseURL(info.baseURL);
+
+                // Check if embedding rebuild is needed by fetching settings with needsEmbeddingRebuild flag
+                try {
+                    const response = await fetch(`${info.baseURL}/api/settings`);
+                    if (response.ok) {
+                        const data = await response.json();
+                        if (data.needsEmbeddingRebuild) {
+                            setNeedsRebuild(true);
+                        }
+                    }
+                } catch (error) {
+                    console.error('Failed to check embedding rebuild status:', error);
+                }
             }
         };
         initBaseURL();

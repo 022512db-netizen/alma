@@ -1173,7 +1173,20 @@ export class APIServer {
 
             // Parse the settings JSON and return
             const settingsData = JSON.parse(settings.settingsData);
-            res.json(settingsData);
+
+            // Check if embedding model needs rebuild
+            let needsEmbeddingRebuild = false;
+            const configuredEmbeddingModel = settingsData.memory?.embeddingModel;
+            if (configuredEmbeddingModel) {
+                const configuredModelId = configuredEmbeddingModel.includes(':') ? configuredEmbeddingModel.split(':')[1] : configuredEmbeddingModel;
+                const storedModelId = memoryService.getStoredEmbeddingModel();
+                const stats = memoryService.getStats();
+
+                // Need rebuild if: has memories AND (no stored model OR different model)
+                needsEmbeddingRebuild = stats.total > 0 && (storedModelId === null || storedModelId !== configuredModelId);
+            }
+
+            res.json({ ...settingsData, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error getting settings:', error);
             res.status(500).json({ error: 'Failed to get settings' });
