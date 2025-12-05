@@ -3,13 +3,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Checkbox } from '@/components/ui/checkbox';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
+import { ToolModelSelector } from './ToolModelSelector';
 
 interface GeneralSettingsProps {
     settings: AppSettings;
     onUpdate: (updates: Partial<AppSettings>) => void;
+    onNavigateToProviders?: () => void;
 }
 
-export function GeneralSettings({ settings, onUpdate }: GeneralSettingsProps) {
+export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: GeneralSettingsProps) {
     const { t, changeLanguage, getCurrentLanguage, getSupportedLanguages } = useI18n();
 
     const handleGeneralUpdate = async (field: keyof AppSettings['general'], value: string | boolean | number) => {
@@ -35,8 +37,29 @@ export function GeneralSettings({ settings, onUpdate }: GeneralSettingsProps) {
         handleGeneralUpdate('language', language);
     };
 
+    const handleToolModelChange = (model: string | undefined) => {
+        onUpdate({
+            toolModel: {
+                ...settings.toolModel,
+                model,
+            },
+        });
+    };
+
     return (
         <div className="space-y-6">
+            {/* Tool Model Settings */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-2">{t('settings.toolModel.title')}</h3>
+                <p className="text-xs text-gray-500 mb-4">{t('settings.toolModel.description')}</p>
+                <ToolModelSelector
+                    value={settings.toolModel?.model}
+                    onChange={handleToolModelChange}
+                    showProviderGuide={true}
+                    onNavigateToProviders={onNavigateToProviders}
+                />
+            </Card>
+
             {/* Language Settings */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.language')}</h3>

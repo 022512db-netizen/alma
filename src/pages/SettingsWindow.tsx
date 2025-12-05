@@ -16,7 +16,7 @@ type SettingsTab = {
     id: string;
     name: string;
     icon: React.ReactNode;
-    component: React.ComponentType<{ settings: AppSettings; onUpdate: (updates: Partial<AppSettings>) => void }>;
+    component: React.ComponentType<{ settings: AppSettings; onUpdate: (updates: Partial<AppSettings>) => void; onNavigateToProviders?: () => void }>;
 };
 
 export function SettingsWindow() {
@@ -276,7 +276,10 @@ export function SettingsWindow() {
                             </div>
                         </div>
                     ) : (
-                        ActiveComponent && localSettings && <ActiveComponent settings={localSettings} onUpdate={handleSettingsUpdate} />
+                        ActiveComponent &&
+                        localSettings && (
+                            <ActiveComponent settings={localSettings} onUpdate={handleSettingsUpdate} onNavigateToProviders={() => setActiveTab('providers')} />
+                        )
                     )}
                 </div>
 

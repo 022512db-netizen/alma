@@ -360,6 +360,23 @@
         "general": {
             "title": "通用"
         },
+        "toolModel": {
+            "title": "工具模型",
+            "description": "在保证生成质量的前提下尽可能快的模型，用于对话标题生成、记忆相关操作等自动化任务。",
+            "selectModel": "选择工具模型",
+            "noProviders": "未配置提供商",
+            "noProvidersDesc": "请至少配置一个 AI 提供商以使用工具模型功能。",
+            "configureProviders": "配置提供商",
+            "autoDetected": "自动",
+            "autoDetectedDesc": "此模型根据您已配置的提供商自动选择。您可以手动选择其他模型。",
+            "recommended": "推荐",
+            "notConfigured": "工具模型未配置",
+            "notConfiguredDesc": "配置工具模型以获得更好的对话标题和记忆管理。",
+            "configure": "配置",
+            "memoryToolModel": "记忆工具模型",
+            "memoryToolModelDesc": "为记忆操作指定专用工具模型。留空则使用通用工具模型。",
+            "useDefault": "使用默认工具模型"
+        },
         "providers": {
             "title": "提供商",
             "defaultSettings": "默认设置",

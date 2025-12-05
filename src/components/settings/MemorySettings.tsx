@@ -9,10 +9,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useI18n } from '@/hooks';
 import type { AppSettings, ChatThread } from '@/types';
 import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity } from 'lucide-react';
+import { ToolModelSelector } from './ToolModelSelector';
 
 interface MemorySettingsProps {
     settings: AppSettings;
     onUpdate: (updates: Partial<AppSettings>) => void;
+    onNavigateToProviders?: () => void;
 }
 
 interface Memory {
@@ -38,7 +40,7 @@ interface MemoryStats {
     byThread: Record<string, number>;
 }
 
-export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
+export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: MemorySettingsProps) {
     const { t } = useI18n();
     const [memories, setMemories] = useState<Memory[]>([]);
     const [stats, setStats] = useState<MemoryStats | null>(null);
@@ -338,6 +340,19 @@ export function MemorySettings({ settings, onUpdate }: MemorySettingsProps) {
                             </label>
                             <p className="text-xs text-gray-500 ml-7">{t('settings.memory.autoSummarizeDesc')}</p>
                         </div>
+                    </Card>
+
+                    {/* Memory Tool Model */}
+                    <Card className="p-6">
+                        <h3 className="text-lg font-medium mb-2">{t('settings.toolModel.memoryToolModel')}</h3>
+                        <p className="text-xs text-gray-500 mb-4">{t('settings.toolModel.memoryToolModelDesc')}</p>
+                        <ToolModelSelector
+                            value={settings.memory.toolModel}
+                            onChange={value => handleMemoryUpdate('toolModel', value || '')}
+                            placeholder={t('settings.toolModel.useDefault')}
+                            showProviderGuide={false}
+                            onNavigateToProviders={onNavigateToProviders}
+                        />
                     </Card>
 
                     {/* Memory Statistics */}

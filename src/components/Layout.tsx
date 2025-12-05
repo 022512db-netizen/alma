@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ThreadSearchModal } from '@/components/ThreadSearchModal';
 import { useReveal } from '@/contexts/RevealContext';
 import { cn } from '@/lib/utils';
+import { ToolModelReminder } from '@/components/ToolModelReminder';
 
 interface ChatThreadInfo {
     title: string;
@@ -40,6 +41,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
     const [sidebarWidth, setSidebarWidth] = useState<number>(settings?.ui?.sidebarWidth || 280);
     const [isResizing, setIsResizing] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
+    const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
     const { sidebarVisible, buttonsVisible, contentVisible, fadeDuration, immediate } = useReveal();
 
     const toggleSidebar = () => setSidebarCollapsed(!sidebarCollapsed);
@@ -287,6 +289,18 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
 
             {/* Thread search modal */}
             <ThreadSearchModal open={searchOpen} onOpenChange={setSearchOpen} />
+
+            {/* Tool model reminder */}
+            {!toolModelReminderDismissed && (
+                <ToolModelReminder
+                    onConfigure={() => {
+                        if (window.settingsWindow) {
+                            window.settingsWindow.open('general');
+                        }
+                    }}
+                    onDismiss={() => setToolModelReminderDismissed(true)}
+                />
+            )}
         </div>
     );
 }

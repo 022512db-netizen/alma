@@ -78,6 +78,7 @@ const defaultSettings: AppSettings = {
         maxRetrievedMemories: 5,
         similarityThreshold: 0.1,
     },
+    toolModel: {},
 };
 
 export class SettingsAPIService {

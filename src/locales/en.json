@@ -360,6 +360,23 @@
         "general": {
             "title": "General"
         },
+        "toolModel": {
+            "title": "Tool Model",
+            "description": "A fast model that maintains quality, used for thread title generation, memory operations, and other automated tasks.",
+            "selectModel": "Select Tool Model",
+            "noProviders": "No providers configured",
+            "noProvidersDesc": "Please configure at least one AI provider to use the tool model feature.",
+            "configureProviders": "Configure Providers",
+            "autoDetected": "Auto",
+            "autoDetectedDesc": "This model was automatically selected based on your configured providers. You can manually select a different model if preferred.",
+            "recommended": "Recommended",
+            "notConfigured": "Tool model not configured",
+            "notConfiguredDesc": "Configure a tool model for better thread titles and memory management.",
+            "configure": "Configure",
+            "memoryToolModel": "Memory Tool Model",
+            "memoryToolModelDesc": "Override the default tool model for memory operations. Leave empty to use the general tool model.",
+            "useDefault": "Use Default Tool Model"
+        },
         "providers": {
             "title": "Providers",
             "defaultSettings": "Default Settings",

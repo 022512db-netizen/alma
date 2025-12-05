@@ -100,6 +100,12 @@ export interface AppSettings {
         maxRetrievedMemories: number; // Maximum number of memories to inject (1-20)
         similarityThreshold: number; // Minimum similarity score for retrieval (0-1)
         summarizationModel?: string; // Optional model override for summarization
+        toolModel?: string; // Optional tool model override for memory operations (format: providerId:modelId)
+    };
+
+    // Tool model settings
+    toolModel: {
+        model?: string; // Tool model for fast operations like title generation (format: providerId:modelId)
     };
 }
 

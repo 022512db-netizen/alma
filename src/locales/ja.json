@@ -355,6 +355,23 @@
         "general": {
             "title": "一般"
         },
+        "toolModel": {
+            "title": "ツールモデル",
+            "description": "品質を維持しながら高速なモデル。スレッドタイトルの生成、メモリー操作、その他の自動化タスクに使用されます。",
+            "selectModel": "ツールモデルを選択",
+            "noProviders": "プロバイダーが設定されていません",
+            "noProvidersDesc": "ツールモデル機能を使用するには、少なくとも1つのAIプロバイダーを設定してください。",
+            "configureProviders": "プロバイダーを設定",
+            "autoDetected": "自動",
+            "autoDetectedDesc": "このモデルは、設定済みのプロバイダーに基づいて自動的に選択されました。別のモデルを手動で選択することもできます。",
+            "recommended": "推奨",
+            "notConfigured": "ツールモデルが設定されていません",
+            "notConfiguredDesc": "より良いスレッドタイトルとメモリー管理のためにツールモデルを設定してください。",
+            "configure": "設定",
+            "memoryToolModel": "メモリーツールモデル",
+            "memoryToolModelDesc": "メモリー操作用のツールモデルを上書きします。空白の場合は汎用ツールモデルを使用します。",
+            "useDefault": "デフォルトツールモデルを使用"
+        },
         "providers": {
             "title": "プロバイダー",
             "defaultSettings": "デフォルト設定",
