@@ -77,6 +77,13 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
         currentModelId && // User has selected an embedding model
         storedEmbeddingModel !== currentModelId; // Either stored is null (first time) or different model
 
+    // Reset rebuild progress when embedding model changes (to show rebuild prompt again)
+    useEffect(() => {
+        if (needsRebuild && rebuildProgress.status !== 'idle' && rebuildProgress.status !== 'rebuilding') {
+            setRebuildProgress({ status: 'idle', total: 0, current: 0 });
+        }
+    }, [currentModelId, needsRebuild, rebuildProgress.status]);
+
     // Initialize baseURL
     useEffect(() => {
         const initBaseURL = async () => {
@@ -124,6 +131,10 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                             apiClient.getStoredEmbeddingModel().then(result => {
                                 setStoredEmbeddingModel(result.model);
                             });
+                            // Auto-hide completed message after 3 seconds
+                            setTimeout(() => {
+                                setRebuildProgress({ status: 'idle', total: 0, current: 0 });
+                            }, 3000);
                         }
                     }
                 } catch (error) {
