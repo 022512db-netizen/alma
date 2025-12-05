@@ -248,7 +248,7 @@ export function SettingsWindow() {
             </div>
 
             {/* Main content area (same background as main) */}
-            <div className="flex-1 flex flex-col">
+            <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
                 {/* Content header */}
                 <div className="border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                     <div className="flex items-center justify-between">
@@ -268,7 +268,7 @@ export function SettingsWindow() {
                 </div>
 
                 {/* Settings content */}
-                <div className="flex-1 overflow-y-auto p-6" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                <div className="flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto p-6" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     {isLoading ? (
                         <div className="flex items-center justify-center h-full">
                             <div className="text-center">

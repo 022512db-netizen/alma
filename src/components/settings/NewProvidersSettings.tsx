@@ -450,8 +450,8 @@ export function NewProvidersSettings() {
     };
 
     return (
-        <div className="flex h-full min-h-0 flex-col">
-            <div className="mb-6 flex items-center gap-3 overflow-visible">
+        <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden">
+            <div className="mb-6 flex items-center gap-3 flex-shrink-0">
                 <div className="relative flex min-w-[8rem] max-w-[16rem] flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                     <Input
@@ -466,9 +466,14 @@ export function NewProvidersSettings() {
                 </Button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-x-auto overflow-y-visible">
-                <Tabs value={activeTab} orientation="vertical" onValueChange={setActiveTab} className="flex h-full min-h-0 w-full flex-row items-start gap-6">
-                    <TabsList className="sticky top-0 flex max-h-full min-h-0 w-64 max-w-full flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border border-border/50 bg-white/60 dark:bg-background p-2 shadow-sm self-start">
+            <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
+                <Tabs
+                    value={activeTab}
+                    orientation="vertical"
+                    onValueChange={setActiveTab}
+                    className="flex h-full min-h-0 min-w-0 w-full flex-row items-stretch gap-6"
+                >
+                    <TabsList className="flex max-h-full min-h-0 w-64 flex-shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border border-border/50 bg-white/60 dark:bg-background p-2 shadow-sm">
                         {sidebarProviders.map(item => {
                             const statusMeta = getProviderStatusMeta(item.providerInstance);
                             return (
@@ -497,8 +502,12 @@ export function NewProvidersSettings() {
                         const provider = getProviderForPredefined(predefinedProvider);
 
                         return (
-                            <TabsContent key={predefinedProvider.id} value={predefinedProvider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col">
-                                <Card className="flex h-full flex-col overflow-hidden p-6">
+                            <TabsContent
+                                key={predefinedProvider.id}
+                                value={predefinedProvider.id}
+                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                            >
+                                <Card className="flex h-full w-full flex-col overflow-hidden p-6">
                                     <div className="flex items-start justify-between">
                                         <div>
                                             <h3 className="flex items-center gap-2 text-lg font-medium">
@@ -652,8 +661,8 @@ export function NewProvidersSettings() {
                     })}
 
                     {sortedCustomProviders.map(provider => (
-                        <TabsContent key={provider.id} value={provider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col">
-                            <Card className="flex h-full flex-col overflow-hidden p-6">
+                        <TabsContent key={provider.id} value={provider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                            <Card className="flex h-full w-full flex-col overflow-hidden p-6">
                                 <div className="flex items-start justify-between">
                                     <div>
                                         <h3 className="flex items-center gap-2 text-lg font-medium">
