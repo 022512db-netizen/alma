@@ -113,7 +113,13 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
             {children ?? (
                 <>
                     <BrainIcon className="size-4" />
-                    {isStreaming || duration === 0 ? <p>{t('reasoning.thinking')}</p> : <p>{t('reasoning.duration', { duration })}</p>}
+                    {isStreaming || duration === 0 ? (
+                        <p className="fleeting highlight" style={{ animationDuration: '1.6s' }}>
+                            {t('reasoning.thinking')}
+                        </p>
+                    ) : (
+                        <p>{t('reasoning.duration', { duration })}</p>
+                    )}
                     <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen ? 'rotate-180' : 'rotate-0')} />
                 </>
             )}

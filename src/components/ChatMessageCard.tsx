@@ -548,7 +548,7 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                                                 key={`${message.id}-${i}`}
                                                 src={part.url}
                                                 alt="Image"
-                                                className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
+                                                className="max-w-full max-h-64 rounded-lg border my-2 cursor-pointer hover:opacity-90 transition-opacity"
                                                 onClick={() => openImageExternally(part.url)}
                                                 onContextMenu={event => handleImageContextMenu(event, part.url, filePart.filename)}
                                             />
