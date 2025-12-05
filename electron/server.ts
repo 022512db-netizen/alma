@@ -1188,6 +1188,19 @@ export class APIServer {
                 return res.status(400).json({ error: 'Invalid settings data' });
             }
 
+            // Check if embedding model needs rebuild before saving
+            let needsEmbeddingRebuild = false;
+            const newEmbeddingModel = settingsData.memory?.embeddingModel;
+            if (newEmbeddingModel) {
+                // Extract model ID from "providerId:modelId" format
+                const newModelId = newEmbeddingModel.includes(':') ? newEmbeddingModel.split(':')[1] : newEmbeddingModel;
+                const storedModelId = memoryService.getStoredEmbeddingModel();
+                const stats = memoryService.getStats();
+
+                // Need rebuild if: has memories AND (no stored model OR different model)
+                needsEmbeddingRebuild = stats.total > 0 && (storedModelId === null || storedModelId !== newModelId);
+            }
+
             // Save settings as JSON string
             const settingsJson = JSON.stringify(settingsData);
             const savedSettings = databaseService.saveSettings(settingsJson);
@@ -1199,7 +1212,7 @@ export class APIServer {
             // Broadcast settings update to all connected clients
             this.broadcastSettingsSync('settings_updated', result);
 
-            res.json(result);
+            res.json({ ...result, needsEmbeddingRebuild });
         } catch (error) {
             console.error('Error updating settings:', error);
             res.status(500).json({ error: 'Failed to update settings' });

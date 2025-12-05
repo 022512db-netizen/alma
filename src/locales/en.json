@@ -345,6 +345,8 @@
             "starting": "Starting...",
             "cancel": "Cancel",
             "retry": "Retry",
+            "confirmEmbeddingChange": "Change Embedding Model?",
+            "confirmEmbeddingChangeDesc": "Changing the embedding model requires rebuilding all memory embeddings. This process may take some time depending on the number of memories. Do you want to continue?",
             "requirements": "Requirements",
             "requirementsDesc": "Memory features require an OpenAI provider with an API key configured for generating embeddings. Please ensure you have at least one OpenAI provider set up.",
             "statistics": "Statistics",
@@ -635,7 +637,8 @@
         "update": "Update",
         "selectPreset": "Select preset...",
         "enable": "Enable",
-        "disable": "Disable"
+        "disable": "Disable",
+        "confirm": "Confirm"
     },
     "sidebar": {
         "expand": "Expand Sidebar",

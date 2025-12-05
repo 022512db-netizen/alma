@@ -7,6 +7,16 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Progress } from '@/components/ui/progress';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useI18n } from '@/hooks';
 import type { AppSettings, ChatThread } from '@/types';
 import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity, AlertTriangle, Loader2 } from 'lucide-react';
@@ -62,27 +72,13 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
 
     // Rebuild state
     const [rebuildProgress, setRebuildProgress] = useState<RebuildProgress>({ status: 'idle', total: 0, current: 0 });
-    const [storedEmbeddingModel, setStoredEmbeddingModel] = useState<string | null>(null);
-    const [storedModelLoaded, setStoredModelLoaded] = useState(false);
+    const [needsRebuild, setNeedsRebuild] = useState(false);
     const [isStartingRebuild, setIsStartingRebuild] = useState(false);
     const wsRef = useRef<WebSocket | null>(null);
 
-    // Check if embedding model has changed and needs rebuild
-    // Compare only the model ID part (after the colon) since the stored model doesn't include provider ID
-    const currentModelId = settings.memory.embeddingModel?.includes(':') ? settings.memory.embeddingModel.split(':')[1] : settings.memory.embeddingModel;
-    const needsRebuild =
-        storedModelLoaded && // Only check after we've loaded the stored model
-        stats &&
-        stats.total > 0 && // Only show if there are memories to rebuild
-        currentModelId && // User has selected an embedding model
-        storedEmbeddingModel !== currentModelId; // Either stored is null (first time) or different model
-
-    // Reset rebuild progress when embedding model changes (to show rebuild prompt again)
-    useEffect(() => {
-        if (needsRebuild && rebuildProgress.status !== 'idle' && rebuildProgress.status !== 'rebuilding') {
-            setRebuildProgress({ status: 'idle', total: 0, current: 0 });
-        }
-    }, [currentModelId, needsRebuild, rebuildProgress.status]);
+    // Confirmation dialog state
+    const [showEmbeddingChangeDialog, setShowEmbeddingChangeDialog] = useState(false);
+    const [pendingEmbeddingModel, setPendingEmbeddingModel] = useState<string | undefined>(undefined);
 
     // Initialize baseURL
     useEffect(() => {
@@ -93,21 +89,6 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
             }
         };
         initBaseURL();
-    }, []);
-
-    // Fetch stored embedding model
-    useEffect(() => {
-        const fetchStoredModel = async () => {
-            try {
-                const result = await apiClient.getStoredEmbeddingModel();
-                setStoredEmbeddingModel(result.model);
-            } catch (error) {
-                console.error('Failed to fetch stored embedding model:', error);
-            } finally {
-                setStoredModelLoaded(true);
-            }
-        };
-        fetchStoredModel();
     }, []);
 
     // Setup WebSocket for rebuild progress
@@ -125,12 +106,9 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                     const message = JSON.parse(event.data);
                     if (message.type === 'memory-rebuild-progress') {
                         setRebuildProgress(message.data);
-                        // Update stored model when rebuild completes
+                        // Reset needsRebuild and auto-hide completed message when rebuild completes
                         if (message.data.status === 'completed') {
-                            // Re-fetch the stored model from the server
-                            apiClient.getStoredEmbeddingModel().then(result => {
-                                setStoredEmbeddingModel(result.model);
-                            });
+                            setNeedsRebuild(false);
                             // Auto-hide completed message after 3 seconds
                             setTimeout(() => {
                                 setRebuildProgress({ status: 'idle', total: 0, current: 0 });
@@ -154,7 +132,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                 wsRef.current.close();
             }
         };
-    }, [settings.memory.embeddingModel]);
+    }, []);
 
     // Handle rebuild
     const handleRebuild = async () => {
@@ -187,6 +165,64 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                 [field]: value,
             },
         });
+    };
+
+    // Handle embedding model selection - check if change requires rebuild and show confirmation
+    const handleEmbeddingModelSelect = (value: string | undefined) => {
+        // Check if model actually changed
+        const currentValue = settings.memory.embeddingModel;
+        if (value === currentValue) return;
+
+        // Check if there are memories that would need rebuild
+        if (stats && stats.total > 0) {
+            // Show confirmation dialog
+            setPendingEmbeddingModel(value);
+            setShowEmbeddingChangeDialog(true);
+        } else {
+            // No memories, just save directly
+            saveEmbeddingModel(value);
+        }
+    };
+
+    // Confirm embedding model change and save
+    const confirmEmbeddingModelChange = () => {
+        setShowEmbeddingChangeDialog(false);
+        saveEmbeddingModel(pendingEmbeddingModel);
+        setPendingEmbeddingModel(undefined);
+    };
+
+    // Cancel embedding model change
+    const cancelEmbeddingModelChange = () => {
+        setShowEmbeddingChangeDialog(false);
+        setPendingEmbeddingModel(undefined);
+    };
+
+    // Save embedding model to backend
+    const saveEmbeddingModel = async (value: string | undefined) => {
+        const newSettings = {
+            ...settings,
+            memory: {
+                ...settings.memory,
+                embeddingModel: value || '',
+            },
+        };
+
+        // Update local state first
+        onUpdate({ memory: newSettings.memory });
+
+        // Immediately save to backend to check if rebuild is needed
+        try {
+            const response = await apiClient.updateSettings(newSettings);
+            if (response.needsEmbeddingRebuild) {
+                setNeedsRebuild(true);
+                // Reset rebuild progress to show the prompt
+                setRebuildProgress({ status: 'idle', total: 0, current: 0 });
+            } else {
+                setNeedsRebuild(false);
+            }
+        } catch (error) {
+            console.error('Failed to save embedding model setting:', error);
+        }
     };
 
     // Fetch all memories
@@ -480,7 +516,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                     <Card className="p-6">
                         <h3 className="text-lg font-medium mb-2">{t('settings.memory.embeddingModel')}</h3>
                         <p className="text-xs text-gray-500 mb-4">{t('settings.memory.embeddingModelDesc')}</p>
-                        <EmbeddingModelSelector value={settings.memory.embeddingModel} onChange={value => handleMemoryUpdate('embeddingModel', value || '')} />
+                        <EmbeddingModelSelector value={settings.memory.embeddingModel} onChange={handleEmbeddingModelSelect} />
 
                         {/* Rebuild warning and progress */}
                         {needsRebuild && rebuildProgress.status === 'idle' && (
@@ -800,6 +836,20 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                     </Card>
                 </>
             )}
+
+            {/* Embedding Model Change Confirmation Dialog */}
+            <AlertDialog open={showEmbeddingChangeDialog} onOpenChange={setShowEmbeddingChangeDialog}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('settings.memory.confirmEmbeddingChange')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('settings.memory.confirmEmbeddingChangeDesc')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel onClick={cancelEmbeddingModelChange}>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={confirmEmbeddingModelChange}>{t('common.confirm')}</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

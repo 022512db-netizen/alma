@@ -340,6 +340,8 @@
             "starting": "開始中...",
             "cancel": "キャンセル",
             "retry": "再試行",
+            "confirmEmbeddingChange": "埋め込みモデルを変更しますか？",
+            "confirmEmbeddingChangeDesc": "埋め込みモデルを変更すると、すべてのメモリーの埋め込みを再構築する必要があります。この処理にはメモリーの数によって時間がかかる場合があります。続行しますか？",
             "requirements": "必要条件",
             "requirementsDesc": "メモリー機能には、埋め込みベクトルを生成するためにAPIキーが設定されたOpenAIプロバイダーが必要です。少なくとも1つのOpenAIプロバイダーが設定されていることを確認してください。",
             "statistics": "統計",
@@ -630,7 +632,8 @@
         "update": "更新",
         "selectPreset": "プリセットを選択...",
         "enable": "有効化",
-        "disable": "無効化"
+        "disable": "無効化",
+        "confirm": "確認"
     },
     "sidebar": {
         "expand": "サイドバーを展開",

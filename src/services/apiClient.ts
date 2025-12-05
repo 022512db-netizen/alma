@@ -171,6 +171,14 @@ class APIClient {
         return this.request<{ model: string | null; isAutoDetected: boolean }>('/api/tool-model/memory');
     }
 
+    // Settings
+    async updateSettings(settings: Record<string, unknown>): Promise<Record<string, unknown> & { needsEmbeddingRebuild?: boolean }> {
+        return this.request<Record<string, unknown> & { needsEmbeddingRebuild?: boolean }>('/api/settings', {
+            method: 'PUT',
+            body: JSON.stringify(settings),
+        });
+    }
+
     // Memory embedding management
     async getStoredEmbeddingModel(): Promise<{ model: string | null }> {
         return this.request<{ model: string | null }>('/api/memories/embedding-model');

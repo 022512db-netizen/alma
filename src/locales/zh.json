@@ -345,6 +345,8 @@
             "starting": "正在启动...",
             "cancel": "取消",
             "retry": "重试",
+            "confirmEmbeddingChange": "更换嵌入模型？",
+            "confirmEmbeddingChangeDesc": "更换嵌入模型需要重建所有记忆的嵌入向量。此过程可能需要一些时间，具体取决于记忆数量。是否继续？",
             "requirements": "使用要求",
             "requirementsDesc": "记忆功能需要配置一个带有 API Key 的 OpenAI 提供商来生成嵌入向量。请确保您已设置至少一个 OpenAI 提供商。",
             "statistics": "统计",
@@ -635,7 +637,8 @@
         "update": "更新",
         "selectPreset": "选择预设...",
         "enable": "启用",
-        "disable": "禁用"
+        "disable": "禁用",
+        "confirm": "确认"
     },
     "sidebar": {
         "expand": "展开侧边栏",
