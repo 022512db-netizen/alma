@@ -62,11 +62,19 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     // Rebuild state
     const [rebuildProgress, setRebuildProgress] = useState<RebuildProgress>({ status: 'idle', total: 0, current: 0 });
     const [storedEmbeddingModel, setStoredEmbeddingModel] = useState<string | null>(null);
+    const [storedModelLoaded, setStoredModelLoaded] = useState(false);
     const [isStartingRebuild, setIsStartingRebuild] = useState(false);
     const wsRef = useRef<WebSocket | null>(null);
 
     // Check if embedding model has changed and needs rebuild
-    const needsRebuild = storedEmbeddingModel !== null && settings.memory.embeddingModel && storedEmbeddingModel !== settings.memory.embeddingModel;
+    // Compare only the model ID part (after the colon) since the stored model doesn't include provider ID
+    const currentModelId = settings.memory.embeddingModel?.includes(':') ? settings.memory.embeddingModel.split(':')[1] : settings.memory.embeddingModel;
+    const needsRebuild =
+        storedModelLoaded && // Only check after we've loaded the stored model
+        stats &&
+        stats.total > 0 && // Only show if there are memories to rebuild
+        currentModelId && // User has selected an embedding model
+        storedEmbeddingModel !== currentModelId; // Either stored is null (first time) or different model
 
     // Initialize baseURL
     useEffect(() => {
@@ -87,6 +95,8 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                 setStoredEmbeddingModel(result.model);
             } catch (error) {
                 console.error('Failed to fetch stored embedding model:', error);
+            } finally {
+                setStoredModelLoaded(true);
             }
         };
         fetchStoredModel();
@@ -109,7 +119,10 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                         setRebuildProgress(message.data);
                         // Update stored model when rebuild completes
                         if (message.data.status === 'completed') {
-                            setStoredEmbeddingModel(settings.memory.embeddingModel || null);
+                            // Re-fetch the stored model from the server
+                            apiClient.getStoredEmbeddingModel().then(result => {
+                                setStoredEmbeddingModel(result.model);
+                            });
                         }
                     }
                 } catch (error) {
