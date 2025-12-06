@@ -68,15 +68,12 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
         [onChange, selectedTools]
     );
 
-    const tooltipLabel = selectedCount > 0 ? t('chat.tools.someSelected', { count: selectedCount }) : t('chat.tools.noneSelected');
-
     return (
         <HoverCard openDelay={80} closeDelay={120}>
             <HoverCardTrigger asChild>
                 <div>
                     <Action
                         label={t('chat.tools.button')}
-                        tooltip={tooltipLabel}
                         disabled={disabled}
                         className={cn(selectedCount > 0 ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
                     >

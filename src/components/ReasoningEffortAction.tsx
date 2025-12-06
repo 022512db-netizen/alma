@@ -34,7 +34,6 @@ export function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEf
 
     const currentOption = useMemo(() => EFFORT_OPTIONS.find(opt => opt.value === value) || EFFORT_OPTIONS[2], [value]);
 
-    const tooltipLabel = t(`reasoning.effort.${value}`);
     const isActive = value !== 'off';
 
     // Get short label for trigger button
@@ -57,7 +56,6 @@ export function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEf
                 <div>
                     <Action
                         label={t('reasoning.button')}
-                        tooltip={tooltipLabel}
                         disabled={disabled}
                         className={cn(isActive ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
                     >

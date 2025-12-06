@@ -1,5 +1,6 @@
 'use client';
 
+import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -577,20 +578,20 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
     };
 
     const isImageOnly = accept === 'image/*';
+    const tooltipLabel = isImageOnly ? 'Upload Image' : 'Upload File';
 
     return (
         <>
             <input ref={fileInputRef} type="file" accept={accept} onChange={handleFileChange} className="hidden" />
-            <PromptInputButton
+            <Action
                 onClick={handleClick}
                 disabled={disabled}
                 className={cn('text-muted-foreground hover:text-foreground', className)}
-                variant="ghost"
-                size="sm"
-                title={isImageOnly ? 'Upload Image' : 'Upload File'}
+                tooltip={tooltipLabel}
+                label={tooltipLabel}
             >
                 {isImageOnly ? <ImageIcon className="size-4" /> : <PaperclipIcon className="size-4" />}
-            </PromptInputButton>
+            </Action>
         </>
     );
 };
