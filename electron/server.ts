@@ -88,6 +88,15 @@ const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): 
     return steps.reduce<LanguageModelUsage | undefined>((acc, step) => mergeUsageMetrics(acc, step.usage), undefined);
 };
 
+// Cache entry for provider models
+interface ProviderModelsCache {
+    models: ModelWithCapabilities[];
+    timestamp: number;
+}
+
+// Cache TTL: 10 minutes
+const PROVIDER_MODELS_CACHE_TTL = 10 * 60 * 1000;
+
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -98,6 +107,7 @@ export class APIServer {
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    private providerModelsCache = new Map<string, ProviderModelsCache>();
 
     constructor(port: number = 3001) {
         this.port = port;
@@ -400,6 +410,16 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
+            // Check cache first
+            const cacheKey = `${providerId}:${provider.apiKey}:${provider.baseURL || ''}`;
+            const cached = this.providerModelsCache.get(cacheKey);
+            if (cached && Date.now() - cached.timestamp < PROVIDER_MODELS_CACHE_TTL) {
+                return res.json({
+                    data: cached.models.map(m => m.id),
+                    models: cached.models,
+                });
+            }
+
             let modelsWithCapabilities: ModelWithCapabilities[] = [];
 
             switch (provider.type) {
@@ -670,6 +690,12 @@ export class APIServer {
                 default:
                     return res.status(400).json({ error: 'Unsupported provider type' });
             }
+
+            // Store in cache
+            this.providerModelsCache.set(cacheKey, {
+                models: modelsWithCapabilities,
+                timestamp: Date.now(),
+            });
 
             // Return both the legacy format (data: string[]) and new format (models: ModelWithCapabilities[])
             // for backward compatibility
