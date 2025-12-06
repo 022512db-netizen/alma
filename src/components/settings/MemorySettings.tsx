@@ -156,6 +156,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
 
     // Handle rebuild
     const handleRebuild = async () => {
+        track(AnalyticsEvents.MEMORY_EMBEDDING_REBUILD_CLICKED);
         setIsStartingRebuild(true);
         try {
             const result = await apiClient.rebuildMemoryEmbeddings();
