@@ -301,11 +301,30 @@ const DEFAULT_CAPABILITIES: ModelCapabilities = {
     streaming: true,
 };
 
+/** Hardcoded capabilities for specific models (pattern -> capabilities) */
+const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabilities }> = [
+    {
+        pattern: /nano-banana/i,
+        capabilities: {
+            reasoning: true,
+            imageOutput: true,
+            streaming: true,
+        },
+    },
+];
+
 /**
  * Get capabilities for a model (async)
  * Ensures cache is loaded, then looks up capabilities
  */
 export async function getModelCapabilities(modelId: string, providerType?: string): Promise<ModelCapabilities> {
+    // Check hardcoded capabilities first (regex matching)
+    for (const { pattern, capabilities } of HARDCODED_CAPABILITIES) {
+        if (pattern.test(modelId)) {
+            return capabilities;
+        }
+    }
+
     // Ensure cache is loaded
     await ensureCacheLoaded();
 
