@@ -615,15 +615,31 @@ export function NewProvidersSettings() {
                                                     )}
                                                 </div>
 
-                                                {predefinedProvider.type === 'openai' && (
+                                                {(predefinedProvider.type === 'openai' ||
+                                                    predefinedProvider.type === 'anthropic' ||
+                                                    predefinedProvider.type === 'google') && (
                                                     <div>
                                                         <label className="block text-sm font-medium mb-2">Base URL (Optional)</label>
                                                         <Input
                                                             value={provider.baseURL || ''}
                                                             onChange={e => handleBaseURLChange(provider.id, e.target.value)}
-                                                            placeholder="https://api.openai.com/v1"
+                                                            placeholder={
+                                                                predefinedProvider.type === 'openai'
+                                                                    ? 'https://api.openai.com/v1'
+                                                                    : predefinedProvider.type === 'anthropic'
+                                                                      ? 'https://api.anthropic.com'
+                                                                      : 'https://generativelanguage.googleapis.com'
+                                                            }
                                                         />
-                                                        <p className="text-xs text-gray-500 mt-1">Leave empty to use the default OpenAI API endpoint</p>
+                                                        <p className="text-xs text-gray-500 mt-1">
+                                                            Leave empty to use the default{' '}
+                                                            {predefinedProvider.type === 'openai'
+                                                                ? 'OpenAI'
+                                                                : predefinedProvider.type === 'anthropic'
+                                                                  ? 'Anthropic'
+                                                                  : 'Google Gemini'}{' '}
+                                                            API endpoint
+                                                        </p>
                                                     </div>
                                                 )}
 
