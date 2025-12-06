@@ -86,6 +86,9 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
             const mirror = document.createElement('div');
             const style = window.getComputedStyle(textarea);
 
+            // Use explicit line-height value to ensure consistency
+            const lineHeight = style.lineHeight === 'normal' ? `${parseFloat(style.fontSize) * 1.2}px` : style.lineHeight;
+
             mirror.style.cssText = `
                 position: absolute;
                 visibility: hidden;
@@ -93,9 +96,10 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
                 word-wrap: break-word;
                 overflow-wrap: break-word;
                 width: ${textarea.clientWidth}px;
-                font: ${style.font};
+                font-family: ${style.fontFamily};
                 font-size: ${style.fontSize};
-                line-height: ${style.lineHeight};
+                font-weight: ${style.fontWeight};
+                line-height: ${lineHeight};
                 letter-spacing: ${style.letterSpacing};
                 padding: ${style.padding};
                 border: ${style.border};
@@ -103,7 +107,10 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
             `;
 
             const textBeforeCaret = textarea.value.substring(0, selectionStart);
-            mirror.textContent = textBeforeCaret;
+
+            // Use a text node for proper whitespace handling (preserves newlines in pre-wrap)
+            const textNode = document.createTextNode(textBeforeCaret);
+            mirror.appendChild(textNode);
 
             // Add a span to mark caret position
             const caretMarker = document.createElement('span');
@@ -117,12 +124,12 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
 
             document.body.removeChild(mirror);
 
-            // Calculate position relative to wrapper
+            // Calculate position relative to wrapper, accounting for scroll
             const wrapperRect = wrapper.getBoundingClientRect();
             const textareaRect = textarea.getBoundingClientRect();
 
             const left = textareaRect.left - wrapperRect.left + (markerRect.left - mirrorRect.left) - 1;
-            const top = textareaRect.top - wrapperRect.top + (markerRect.top - mirrorRect.top);
+            const top = textareaRect.top - wrapperRect.top + (markerRect.top - mirrorRect.top) - textarea.scrollTop;
 
             // Create trail effect if caret moved horizontally on same line
             const lastPos = lastCaretPositionRef.current;
