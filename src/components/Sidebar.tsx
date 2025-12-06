@@ -33,7 +33,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const sidebarRef = useRef<HTMLDivElement>(null);
     const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
     const [removedThreadIds, setRemovedThreadIds] = useState<Set<string>>(new Set());
-    const deletionSnapshotsRef = useRef<Map<string, { thread: ChatThread; index: number }>>(new Map());
+    const deletionSnapshotsRef = useRef<Map<string, { thread: ChatThread; index: number; wasActive: boolean }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
     const previousThreadsRef = useRef<ChatThread[]>([]);
 
@@ -135,11 +135,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     );
 
     const markThreadDeleting = useCallback(
-        (thread: ChatThread, fallbackIndex?: number) => {
+        (thread: ChatThread, fallbackIndex?: number, wasActive?: boolean) => {
             const baseIndex = threads.findIndex(item => item.id === thread.id);
             const snapshotIndex = baseIndex >= 0 ? baseIndex : typeof fallbackIndex === 'number' ? fallbackIndex : threads.length;
             if (!deletionSnapshotsRef.current.has(thread.id)) {
-                deletionSnapshotsRef.current.set(thread.id, { thread, index: snapshotIndex });
+                deletionSnapshotsRef.current.set(thread.id, { thread, index: snapshotIndex, wasActive: wasActive ?? false });
             }
 
             setRemovedThreadIds(prev => {
@@ -194,16 +194,19 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 return;
             }
 
-            // Navigate to main page immediately if deleting active thread
+            const fallbackIndex = threads.findIndex(item => item.id === thread.id);
+            markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined, isActive);
+
+            // Navigate to main page after animation completes to ensure smoke-out animation is visible
+            // The Sidebar component would be remounted on navigation, losing animation state
             if (isActive) {
-                navigate('/');
+                setTimeout(() => {
+                    navigate('/');
+                }, MESSAGE_SMOKE_DURATION_MS);
             }
 
-            const fallbackIndex = threads.findIndex(item => item.id === thread.id);
-            markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined);
-
             try {
-                const success = await deleteThread(thread.id, isActive);
+                const success = await deleteThread(thread.id, false); // Always pass false since we handle navigation here
                 if (!success) {
                     cancelThreadDeletion(thread.id);
                 }
@@ -267,9 +270,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 {/* Chat history list */}
                 <div className="space-y-1 overflow-y-auto max-h-full">
                     {renderedThreads.map(thread => {
-                        const isActive = location.pathname === `/chat/${thread.id}`;
-                        const isHighlighted = highlightedThread === thread.id;
                         const isDeleting = deletingThreadIds.has(thread.id);
+                        // When deleting, preserve the active state from the snapshot to avoid style changes during animation
+                        const snapshot = deletionSnapshotsRef.current.get(thread.id);
+                        const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
+                        const isHighlighted = highlightedThread === thread.id;
                         return (
                             <div
                                 key={thread.id}
