@@ -11,6 +11,7 @@ import { useI18n } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { ProviderLogo } from '@/components/ui/provider-logo';
 
 interface ProviderWithModels extends ProviderConfig {
     availableModels: string[];
@@ -288,6 +289,7 @@ export function NewProvidersSettings() {
             type: 'predefined' as const,
             id: provider.id,
             label: provider.name,
+            providerType: provider.type,
             providerDef: provider,
             providerInstance: getProviderForPredefined(provider),
         })),
@@ -295,6 +297,7 @@ export function NewProvidersSettings() {
             type: 'custom' as const,
             id: provider.id,
             label: provider.name,
+            providerType: 'custom' as const,
             providerInstance: provider,
         })),
     ].sort((a, b) => {
@@ -510,6 +513,7 @@ export function NewProvidersSettings() {
                                     className="w-full justify-between rounded-lg border bg-white/70 dark:bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/10"
                                 >
                                     <div className="flex w-full items-center gap-3">
+                                        <ProviderLogo providerType={item.providerType} className="size-5 opacity-70 dark:opacity-80" />
                                         <div className="flex flex-1 min-w-0 items-center gap-2 text-sm font-semibold">
                                             <span className="truncate">{item.label}</span>
                                             {item.type === 'custom' && (
