@@ -220,6 +220,11 @@ export function NewProvidersSettings() {
         });
     }, [rawProviders, loadProviderModels]);
 
+    // Reset model search query when switching providers
+    useEffect(() => {
+        setSearchQuery('');
+    }, [activeTab]);
+
     // Auto-refresh models when switching to a provider tab
     useEffect(() => {
         // Check predefined providers first
