@@ -9,11 +9,7 @@ import { AlertTriangle, ArrowDown, Pencil, XIcon } from 'lucide-react';
 import {
     PromptInput,
     PromptInputFileUpload,
-    PromptInputModelSelect,
-    PromptInputModelSelectContent,
-    PromptInputModelSelectItem,
-    PromptInputModelSelectTrigger,
-    PromptInputModelSelectValue,
+    PromptInputModelCombobox,
     PromptInputSubmit,
     PromptInputTextarea,
     PromptInputToolbar,
@@ -792,23 +788,19 @@ export function Chat({
                             {selectedModelSupportsReasoning && (
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
-                            <PromptInputModelSelect
+                            <PromptInputModelCombobox
+                                value={selectedModel}
                                 onValueChange={value => {
                                     setSelectedModel?.(value);
                                 }}
-                                value={selectedModel}
-                            >
-                                <PromptInputModelSelectTrigger>
-                                    <PromptInputModelSelectValue />
-                                </PromptInputModelSelectTrigger>
-                                <PromptInputModelSelectContent>
-                                    {models?.map(model => (
-                                        <PromptInputModelSelectItem key={`${model.providerId}:${model.id}`} value={`${model.providerId}:${model.id}`}>
-                                            {model.providerName} - {model.name}
-                                        </PromptInputModelSelectItem>
-                                    ))}
-                                </PromptInputModelSelectContent>
-                            </PromptInputModelSelect>
+                                models={
+                                    models?.map(model => ({
+                                        value: `${model.providerId}:${model.id}`,
+                                        label: `${model.providerName} - ${model.name}`,
+                                        providerName: model.providerName,
+                                    })) ?? []
+                                }
+                            />
                         </PromptInputTools>
                         <PromptInputSubmit
                             className="prompt-submit-button absolute right-1.5 bottom-1.5 rounded-md"

@@ -1,13 +1,15 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
-import { ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, KeyboardEventHandler, ChangeEvent } from 'react';
-import { Children, forwardRef, useRef } from 'react';
+import { Children, forwardRef, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
 
@@ -176,6 +178,97 @@ export const PromptInputModelSelectItem = ({ className, ...props }: PromptInputM
 export type PromptInputModelSelectValueProps = ComponentProps<typeof SelectValue>;
 
 export const PromptInputModelSelectValue = ({ className, ...props }: PromptInputModelSelectValueProps) => <SelectValue className={cn(className)} {...props} />;
+
+// Model Combobox - searchable model selector
+export type ModelOption = {
+    value: string;
+    label: string;
+    providerName?: string;
+};
+
+export type PromptInputModelComboboxProps = {
+    value?: string;
+    onValueChange?: (value: string) => void;
+    models: ModelOption[];
+    placeholder?: string;
+    searchPlaceholder?: string;
+    emptyText?: string;
+    className?: string;
+    disabled?: boolean;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+};
+
+export const PromptInputModelCombobox = ({
+    value,
+    onValueChange,
+    models,
+    placeholder = 'Select model...',
+    searchPlaceholder = 'Search models...',
+    emptyText = 'No model found.',
+    className,
+    disabled,
+    open: controlledOpen,
+    onOpenChange,
+}: PromptInputModelComboboxProps) => {
+    const [internalOpen, setInternalOpen] = useState(false);
+
+    const isControlled = controlledOpen !== undefined;
+    const open = isControlled ? controlledOpen : internalOpen;
+    const setOpen = (newOpen: boolean) => {
+        if (!isControlled) {
+            setInternalOpen(newOpen);
+        }
+        onOpenChange?.(newOpen);
+    };
+
+    const selectedModel = models.find(model => model.value === value);
+
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button
+                    variant="ghost"
+                    role="combobox"
+                    aria-expanded={open}
+                    disabled={disabled}
+                    className={cn(
+                        'border-none !bg-transparent font-medium !text-muted-foreground shadow-none transition-colors dark:text-foreground',
+                        'hover:!bg-black/[0.03] dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
+                        '!px-2.5 !text-xs !h-9 justify-between gap-1',
+                        className
+                    )}
+                >
+                    <span className="truncate max-w-[200px]">{selectedModel?.label || placeholder}</span>
+                    <ChevronDownIcon className="h-3 w-3 shrink-0 opacity-50" />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[300px] p-0" align="start">
+                <Command>
+                    <CommandInput placeholder={searchPlaceholder} />
+                    <CommandList>
+                        <CommandEmpty>{emptyText}</CommandEmpty>
+                        <CommandGroup>
+                            {models.map(model => (
+                                <CommandItem
+                                    key={model.value}
+                                    value={model.label}
+                                    onSelect={() => {
+                                        onValueChange?.(model.value);
+                                        setOpen(false);
+                                    }}
+                                >
+                                    <CheckIcon className={cn('h-4 w-4 shrink-0', value === model.value ? 'opacity-100' : 'opacity-0')} />
+                                    <span className="truncate">{model.label}</span>
+                                </CommandItem>
+                            ))}
+                        </CommandGroup>
+                    </CommandList>
+                </Command>
+            </PopoverContent>
+        </Popover>
+    );
+};
 
 export type PromptInputFileUploadProps = {
     onFileSelect?: (file: File, dataUrl?: string, mediaType?: string) => void;

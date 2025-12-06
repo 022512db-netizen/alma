@@ -3,11 +3,7 @@ import { useI18n, useModelsWithSync, useModelUsage, useSettings } from '@/hooks'
 import {
     PromptInput,
     PromptInputFileUpload,
-    PromptInputModelSelect,
-    PromptInputModelSelectContent,
-    PromptInputModelSelectItem,
-    PromptInputModelSelectTrigger,
-    PromptInputModelSelectValue,
+    PromptInputModelCombobox,
     PromptInputSubmit,
     PromptInputTextarea,
     PromptInputToolbar,
@@ -793,29 +789,23 @@ export function QuickChat() {
                                     maxSizeInMB={10}
                                 />
                                 <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />
-                                <PromptInputModelSelect
-                                    onValueChange={handleModelSelect}
+                                <PromptInputModelCombobox
                                     value={selectedModel}
+                                    onValueChange={handleModelSelect}
                                     open={isModelSelectOpen}
                                     onOpenChange={setIsModelSelectOpen}
-                                >
-                                    <PromptInputModelSelectTrigger className="h-7 text-xs min-w-[120px]">
-                                        <PromptInputModelSelectValue placeholder="Select model..." />
-                                    </PromptInputModelSelectTrigger>
-                                    <PromptInputModelSelectContent>
-                                        {Array.isArray(models) && models.length > 0 ? (
-                                            models.map(model => (
-                                                <PromptInputModelSelectItem key={`${model.providerId}:${model.id}`} value={`${model.providerId}:${model.id}`}>
-                                                    {model.providerName} - {model.name}
-                                                </PromptInputModelSelectItem>
-                                            ))
-                                        ) : (
-                                            <PromptInputModelSelectItem value="no-models" disabled>
-                                                No models available
-                                            </PromptInputModelSelectItem>
-                                        )}
-                                    </PromptInputModelSelectContent>
-                                </PromptInputModelSelect>
+                                    models={
+                                        Array.isArray(models) && models.length > 0
+                                            ? models.map(model => ({
+                                                  value: `${model.providerId}:${model.id}`,
+                                                  label: `${model.providerName} - ${model.name}`,
+                                                  providerName: model.providerName,
+                                              }))
+                                            : []
+                                    }
+                                    placeholder="Select model..."
+                                    emptyText="No models available"
+                                />
                             </PromptInputTools>
                             <PromptInputSubmit
                                 className="h-7 w-7 absolute right-1.5 bottom-1.5 rounded-md"
