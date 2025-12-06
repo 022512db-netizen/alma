@@ -2196,18 +2196,34 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 }
             };
 
-            // Build Google provider options
-            const googleProviderOptions: Record<string, any> = {};
+            // Build provider options based on provider type
+            const providerOptions: Record<string, any> = {};
+
+            // Google provider options
             if (provider.type === 'google') {
+                const googleOptions: Record<string, any> = {};
                 if (modelSupportsImageOutput) {
-                    googleProviderOptions.responseModalities = ['TEXT', 'IMAGE'];
+                    googleOptions.responseModalities = ['TEXT', 'IMAGE'];
                 }
                 if (modelSupportsReasoning && reasoningEnabled) {
-                    googleProviderOptions.thinkingConfig = {
+                    googleOptions.thinkingConfig = {
                         thinkingBudget: getThinkingBudget(effectiveReasoningEffort),
                         includeThoughts: true,
                     };
                 }
+                if (Object.keys(googleOptions).length > 0) {
+                    providerOptions.google = googleOptions;
+                }
+            }
+
+            // Anthropic provider options (extended thinking)
+            if (provider.type === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
+                providerOptions.anthropic = {
+                    thinking: {
+                        type: 'enabled',
+                        budgetTokens: getThinkingBudget(effectiveReasoningEffort),
+                    },
+                };
             }
 
             // Stream the response with abort controller
@@ -2219,14 +2235,8 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 abortSignal: abortController.signal,
                 tools: selectedTools,
                 stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
-                // Add Google-specific provider options if any
-                ...(Object.keys(googleProviderOptions).length > 0
-                    ? {
-                          providerOptions: {
-                              google: googleProviderOptions,
-                          },
-                      }
-                    : {}),
+                // Add provider-specific options if any
+                ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
             });
 
             const toolTimingTracker: ToolCallTimingTracker = {

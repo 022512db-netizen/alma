@@ -27,6 +27,7 @@ import { createPortal } from 'react-dom';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n } from '@/hooks';
 import type { ToolKey } from '@/constants/tools';
+import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -638,6 +639,7 @@ interface ChatMessageProps {
     isLoading: boolean;
     selectedModel?: string;
     selectedTools?: ToolKey[];
+    reasoningEffort?: ReasoningEffort;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
@@ -650,6 +652,7 @@ export function ChatMessageCard({
     isLoading,
     selectedModel,
     selectedTools = [],
+    reasoningEffort,
     onEditRequest,
     onBranchRequest,
     onRetryStart,
@@ -788,9 +791,10 @@ export function ChatMessageCard({
             await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, parentContext, {
                 retryOfMessageId: targetMessage.id,
                 tools: selectedTools,
+                reasoningEffort,
             });
         },
-        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, onRetryStart]
+        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, reasoningEffort, onRetryStart]
     );
 
     const retryFromConversationEnd = useCallback(async () => {
@@ -804,9 +808,9 @@ export function ChatMessageCard({
             currentThread.id,
             modelForGeneration,
             currentThread.messages.map(m => m.message),
-            { tools: selectedTools }
+            { tools: selectedTools, reasoningEffort }
         );
-    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, onRetryStart]);
+    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, reasoningEffort, onRetryStart]);
 
     const markdownText = (message.message.parts || [])
         .map(p => {

@@ -631,6 +631,7 @@ export function Chat({
                                         isLoading={localIsLoading}
                                         selectedModel={selectedModel}
                                         selectedTools={selectedTools}
+                                        reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
                                         isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                         onEditRequest={({ text, messageId, fileParts }) => {
                                             handleInputChange(text);
