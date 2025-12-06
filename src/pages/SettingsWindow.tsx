@@ -88,6 +88,19 @@ export function SettingsWindow() {
         }
     }, [settings]);
 
+    // Fetch the initial tab when the component mounts
+    useEffect(() => {
+        const fetchInitialTab = async () => {
+            if (window.settingsWindow?.getInitialTab) {
+                const tab = await window.settingsWindow.getInitialTab();
+                if (tab) {
+                    setActiveTab(tab);
+                }
+            }
+        };
+        fetchInitialTab();
+    }, []);
+
     // Listen for tab change requests from main process
     useEffect(() => {
         if (window.settingsWindow && window.settingsWindow.onTabChange) {

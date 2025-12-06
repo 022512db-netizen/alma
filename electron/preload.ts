@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('apiServer', {
 contextBridge.exposeInMainWorld('settingsWindow', {
     open: (initialTab?: string) => ipcRenderer.invoke('settings-window-open', initialTab),
     close: () => ipcRenderer.invoke('settings-window-close'),
+    getInitialTab: () => ipcRenderer.invoke('settings-window-get-initial-tab'),
     onTabChange: (callback: (tab: string) => void) => {
         ipcRenderer.on('settings-change-tab', (_, tab) => callback(tab));
         return () => ipcRenderer.removeAllListeners('settings-change-tab');

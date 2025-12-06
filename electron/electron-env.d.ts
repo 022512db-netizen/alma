@@ -41,6 +41,7 @@ interface Window {
     settingsWindow: {
         open: (initialTab?: string) => Promise<string>;
         close: () => Promise<void>;
+        getInitialTab: () => Promise<string | null>;
         onTabChange: (callback: (tab: string) => void) => () => void;
     };
     quickChatWindow: {

@@ -110,6 +110,7 @@ let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let apiServer: APIServer;
 let currentQuickChatShortcut: string | null = null;
+let pendingSettingsTab: string | null = null;
 
 function createWindow() {
     win = new BrowserWindow({
@@ -259,6 +260,9 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         return 'focused';
     }
 
+    // Store the initial tab for the renderer to fetch when ready
+    pendingSettingsTab = initialTab || null;
+
     settingsWin = new BrowserWindow({
         width: 980,
         height: 740,
@@ -286,15 +290,12 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         settingsWin.loadFile(path.join(RENDERER_DIST, 'settings.html'));
     }
 
-    // Send initial tab message after the page loads if specified
-    if (initialTab) {
-        settingsWin.webContents.once('did-finish-load', () => {
-            if (settingsWin) {
-                applyLiquidGlassEffect(settingsWin);
-            }
-            settingsWin!.webContents.send('settings-change-tab', initialTab);
-        });
-    }
+    // Apply liquid glass effect after page loads
+    settingsWin.webContents.once('did-finish-load', () => {
+        if (settingsWin) {
+            applyLiquidGlassEffect(settingsWin);
+        }
+    });
 
     // Open DevTools in development mode
     // if (VITE_DEV_SERVER_URL) {
@@ -304,9 +305,17 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     // Clean up reference when window is closed
     settingsWin.on('closed', () => {
         settingsWin = null;
+        pendingSettingsTab = null;
     });
 
     return 'opened';
+});
+
+// Allow renderer to fetch the initial tab when React is ready
+ipcMain.handle('settings-window-get-initial-tab', () => {
+    const tab = pendingSettingsTab;
+    pendingSettingsTab = null; // Clear after fetching
+    return tab;
 });
 
 ipcMain.handle('settings-window-close', () => {
