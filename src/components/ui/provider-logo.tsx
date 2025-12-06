@@ -37,7 +37,7 @@ interface ProviderLogoProps {
 export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
     if (!providerType) return null;
     const logoUrl = getProviderLogoUrl(providerType);
-    return <img src={logoUrl} alt="" className={cn('size-4 shrink-0 opacity-45 dark:invert dark:opacity-55', className)} loading="eager" />;
+    return <img src={logoUrl} alt="" className={cn('size-4 shrink-0 opacity-35 dark:invert dark:opacity-40', className)} loading="eager" />;
 }
 
 export { type ProviderType };
