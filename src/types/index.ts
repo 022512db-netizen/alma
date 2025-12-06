@@ -122,7 +122,17 @@ export type {
 } from './api';
 
 // Re-export Chat types
-export type { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, FileUIPart, TextUIPart, UIMessage } from './chat';
+export type {
+    BroadcastMessage,
+    ChatMessage,
+    ChatThread,
+    ChatThreadWithMessages,
+    ThreadSearchResult,
+    FileUIPart,
+    TextUIPart,
+    UIMessage,
+    GenerationCompletedData,
+} from './chat';
 
 // Re-export auto-update types
 export type { AutoUpdateStatus, AutoUpdateStatusPayload, ManualUpdateResult, AppInfo } from './auto-update';

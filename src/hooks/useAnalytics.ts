@@ -15,6 +15,7 @@ export const AnalyticsEvents = {
 
     // Message events
     MESSAGE_SENT: 'message_sent',
+    GENERATION_COMPLETED: 'generation_completed',
 
     // Memory events
     MEMORY_SETTINGS_VIEWED: 'memory_settings_viewed',

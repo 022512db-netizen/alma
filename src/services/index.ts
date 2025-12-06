@@ -18,6 +18,7 @@ export type {
     ThreadSearchResult,
     ModelCapabilities,
     ModelWithCapabilities,
+    GenerationCompletedData,
 } from '@/types';
 
 export type { SettingsAPIService } from './settingsApiService';

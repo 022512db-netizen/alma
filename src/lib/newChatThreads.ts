@@ -1,5 +1,5 @@
 import { TextUIPart, UIMessage } from 'ai';
-import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage } from '@/services';
+import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage, GenerationCompletedData } from '@/services';
 import type { ToolKey } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import posthog from 'posthog-js';
@@ -18,8 +18,24 @@ class NewChatThreadManager {
         await chatApiClient.initialize();
 
         // Listen for thread changes
-        chatApiClient.addThreadListener(threads => {
-            this.notifyListeners(threads);
+        chatApiClient.addThreadListener(message => {
+            // Handle generation_completed event for analytics
+            if (message.type === 'generation_completed') {
+                const data = message.data as GenerationCompletedData;
+                posthog.capture(AnalyticsEvents.GENERATION_COMPLETED, {
+                    thread_id: data.threadId,
+                    provider_name: data.providerId,
+                    model_name: data.model,
+                    input_tokens: data.usage?.inputTokens,
+                    output_tokens: data.usage?.outputTokens,
+                    total_tokens: data.usage?.totalTokens,
+                    reasoning_tokens: data.usage?.reasoningTokens,
+                    cached_input_tokens: data.usage?.cachedInputTokens,
+                    tool_calls_count: data.toolCallsCount,
+                    duration_ms: data.durationMs,
+                });
+            }
+            this.notifyListeners(message);
         });
     }
 

@@ -1,6 +1,22 @@
 import { FileUIPart, TextUIPart, UIMessage } from 'ai';
 import { ChatMessageMetadata, ReasoningEffort } from 'electron/database-schema';
 
+export interface GenerationCompletedData {
+    threadId: string;
+    model: string;
+    providerId: string;
+    usage?: {
+        inputTokens?: number;
+        outputTokens?: number;
+        totalTokens?: number;
+        reasoningTokens?: number;
+        cachedInputTokens?: number;
+    };
+    toolCallsCount: number;
+    durationMs: number;
+    fromQuickChat?: boolean;
+}
+
 export interface BroadcastMessage {
     type:
         | 'thread_created'
@@ -14,9 +30,10 @@ export interface BroadcastMessage {
         | 'message_updated'
         | 'message_streaming'
         | 'message_deleted'
-        | 'generation_error';
+        | 'generation_error'
+        | 'generation_completed';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: ChatThread | ChatMessage | { id: string; threadId?: string } | { threadId: string; error: string } | any;
+    data: ChatThread | ChatMessage | { id: string; threadId?: string } | { threadId: string; error: string } | GenerationCompletedData | any;
     timestamp: string;
 }
 

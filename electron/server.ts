@@ -2499,6 +2499,24 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 }
             }
 
+            // Broadcast generation completed event for analytics
+            this.broadcastThreadSync('generation_completed', {
+                threadId,
+                model: modelId,
+                providerId,
+                usage: totalUsage
+                    ? {
+                          inputTokens: totalUsage.inputTokens,
+                          outputTokens: totalUsage.outputTokens,
+                          totalTokens: totalUsage.totalTokens,
+                          reasoningTokens: totalUsage.reasoningTokens,
+                          cachedInputTokens: totalUsage.cachedInputTokens,
+                      }
+                    : undefined,
+                toolCallsCount: toolTimingTracker.durations.size,
+                durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
+            });
+
             // === MEMORY STORAGE: After generation, summarize and store memories ===
             // Do this in the background to not block the response
             // IMPORTANT: Fetch fresh messages from database to include the just-saved assistant response
