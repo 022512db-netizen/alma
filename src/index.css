@@ -150,6 +150,115 @@
     }
 }
 
+/* Thread title text container */
+.thread-title-text {
+    display: inline;
+}
+
+/* Thread title caret with comet trail effect */
+.thread-title-caret {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 2px;
+    height: 1.1em;
+    margin-top: -0.55em;
+    background-color: oklch(from var(--primary) calc(l + 0.02) calc(c + 0.02) calc(h - 20));
+    border-radius: 1px;
+    animation: thread-caret-blink 1s ease-in-out infinite;
+    box-shadow: 0 0 6px color-mix(in oklch, var(--primary) 50%, transparent);
+    transition: transform 0.08s cubic-bezier(0.25, 0.1, 0.25, 1);
+    will-change: transform;
+}
+
+.dark .thread-title-caret {
+    background-color: var(--primary);
+}
+
+@keyframes thread-caret-blink {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.4;
+    }
+}
+
+/* Comet trail effect for deleting (shrinking) */
+.thread-title-caret.trail-shrink::before {
+    content: '';
+    position: absolute;
+    right: 100%;
+    top: 0;
+    width: 24px;
+    height: 100%;
+    border-radius: 1px;
+    background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) calc(l + 0.08) calc(c + 0.06) calc(h - 25) / 0.7) 100%);
+    animation: thread-trail-shrink 0.15s ease-out forwards;
+    pointer-events: none;
+}
+
+.dark .thread-title-caret.trail-shrink::before {
+    background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) l c h / 0.7) 100%);
+}
+
+@keyframes thread-trail-shrink {
+    0% {
+        opacity: 0.8;
+        width: 24px;
+    }
+    100% {
+        opacity: 0;
+        width: 0px;
+    }
+}
+
+/* Comet trail effect for typing (growing) */
+.thread-title-caret.trail-grow::before {
+    content: '';
+    position: absolute;
+    right: 100%;
+    top: 0;
+    width: 20px;
+    height: 100%;
+    border-radius: 1px;
+    background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) calc(l + 0.08) calc(c + 0.06) calc(h - 25) / 0.6) 100%);
+    animation: thread-trail-grow 0.12s ease-out forwards;
+    pointer-events: none;
+}
+
+.dark .thread-title-caret.trail-grow::before {
+    background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) l c h / 0.6) 100%);
+}
+
+@keyframes thread-trail-grow {
+    0% {
+        opacity: 0.7;
+        width: 20px;
+    }
+    100% {
+        opacity: 0;
+        width: 0px;
+    }
+}
+
+/* Glowing effect on the caret during animation */
+.thread-title-caret.trail-shrink,
+.thread-title-caret.trail-grow {
+    animation: thread-caret-glow 0.8s ease-in-out infinite;
+}
+
+@keyframes thread-caret-glow {
+    0%, 100% {
+        box-shadow: 0 0 4px color-mix(in oklch, var(--primary) 40%, transparent),
+                    0 0 8px color-mix(in oklch, var(--primary) 20%, transparent);
+    }
+    50% {
+        box-shadow: 0 0 8px color-mix(in oklch, var(--primary) 60%, transparent),
+                    0 0 16px color-mix(in oklch, var(--primary) 30%, transparent);
+    }
+}
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
