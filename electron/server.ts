@@ -787,7 +787,7 @@ export class APIServer {
         }
     }
 
-    private getAIModel(provider: Provider, modelId: string) {
+    private getAIModel(provider: Provider, modelId: string, options?: { parallelToolCalls?: boolean }) {
         switch (provider.type) {
             case 'openai': {
                 const openai = createOpenAI({
@@ -818,7 +818,9 @@ export class APIServer {
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
-                return openrouter(modelId);
+                return openrouter(modelId, {
+                    parallelToolCalls: options?.parallelToolCalls,
+                });
             }
             case 'deepseek': {
                 const deepseek = createDeepSeek({
@@ -2309,9 +2311,6 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
             databaseService.updateThread(threadId, { isGenerating: true });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true });
 
-            // Get AI model instance
-            const aiModel = this.getAIModel(provider, modelId);
-
             // Compute insertion options for the assistant message (parent/slot/depth)
             let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
                 appendToActivePath: true,
@@ -2416,6 +2415,16 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                     };
                 }
             }
+
+            // Get AI model instance
+            // Disable parallel tool calls for OpenRouter + reasoning + tools to avoid
+            // "thinking blocks cannot be modified" error. When thinking is enabled,
+            // Anthropic requires thinking blocks to remain unchanged in follow-up requests,
+            // but the AI SDK's agentic loop modifies them when handling parallel tool results.
+            const disableParallelToolCalls = provider.type === 'openrouter' && reasoningEnabled && selectedTools && Object.keys(selectedTools).length > 0;
+            const aiModel = this.getAIModel(provider, modelId, {
+                parallelToolCalls: disableParallelToolCalls ? false : undefined,
+            });
 
             // Stream the response with abort controller
             const generationRequestedAt = performance.now();
