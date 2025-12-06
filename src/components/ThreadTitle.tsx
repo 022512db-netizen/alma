@@ -152,10 +152,7 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
     return (
         <span
             ref={containerRef}
-            className={cn(
-                'truncate text-sm font-medium transition-all duration-200 relative inline-flex items-center',
-                phase === 'thinking' && 'fleeting highlight'
-            )}
+            className={cn('block truncate text-sm font-medium transition-all duration-200 relative', phase === 'thinking' && 'fleeting highlight')}
             style={phase === 'thinking' ? { animationDuration: '1.6s' } : undefined}
         >
             <span ref={textRef} className="thread-title-text">

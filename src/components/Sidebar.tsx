@@ -290,7 +290,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                     onClick={() => navigate(`/chat/${thread.id}`)}
                                 >
                                     {!collapsed && (
-                                        <div className="flex-1 text-left w-full pr-4">
+                                        <div className="flex-1 text-left min-w-0 pr-4">
                                             <div className={cn('truncate text-sm font-medium transition-all duration-200')}>
                                                 <ThreadTitle
                                                     title={thread.title}
