@@ -138,7 +138,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                             return (
                                                 <div
                                                     key={tool.key}
-                                                    className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-black/[0.03] dark:hover:bg-muted transition-colors"
+                                                    className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-primary/15 dark:hover:bg-primary/25 transition-colors"
                                                 >
                                                     <Checkbox
                                                         id={checkboxId}

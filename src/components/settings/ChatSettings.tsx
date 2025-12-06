@@ -137,7 +137,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                         .map(([key, preset]) => (
                                             <div
                                                 key={key}
-                                                className="flex items-center justify-between p-3 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800"
+                                                className="flex items-center justify-between p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25"
                                             >
                                                 <div className="flex items-center gap-3">
                                                     <RadioGroupItem value={key} id={`synth-${key}`} />

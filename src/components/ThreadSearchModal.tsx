@@ -286,7 +286,7 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
                                             onMouseEnter={() => setSelected(i)}
                                             className={cn(
                                                 'w-full text-left px-4 py-3 flex gap-3 items-start transition-colors',
-                                                i === selected ? 'bg-primary/10 dark:bg-primary/15' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                                                i === selected ? 'bg-primary/15 dark:bg-primary/25' : 'hover:bg-primary/15 dark:hover:bg-primary/25'
                                             )}
                                         >
                                             <div className="mt-0.5">

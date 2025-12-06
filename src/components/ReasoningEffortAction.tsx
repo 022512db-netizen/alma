@@ -83,7 +83,7 @@ export function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEf
                         return (
                             <div
                                 key={option.value}
-                                className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-black/[0.03] dark:hover:bg-muted transition-colors"
+                                className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-primary/15 dark:hover:bg-primary/25 transition-colors"
                             >
                                 <Checkbox id={checkboxId} checked={isSelected} onCheckedChange={() => handleSelect(option.value)} disabled={disabled} />
                                 <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
