@@ -953,6 +953,11 @@ export function ChatMessageCard({
 
     const handleMemoryDetailMouseLeave = useCallback(() => {
         if (!hasMemories) return;
+        // Don't close if user is selecting text
+        const selection = window.getSelection();
+        if (selection && selection.toString().length > 0) {
+            return;
+        }
         scheduleHideMemoryDetail();
     }, [hasMemories, scheduleHideMemoryDetail]);
 
@@ -971,14 +976,27 @@ export function ChatMessageCard({
             }
             cancelScheduledHideMemoryDetail();
             setMemoryPopoverPosition(null);
+            setMemoryPopoverVisible(false);
+            setMemoryPopoverClosing(false);
+        };
+        const handleMouseDown = (e: MouseEvent) => {
+            // Close popover if clicking outside (handles case when text was selected)
+            if (memoryPopoverRef.current && !memoryPopoverRef.current.contains(e.target as Node)) {
+                // Also check if not clicking on memory button
+                if (memoryButtonRef.current && !memoryButtonRef.current.contains(e.target as Node)) {
+                    scheduleHideMemoryDetail();
+                }
+            }
         };
         window.addEventListener('scroll', handleDismiss, true);
         window.addEventListener('resize', handleDismiss);
+        window.addEventListener('mousedown', handleMouseDown);
         return () => {
             window.removeEventListener('scroll', handleDismiss, true);
             window.removeEventListener('resize', handleDismiss);
+            window.removeEventListener('mousedown', handleMouseDown);
         };
-    }, [memoryPopoverPosition, cancelScheduledHideMemoryDetail]);
+    }, [memoryPopoverPosition, cancelScheduledHideMemoryDetail, scheduleHideMemoryDetail]);
 
     const cancelScheduledHideUsageDetail = useCallback(() => {
         if (typeof window === 'undefined') return;
