@@ -9,13 +9,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
 import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
-import type { ComponentProps, HTMLAttributes, KeyboardEventHandler, ChangeEvent } from 'react';
-import { Children, forwardRef, useMemo, useRef, useState } from 'react';
+import type { ComponentProps, HTMLAttributes, KeyboardEventHandler } from 'react';
+import { Children, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
 
 export const PromptInput = ({ className, ...props }: PromptInputProps) => (
-    <form className={cn('relative w-full divide-y overflow-hidden rounded-xl border bg-background shadow-sm', className)} {...props} />
+    <form className={cn('relative w-full overflow-hidden rounded-xl border bg-background shadow-sm', className)} {...props} />
 );
 
 export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
@@ -26,6 +26,92 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
 
 export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTextareaProps>(
     ({ onChange, className, placeholder = 'What would you like to know?', onImagePaste, ...props }, ref) => {
+        const internalRef = useRef<HTMLTextAreaElement>(null);
+        const caretRef = useRef<HTMLDivElement>(null);
+        const wrapperRef = useRef<HTMLDivElement>(null);
+        const [isFocused, setIsFocused] = useState(false);
+
+        // Merge refs
+        const setRefs = useCallback(
+            (node: HTMLTextAreaElement | null) => {
+                internalRef.current = node;
+                if (typeof ref === 'function') {
+                    ref(node);
+                } else if (ref) {
+                    ref.current = node;
+                }
+            },
+            [ref]
+        );
+
+        const updateCaretPosition = useCallback(() => {
+            const textarea = internalRef.current;
+            const caret = caretRef.current;
+            const wrapper = wrapperRef.current;
+            if (!textarea || !caret || !wrapper) return;
+
+            const selectionStart = textarea.selectionStart;
+            const selectionEnd = textarea.selectionEnd;
+
+            // Hide caret if there's a selection
+            if (selectionStart !== selectionEnd) {
+                caret.classList.add('hidden');
+                return;
+            }
+            caret.classList.remove('hidden');
+
+            // Create a mirror element to measure caret position
+            const mirror = document.createElement('div');
+            const style = window.getComputedStyle(textarea);
+
+            mirror.style.cssText = `
+                position: absolute;
+                visibility: hidden;
+                white-space: pre-wrap;
+                word-wrap: break-word;
+                overflow-wrap: break-word;
+                width: ${textarea.clientWidth}px;
+                font: ${style.font};
+                font-size: ${style.fontSize};
+                line-height: ${style.lineHeight};
+                letter-spacing: ${style.letterSpacing};
+                padding: ${style.padding};
+                border: ${style.border};
+                box-sizing: ${style.boxSizing};
+            `;
+
+            const textBeforeCaret = textarea.value.substring(0, selectionStart);
+            mirror.textContent = textBeforeCaret;
+
+            // Add a span to mark caret position
+            const caretMarker = document.createElement('span');
+            caretMarker.textContent = '|';
+            mirror.appendChild(caretMarker);
+
+            document.body.appendChild(mirror);
+
+            const markerRect = caretMarker.getBoundingClientRect();
+            const mirrorRect = mirror.getBoundingClientRect();
+
+            document.body.removeChild(mirror);
+
+            // Calculate position relative to wrapper
+            const wrapperRect = wrapper.getBoundingClientRect();
+            const textareaRect = textarea.getBoundingClientRect();
+
+            const left = textareaRect.left - wrapperRect.left + (markerRect.left - mirrorRect.left) - 1;
+            const top = textareaRect.top - wrapperRect.top + (markerRect.top - mirrorRect.top);
+
+            caret.style.left = `${left}px`;
+            caret.style.top = `${top}px`;
+        }, []);
+
+        useEffect(() => {
+            if (isFocused) {
+                updateCaretPosition();
+            }
+        }, [isFocused, updateCaretPosition, props.value]);
+
         const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = e => {
             if (e.key === 'Enter') {
                 // Don't submit if IME composition is in progress
@@ -45,6 +131,8 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
                     form.requestSubmit();
                 }
             }
+            // Update caret position after key press
+            requestAnimationFrame(updateCaretPosition);
         };
 
         const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -67,26 +155,39 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
                     break;
                 }
             }
+            requestAnimationFrame(updateCaretPosition);
         };
 
         return (
-            <Textarea
-                ref={ref}
-                className={cn(
-                    'w-full resize-none rounded-none border-none p-3 shadow-none outline-none ring-0',
-                    'field-sizing-content max-h-[6lh] bg-transparent dark:bg-transparent',
-                    'focus-visible:ring-0',
-                    className
-                )}
-                name="message"
-                onChange={e => {
-                    onChange?.(e);
-                }}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                placeholder={placeholder}
-                {...props}
-            />
+            <div ref={wrapperRef} className="relative">
+                <Textarea
+                    ref={setRefs}
+                    className={cn(
+                        'w-full resize-none rounded-none border-none p-3 shadow-none outline-none ring-0',
+                        'field-sizing-content max-h-[6lh] bg-transparent dark:bg-transparent',
+                        'focus-visible:ring-0 caret-transparent',
+                        className
+                    )}
+                    name="message"
+                    onChange={e => {
+                        onChange?.(e);
+                        requestAnimationFrame(updateCaretPosition);
+                    }}
+                    onKeyDown={handleKeyDown}
+                    onKeyUp={updateCaretPosition}
+                    onMouseUp={updateCaretPosition}
+                    onSelect={updateCaretPosition}
+                    onFocus={() => {
+                        setIsFocused(true);
+                        requestAnimationFrame(updateCaretPosition);
+                    }}
+                    onBlur={() => setIsFocused(false)}
+                    onPaste={handlePaste}
+                    placeholder={placeholder}
+                    {...props}
+                />
+                {isFocused && <div ref={caretRef} className="prompt-custom-caret" />}
+            </div>
         );
     }
 );
