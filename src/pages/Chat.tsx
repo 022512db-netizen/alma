@@ -208,7 +208,9 @@ export function Chat({
             setLocalIsLoading(state.isLoading);
             setAttachedFiles(state.attachedFiles);
             setSelectedTools(state.selectedTools ?? []);
-            setReasoningEffort(state.reasoningEffort ?? 'medium');
+            // Load reasoningEffort from persisted thread data if available, otherwise use session state
+            const persistedEffort = currentThread?.reasoningEffort as ReasoningEffort | undefined;
+            setReasoningEffort(persistedEffort ?? state.reasoningEffort ?? 'medium');
         } else {
             setInput('');
             setLocalIsLoading(false);
@@ -216,7 +218,7 @@ export function Chat({
             setSelectedTools([]);
             setReasoningEffort('medium');
         }
-    }, [threadId, getThreadState]);
+    }, [threadId, getThreadState, currentThread?.reasoningEffort]);
 
     useEffect(() => {
         setGenerationError(null);
@@ -309,6 +311,8 @@ export function Chat({
             setReasoningEffort(effort);
             if (threadId) {
                 saveThreadState(threadId, { reasoningEffort: effort });
+                // Persist to database
+                chatThreadManager.updateThread(threadId, { reasoningEffort: effort });
             }
         },
         [threadId, saveThreadState]

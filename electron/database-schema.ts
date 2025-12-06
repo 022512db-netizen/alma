@@ -36,11 +36,14 @@ export interface ChatMessageMetadata {
     memoryExtractedAt?: string; // ISO timestamp of when memory was extracted
 }
 
+export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
+
 export const chatThreads = sqliteTable('chat_threads', {
     id: text('id').primaryKey(),
     title: text('title').notNull(),
     model: text('model'),
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
+    reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     metadata: text('metadata', { mode: 'json' }).$type<any>().notNull(),
     createdAt: text('created_at').notNull(),

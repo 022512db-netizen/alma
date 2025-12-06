@@ -1,5 +1,5 @@
 import { FileUIPart, TextUIPart, UIMessage } from 'ai';
-import { ChatMessageMetadata } from 'electron/database-schema';
+import { ChatMessageMetadata, ReasoningEffort } from 'electron/database-schema';
 
 export interface BroadcastMessage {
     type:
@@ -35,6 +35,7 @@ export interface ChatThread {
     title: string;
     model?: string;
     isGenerating: boolean;
+    reasoningEffort?: ReasoningEffort;
     createdAt: string;
     updatedAt: string;
 }

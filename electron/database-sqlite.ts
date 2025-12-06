@@ -89,6 +89,7 @@ export class DatabaseService {
                 title TEXT NOT NULL,
                 model TEXT,
                 is_generating BOOLEAN DEFAULT FALSE,
+                reasoning_effort TEXT DEFAULT 'medium',
                 metadata TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -160,6 +161,9 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN depth INTEGER NOT NULL DEFAULT 0');
+        } catch {}
+        try {
+            this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
         } catch {}
 
         // Migration: Add 'deepseek' to providers type CHECK constraint
