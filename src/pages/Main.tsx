@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { useI18n } from '@/hooks';
+import almaLogo from '@/../public/AppIcons/alma.png';
 
 export function Main() {
     const { t } = useI18n();
@@ -21,7 +22,7 @@ export function Main() {
     return (
         <div className="flex items-center justify-center h-full">
             <div className="text-center max-w-md mx-auto p-8">
-                <img src="/AppIcons/alma.png" alt="Alma" className="w-24 h-24 mx-auto mb-4" />
+                <img src={almaLogo} alt="Alma" className="w-24 h-24 mx-auto mb-4" />
                 <h1 className="text-4xl font-bold mb-6 text-foreground" style={{ fontFamily: '"Slabo 27px", serif' }}>
                     Alma
                 </h1>
