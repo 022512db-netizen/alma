@@ -12,6 +12,7 @@ export interface ModelCapabilities {
 export interface ModelWithProvider {
     providerId: string;
     providerName: string;
+    providerType: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom';
     id: string;
     name: string;
     capabilities?: ModelCapabilities;

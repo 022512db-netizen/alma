@@ -376,6 +376,7 @@ export class APIServer {
                     return provider.models.map(async model => ({
                         providerId: provider.id,
                         providerName: provider.name,
+                        providerType: provider.type,
                         id: model.id,
                         name: model.name,
                         capabilities: await getModelCapabilities(model.id, provider.type),

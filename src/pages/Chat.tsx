@@ -796,8 +796,9 @@ export function Chat({
                                 models={
                                     models?.map(model => ({
                                         value: `${model.providerId}:${model.id}`,
-                                        label: `${model.providerName} - ${model.name}`,
+                                        label: model.name,
                                         providerName: model.providerName,
+                                        providerType: model.providerType,
                                     })) ?? []
                                 }
                             />

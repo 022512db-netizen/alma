@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
 import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, KeyboardEventHandler, ChangeEvent } from 'react';
-import { Children, forwardRef, useRef, useState } from 'react';
+import { Children, forwardRef, useMemo, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
 
@@ -180,10 +180,36 @@ export type PromptInputModelSelectValueProps = ComponentProps<typeof SelectValue
 export const PromptInputModelSelectValue = ({ className, ...props }: PromptInputModelSelectValueProps) => <SelectValue className={cn(className)} {...props} />;
 
 // Model Combobox - searchable model selector
+export type ProviderType = 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom';
+
 export type ModelOption = {
     value: string;
     label: string;
     providerName?: string;
+    providerType?: ProviderType;
+};
+
+// Get provider logo URL from models.dev
+const getProviderLogoUrl = (providerType?: ProviderType): string | null => {
+    if (!providerType) return null;
+    // models.dev uses provider type names as logo filenames
+    const logoMap: Record<ProviderType, string> = {
+        openai: 'openai',
+        anthropic: 'anthropic',
+        google: 'google',
+        openrouter: 'openrouter',
+        deepseek: 'deepseek',
+        custom: 'custom',
+    };
+    const logoName = logoMap[providerType];
+    return `https://models.dev/logos/${logoName}.svg`;
+};
+
+// Provider logo component
+const ProviderLogo = ({ providerType, className }: { providerType?: ProviderType; className?: string }) => {
+    const logoUrl = getProviderLogoUrl(providerType);
+    if (!logoUrl) return null;
+    return <img src={logoUrl} alt="" className={cn('size-4 shrink-0 opacity-45 dark:invert dark:opacity-55', className)} />;
 };
 
 export type PromptInputModelComboboxProps = {
@@ -197,6 +223,13 @@ export type PromptInputModelComboboxProps = {
     disabled?: boolean;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+};
+
+// Group models by provider
+type GroupedModels = {
+    providerName: string;
+    providerType?: ProviderType;
+    models: ModelOption[];
 };
 
 export const PromptInputModelCombobox = ({
@@ -224,6 +257,30 @@ export const PromptInputModelCombobox = ({
 
     const selectedModel = models.find(model => model.value === value);
 
+    // Group models by provider, preserving order
+    const groupedModels = useMemo(() => {
+        const groups: GroupedModels[] = [];
+        const seenProviders = new Set<string>();
+
+        for (const model of models) {
+            const providerKey = model.providerName || 'Unknown';
+            if (!seenProviders.has(providerKey)) {
+                seenProviders.add(providerKey);
+                groups.push({
+                    providerName: providerKey,
+                    providerType: model.providerType,
+                    models: [],
+                });
+            }
+            const group = groups.find(g => g.providerName === providerKey);
+            if (group) {
+                group.models.push(model);
+            }
+        }
+
+        return groups;
+    }, [models]);
+
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
@@ -235,10 +292,11 @@ export const PromptInputModelCombobox = ({
                     className={cn(
                         'border-none !bg-transparent font-medium !text-muted-foreground shadow-none transition-colors dark:text-foreground',
                         'hover:!bg-black/[0.03] dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
-                        '!px-2.5 !text-xs !h-9 justify-between gap-1',
+                        '!px-2.5 !text-xs !h-9 justify-between gap-1.5',
                         className
                     )}
                 >
+                    <ProviderLogo providerType={selectedModel?.providerType} />
                     <span className="truncate max-w-[200px]">{selectedModel?.label || placeholder}</span>
                     <ChevronDownIcon className="h-3 w-3 shrink-0 opacity-50" />
                 </Button>
@@ -248,21 +306,33 @@ export const PromptInputModelCombobox = ({
                     <CommandInput placeholder={searchPlaceholder} />
                     <CommandList>
                         <CommandEmpty>{emptyText}</CommandEmpty>
-                        <CommandGroup>
-                            {models.map(model => (
-                                <CommandItem
-                                    key={model.value}
-                                    value={model.label}
-                                    onSelect={() => {
-                                        onValueChange?.(model.value);
-                                        setOpen(false);
-                                    }}
-                                >
-                                    <CheckIcon className={cn('h-4 w-4 shrink-0', value === model.value ? 'opacity-100' : 'opacity-0')} />
-                                    <span className="truncate">{model.label}</span>
-                                </CommandItem>
-                            ))}
-                        </CommandGroup>
+                        {groupedModels.map(group => (
+                            <CommandGroup
+                                key={group.providerName}
+                                heading={
+                                    <span className="inline-flex items-center gap-1.5 -ml-0.5">
+                                        <ProviderLogo providerType={group.providerType} className="size-4" />
+                                        <span>{group.providerName}</span>
+                                    </span>
+                                }
+                            >
+                                {group.models.map(model => (
+                                    <CommandItem
+                                        key={model.value}
+                                        value={model.value}
+                                        keywords={[model.label, model.providerName || '']}
+                                        onSelect={() => {
+                                            onValueChange?.(model.value);
+                                            setOpen(false);
+                                        }}
+                                        className="gap-2"
+                                    >
+                                        <CheckIcon className={cn('h-4 w-4 shrink-0', value === model.value ? 'opacity-100' : 'opacity-0')} />
+                                        <span className="truncate">{model.label}</span>
+                                    </CommandItem>
+                                ))}
+                            </CommandGroup>
+                        ))}
                     </CommandList>
                 </Command>
             </PopoverContent>
