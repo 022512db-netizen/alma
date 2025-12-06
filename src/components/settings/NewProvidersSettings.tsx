@@ -220,6 +220,7 @@ export function NewProvidersSettings() {
 
     // Auto-refresh models when switching to a provider tab
     useEffect(() => {
+        // Check predefined providers first
         const predefinedProvider = PREDEFINED_PROVIDERS.find(p => p.id === activeTab);
         if (predefinedProvider) {
             const provider = providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
@@ -228,6 +229,16 @@ export function NewProvidersSettings() {
                 if (provider.availableModels.length === 0) {
                     loadProviderModels(provider.id);
                 }
+            }
+            return;
+        }
+
+        // Check custom providers
+        const customProvider = providers.find(p => p.id === activeTab && p.type === 'custom');
+        if (customProvider && customProvider.apiKey && customProvider.enabled && !customProvider.isLoadingModels) {
+            // Only refresh if we don't have models
+            if (customProvider.availableModels.length === 0) {
+                loadProviderModels(customProvider.id);
             }
         }
     }, [activeTab, providers, loadProviderModels]);
