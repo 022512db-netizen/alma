@@ -1696,9 +1696,9 @@ export class APIServer {
                 return null;
             }
 
-            console.log(`[ToolModel] Starting title generation for thread ${threadId}`);
-            console.log(`[ToolModel] Using model: ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`);
-            console.log(`[ToolModel] Task: Generate thread title`);
+            console.log(
+                `[ToolModel] Generating title for thread ${threadId} using ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`
+            );
 
             // Broadcast that title generation has started
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
