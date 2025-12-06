@@ -5,6 +5,7 @@ import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-e
 import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import {
     Copy,
     RotateCcw,
@@ -719,6 +720,8 @@ export function ChatMessageCard({
     const memoryPopoverRef = useRef<HTMLDivElement | null>(null);
     const memoryHoverTimeoutRef = useRef<number | null>(null);
     const [memoryPopoverPosition, setMemoryPopoverPosition] = useState<{ top: number; left: number } | null>(null);
+    const [memoryPopoverVisible, setMemoryPopoverVisible] = useState(false);
+    const [memoryPopoverClosing, setMemoryPopoverClosing] = useState(false);
 
     // Get memory info from message metadata
     const usedMemories = message.metadata?.usedMemories || [];
@@ -878,16 +881,25 @@ export function ChatMessageCard({
             window.clearTimeout(memoryHoverTimeoutRef.current);
             memoryHoverTimeoutRef.current = null;
         }
+        setMemoryPopoverClosing(false);
     }, []);
 
     const scheduleHideMemoryDetail = useCallback(() => {
         if (typeof window === 'undefined') return;
-        cancelScheduledHideMemoryDetail();
+        // Clear any existing timeout without resetting closing state
+        if (memoryHoverTimeoutRef.current !== null) {
+            window.clearTimeout(memoryHoverTimeoutRef.current);
+            memoryHoverTimeoutRef.current = null;
+        }
+        // Start closing animation
+        setMemoryPopoverClosing(true);
         memoryHoverTimeoutRef.current = window.setTimeout(() => {
             memoryHoverTimeoutRef.current = null;
             setMemoryPopoverPosition(null);
-        }, 80);
-    }, [cancelScheduledHideMemoryDetail]);
+            setMemoryPopoverVisible(false);
+            setMemoryPopoverClosing(false);
+        }, 230); // 80ms delay + 150ms animation
+    }, []);
 
     const computeMemoryPopoverPosition = useCallback(() => {
         if (typeof window === 'undefined' || !memoryButtonRef.current) {
@@ -918,6 +930,7 @@ export function ChatMessageCard({
         left = Math.min(Math.max(left, gap), maxLeft);
         const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
         setMemoryPopoverPosition({ top, left });
+        setMemoryPopoverVisible(true);
     }, [isUser]);
 
     const handleMemoryMouseEnter = useCallback(() => {
@@ -1087,13 +1100,16 @@ export function ChatMessageCard({
             : null;
 
     const memoryDetailPortal =
-        memoryPopoverPosition && hasMemories && typeof document !== 'undefined'
+        memoryPopoverPosition && hasMemories && memoryPopoverVisible && typeof document !== 'undefined'
             ? createPortal(
                   <div
                       ref={memoryPopoverRef}
                       role="status"
-                      className="fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto select-none rounded-xl border bg-popover text-popover-foreground shadow-md text-xs"
-                      style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left, transform: 'translateY(-50%)' }}
+                      className={cn(
+                          'memory-popover fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto select-none rounded-xl border bg-popover text-popover-foreground shadow-md text-xs',
+                          memoryPopoverClosing && 'closing'
+                      )}
+                      style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left }}
                       onMouseEnter={handleMemoryDetailMouseEnter}
                       onMouseLeave={handleMemoryDetailMouseLeave}
                   >

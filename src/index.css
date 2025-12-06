@@ -609,6 +609,42 @@
     --message-menu-offset: 12px;
 }
 
+/* Memory popover animation */
+@keyframes memoryPopoverIn {
+    0% {
+        opacity: 0;
+        transform: translateY(-50%) scale(0.92);
+        filter: blur(4px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(-50%) scale(1);
+        filter: blur(0);
+    }
+}
+
+@keyframes memoryPopoverOut {
+    0% {
+        opacity: 1;
+        transform: translateY(-50%) scale(1);
+        filter: blur(0);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-50%) scale(0.92);
+        filter: blur(4px);
+    }
+}
+
+.memory-popover {
+    animation: memoryPopoverIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity, filter;
+}
+
+.memory-popover.closing {
+    animation: memoryPopoverOut 0.15s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .message-user-entry {
         animation: none !important;
