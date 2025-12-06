@@ -2,12 +2,11 @@ import { useState, useMemo, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { useProviders, useI18n } from '@/hooks';
 import { ChevronDown, Check, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { apiClient, ModelWithCapabilities, ProviderConfig } from '@/services';
-
-type ProviderType = ProviderConfig['type'];
+import { apiClient, ModelWithCapabilities } from '@/services';
 
 interface EmbeddingModelSelectorProps {
     value?: string; // Format: "providerId:modelId" or just "modelId" for backward compatibility
@@ -48,28 +47,6 @@ function isEmbeddingModel(modelId: string): boolean {
         lowerModelId.includes('mxbai-embed')
     );
 }
-
-// Get provider logo URL from models.dev
-const getProviderLogoUrl = (providerType?: ProviderType): string | null => {
-    if (!providerType) return null;
-    const logoMap: Record<ProviderType, string> = {
-        openai: 'openai',
-        anthropic: 'anthropic',
-        google: 'google',
-        openrouter: 'openrouter',
-        deepseek: 'deepseek',
-        custom: 'custom',
-    };
-    const logoName = logoMap[providerType];
-    return `https://models.dev/logos/${logoName}.svg`;
-};
-
-// Provider logo component
-const ProviderLogo = ({ providerType, className }: { providerType?: ProviderType; className?: string }) => {
-    const logoUrl = getProviderLogoUrl(providerType);
-    if (!logoUrl) return null;
-    return <img src={logoUrl} alt="" className={cn('size-4 shrink-0 opacity-45 dark:invert dark:opacity-55', className)} />;
-};
 
 // Group models by provider
 type GroupedModels = {
