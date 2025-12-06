@@ -63,4 +63,9 @@ interface Window {
         setAutoStart: (enabled: boolean) => Promise<boolean>;
         getAutoStart: () => Promise<boolean>;
     };
+    playwright: {
+        getStatus: () => Promise<import('./preload').PlaywrightInstallStatus>;
+        install: () => Promise<{ success: boolean; error?: string }>;
+        onStatusChange: (callback: (status: import('./preload').PlaywrightInstallStatus) => void) => () => void;
+    };
 }

@@ -88,3 +88,21 @@ contextBridge.exposeInMainWorld('almaApp', {
     setAutoStart: (enabled: boolean) => ipcRenderer.invoke('set-auto-start', enabled) as Promise<boolean>,
     getAutoStart: () => ipcRenderer.invoke('get-auto-start') as Promise<boolean>,
 });
+
+// Playwright browser installation status
+export type PlaywrightInstallStatus = {
+    installed: boolean;
+    installing: boolean;
+    error?: string;
+    progress?: string;
+};
+
+contextBridge.exposeInMainWorld('playwright', {
+    getStatus: () => ipcRenderer.invoke('playwright-get-status') as Promise<PlaywrightInstallStatus>,
+    install: () => ipcRenderer.invoke('playwright-install') as Promise<{ success: boolean; error?: string }>,
+    onStatusChange: (callback: (status: PlaywrightInstallStatus) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, status: PlaywrightInstallStatus) => callback(status);
+        ipcRenderer.on('playwright-install-status', handler);
+        return () => ipcRenderer.removeListener('playwright-install-status', handler);
+    },
+});

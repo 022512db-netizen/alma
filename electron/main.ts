@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { APIServer } from './server';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo } from './auto-updater';
 import { initSentry } from './observability';
+import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 
 // Initialize Sentry as early as possible
 initSentry();
@@ -555,6 +556,20 @@ ipcMain.handle('open-external-url', async (_, url: string) => {
     }
 });
 
+// Playwright browser installation IPC handlers
+ipcMain.handle('playwright-get-status', () => {
+    return getInstallStatus();
+});
+
+ipcMain.handle('playwright-install', async () => {
+    try {
+        await installPlaywrightBrowsersIfNeeded();
+        return { success: true };
+    } catch (error) {
+        return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    }
+});
+
 // Open file in system's default application IPC handler
 ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
     try {
@@ -627,6 +642,19 @@ app.whenReady().then(async () => {
     registerQuickChatShortcut(defaultShortcut);
 
     initializeAutoUpdater();
+
+    // Install Playwright browsers in the background
+    // This is needed for webSearch and webFetch tools
+    installPlaywrightBrowsersIfNeeded().catch(err => {
+        console.error('Background Playwright installation failed:', err);
+    });
+
+    // Notify renderer of Playwright install status changes
+    onInstallStatusChange((status: PlaywrightInstallStatus) => {
+        if (win && !win.isDestroyed()) {
+            win.webContents.send('playwright-install-status', status);
+        }
+    });
 });
 
 // Clean up on app quit
