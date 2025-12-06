@@ -477,7 +477,7 @@ export function NewProvidersSettings() {
     };
 
     return (
-        <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden">
+        <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden pl-1 pt-1">
             <div className="mb-6 flex items-center gap-3 flex-shrink-0">
                 <div className="relative flex min-w-[8rem] max-w-[16rem] flex-1">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />

@@ -445,26 +445,26 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                       role="menu"
                       style={{ top: imageMenuState.top, left: imageMenuState.left }}
                       data-direction={imageMenuState.direction}
-                      className="message-menu fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/80 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] text-ui-sm text-foreground"
+                      className="message-menu fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground"
                       onClick={event => event.stopPropagation()}
                       onContextMenu={event => event.preventDefault()}
                   >
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-accent transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('copy')}
                       >
                           <Copy className="w-3.5 h-3.5 flex-shrink-0" />
                           {t('chat.imageMenu.copyImage')}
                       </button>
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-accent transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('open')}
                       >
                           <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
                           {t('chat.imageMenu.openImage')}
                       </button>
                       <button
-                          className="w-full text-left px-3 h-9 leading-9 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2"
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-accent transition-all duration-200 flex items-center gap-2"
                           onClick={() => handleImageMenuAction('save')}
                       >
                           <Save className="w-3.5 h-3.5 flex-shrink-0" />
@@ -1099,7 +1099,7 @@ export function ChatMessageCard({
                   <div
                       ref={usagePopoverRef}
                       role="status"
-                      className="fixed z-[2100] w-[240px] select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/90 dark:bg-neutral-900/80 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_15px_35px_rgba(0,0,0,0.22)] text-xs text-foreground"
+                      className="fixed z-[2100] w-[240px] select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-xs text-popover-foreground"
                       style={{ top: usagePopoverPosition.top, left: usagePopoverPosition.left, transform: 'translateY(-50%)' }}
                       onMouseEnter={handleUsageDetailMouseEnter}
                       onMouseLeave={handleUsageDetailMouseLeave}
@@ -1399,7 +1399,7 @@ export function ChatMessageCard({
                                     role="menu"
                                     style={menuPosition}
                                     data-direction={menuDirection}
-                                    className={`message-menu fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-neutral-900/60 supports-[backdrop-filter]:backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.15)] text-ui-sm text-foreground ${
+                                    className={`message-menu fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground ${
                                         menuDirection === 'up' ? 'origin-bottom' : 'origin-top'
                                     }`}
                                     onClick={e => e.stopPropagation()}
@@ -1410,7 +1410,7 @@ export function ChatMessageCard({
                                                 ref={usageButtonRef}
                                                 role="menuitem"
                                                 type="button"
-                                                className="w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
+                                                className="w-full text-left px-3 h-8 leading-8 hover:bg-accent transition-all duration-200 flex items-center gap-2 text-muted-foreground"
                                                 onMouseEnter={handleUsageMouseEnter}
                                                 onMouseLeave={handleUsageMouseLeave}
                                                 onFocus={handleUsageMouseEnter}
@@ -1423,12 +1423,12 @@ export function ChatMessageCard({
                                                 <Info className="w-3.5 h-3.5 flex-shrink-0" />
                                                 {t('chat.messageMenu.usage')}
                                             </button>
-                                            <div className="my-1 h-px bg-black/10 dark:bg-white/10" />
+                                            <div className="my-1 h-px bg-border" />
                                         </>
                                     )}
                                     <button
                                         role="menuitem"
-                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-accent transition-all duration-200 flex items-center gap-2 ${
                                             copyMarkdownSuccess ? 'text-green-600 dark:text-green-400' : ''
                                         }`}
                                         onClick={async () => {
@@ -1449,7 +1449,7 @@ export function ChatMessageCard({
                                     </button>
                                     <button
                                         role="menuitem"
-                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-accent transition-all duration-200 flex items-center gap-2 ${
                                             copyPlainSuccess ? 'text-green-600 dark:text-green-400' : ''
                                         }`}
                                         onClick={async () => {
@@ -1472,7 +1472,7 @@ export function ChatMessageCard({
                                     {onBranchRequest && (
                                         <button
                                             role="menuitem"
-                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-black/10 dark:hover:bg-white/10 transition-all duration-200 flex items-center gap-2 ${
+                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-accent transition-all duration-200 flex items-center gap-2 ${
                                                 branchSuccess ? 'text-green-600 dark:text-green-400' : ''
                                             } ${branching ? 'opacity-70 cursor-not-allowed' : ''}`}
                                             disabled={branching}
@@ -1505,10 +1505,10 @@ export function ChatMessageCard({
                                                   : t('chat.messageMenu.createBranch')}
                                         </button>
                                     )}
-                                    <div className="my-1 h-px bg-black/10 dark:bg-white/10" />
+                                    <div className="my-1 h-px bg-border" />
                                     <button
                                         role="menuitem"
-                                        className="w-full text-left px-3 h-8 leading-8 text-red-600 dark:text-red-400 hover:bg-red-500/10 flex items-center gap-2"
+                                        className="w-full text-left px-3 h-8 leading-8 text-destructive hover:bg-destructive/10 flex items-center gap-2"
                                         onClick={async () => {
                                             try {
                                                 await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
