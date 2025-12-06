@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -151,7 +151,8 @@ export function NewProvidersSettings() {
     const [customProvider, setCustomProvider] = useState({ name: '', baseURL: '', apiKey: '' });
     const [searchQuery, setSearchQuery] = useState('');
     const [providerSearchQuery, setProviderSearchQuery] = useState('');
-    const customProvidersList = providers.filter(p => p.type === 'custom');
+    const deferredProviderSearchQuery = useDeferredValue(providerSearchQuery);
+    const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
 
     // Define loadProviderModels before using it in useEffect
     const loadProviderModels = useCallback(async (providerId: string) => {
@@ -244,79 +245,93 @@ export function NewProvidersSettings() {
         }
     }, [activeTab, providers, loadProviderModels]);
 
-    const getProviderForPredefined = (predefinedProvider: (typeof PREDEFINED_PROVIDERS)[number]) => {
-        // First try to match by id (for predefined providers that were created with their predefined id)
-        const byId = providers.find(p => p.id === predefinedProvider.id);
-        if (byId) return byId;
-        // Fallback: match by type for legacy providers or providers without matching id
-        // Only match if baseURL is empty/default OR matches the predefined baseURL
-        return providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
-    };
+    const getProviderForPredefined = useCallback(
+        (predefinedProvider: (typeof PREDEFINED_PROVIDERS)[number]) => {
+            // First try to match by id (for predefined providers that were created with their predefined id)
+            const byId = providers.find(p => p.id === predefinedProvider.id);
+            if (byId) return byId;
+            // Fallback: match by type for legacy providers or providers without matching id
+            // Only match if baseURL is empty/default OR matches the predefined baseURL
+            return providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
+        },
+        [providers]
+    );
 
-    const sortedPredefinedProviders = [...PREDEFINED_PROVIDERS].sort((a, b) => {
-        const providerA = getProviderForPredefined(a);
-        const providerB = getProviderForPredefined(b);
-        const aEnabled = providerA?.enabled ? 1 : 0;
-        const bEnabled = providerB?.enabled ? 1 : 0;
+    const sortedPredefinedProviders = useMemo(
+        () =>
+            [...PREDEFINED_PROVIDERS].sort((a, b) => {
+                const providerA = getProviderForPredefined(a);
+                const providerB = getProviderForPredefined(b);
+                const aEnabled = providerA?.enabled ? 1 : 0;
+                const bEnabled = providerB?.enabled ? 1 : 0;
 
-        if (aEnabled === bEnabled) {
-            return PREDEFINED_PROVIDER_ORDER[a.id] - PREDEFINED_PROVIDER_ORDER[b.id];
-        }
+                if (aEnabled === bEnabled) {
+                    return PREDEFINED_PROVIDER_ORDER[a.id] - PREDEFINED_PROVIDER_ORDER[b.id];
+                }
 
-        return bEnabled - aEnabled;
-    });
+                return bEnabled - aEnabled;
+            }),
+        [getProviderForPredefined]
+    );
 
-    const normalizedProviderSearch = providerSearchQuery.trim().toLowerCase();
-    const filteredPredefinedProviders = sortedPredefinedProviders.filter(provider => {
-        if (!normalizedProviderSearch) return true;
-        if (provider.id === activeTab) return true;
-        return provider.name.toLowerCase().includes(normalizedProviderSearch);
-    });
-    const sortedCustomProviders = [...customProvidersList].sort((a, b) => {
-        if (a.enabled === b.enabled) {
-            return a.name.localeCompare(b.name);
-        }
-        return a.enabled ? -1 : 1;
-    });
-    const filteredCustomProviders = sortedCustomProviders.filter(provider => {
-        if (!normalizedProviderSearch) return true;
-        if (provider.id === activeTab) return true;
-        return provider.name.toLowerCase().includes(normalizedProviderSearch);
-    });
+    const sortedCustomProviders = useMemo(
+        () =>
+            [...customProvidersList].sort((a, b) => {
+                if (a.enabled === b.enabled) {
+                    return a.name.localeCompare(b.name);
+                }
+                return a.enabled ? -1 : 1;
+            }),
+        [customProvidersList]
+    );
 
-    const sidebarProviders = [
-        ...filteredPredefinedProviders.map(provider => ({
-            type: 'predefined' as const,
-            id: provider.id,
-            label: provider.name,
-            providerType: provider.type,
-            providerDef: provider,
-            providerInstance: getProviderForPredefined(provider),
-        })),
-        ...filteredCustomProviders.map(provider => ({
-            type: 'custom' as const,
-            id: provider.id,
-            label: provider.name,
-            providerType: 'custom' as const,
-            providerInstance: provider,
-        })),
-    ].sort((a, b) => {
-        const aEnabled = a.providerInstance?.enabled ? 1 : 0;
-        const bEnabled = b.providerInstance?.enabled ? 1 : 0;
-        if (aEnabled !== bEnabled) {
-            return bEnabled - aEnabled;
-        }
+    const sidebarProviders = useMemo(() => {
+        const normalizedProviderSearch = deferredProviderSearchQuery.trim().toLowerCase();
+        const filteredPredefinedProviders = sortedPredefinedProviders.filter(provider => {
+            if (!normalizedProviderSearch) return true;
+            if (provider.id === activeTab) return true;
+            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+        });
+        const filteredCustomProviders = sortedCustomProviders.filter(provider => {
+            if (!normalizedProviderSearch) return true;
+            if (provider.id === activeTab) return true;
+            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+        });
 
-        if (a.type !== b.type) {
-            return a.type === 'predefined' ? -1 : 1;
-        }
+        return [
+            ...filteredPredefinedProviders.map(provider => ({
+                type: 'predefined' as const,
+                id: provider.id,
+                label: provider.name,
+                providerType: provider.type,
+                providerDef: provider,
+                providerInstance: getProviderForPredefined(provider),
+            })),
+            ...filteredCustomProviders.map(provider => ({
+                type: 'custom' as const,
+                id: provider.id,
+                label: provider.name,
+                providerType: 'custom' as const,
+                providerInstance: provider,
+            })),
+        ].sort((a, b) => {
+            const aEnabled = a.providerInstance?.enabled ? 1 : 0;
+            const bEnabled = b.providerInstance?.enabled ? 1 : 0;
+            if (aEnabled !== bEnabled) {
+                return bEnabled - aEnabled;
+            }
 
-        if (a.type === 'predefined' && b.type === 'predefined') {
-            return PREDEFINED_PROVIDER_ORDER[a.id] - PREDEFINED_PROVIDER_ORDER[b.id];
-        }
+            if (a.type !== b.type) {
+                return a.type === 'predefined' ? -1 : 1;
+            }
 
-        return a.label.localeCompare(b.label);
-    });
+            if (a.type === 'predefined' && b.type === 'predefined') {
+                return PREDEFINED_PROVIDER_ORDER[a.id] - PREDEFINED_PROVIDER_ORDER[b.id];
+            }
+
+            return a.label.localeCompare(b.label);
+        });
+    }, [deferredProviderSearchQuery, sortedPredefinedProviders, sortedCustomProviders, activeTab, getProviderForPredefined]);
 
     const handleProviderToggle = async (providerId: string, enabled: boolean) => {
         try {
@@ -449,19 +464,23 @@ export function NewProvidersSettings() {
         }
     };
 
-    const filteredModels = (availableModels: string[], enabledModels: ProviderModel[]) => {
-        const filtered = availableModels.filter(model => model.toLowerCase().includes(searchQuery.toLowerCase()));
+    const deferredSearchQuery = useDeferredValue(searchQuery);
+    const filteredModels = useCallback(
+        (availableModels: string[], enabledModels: ProviderModel[]) => {
+            const filtered = availableModels.filter(model => model.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
 
-        // Sort models: enabled models first, then disabled models
-        return filtered.sort((a, b) => {
-            const aEnabled = enabledModels.some(m => m.id === a);
-            const bEnabled = enabledModels.some(m => m.id === b);
+            // Sort models: enabled models first, then disabled models
+            return filtered.sort((a, b) => {
+                const aEnabled = enabledModels.some(m => m.id === a);
+                const bEnabled = enabledModels.some(m => m.id === b);
 
-            if (aEnabled && !bEnabled) return -1;
-            if (!aEnabled && bEnabled) return 1;
-            return a.localeCompare(b); // Alphabetical order within same group
-        });
-    };
+                if (aEnabled && !bEnabled) return -1;
+                if (!aEnabled && bEnabled) return 1;
+                return a.localeCompare(b); // Alphabetical order within same group
+            });
+        },
+        [deferredSearchQuery]
+    );
 
     const [showApiKey, setShowApiKey] = useState<Record<string, boolean>>({});
 
