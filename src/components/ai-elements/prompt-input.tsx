@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
 import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
-import type { ComponentProps, HTMLAttributes, KeyboardEventHandler } from 'react';
+import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler } from 'react';
 import { Children, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
@@ -27,7 +27,7 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
 
 export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTextareaProps>(
     ({ onChange, className, placeholder = 'What would you like to know?', onImagePaste, ...props }, ref) => {
-        const internalRef = useRef<HTMLTextAreaElement>(null);
+        const internalRef = useRef<HTMLTextAreaElement | null>(null);
         const caretRef = useRef<HTMLDivElement>(null);
         const wrapperRef = useRef<HTMLDivElement>(null);
         const [isFocused, setIsFocused] = useState(false);
