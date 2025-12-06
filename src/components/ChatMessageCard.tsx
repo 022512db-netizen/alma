@@ -891,14 +891,17 @@ export function ChatMessageCard({
             window.clearTimeout(memoryHoverTimeoutRef.current);
             memoryHoverTimeoutRef.current = null;
         }
-        // Start closing animation
-        setMemoryPopoverClosing(true);
+        // Delay before starting close animation to allow mouse to move to popover
         memoryHoverTimeoutRef.current = window.setTimeout(() => {
-            memoryHoverTimeoutRef.current = null;
-            setMemoryPopoverPosition(null);
-            setMemoryPopoverVisible(false);
-            setMemoryPopoverClosing(false);
-        }, 230); // 80ms delay + 150ms animation
+            // Start closing animation
+            setMemoryPopoverClosing(true);
+            memoryHoverTimeoutRef.current = window.setTimeout(() => {
+                memoryHoverTimeoutRef.current = null;
+                setMemoryPopoverPosition(null);
+                setMemoryPopoverVisible(false);
+                setMemoryPopoverClosing(false);
+            }, 150); // Animation duration
+        }, 80); // Delay before starting animation
     }, []);
 
     const computeMemoryPopoverPosition = useCallback(() => {
@@ -1106,7 +1109,7 @@ export function ChatMessageCard({
                       ref={memoryPopoverRef}
                       role="status"
                       className={cn(
-                          'memory-popover fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto select-none rounded-xl border bg-popover text-popover-foreground shadow-md text-xs',
+                          'memory-popover fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-md text-xs',
                           memoryPopoverClosing && 'closing'
                       )}
                       style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left }}
@@ -1188,7 +1191,7 @@ export function ChatMessageCard({
                     menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
                 }`}
             >
-                <div className="pointer-events-auto flex items-center gap-1 text-muted-foreground">
+                <div className={cn('pointer-events-auto flex items-center gap-1 text-muted-foreground', memoryPopoverVisible && 'memory-popover-open')}>
                     {hasMemories && (
                         <Button
                             ref={memoryButtonRef}
