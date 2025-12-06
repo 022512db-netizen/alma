@@ -2351,6 +2351,24 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 };
             }
 
+            // OpenRouter provider options (reasoning)
+            if (provider.type === 'openrouter' && modelSupportsReasoning) {
+                if (reasoningEnabled) {
+                    providerOptions.openrouter = {
+                        reasoning: {
+                            max_tokens: getThinkingBudget(effectiveReasoningEffort),
+                        },
+                    };
+                } else {
+                    // Explicitly disable reasoning when turned off
+                    providerOptions.openrouter = {
+                        reasoning: {
+                            exclude: true,
+                        },
+                    };
+                }
+            }
+
             // Stream the response with abort controller
             const generationRequestedAt = performance.now();
             const result = streamText({
