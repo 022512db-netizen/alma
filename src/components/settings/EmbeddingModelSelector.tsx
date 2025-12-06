@@ -276,7 +276,14 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         <div className="space-y-2">
             <Popover open={isOpen} onOpenChange={setIsOpen}>
                 <PopoverTrigger asChild>
-                    <Button variant="outline" role="combobox" aria-expanded={isOpen} className="w-full justify-between font-normal" disabled={isLoading}>
+                    <Button
+                        variant="outline"
+                        size="lg"
+                        role="combobox"
+                        aria-expanded={isOpen}
+                        className="w-full justify-between font-normal"
+                        disabled={isLoading}
+                    >
                         <span className="flex items-center gap-2 truncate">
                             {isLoading ? (
                                 <>
