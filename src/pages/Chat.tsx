@@ -573,6 +573,9 @@ export function Chat({
 
             const createdMessage = await chatThreadManager.addMessage(currentThread.id, userMessage, {
                 replaceMessageId: editingTargetIdSnapshot ?? undefined,
+                tools: selectedTools,
+                reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                model: selectedModel,
             });
 
             if (!createdMessage) {

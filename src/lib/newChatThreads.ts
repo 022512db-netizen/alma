@@ -175,7 +175,7 @@ class NewChatThreadManager {
     async addMessage(
         threadId: string,
         message: { role: UIMessage['role']; parts: UIMessage['parts'] },
-        options?: { replaceMessageId?: string }
+        options?: { replaceMessageId?: string; tools?: ToolKey[]; reasoningEffort?: ReasoningEffort; fromQuickChat?: boolean; model?: string }
     ): Promise<ChatMessage | undefined> {
         try {
             console.log('=== FRONTEND ADD MESSAGE DEBUG ===');
@@ -190,9 +190,18 @@ class NewChatThreadManager {
 
             // Track message sent (only for user messages to avoid double counting)
             if (message.role === 'user') {
+                const textLength = message.parts.filter(p => p.type === 'text').reduce((sum, p) => sum + (p.text?.length ?? 0), 0);
+                // Parse model string format: "providerId:modelId"
+                const [providerName, modelName] = options?.model?.split(':') ?? [undefined, undefined];
                 posthog.capture(AnalyticsEvents.MESSAGE_SENT, {
                     thread_id: threadId,
                     has_attachments: message.parts.some(p => p.type !== 'text'),
+                    text_length: textLength,
+                    enabled_tools_count: options?.tools?.length ?? 0,
+                    reasoning_effort: options?.reasoningEffort,
+                    from_quickchat: options?.fromQuickChat ?? false,
+                    provider_name: providerName,
+                    model_name: modelName,
                 });
             }
 

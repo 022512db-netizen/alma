@@ -590,7 +590,11 @@ export function QuickChat() {
 
         try {
             // Add user message
-            await chatThreadManager.addMessage(threadToUse.id, userMessage);
+            await chatThreadManager.addMessage(threadToUse.id, userMessage, {
+                tools: selectedTools,
+                fromQuickChat: true,
+                model: selectedModel,
+            });
 
             // Get updated thread messages immediately
             const updatedThread = await chatThreadManager.getThread(threadToUse.id);
