@@ -31,6 +31,7 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
         const caretRef = useRef<HTMLDivElement>(null);
         const wrapperRef = useRef<HTMLDivElement>(null);
         const [isFocused, setIsFocused] = useState(false);
+        const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
 
         // Merge refs
         const setRefs = useCallback(
@@ -44,6 +45,26 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
             },
             [ref]
         );
+
+        const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
+            const wrapper = wrapperRef.current;
+            if (!wrapper) return;
+
+            const trail = document.createElement('div');
+            const movingRight = toLeft > fromLeft;
+            const width = Math.abs(toLeft - fromLeft);
+
+            trail.className = `prompt-caret-trail ${movingRight ? 'moving-right' : 'moving-left'}`;
+            trail.style.left = `${Math.min(fromLeft, toLeft)}px`;
+            trail.style.top = `${top}px`;
+            trail.style.width = `${width}px`;
+            wrapper.appendChild(trail);
+
+            // Remove trail element after animation completes
+            trail.addEventListener('animationend', () => {
+                trail.remove();
+            });
+        }, []);
 
         const updateCaretPosition = useCallback(() => {
             const textarea = internalRef.current;
@@ -103,9 +124,18 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
             const left = textareaRect.left - wrapperRect.left + (markerRect.left - mirrorRect.left) - 1;
             const top = textareaRect.top - wrapperRect.top + (markerRect.top - mirrorRect.top);
 
+            // Create trail effect if caret moved horizontally on same line
+            const lastPos = lastCaretPositionRef.current;
+            if (lastPos && lastPos.top === top && lastPos.left !== left) {
+                createTrailElement(lastPos.left, left, top);
+            }
+
+            // Update last position
+            lastCaretPositionRef.current = { left, top };
+
             caret.style.left = `${left}px`;
             caret.style.top = `${top}px`;
-        }, []);
+        }, [createTrailElement]);
 
         useEffect(() => {
             if (isFocused) {
@@ -187,7 +217,7 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
                     placeholder={placeholder}
                     {...props}
                 />
-                {isFocused && <div ref={caretRef} className="prompt-custom-caret" />}
+                <div ref={caretRef} className={cn('prompt-custom-caret', !isFocused && 'invisible')} />
             </div>
         );
     }
