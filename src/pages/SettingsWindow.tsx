@@ -267,7 +267,11 @@ export function SettingsWindow() {
                 </div>
 
                 {/* Settings content */}
-                <div className="flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto p-6" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                <div
+                    key={activeTab}
+                    className="flex-1 min-w-0 min-h-0 overflow-x-hidden overflow-y-auto p-6"
+                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                >
                     {isLoading ? (
                         <div className="flex items-center justify-center h-full">
                             <div className="text-center">
