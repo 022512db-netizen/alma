@@ -1,7 +1,8 @@
 import { useCallback, useMemo } from 'react';
-import { BanIcon, CheckIcon, LightbulbIcon } from 'lucide-react';
+import { BanIcon, LightbulbIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
+import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
@@ -74,44 +75,31 @@ export function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEf
                     <p className="text-sm font-medium leading-tight text-foreground">{t('reasoning.button')}</p>
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('reasoning.description')}</p>
                 </div>
-                <div className="py-2">
+                <div className="px-4 py-2 space-y-2">
                     {EFFORT_OPTIONS.map(option => {
                         const isSelected = value === option.value;
                         const label = t(`reasoning.effort.${option.value}`);
                         const description = t(`reasoning.effortDesc.${option.value}`);
+                        const checkboxId = `reasoning-effort-${option.value}`;
 
                         return (
-                            <button
+                            <div
                                 key={option.value}
-                                type="button"
-                                disabled={disabled}
-                                onClick={() => handleSelect(option.value)}
-                                className={cn(
-                                    'w-full flex items-center gap-3 px-4 py-2 text-left transition-colors',
-                                    'hover:bg-accent focus:bg-accent focus:outline-none',
-                                    disabled && 'opacity-50 cursor-not-allowed'
-                                )}
+                                className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-black/[0.03] dark:hover:bg-muted transition-colors"
                             >
-                                <div
-                                    className={cn(
-                                        'flex size-5 shrink-0 items-center justify-center rounded border',
-                                        isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/30 bg-background'
-                                    )}
-                                >
-                                    {isSelected && <CheckIcon className="size-3" />}
-                                </div>
-                                <div className="flex items-center gap-2 flex-1 min-w-0">
-                                    {option.value === 'off' ? (
-                                        <BanIcon className="size-4 text-muted-foreground shrink-0" />
-                                    ) : (
-                                        <LightbulbIcon className={cn('size-4 shrink-0', option.iconClass)} />
-                                    )}
-                                    <div className="flex-1 min-w-0">
+                                <Checkbox id={checkboxId} checked={isSelected} onCheckedChange={() => handleSelect(option.value)} disabled={disabled} />
+                                <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
+                                    <div className="flex items-center gap-2">
+                                        {option.value === 'off' ? (
+                                            <BanIcon className="size-4 text-muted-foreground shrink-0" />
+                                        ) : (
+                                            <LightbulbIcon className={cn('size-4 shrink-0', option.iconClass)} />
+                                        )}
                                         <span className="block text-sm font-medium leading-tight text-foreground">{label}</span>
-                                        <span className="block text-xs text-muted-foreground leading-snug">{description}</span>
                                     </div>
-                                </div>
-                            </button>
+                                    <span className="block text-xs text-muted-foreground leading-snug">{description}</span>
+                                </label>
+                            </div>
                         );
                     })}
                 </div>
