@@ -589,12 +589,14 @@
         border-radius: 999px !important;
     }
 
-    .prompt-submit-button[data-slot='button'] {
-        min-height: 2.25rem !important;
-        height: 2.25rem !important;
-        min-width: 2.25rem !important;
-        width: 2.25rem !important;
-        padding: 0.4rem !important;
+    .prompt-submit-button[data-slot='button'],
+    .prompt-submit-btn[data-slot='button'] {
+        min-height: 2rem !important;
+        height: 2rem !important;
+        min-width: 2rem !important;
+        width: 2rem !important;
+        padding: 0 !important;
+        border-radius: 9999px !important;
     }
 
     [data-slot='button']:has(> svg:only-child) {

@@ -268,20 +268,68 @@ export type PromptInputSubmitProps = ComponentProps<typeof Button> & {
     status?: ChatStatus;
 };
 
-export const PromptInputSubmit = ({ className, variant = 'default', size = 'icon', status, children, ...props }: PromptInputSubmitProps) => {
-    let Icon = <SendIcon className="size-4" />;
-
-    if (status === 'submitted') {
-        Icon = <Loader2Icon className="size-4 animate-spin" />;
-    } else if (status === 'streaming') {
-        Icon = <SquareIcon className="size-4" />;
-    } else if (status === 'error') {
-        Icon = <XIcon className="size-4" />;
-    }
+export const PromptInputSubmit = ({ className, size = 'icon', status, children, ...props }: PromptInputSubmitProps) => {
+    const isStreaming = status === 'streaming';
+    const isSubmitted = status === 'submitted';
+    const isError = status === 'error';
 
     return (
-        <Button className={cn('gap-1.5 rounded-lg', className)} size={size} type="submit" variant={variant} {...props}>
-            {children ?? Icon}
+        <Button
+            className={cn(
+                'prompt-submit-btn group relative gap-1.5 overflow-hidden',
+                // Circular shape with refined styling
+                '!rounded-full',
+                // Subtle background that blends with the input
+                'bg-primary/10 hover:bg-primary/20',
+                'dark:bg-primary/15 dark:hover:bg-primary/25',
+                // Border for definition
+                'border border-primary/20 hover:border-primary/40',
+                'dark:border-primary/25 dark:hover:border-primary/45',
+                // Smooth transitions
+                'transition-all duration-200 ease-out',
+                'hover:scale-105 active:scale-95',
+                // Disabled state
+                'disabled:bg-muted/50 disabled:border-muted/30',
+                'disabled:hover:scale-100 disabled:opacity-50',
+                // Streaming/stop state - softer red in light mode
+                isStreaming &&
+                    'bg-destructive/5 hover:bg-destructive/10 border-destructive/15 hover:border-destructive/25 dark:bg-destructive/10 dark:hover:bg-destructive/20 dark:border-destructive/30 dark:hover:border-destructive/50',
+                // Error state
+                isError && 'bg-destructive/5 border-destructive/15 dark:bg-destructive/10 dark:border-destructive/30',
+                className
+            )}
+            size={size}
+            type="submit"
+            variant="ghost"
+            {...props}
+        >
+            {children ?? (
+                <span
+                    className={cn(
+                        'relative z-10 flex items-center justify-center',
+                        'text-primary dark:text-primary',
+                        isStreaming && 'text-destructive/70 dark:text-destructive',
+                        isError && 'text-destructive/70 dark:text-destructive',
+                        props.disabled && 'text-muted-foreground'
+                    )}
+                >
+                    {isSubmitted ? (
+                        <Loader2Icon className="size-4 animate-spin" />
+                    ) : isStreaming ? (
+                        <SquareIcon className="size-3 fill-current" />
+                    ) : isError ? (
+                        <XIcon className="size-4" />
+                    ) : (
+                        <SendIcon
+                            className={cn(
+                                'size-4 transition-transform duration-200',
+                                'group-hover:translate-x-0.5 group-hover:-translate-y-0.5',
+                                'group-active:translate-x-0 group-active:translate-y-0'
+                            )}
+                        />
+                    )}
+                </span>
+            )}
         </Button>
     );
 };
