@@ -63,7 +63,7 @@ export function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEf
                     >
                         <LightbulbIcon className={cn('size-4', currentOption.iconClass)} />
                         {isActive && (
-                            <span className="absolute -top-1 -right-1 rounded-full bg-primary text-primary-foreground text-[10px] leading-none px-1 py-0.5 font-medium">
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[9px] leading-none min-w-3.5 h-3.5 flex items-center justify-center font-medium">
                                 {shortLabel}
                             </span>
                         )}
