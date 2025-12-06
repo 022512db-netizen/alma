@@ -207,7 +207,21 @@
     },
     "reasoning": {
         "thinking": "思考中...",
-        "duration": "思考了 {{duration}} 秒"
+        "duration": "思考了 {{duration}} 秒",
+        "button": "推理",
+        "description": "调整支持扩展思考的模型的推理强度。",
+        "effort": {
+            "off": "关闭",
+            "low": "低",
+            "medium": "中",
+            "high": "高"
+        },
+        "effortDesc": {
+            "off": "禁用扩展思考",
+            "low": "快速响应，最少推理",
+            "medium": "平衡速度与推理深度",
+            "high": "深度推理，适合复杂任务"
+        }
     },
     "settings": {
         "title": "设置",

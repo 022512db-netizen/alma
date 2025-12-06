@@ -1,6 +1,7 @@
 import { TextUIPart, UIMessage } from 'ai';
 import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage } from '@/services';
 import type { ToolKey } from '@/constants/tools';
+import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
 export type { ChatThread, ChatMessage, ChatThreadWithMessages };
 
@@ -256,7 +257,7 @@ class NewChatThreadManager {
         threadId: string,
         model: string,
         messages: Array<UIMessage>,
-        options?: { retryOfMessageId?: string; tools?: ToolKey[] }
+        options?: { retryOfMessageId?: string; tools?: ToolKey[]; reasoningEffort?: ReasoningEffort }
     ): Promise<void> {
         try {
             await chatApiClient.generateResponse(threadId, model, messages, options);

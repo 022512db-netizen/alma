@@ -207,7 +207,21 @@
     },
     "reasoning": {
         "thinking": "Thinking...",
-        "duration": "Thought for {{duration}} seconds"
+        "duration": "Thought for {{duration}} seconds",
+        "button": "Reasoning",
+        "description": "Adjust the reasoning effort for models that support extended thinking.",
+        "effort": {
+            "off": "Off",
+            "low": "Low",
+            "medium": "Medium",
+            "high": "High"
+        },
+        "effortDesc": {
+            "off": "Disable extended thinking",
+            "low": "Quick responses with minimal reasoning",
+            "medium": "Balanced speed and reasoning depth",
+            "high": "Deep reasoning for complex tasks"
+        }
     },
     "settings": {
         "title": "Settings",

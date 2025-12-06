@@ -207,7 +207,21 @@
     },
     "reasoning": {
         "thinking": "考え中...",
-        "duration": "考えるのに {{duration}} 秒かかりました"
+        "duration": "考えるのに {{duration}} 秒かかりました",
+        "button": "推論",
+        "description": "拡張思考をサポートするモデルの推論強度を調整します。",
+        "effort": {
+            "off": "オフ",
+            "low": "低",
+            "medium": "中",
+            "high": "高"
+        },
+        "effortDesc": {
+            "off": "拡張思考を無効にする",
+            "low": "最小限の推論で高速応答",
+            "medium": "速度と推論深度のバランス",
+            "high": "複雑なタスク向けの深い推論"
+        }
     },
     "settings": {
         "title": "設定",

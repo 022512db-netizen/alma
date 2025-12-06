@@ -24,6 +24,7 @@ import { FileUIPart, TextUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
+import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { ToolKey } from '@/constants/tools';
 import { sortToolKeys } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
@@ -36,6 +37,7 @@ const threadStates = new Map<
         isLoading: boolean;
         attachedFiles: AttachmentDraft[];
         selectedTools: ToolKey[];
+        reasoningEffort: ReasoningEffort;
     }
 >();
 
@@ -105,6 +107,7 @@ export function Chat({
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ToolKey[]>([]);
+    const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
     const [inputHeight, setInputHeight] = useState(0);
@@ -118,6 +121,13 @@ export function Chat({
         if (!generationError) return null;
         return sanitizeGenerationError(generationError, t('errors.generationError'));
     }, [generationError, t]);
+
+    // Check if current model supports reasoning
+    const selectedModelSupportsReasoning = useMemo(() => {
+        if (!selectedModel || !models) return false;
+        const model = models.find(m => `${m.providerId}:${m.id}` === selectedModel);
+        return model?.capabilities?.reasoning === true;
+    }, [selectedModel, models]);
 
     useEffect(() => {
         const messagesContainer = messagesContainerRef.current;
@@ -134,6 +144,7 @@ export function Chat({
                 isLoading: false,
                 attachedFiles: [],
                 selectedTools: [],
+                reasoningEffort: 'medium',
             });
         }
         return threadStates.get(id)!;
@@ -141,7 +152,10 @@ export function Chat({
 
     // Save thread state
     const saveThreadState = useCallback(
-        (id: string, state: Partial<{ input: string; isLoading: boolean; attachedFiles: AttachmentDraft[]; selectedTools: ToolKey[] }>) => {
+        (
+            id: string,
+            state: Partial<{ input: string; isLoading: boolean; attachedFiles: AttachmentDraft[]; selectedTools: ToolKey[]; reasoningEffort: ReasoningEffort }>
+        ) => {
             const currentState = getThreadState(id);
             threadStates.set(id, { ...currentState, ...state });
         },
@@ -156,11 +170,13 @@ export function Chat({
             setLocalIsLoading(state.isLoading);
             setAttachedFiles(state.attachedFiles);
             setSelectedTools(state.selectedTools ?? []);
+            setReasoningEffort(state.reasoningEffort ?? 'medium');
         } else {
             setInput('');
             setLocalIsLoading(false);
             setAttachedFiles([]);
             setSelectedTools([]);
+            setReasoningEffort('medium');
         }
     }, [threadId, getThreadState]);
 
@@ -239,6 +255,16 @@ export function Chat({
             setSelectedTools(sorted);
             if (threadId) {
                 saveThreadState(threadId, { selectedTools: sorted });
+            }
+        },
+        [threadId, saveThreadState]
+    );
+
+    const handleReasoningEffortChange = useCallback(
+        (effort: ReasoningEffort) => {
+            setReasoningEffort(effort);
+            if (threadId) {
+                saveThreadState(threadId, { reasoningEffort: effort });
             }
         },
         [threadId, saveThreadState]
@@ -540,7 +566,7 @@ export function Chat({
                 currentThread.id,
                 selectedModel,
                 updatedThread.messages.map(msg => msg.message),
-                { tools: selectedTools }
+                { tools: selectedTools, reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined }
             );
         } catch (error) {
             console.error('Chat error:', error);
@@ -762,6 +788,9 @@ export function Chat({
                                 maxSizeInMB={10}
                             />
                             <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />
+                            {selectedModelSupportsReasoning && (
+                                <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
+                            )}
                             <PromptInputModelSelect
                                 onValueChange={value => {
                                     setSelectedModel?.(value);

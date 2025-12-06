@@ -70,6 +70,7 @@ interface CapabilitiesCache {
 
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const MODELS_DEV_API_URL = 'https://models.dev/api.json';
+const FETCH_TIMEOUT_MS = 10_000; // 10 seconds timeout for API fetch
 
 let capabilitiesCache: CapabilitiesCache | null = null;
 let fetchPromise: Promise<void> | null = null;
@@ -94,11 +95,26 @@ function transformApiModelToCapabilities(apiModel: ModelsDevApiModel): ModelCapa
 }
 
 /**
+ * Fetch with timeout helper
+ */
+async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+        const response = await fetch(url, { signal: controller.signal });
+        return response;
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
+/**
  * Fetch capabilities from models.dev API and update cache
  */
 async function fetchCapabilitiesFromApi(): Promise<void> {
     try {
-        const response = await fetch(MODELS_DEV_API_URL);
+        const response = await fetchWithTimeout(MODELS_DEV_API_URL, FETCH_TIMEOUT_MS);
         if (!response.ok) {
             throw new Error(`Failed to fetch models.dev API: ${response.status}`);
         }

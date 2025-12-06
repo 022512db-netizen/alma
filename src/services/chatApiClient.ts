@@ -1,5 +1,6 @@
 import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, APIServerInfo, UIMessage } from '@/types';
 import type { ToolKey } from '@/constants/tools';
+import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
 class ChatAPIClient {
     private baseURL: string | null = null;
@@ -152,13 +153,25 @@ class ChatAPIClient {
     }
 
     // Chat generation via WebSocket
-    async generateResponse(threadId: string, model: string, messages: Array<UIMessage>, options?: { retryOfMessageId?: string; tools?: ToolKey[] }) {
+    async generateResponse(
+        threadId: string,
+        model: string,
+        messages: Array<UIMessage>,
+        options?: { retryOfMessageId?: string; tools?: ToolKey[]; reasoningEffort?: ReasoningEffort }
+    ) {
         const ws = this.threadSyncWs;
         if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(
                 JSON.stringify({
                     type: 'generate_response',
-                    data: { threadId, model, messages, retryOfMessageId: options?.retryOfMessageId, tools: options?.tools },
+                    data: {
+                        threadId,
+                        model,
+                        messages,
+                        retryOfMessageId: options?.retryOfMessageId,
+                        tools: options?.tools,
+                        reasoningEffort: options?.reasoningEffort,
+                    },
                 })
             );
         } else {

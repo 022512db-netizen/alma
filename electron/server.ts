@@ -371,14 +371,17 @@ export class APIServer {
         try {
             const providersWithModels = databaseService.getAllProviders().filter(provider => provider.enabled);
 
-            const models = providersWithModels.flatMap(provider => {
-                return provider.models.map(model => ({
-                    providerId: provider.id,
-                    providerName: provider.name,
-                    id: model.id,
-                    name: model.name,
-                }));
-            });
+            const models = await Promise.all(
+                providersWithModels.flatMap(provider => {
+                    return provider.models.map(async model => ({
+                        providerId: provider.id,
+                        providerName: provider.name,
+                        id: model.id,
+                        name: model.name,
+                        capabilities: await getModelCapabilities(model.id, provider.type),
+                    }));
+                })
+            );
 
             res.json({ data: models });
         } catch (error) {
@@ -1412,10 +1415,11 @@ export class APIServer {
                     try {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
-                            const { threadId, model, messages, retryOfMessageId, tools } = payload.data;
+                            const { threadId, model, messages, retryOfMessageId, tools, reasoningEffort } = payload.data;
                             await this.generateChatResponse(threadId, model, messages, {
                                 retryOfMessageId,
                                 toolKeys: tools,
+                                reasoningEffort,
                                 sourceClient: ws,
                             });
                         } else if (payload.type === 'stop_generation') {
@@ -2060,7 +2064,7 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
         threadId: string,
         model: string,
         messages: UIMessage[],
-        opts?: { retryOfMessageId?: string | null; toolKeys?: string[]; sourceClient?: WebSocket }
+        opts?: { retryOfMessageId?: string | null; toolKeys?: string[]; reasoningEffort?: 'off' | 'low' | 'medium' | 'high'; sourceClient?: WebSocket }
     ) {
         console.log('=== GENERATE CHAT RESPONSE DEBUG ===');
         console.log('Thread ID:', threadId);
@@ -2174,15 +2178,33 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
             // Determine if model supports reasoning/thinking
             const modelSupportsReasoning = await supportsReasoning(modelId, provider.type);
 
+            // Determine effective reasoning effort based on model capability and user preference
+            const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
+            const reasoningEnabled = effectiveReasoningEffort !== 'off';
+
+            // Map reasoning effort to thinking budget
+            const getThinkingBudget = (effort: string): number => {
+                switch (effort) {
+                    case 'low':
+                        return 4096;
+                    case 'medium':
+                        return 16384;
+                    case 'high':
+                        return 32768;
+                    default:
+                        return 0;
+                }
+            };
+
             // Build Google provider options
             const googleProviderOptions: Record<string, any> = {};
             if (provider.type === 'google') {
                 if (modelSupportsImageOutput) {
                     googleProviderOptions.responseModalities = ['TEXT', 'IMAGE'];
                 }
-                if (modelSupportsReasoning) {
+                if (modelSupportsReasoning && reasoningEnabled) {
                     googleProviderOptions.thinkingConfig = {
-                        thinkingBudget: 24576,
+                        thinkingBudget: getThinkingBudget(effectiveReasoningEffort),
                         includeThoughts: true,
                     };
                 }
