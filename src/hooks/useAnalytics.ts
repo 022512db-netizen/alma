@@ -1,0 +1,40 @@
+import { usePostHog } from 'posthog-js/react';
+import { useCallback } from 'react';
+
+// Event names for analytics
+export const AnalyticsEvents = {
+    // Provider events
+    PROVIDER_BUILTIN_ACTIVATED: 'provider_builtin_activated',
+    PROVIDER_CUSTOM_ADDED: 'provider_custom_added',
+
+    // QuickChat events
+    QUICK_CHAT_OPENED: 'quick_chat_opened',
+
+    // Thread events
+    THREAD_CREATED: 'thread_created',
+
+    // Message events
+    MESSAGE_SENT: 'message_sent',
+
+    // Memory events
+    MEMORY_SETTINGS_VIEWED: 'memory_settings_viewed',
+    MEMORY_SEARCHED: 'memory_searched',
+    MEMORY_ADDED: 'memory_added',
+} as const;
+
+export type AnalyticsEvent = (typeof AnalyticsEvents)[keyof typeof AnalyticsEvents];
+
+export function useAnalytics() {
+    const posthog = usePostHog();
+
+    const track = useCallback(
+        (event: AnalyticsEvent, properties?: Record<string, unknown>) => {
+            if (posthog) {
+                posthog.capture(event, properties);
+            }
+        },
+        [posthog]
+    );
+
+    return { track };
+}

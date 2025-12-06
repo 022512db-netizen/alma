@@ -2,6 +2,8 @@ import { TextUIPart, UIMessage } from 'ai';
 import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage } from '@/services';
 import type { ToolKey } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import posthog from 'posthog-js';
+import { AnalyticsEvents } from '@/hooks/useAnalytics';
 
 export type { ChatThread, ChatMessage, ChatThreadWithMessages };
 
@@ -58,6 +60,11 @@ class NewChatThreadManager {
     async createThread(title?: string, model?: string): Promise<ChatThread> {
         try {
             const thread = await chatApiClient.createThread(title || 'New Chat', model);
+            // Track thread creation
+            posthog.capture(AnalyticsEvents.THREAD_CREATED, {
+                thread_id: thread.id,
+                has_model: !!model,
+            });
             return thread;
         } catch (error) {
             console.error('Failed to create thread:', error);
@@ -180,6 +187,14 @@ class NewChatThreadManager {
             const newMessage = await chatApiClient.addMessage(threadId, message.role, message.parts, {
                 replaceMessageId: options?.replaceMessageId,
             });
+
+            // Track message sent (only for user messages to avoid double counting)
+            if (message.role === 'user') {
+                posthog.capture(AnalyticsEvents.MESSAGE_SENT, {
+                    thread_id: threadId,
+                    has_attachments: message.parts.some(p => p.type !== 'text'),
+                });
+            }
 
             // Title generation is now handled by the backend using the tool model
             // after the first assistant response is generated

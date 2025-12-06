@@ -17,7 +17,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { useI18n } from '@/hooks';
+import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import type { AppSettings, ChatThread } from '@/types';
 import { Trash2, Plus, Search, RefreshCw, Edit2, X, Check, Brain, MessageSquare, Clock, Infinity, AlertTriangle, Loader2 } from 'lucide-react';
 import { ToolModelSelector } from './ToolModelSelector';
@@ -55,6 +55,7 @@ interface MemoryStats {
 
 export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: MemorySettingsProps) {
     const { t } = useI18n();
+    const { track } = useAnalytics();
     const [memories, setMemories] = useState<Memory[]>([]);
     const [stats, setStats] = useState<MemoryStats | null>(null);
     const [initialLoading, setInitialLoading] = useState(true);
@@ -82,6 +83,11 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [pendingEmbeddingModel, setPendingEmbeddingModel] = useState<string | undefined>(undefined);
 
     // Initialize baseURL and check if embedding rebuild is needed
+    // Track memory settings viewed
+    useEffect(() => {
+        track(AnalyticsEvents.MEMORY_SETTINGS_VIEWED);
+    }, [track]);
+
     useEffect(() => {
         const initBaseURL = async () => {
             if (typeof window !== 'undefined' && window.apiServer) {
@@ -320,6 +326,10 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                 // API returns { results, originalQuery, rewrittenQuery }
                 setSearchResults(data.results || []);
                 setRewrittenQuery(data.rewrittenQuery || null);
+                // Track memory search
+                track(AnalyticsEvents.MEMORY_SEARCHED, {
+                    results_count: data.results?.length || 0,
+                });
             } else {
                 const errorData = await response.json().catch(() => ({ error: response.statusText }));
                 const errorMessage = errorData.error || errorData.message || `Search failed: ${response.status}`;
@@ -348,6 +358,10 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                 }),
             });
             if (response.ok) {
+                // Track memory added
+                track(AnalyticsEvents.MEMORY_ADDED, {
+                    source: 'manual',
+                });
                 setNewMemoryContent('');
                 fetchMemories();
                 fetchStats();

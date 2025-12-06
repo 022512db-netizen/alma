@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
-import { useI18n } from '@/hooks';
+import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -144,6 +144,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
 
 export function NewProvidersSettings() {
     const { t } = useI18n();
+    const { track } = useAnalytics();
     const { providers: rawProviders } = useProvidersWithSync();
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('openai');
@@ -347,6 +348,13 @@ export function NewProvidersSettings() {
                 if (provider && provider.apiKey) {
                     await loadProviderModels(providerId);
                 }
+                // Track built-in provider activation
+                if (provider && provider.type !== 'custom') {
+                    track(AnalyticsEvents.PROVIDER_BUILTIN_ACTIVATED, {
+                        provider_id: providerId,
+                        provider_type: provider.type,
+                    });
+                }
             }
         } catch (error) {
             console.error('Failed to toggle provider:', error);
@@ -451,6 +459,10 @@ export function NewProvidersSettings() {
                 baseURL: customProvider.baseURL.trim(),
                 models: [],
                 enabled: true,
+            });
+            // Track custom provider creation
+            track(AnalyticsEvents.PROVIDER_CUSTOM_ADDED, {
+                provider_name: customProvider.name.trim(),
             });
             setCustomProvider({ name: '', baseURL: '', apiKey: '' });
             setShowCustomDialog(false);

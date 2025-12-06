@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useI18n, useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
+import { useI18n, useModelsWithSync, useModelUsage, useSettings, useAnalytics, AnalyticsEvents } from '@/hooks';
 import {
     PromptInput,
     PromptInputFileUpload,
@@ -58,6 +58,7 @@ const sanitizeGenerationError = (rawError: string, fallback: string): string => 
 
 export function QuickChat() {
     const { t } = useI18n();
+    const { track } = useAnalytics();
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
@@ -206,6 +207,11 @@ export function QuickChat() {
             snapshotsRef.clear();
         };
     }, []);
+
+    // Track quick chat window opened
+    useEffect(() => {
+        track(AnalyticsEvents.QUICK_CHAT_OPENED);
+    }, [track]);
 
     const handleModelSelect = useCallback(
         (modelId: string) => {
