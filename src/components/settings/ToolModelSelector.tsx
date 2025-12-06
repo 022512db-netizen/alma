@@ -1,10 +1,13 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useProviders, useI18n, useToolModel } from '@/hooks';
-import { AlertCircle, Settings, ChevronDown, Check, Search, Loader2 } from 'lucide-react';
+import { AlertCircle, Settings, ChevronDown, Check, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { apiClient, ModelWithCapabilities } from '@/services';
+import { apiClient, ModelWithCapabilities, ProviderConfig } from '@/services';
+
+type ProviderType = ProviderConfig['type'];
 
 interface ToolModelSelectorProps {
     value?: string;
@@ -17,9 +20,39 @@ interface ToolModelSelectorProps {
 interface ModelOption {
     providerId: string;
     providerName: string;
+    providerType: ProviderType;
     modelId: string;
     value: string; // providerId:modelId
 }
+
+// Get provider logo URL from models.dev
+const getProviderLogoUrl = (providerType?: ProviderType): string | null => {
+    if (!providerType) return null;
+    const logoMap: Record<ProviderType, string> = {
+        openai: 'openai',
+        anthropic: 'anthropic',
+        google: 'google',
+        openrouter: 'openrouter',
+        deepseek: 'deepseek',
+        custom: 'custom',
+    };
+    const logoName = logoMap[providerType];
+    return `https://models.dev/logos/${logoName}.svg`;
+};
+
+// Provider logo component
+const ProviderLogo = ({ providerType, className }: { providerType?: ProviderType; className?: string }) => {
+    const logoUrl = getProviderLogoUrl(providerType);
+    if (!logoUrl) return null;
+    return <img src={logoUrl} alt="" className={cn('size-4 shrink-0 opacity-45 dark:invert dark:opacity-55', className)} />;
+};
+
+// Group models by provider
+type GroupedModels = {
+    providerName: string;
+    providerType: ProviderType;
+    models: ModelOption[];
+};
 
 export function ToolModelSelector({ value, onChange, placeholder, showProviderGuide = true, onNavigateToProviders }: ToolModelSelectorProps) {
     const { t } = useI18n();
@@ -27,10 +60,8 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const { toolModel: autoDetectedModel, isLoading: isToolModelLoading } = useToolModel();
 
     const [isOpen, setIsOpen] = useState(false);
-    const [search, setSearch] = useState('');
     const [allProviderModels, setAllProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
     const [isLoadingModels, setIsLoadingModels] = useState(false);
-    const containerRef = useRef<HTMLDivElement>(null);
 
     const hasConfiguredProviders = useMemo(() => {
         return providers.some(p => p.enabled && p.apiKey);
@@ -82,6 +113,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                 models.push({
                     providerId: provider.id,
                     providerName: provider.name,
+                    providerType: provider.type,
                     modelId: model.id,
                     value: `${provider.id}:${model.id}`,
                 });
@@ -90,44 +122,58 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
         return models;
     }, [providers, allProviderModels]);
 
-    // Filter models by search
-    const filteredModels = useMemo(() => {
-        if (!search.trim()) return allModels;
-        const searchLower = search.toLowerCase();
-        return allModels.filter(m => m.modelId.toLowerCase().includes(searchLower) || m.providerName.toLowerCase().includes(searchLower));
-    }, [allModels, search]);
-
-    // Group filtered models by provider
-    const groupedModels = useMemo(() => {
-        const groups: Record<string, ModelOption[]> = {};
-        for (const model of filteredModels) {
-            if (!groups[model.providerName]) {
-                groups[model.providerName] = [];
-            }
-            groups[model.providerName].push(model);
-        }
-        return groups;
-    }, [filteredModels]);
-
-    // Get display text for current value
-    const displayText = useMemo(() => {
+    // Get selected model
+    const selectedModel = useMemo(() => {
         if (!effectiveValue) return null;
-        const model = allModels.find(m => m.value === effectiveValue);
-        if (model) return model.modelId;
-        // If not found in current models, just show the model ID part
-        return effectiveValue.split(':')[1] || effectiveValue;
+        return allModels.find(m => m.value === effectiveValue) || null;
     }, [effectiveValue, allModels]);
 
-    // Close dropdown when clicking outside
-    useEffect(() => {
-        const handleClickOutside = (event: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-                setIsOpen(false);
+    // Group models by provider, with selected provider/model first
+    const groupedModels = useMemo(() => {
+        const groups: GroupedModels[] = [];
+        const seenProviders = new Set<string>();
+        const selectedProviderName = selectedModel?.providerName;
+
+        for (const model of allModels) {
+            const providerKey = model.providerName;
+            if (!seenProviders.has(providerKey)) {
+                seenProviders.add(providerKey);
+                groups.push({
+                    providerName: providerKey,
+                    providerType: model.providerType,
+                    models: [],
+                });
             }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
+            const group = groups.find(g => g.providerName === providerKey);
+            if (group) {
+                group.models.push(model);
+            }
+        }
+
+        // Sort: selected provider first
+        groups.sort((a, b) => {
+            if (a.providerName === selectedProviderName) return -1;
+            if (b.providerName === selectedProviderName) return 1;
+            return 0;
+        });
+
+        // Sort models within each group: selected model first
+        for (const group of groups) {
+            group.models.sort((a, b) => {
+                if (a.value === effectiveValue) return -1;
+                if (b.value === effectiveValue) return 1;
+                return 0;
+            });
+        }
+
+        return groups;
+    }, [allModels, selectedModel?.providerName, effectiveValue]);
+
+    const displayText = useMemo(() => {
+        if (selectedModel) return selectedModel.modelId;
+        if (effectiveValue) return effectiveValue.split(':')[1] || effectiveValue;
+        return null;
+    }, [selectedModel, effectiveValue]);
 
     const isLoading = isProvidersLoading || isToolModelLoading || isLoadingModels;
 
@@ -152,94 +198,73 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
     return (
         <div className="space-y-2">
-            <div ref={containerRef} className="relative">
-                <Button
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={isOpen}
-                    className="w-full justify-between font-normal"
-                    onClick={() => setIsOpen(!isOpen)}
-                    disabled={isLoading}
-                >
-                    <span className="flex items-center gap-2 truncate">
-                        {isLoading ? (
-                            <>
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                                <span className="text-muted-foreground">{t('common.loading')}</span>
-                            </>
-                        ) : displayText ? (
-                            <>
-                                <span className="truncate font-mono text-sm">{displayText}</span>
-                                {!value && autoDetectedModel && (
-                                    <span className="text-xs text-muted-foreground shrink-0">({t('settings.toolModel.autoDetected')})</span>
-                                )}
-                            </>
-                        ) : (
-                            <span className="text-muted-foreground">{placeholder || t('settings.toolModel.selectModel')}</span>
-                        )}
-                    </span>
-                    {!isLoading && <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />}
-                </Button>
-
-                {isOpen && (
-                    <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-lg">
-                        <div className="p-3 border-b">
-                            <div className="relative">
-                                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                                <Input
-                                    placeholder={t('settings.toolModel.searchModels')}
-                                    value={search}
-                                    onChange={e => setSearch(e.target.value)}
-                                    className="pl-7 h-6 py-0.5 text-sm"
-                                    autoFocus
-                                />
-                            </div>
-                        </div>
-                        <div className="max-h-[300px] overflow-y-auto">
-                            <div className="p-1">
-                                {Object.keys(groupedModels).length === 0 ? (
-                                    <div className="py-6 text-center text-sm text-muted-foreground">
-                                        {search ? t('settings.toolModel.noResults') : t('settings.toolModel.noModels')}
-                                    </div>
-                                ) : (
-                                    Object.entries(groupedModels).map(([providerName, models]) => (
-                                        <div key={providerName}>
-                                            <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{providerName}</div>
-                                            {models.map(model => {
-                                                const isSelected = effectiveValue === model.value;
-                                                const isAutoDetected = autoDetectedModel === model.value;
-                                                return (
-                                                    <button
-                                                        key={model.value}
-                                                        className={cn(
-                                                            'relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none transition-colors',
-                                                            'hover:bg-primary/15 dark:hover:bg-primary/25',
-                                                            isSelected && 'bg-primary/20 dark:bg-primary/30'
-                                                        )}
-                                                        onClick={() => {
-                                                            onChange(model.value);
-                                                            setIsOpen(false);
-                                                            setSearch('');
-                                                        }}
-                                                    >
-                                                        <span className="absolute right-2 flex size-3.5 items-center justify-center">
-                                                            <Check className={cn('h-4 w-4', isSelected ? 'opacity-100' : 'opacity-0')} />
-                                                        </span>
-                                                        <span className="font-mono text-sm">{model.modelId}</span>
-                                                        {isAutoDetected && !value && (
-                                                            <span className="ml-2 text-xs text-primary">({t('settings.toolModel.recommended')})</span>
-                                                        )}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    ))
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </div>
+            <Popover open={isOpen} onOpenChange={setIsOpen}>
+                <PopoverTrigger asChild>
+                    <Button variant="outline" role="combobox" aria-expanded={isOpen} className="w-full justify-between font-normal" disabled={isLoading}>
+                        <span className="flex items-center gap-2 truncate">
+                            {isLoading ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                    <span className="text-muted-foreground">{t('common.loading')}</span>
+                                </>
+                            ) : displayText ? (
+                                <>
+                                    <ProviderLogo providerType={selectedModel?.providerType} />
+                                    <span className="truncate font-mono text-sm">{displayText}</span>
+                                    {!value && autoDetectedModel && (
+                                        <span className="text-xs text-muted-foreground shrink-0">({t('settings.toolModel.autoDetected')})</span>
+                                    )}
+                                </>
+                            ) : (
+                                <span className="text-muted-foreground">{placeholder || t('settings.toolModel.selectModel')}</span>
+                            )}
+                        </span>
+                        {!isLoading && <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />}
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                    <Command>
+                        <CommandInput placeholder={t('settings.toolModel.searchModels')} />
+                        <CommandList>
+                            <CommandEmpty>{t('settings.toolModel.noResults')}</CommandEmpty>
+                            {groupedModels.map(group => (
+                                <CommandGroup
+                                    key={group.providerName}
+                                    heading={
+                                        <span className="inline-flex items-center gap-1.5">
+                                            <ProviderLogo providerType={group.providerType} className="size-4" />
+                                            <span>{group.providerName}</span>
+                                        </span>
+                                    }
+                                >
+                                    {group.models.map(model => {
+                                        const isSelected = effectiveValue === model.value;
+                                        const isAutoDetected = autoDetectedModel === model.value;
+                                        return (
+                                            <CommandItem
+                                                key={model.value}
+                                                value={model.value}
+                                                keywords={[model.modelId, model.providerName]}
+                                                onSelect={() => {
+                                                    onChange(model.value);
+                                                    setIsOpen(false);
+                                                }}
+                                                className="gap-2"
+                                            >
+                                                <Check className={cn('h-4 w-4 shrink-0', isSelected ? 'opacity-100' : 'opacity-0')} />
+                                                <span className="truncate font-mono text-sm">{model.modelId}</span>
+                                                {isAutoDetected && !value && (
+                                                    <span className="ml-auto text-xs text-primary shrink-0">({t('settings.toolModel.recommended')})</span>
+                                                )}
+                                            </CommandItem>
+                                        );
+                                    })}
+                                </CommandGroup>
+                            ))}
+                        </CommandList>
+                    </Command>
+                </PopoverContent>
+            </Popover>
             {!value && autoDetectedModel && <p className="text-xs text-muted-foreground">{t('settings.toolModel.autoDetectedDesc')}</p>}
         </div>
     );

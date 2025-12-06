@@ -257,10 +257,11 @@ export const PromptInputModelCombobox = ({
 
     const selectedModel = models.find(model => model.value === value);
 
-    // Group models by provider, preserving order
+    // Group models by provider, with selected provider/model first
     const groupedModels = useMemo(() => {
         const groups: GroupedModels[] = [];
         const seenProviders = new Set<string>();
+        const selectedProviderName = selectedModel?.providerName;
 
         for (const model of models) {
             const providerKey = model.providerName || 'Unknown';
@@ -278,8 +279,24 @@ export const PromptInputModelCombobox = ({
             }
         }
 
+        // Sort: selected provider first, then sort models within each group (selected model first)
+        groups.sort((a, b) => {
+            if (a.providerName === selectedProviderName) return -1;
+            if (b.providerName === selectedProviderName) return 1;
+            return 0;
+        });
+
+        // Sort models within each group: selected model first
+        for (const group of groups) {
+            group.models.sort((a, b) => {
+                if (a.value === value) return -1;
+                if (b.value === value) return 1;
+                return 0;
+            });
+        }
+
         return groups;
-    }, [models]);
+    }, [models, selectedModel?.providerName, value]);
 
     return (
         <Popover open={open} onOpenChange={setOpen}>
