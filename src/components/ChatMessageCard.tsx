@@ -26,7 +26,7 @@ import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
-import { useI18n } from '@/hooks';
+import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import type { ToolKey } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
@@ -665,6 +665,7 @@ export function ChatMessageCard({
     const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
     const isUser = message.message.role === 'user';
     const { t } = useI18n();
+    const { track } = useAnalytics();
     const modelForGeneration = selectedModel || currentThread.model;
 
     const animateUserEntry = useMemo(() => {
@@ -940,7 +941,20 @@ export function ChatMessageCard({
         if (!hasMemories) return;
         cancelScheduledHideMemoryDetail();
         computeMemoryPopoverPosition();
-    }, [hasMemories, cancelScheduledHideMemoryDetail, computeMemoryPopoverPosition]);
+        track(AnalyticsEvents.MEMORY_CARD_VIEWED, {
+            used_memories_count: usedMemories.length,
+            created_memories_count: createdMemories.length,
+            deleted_memories_count: deletedMemories.length,
+        });
+    }, [
+        hasMemories,
+        cancelScheduledHideMemoryDetail,
+        computeMemoryPopoverPosition,
+        track,
+        usedMemories.length,
+        createdMemories.length,
+        deletedMemories.length,
+    ]);
 
     const handleMemoryMouseLeave = useCallback(() => {
         if (!hasMemories) return;

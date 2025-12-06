@@ -21,6 +21,7 @@ export const AnalyticsEvents = {
     MEMORY_SEARCHED: 'memory_searched',
     MEMORY_ADDED: 'memory_added',
     MEMORY_EMBEDDING_REBUILD_CLICKED: 'memory_embedding_rebuild_clicked',
+    MEMORY_CARD_VIEWED: 'memory_card_viewed',
 } as const;
 
 export type AnalyticsEvent = (typeof AnalyticsEvents)[keyof typeof AnalyticsEvents];
