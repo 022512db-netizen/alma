@@ -11,6 +11,8 @@ import {
     chatMessages,
     appSettings,
     providers,
+    modelCapabilitiesCache,
+    providerModelsCache,
     type ChatThread,
     type NewChatThread,
     type ChatMessage,
@@ -20,6 +22,12 @@ import {
     type NewAppSettings,
     type Provider,
     type NewProvider,
+    type ModelCapabilitiesCache,
+    type NewModelCapabilitiesCache,
+    type ProviderModelsCache,
+    type NewProviderModelsCache,
+    type StoredModelCapabilities,
+    type StoredProviderModel,
     ChatMessageMetadata,
 } from './database-schema';
 import { UIMessage } from 'ai';
@@ -135,6 +143,27 @@ export class DatabaseService {
             )
         `;
 
+        const createModelCapabilitiesCacheTable = `
+            CREATE TABLE IF NOT EXISTS model_capabilities_cache (
+                id TEXT PRIMARY KEY,
+                capabilities TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createProviderModelsCacheTable = `
+            CREATE TABLE IF NOT EXISTS provider_models_cache (
+                id TEXT PRIMARY KEY,
+                provider_id TEXT NOT NULL,
+                models TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         const createIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
             'CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON chat_messages(timestamp)',
@@ -144,12 +173,15 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_threads_updated_at ON chat_threads(updated_at)',
             'CREATE INDEX IF NOT EXISTS idx_providers_type ON providers(type)',
             'CREATE INDEX IF NOT EXISTS idx_providers_enabled ON providers(enabled)',
+            'CREATE INDEX IF NOT EXISTS idx_provider_models_cache_provider_id ON provider_models_cache(provider_id)',
         ];
 
         this.sqlite.exec(createThreadsTable);
         this.sqlite.exec(createMessagesTable);
         this.sqlite.exec(createSettingsTable);
         this.sqlite.exec(createProvidersTable);
+        this.sqlite.exec(createModelCapabilitiesCacheTable);
+        this.sqlite.exec(createProviderModelsCacheTable);
         createIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Best-effort lightweight migrations for existing DBs
@@ -829,6 +861,162 @@ export class DatabaseService {
         this.db.delete(chatThreads).run();
         this.db.delete(appSettings).run();
         this.db.delete(providers).run();
+        this.db.delete(modelCapabilitiesCache).run();
+        this.db.delete(providerModelsCache).run();
+    }
+
+    // Model Capabilities Cache CRUD
+    getAllModelCapabilitiesCache(): ModelCapabilitiesCache[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(modelCapabilitiesCache).all();
+    }
+
+    getModelCapabilitiesFromCache(modelId: string): ModelCapabilitiesCache | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(modelCapabilitiesCache).where(eq(modelCapabilitiesCache.id, modelId)).get();
+    }
+
+    setModelCapabilitiesCache(modelId: string, capabilities: StoredModelCapabilities, fetchedAt: string): ModelCapabilitiesCache {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const existing = this.getModelCapabilitiesFromCache(modelId);
+
+        if (existing) {
+            const result = this.db
+                .update(modelCapabilitiesCache)
+                .set({
+                    capabilities,
+                    fetchedAt,
+                    updatedAt: now,
+                })
+                .where(eq(modelCapabilitiesCache.id, modelId))
+                .returning()
+                .get();
+            return result;
+        } else {
+            const newEntry: NewModelCapabilitiesCache = {
+                id: modelId,
+                capabilities,
+                fetchedAt,
+                createdAt: now,
+                updatedAt: now,
+            };
+            const result = this.db.insert(modelCapabilitiesCache).values(newEntry).returning().get();
+            return result;
+        }
+    }
+
+    bulkSetModelCapabilitiesCache(entries: Array<{ modelId: string; capabilities: StoredModelCapabilities }>, fetchedAt: string): void {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+
+        // Use a transaction for bulk insert/update
+        const insertOrUpdate = this.sqlite.prepare(`
+            INSERT INTO model_capabilities_cache (id, capabilities, fetched_at, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                capabilities = excluded.capabilities,
+                fetched_at = excluded.fetched_at,
+                updated_at = excluded.updated_at
+        `);
+
+        const transaction = this.sqlite.transaction(() => {
+            for (const entry of entries) {
+                insertOrUpdate.run(entry.modelId, JSON.stringify(entry.capabilities), fetchedAt, now, now);
+            }
+        });
+
+        transaction();
+    }
+
+    clearModelCapabilitiesCache(): void {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        this.db.delete(modelCapabilitiesCache).run();
+    }
+
+    // Provider Models Cache CRUD
+    getProviderModelsCacheById(cacheKey: string): ProviderModelsCache | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(providerModelsCache).where(eq(providerModelsCache.id, cacheKey)).get();
+    }
+
+    getProviderModelsCacheByProviderId(providerId: string): ProviderModelsCache | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(providerModelsCache).where(eq(providerModelsCache.providerId, providerId)).get();
+    }
+
+    setProviderModelsCache(cacheKey: string, providerId: string, models: StoredProviderModel[], fetchedAt: string): ProviderModelsCache {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const existing = this.getProviderModelsCacheById(cacheKey);
+
+        if (existing) {
+            const result = this.db
+                .update(providerModelsCache)
+                .set({
+                    providerId,
+                    models,
+                    fetchedAt,
+                    updatedAt: now,
+                })
+                .where(eq(providerModelsCache.id, cacheKey))
+                .returning()
+                .get();
+            return result;
+        } else {
+            const newEntry: NewProviderModelsCache = {
+                id: cacheKey,
+                providerId,
+                models,
+                fetchedAt,
+                createdAt: now,
+                updatedAt: now,
+            };
+            const result = this.db.insert(providerModelsCache).values(newEntry).returning().get();
+            return result;
+        }
+    }
+
+    deleteProviderModelsCache(cacheKey: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        const result = this.db.delete(providerModelsCache).where(eq(providerModelsCache.id, cacheKey)).run();
+        return result.changes > 0;
+    }
+
+    deleteProviderModelsCacheByProviderId(providerId: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        const result = this.db.delete(providerModelsCache).where(eq(providerModelsCache.providerId, providerId)).run();
+        return result.changes > 0;
+    }
+
+    clearProviderModelsCache(): void {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        this.db.delete(providerModelsCache).run();
     }
 
     searchThreads(keyword: string, options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number }): ThreadSearchResult[] {

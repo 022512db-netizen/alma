@@ -23,6 +23,7 @@ import {
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
+import type { StoredProviderModel } from './database-schema';
 import { memoryService, type EmbeddingProvider, formatMemoriesForContext, MEMORY_SUMMARIZATION_PROMPT, type ParsedMemory } from './memory-service';
 import type { MemoryMetadata, MemoryDurability } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
@@ -418,7 +419,7 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            // Check cache first
+            // Check memory cache first
             const cacheKey = `${providerId}:${provider.apiKey}:${provider.baseURL || ''}`;
             const cached = this.providerModelsCache.get(cacheKey);
             if (cached && Date.now() - cached.timestamp < PROVIDER_MODELS_CACHE_TTL) {
@@ -426,6 +427,34 @@ export class APIServer {
                     data: cached.models.map(m => m.id),
                     models: cached.models,
                 });
+            }
+
+            // Try loading from database cache if memory cache miss
+            const dbCache = databaseService.getProviderModelsCacheById(cacheKey);
+            if (dbCache) {
+                const dbFetchedAt = new Date(dbCache.fetchedAt).getTime();
+                const dbModels = dbCache.models as StoredProviderModel[];
+                const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
+                    dbModels.map(async m => ({
+                        id: m.id,
+                        name: m.name,
+                        capabilities: m.capabilities || (await getModelCapabilities(m.id, provider.type)),
+                    }))
+                );
+
+                // Update memory cache
+                this.providerModelsCache.set(cacheKey, {
+                    models: modelsWithCapabilities,
+                    timestamp: dbFetchedAt,
+                });
+
+                // If db cache is fresh, return it immediately and refresh in background
+                if (Date.now() - dbFetchedAt < PROVIDER_MODELS_CACHE_TTL) {
+                    return res.json({
+                        data: modelsWithCapabilities.map(m => m.id),
+                        models: modelsWithCapabilities,
+                    });
+                }
             }
 
             let modelsWithCapabilities: ModelWithCapabilities[] = [];
@@ -699,11 +728,26 @@ export class APIServer {
                     return res.status(400).json({ error: 'Unsupported provider type' });
             }
 
-            // Store in cache
+            const now = Date.now();
+            const fetchedAtIso = new Date(now).toISOString();
+
+            // Store in memory cache
             this.providerModelsCache.set(cacheKey, {
                 models: modelsWithCapabilities,
-                timestamp: Date.now(),
+                timestamp: now,
             });
+
+            // Persist to database for cold start performance
+            try {
+                const modelsForDb: StoredProviderModel[] = modelsWithCapabilities.map(m => ({
+                    id: m.id,
+                    name: m.name,
+                    capabilities: m.capabilities,
+                }));
+                databaseService.setProviderModelsCache(cacheKey, providerId, modelsForDb, fetchedAtIso);
+            } catch (dbError) {
+                console.error('Error persisting provider models cache to database:', dbError);
+            }
 
             // Return both the legacy format (data: string[]) and new format (models: ModelWithCapabilities[])
             // for backward compatibility

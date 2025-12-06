@@ -3,8 +3,13 @@
  *
  * This module provides a system for tracking and determining model capabilities
  * across different providers. Capabilities are fetched from models.dev API
- * and cached for 10 minutes.
+ * and cached in the database for persistence across app restarts.
+ * Memory cache is used for fast access with 10 minute TTL, but database
+ * provides instant access on cold start.
  */
+
+import { databaseService } from './database-sqlite';
+import { StoredModelCapabilities } from './database-schema';
 
 export interface ModelCapabilities {
     /** Model supports vision/image input */
@@ -61,19 +66,20 @@ interface ModelsDevApiProvider {
 type ModelsDevApiResponse = Record<string, ModelsDevApiProvider>;
 
 /**
- * Cache for model capabilities from API
+ * Cache for model capabilities from API (in-memory for fast access)
  */
 interface CapabilitiesCache {
     data: Record<string, ModelCapabilities>;
     fetchedAt: number;
 }
 
-const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes for memory cache refresh
 const MODELS_DEV_API_URL = 'https://models.dev/api.json';
 const FETCH_TIMEOUT_MS = 10_000; // 10 seconds timeout for API fetch
 
 let capabilitiesCache: CapabilitiesCache | null = null;
 let fetchPromise: Promise<void> | null = null;
+let dbCacheLoaded = false;
 
 /**
  * Transform API model data to our ModelCapabilities format
@@ -110,6 +116,40 @@ async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Respons
 }
 
 /**
+ * Load capabilities from database into memory cache
+ */
+function loadCapabilitiesFromDatabase(): void {
+    if (dbCacheLoaded) return;
+
+    try {
+        const dbEntries = databaseService.getAllModelCapabilitiesCache();
+        if (dbEntries.length > 0) {
+            const data: Record<string, ModelCapabilities> = {};
+            let oldestFetchedAt = Date.now();
+
+            for (const entry of dbEntries) {
+                data[entry.id] = entry.capabilities as ModelCapabilities;
+                const entryFetchedAt = new Date(entry.fetchedAt).getTime();
+                if (entryFetchedAt < oldestFetchedAt) {
+                    oldestFetchedAt = entryFetchedAt;
+                }
+            }
+
+            capabilitiesCache = {
+                data,
+                fetchedAt: oldestFetchedAt,
+            };
+
+            console.log(`[ModelCapabilities] Loaded ${dbEntries.length} model capabilities from database cache`);
+        }
+        dbCacheLoaded = true;
+    } catch (error) {
+        console.error('[ModelCapabilities] Failed to load capabilities from database:', error);
+        dbCacheLoaded = true; // Mark as loaded to prevent repeated attempts
+    }
+}
+
+/**
  * Fetch capabilities from models.dev API and update cache
  */
 async function fetchCapabilitiesFromApi(): Promise<void> {
@@ -121,24 +161,41 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
 
         const apiData: ModelsDevApiResponse = await response.json();
         const capabilities: Record<string, ModelCapabilities> = {};
+        const dbEntries: Array<{ modelId: string; capabilities: StoredModelCapabilities }> = [];
 
         // Process each provider and its models
         for (const provider of Object.values(apiData)) {
             if (!provider.models) continue;
 
             for (const model of Object.values(provider.models)) {
+                const caps = transformApiModelToCapabilities(model);
+
                 // Store by model ID
-                capabilities[model.id] = transformApiModelToCapabilities(model);
+                capabilities[model.id] = caps;
+                dbEntries.push({ modelId: model.id, capabilities: caps });
 
                 // Also store with provider prefix for disambiguation
-                capabilities[`${provider.id}:${model.id}`] = capabilities[model.id];
+                const prefixedId = `${provider.id}:${model.id}`;
+                capabilities[prefixedId] = caps;
+                dbEntries.push({ modelId: prefixedId, capabilities: caps });
             }
         }
 
+        const now = Date.now();
+        const fetchedAtIso = new Date(now).toISOString();
+
         capabilitiesCache = {
             data: capabilities,
-            fetchedAt: Date.now(),
+            fetchedAt: now,
         };
+
+        // Persist to database
+        try {
+            databaseService.bulkSetModelCapabilitiesCache(dbEntries, fetchedAtIso);
+            console.log(`[ModelCapabilities] Persisted ${dbEntries.length} model capabilities to database`);
+        } catch (dbError) {
+            console.error('[ModelCapabilities] Failed to persist capabilities to database:', dbError);
+        }
 
         console.log(`[ModelCapabilities] Cached ${Object.keys(capabilities).length} model capabilities from API`);
     } catch (error) {
@@ -151,6 +208,11 @@ async function fetchCapabilitiesFromApi(): Promise<void> {
  * Ensure capabilities cache is loaded and fresh
  */
 async function ensureCacheLoaded(): Promise<void> {
+    // First, try to load from database if not loaded yet
+    if (!dbCacheLoaded) {
+        loadCapabilitiesFromDatabase();
+    }
+
     const now = Date.now();
 
     // Check if cache is fresh
@@ -164,7 +226,17 @@ async function ensureCacheLoaded(): Promise<void> {
         return;
     }
 
-    // Start new fetch
+    // Start new fetch (in background if we have db cache, otherwise wait)
+    if (capabilitiesCache) {
+        // We have db cache, fetch in background to update
+        fetchPromise = fetchCapabilitiesFromApi().finally(() => {
+            fetchPromise = null;
+        });
+        // Don't await - return immediately with existing cache
+        return;
+    }
+
+    // No cache at all, must wait for fetch
     fetchPromise = fetchCapabilitiesFromApi();
     await fetchPromise;
     fetchPromise = null;
@@ -178,19 +250,47 @@ export async function initializeCapabilitiesCache(): Promise<void> {
 }
 
 /**
- * Get capabilities from cache
+ * Get capabilities from cache (memory first, then database)
  */
 function getCachedCapabilities(modelId: string, providerType?: string): ModelCapabilities | undefined {
-    if (!capabilitiesCache) return undefined;
+    // Try memory cache first (fast path)
+    if (capabilitiesCache) {
+        // Try exact match first
+        if (capabilitiesCache.data[modelId]) {
+            return capabilitiesCache.data[modelId];
+        }
 
-    // Try exact match first
-    if (capabilitiesCache.data[modelId]) {
-        return capabilitiesCache.data[modelId];
+        // Try with provider prefix
+        if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
+            return capabilitiesCache.data[`${providerType}:${modelId}`];
+        }
     }
 
-    // Try with provider prefix
-    if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
-        return capabilitiesCache.data[`${providerType}:${modelId}`];
+    // Fall back to database lookup for individual model (handles cases where
+    // model wasn't in the bulk load, e.g., newly added models)
+    try {
+        const dbEntry = databaseService.getModelCapabilitiesFromCache(modelId);
+        if (dbEntry) {
+            // Add to memory cache for future lookups
+            if (capabilitiesCache) {
+                capabilitiesCache.data[modelId] = dbEntry.capabilities as ModelCapabilities;
+            }
+            return dbEntry.capabilities as ModelCapabilities;
+        }
+
+        // Try with provider prefix
+        if (providerType) {
+            const prefixedId = `${providerType}:${modelId}`;
+            const dbEntryPrefixed = databaseService.getModelCapabilitiesFromCache(prefixedId);
+            if (dbEntryPrefixed) {
+                if (capabilitiesCache) {
+                    capabilitiesCache.data[prefixedId] = dbEntryPrefixed.capabilities as ModelCapabilities;
+                }
+                return dbEntryPrefixed.capabilities as ModelCapabilities;
+            }
+        }
+    } catch (error) {
+        // Database not available, ignore
     }
 
     return undefined;

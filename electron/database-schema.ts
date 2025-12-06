@@ -162,3 +162,28 @@ export type NewMemory = InferInsertModel<typeof memories>;
 export interface MemoryWithScore extends Memory {
     score: number; // Similarity score from vector search
 }
+
+// Model capabilities cache table - stores capabilities fetched from models.dev API
+export const modelCapabilitiesCache = sqliteTable('model_capabilities_cache', {
+    id: text('id').primaryKey(), // model ID or provider:modelId
+    capabilities: text('capabilities', { mode: 'json' }).$type<StoredModelCapabilities>().notNull(),
+    fetchedAt: text('fetched_at').notNull(), // ISO timestamp of when it was fetched
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type ModelCapabilitiesCache = InferSelectModel<typeof modelCapabilitiesCache>;
+export type NewModelCapabilitiesCache = InferInsertModel<typeof modelCapabilitiesCache>;
+
+// Provider models cache table - stores models fetched from provider APIs
+export const providerModelsCache = sqliteTable('provider_models_cache', {
+    id: text('id').primaryKey(), // Cache key: providerId:apiKeyHash:baseURL
+    providerId: text('provider_id').notNull(),
+    models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(),
+    fetchedAt: text('fetched_at').notNull(), // ISO timestamp of when it was fetched
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type ProviderModelsCache = InferSelectModel<typeof providerModelsCache>;
+export type NewProviderModelsCache = InferInsertModel<typeof providerModelsCache>;
