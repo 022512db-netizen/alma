@@ -1,0 +1,32 @@
+import * as Sentry from '@sentry/electron/main';
+import { app } from 'electron';
+
+// Initialize Sentry for main process
+export function initSentry() {
+    // Only initialize in production or when DSN is provided
+    const dsn = process.env.SENTRY_DSN;
+    if (!dsn) {
+        console.log('Sentry DSN not configured, skipping initialization');
+        return;
+    }
+
+    Sentry.init({
+        dsn,
+        release: `alma@${app.getVersion()}`,
+        environment: app.isPackaged ? 'production' : 'development',
+        // Performance monitoring
+        tracesSampleRate: 0.1, // Capture 10% of transactions for performance
+        // Only send errors in production by default
+        enabled: app.isPackaged || process.env.SENTRY_DEBUG === 'true',
+        beforeSend(event) {
+            // Scrub sensitive data before sending
+            if (event.request?.headers) {
+                delete event.request.headers['Authorization'];
+                delete event.request.headers['X-Api-Key'];
+            }
+            return event;
+        },
+    });
+
+    console.log('Sentry initialized for main process');
+}

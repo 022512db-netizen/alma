@@ -16,6 +16,10 @@ dist-electron
 out
 *.local
 *.local.json
+.envrc
+.env
+.env.local
+.env.*.local
 
 # Editor directories and files
 .vscode/*

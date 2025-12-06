@@ -5,6 +5,10 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { APIServer } from './server';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo } from './auto-updater';
+import { initSentry } from './observability';
+
+// Initialize Sentry as early as possible
+initSentry();
 
 // Use createRequire for CommonJS modules that need require()
 const _require = createRequire(import.meta.url);

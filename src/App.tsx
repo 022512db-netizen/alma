@@ -8,12 +8,14 @@ import { SettingsWindow } from '@/pages/SettingsWindow';
 import { QuickChat } from '@/pages/QuickChat';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
+import { PostHogPageView } from '@/components/PostHogPageView';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { RevealProvider } from '@/contexts/RevealContext';
 import { useReveal } from '@/contexts/useRevealContext';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
+import { PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 
 const ONBOARDING_DISMISSED_KEY = 'alma:onboarding-dismissed';
 
@@ -122,6 +124,7 @@ function AppContent() {
     return (
         <div className="relative h-screen">
             <HashRouter>
+                <PostHogPageView />
                 <div className={cn('h-full transition-opacity duration-700 ease-in-out', isMainVisible ? 'opacity-100' : 'pointer-events-none opacity-0')}>
                     <Routes>
                         <Route path="/settings" element={<SettingsWindow />} />
@@ -166,7 +169,7 @@ function AppContent() {
     );
 }
 
-export function App() {
+function AppWithProviders() {
     const initialRevealed = getOnboardingDismissed();
 
     return (
@@ -178,4 +181,18 @@ export function App() {
             </ThemeProvider>
         </SWRConfig>
     );
+}
+
+export function App() {
+    // Wrap with PostHogProvider only if configured
+    if (isPostHogConfigured()) {
+        const { apiKey, options } = getPostHogConfig();
+        return (
+            <PostHogProvider apiKey={apiKey} options={options}>
+                <AppWithProviders />
+            </PostHogProvider>
+        );
+    }
+
+    return <AppWithProviders />;
 }

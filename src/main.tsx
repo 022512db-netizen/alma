@@ -2,7 +2,11 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@/index.css';
 import '@/lib/i18n';
+import { initObservability } from '@/lib/observability';
 import { App } from '@/App.tsx';
+
+// Initialize observability (Sentry + PostHog)
+initObservability();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

@@ -1,19 +1,62 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { SWRConfig } from 'swr';
+import { usePostHog } from 'posthog-js/react';
 import '@/index.css';
 import '@/lib/i18n';
+import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { SettingsWindow } from '@/pages/SettingsWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { swrConfig } from '@/lib/swr-config';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-    <React.StrictMode>
+// Initialize observability (Sentry)
+initObservability();
+
+// Track settings window pageview
+// eslint-disable-next-line react-refresh/only-export-components
+function SettingsPageView() {
+    const posthog = usePostHog();
+
+    useEffect(() => {
+        if (posthog) {
+            posthog.capture('$pageview', {
+                $current_url: '/settings',
+            });
+        }
+    }, [posthog]);
+
+    return null;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+function SettingsApp() {
+    return (
         <SWRConfig value={swrConfig}>
             <ThemeProvider>
+                <SettingsPageView />
                 <SettingsWindow />
             </ThemeProvider>
         </SWRConfig>
+    );
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+function Root() {
+    if (isPostHogConfigured()) {
+        const { apiKey, options } = getPostHogConfig();
+        return (
+            <PostHogProvider apiKey={apiKey} options={options}>
+                <SettingsApp />
+            </PostHogProvider>
+        );
+    }
+
+    return <SettingsApp />;
+}
+
+ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+        <Root />
     </React.StrictMode>
 );
 
