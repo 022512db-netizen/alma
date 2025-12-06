@@ -345,7 +345,7 @@ export const PromptInputModelSelectTrigger = ({ className, size = 'sm', ...props
         size={size}
         className={cn(
             'border-none !bg-transparent font-medium !text-muted-foreground shadow-none transition-colors dark:text-foreground',
-            'hover:!bg-black/[0.03] dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
+            'hover:!bg-primary/15 dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
             '!px-2.5 !py-0.25 !text-xs',
             className
         )}
@@ -473,7 +473,7 @@ export const PromptInputModelCombobox = ({
                     disabled={disabled}
                     className={cn(
                         'border-none !bg-transparent font-medium !text-muted-foreground shadow-none transition-colors dark:text-foreground',
-                        'hover:!bg-black/[0.03] dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
+                        'hover:!bg-primary/15 dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
                         '!px-2.5 !text-xs !h-9 justify-between gap-1.5',
                         className
                     )}
