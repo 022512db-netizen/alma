@@ -2243,6 +2243,10 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
         const abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
 
+        // Capture the original error from onError callback since readUIMessageStream
+        // may throw a simplified error that loses important details like responseBody
+        let capturedStreamError: unknown = null;
+
         try {
             // Parse model string to get provider ID and model name (needed before conversion for normalization)
             const parsedModel = parseModelString(model);
@@ -2424,6 +2428,10 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
                 // Add provider-specific options if any
                 ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
+                // Capture the original error which contains detailed info like responseBody
+                onError: ({ error }) => {
+                    capturedStreamError = error;
+                },
             });
 
             const toolTimingTracker: ToolCallTimingTracker = {
@@ -2440,6 +2448,10 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 terminateOnError: true,
                 onError: streamError => {
                     console.error('UI message stream error:', streamError);
+                    // Only capture if we don't already have an error from streamText
+                    if (!capturedStreamError) {
+                        capturedStreamError = streamError;
+                    }
                 },
             })) {
                 // Check if generation was aborted
@@ -2627,7 +2639,11 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 return;
             }
 
-            const errorText = this.formatGenerationError(error);
+            // Use the captured stream error if it has more details (e.g., responseBody)
+            // The AI SDK's readUIMessageStream may throw a simplified error that loses
+            // important details from the original API error
+            const errorToFormat = capturedStreamError ?? error;
+            const errorText = this.formatGenerationError(errorToFormat);
             console.error('Broadcasting generation_error via WebSocket', {
                 threadId,
                 hasSourceClient: Boolean(opts?.sourceClient),

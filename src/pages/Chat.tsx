@@ -38,12 +38,26 @@ const threadStates = new Map<
 >();
 
 const extractResponseBodyError = (responseBodyJson: string): string | null => {
+    // Fix invalid JSON escape sequences (e.g., \` which is not valid in JSON)
+    // JSON only allows: \", \\, \/, \b, \f, \n, \r, \t, \uXXXX
+    const fixedJson = responseBodyJson.replace(/\\([^"\\/bfnrtu])/g, '$1');
+
     try {
-        const parsed = JSON.parse(responseBodyJson);
+        const parsed = JSON.parse(fixedJson);
         if (parsed?.error?.message) {
             const msg = parsed.error.message;
             const metadata = parsed.error.metadata;
             if (metadata?.raw) {
+                // Try to parse the nested raw JSON as well
+                try {
+                    const rawParsed = JSON.parse(metadata.raw.replace(/\\([^"\\/bfnrtu])/g, '$1'));
+                    if (rawParsed?.error?.message) {
+                        return `${msg}\n${rawParsed.error.message}`;
+                    }
+                } catch {
+                    // If nested parse fails, just return the raw string
+                    return `${msg}\n${metadata.raw}`;
+                }
                 return `${msg}\n${metadata.raw}`;
             }
             return msg;
