@@ -37,8 +37,50 @@ const threadStates = new Map<
     }
 >();
 
+const extractResponseBodyError = (responseBodyJson: string): string | null => {
+    try {
+        const parsed = JSON.parse(responseBodyJson);
+        if (parsed?.error?.message) {
+            const msg = parsed.error.message;
+            const metadata = parsed.error.metadata;
+            if (metadata?.raw) {
+                return `${msg}\n${metadata.raw}`;
+            }
+            return msg;
+        }
+        if (parsed?.error && typeof parsed.error === 'string') {
+            return parsed.error;
+        }
+        if (parsed?.message) {
+            return parsed.message;
+        }
+    } catch {
+        // Not valid JSON, return null
+    }
+    return null;
+};
+
 const sanitizeGenerationError = (rawError: string, fallback: string): string => {
     if (!rawError) return fallback;
+
+    // Try to extract meaningful error from responseBody first
+    const responseBodyMatch = rawError.match(/responseBody:\s*'([^']+)'/);
+    if (responseBodyMatch) {
+        const extracted = extractResponseBodyError(responseBodyMatch[1]);
+        if (extracted) {
+            return extracted;
+        }
+    }
+
+    // Also try responseBody with double quotes or as raw JSON
+    const responseBodyMatch2 = rawError.match(/responseBody:\s*"([^"]+)"/);
+    if (responseBodyMatch2) {
+        const extracted = extractResponseBodyError(responseBodyMatch2[1].replace(/\\"/g, '"'));
+        if (extracted) {
+            return extracted;
+        }
+    }
+
     const lines = rawError.split('\n');
     const sanitized: string[] = [];
     const seen = new Set<string>();

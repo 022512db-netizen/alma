@@ -156,6 +156,8 @@ export class APIServer {
                 cause?: unknown;
                 url?: string;
                 requestBodyValues?: unknown;
+                lastError?: unknown;
+                errors?: unknown[];
             };
 
             if (typeof enriched.statusCode === 'number') {
@@ -175,7 +177,7 @@ export class APIServer {
             }
 
             if (typeof enriched.responseBody === 'string' && enriched.responseBody.trim().length > 0) {
-                details.push(`responseBody: ${enriched.responseBody}`);
+                details.push(`responseBody: '${enriched.responseBody}'`);
             }
 
             if (enriched.data !== undefined) {
@@ -188,6 +190,11 @@ export class APIServer {
 
             if (enriched.cause) {
                 details.push(`cause: ${this.formatGenerationError(enriched.cause)}`);
+            }
+
+            // Handle AI_RetryError which has lastError containing the detailed error info
+            if (enriched.lastError) {
+                details.push(`lastError: ${this.formatGenerationError(enriched.lastError)}`);
             }
 
             return details.join('\n');
