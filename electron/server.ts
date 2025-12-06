@@ -29,7 +29,14 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
-import { getModelCapabilities, supportsImageOutput, supportsReasoning, type ModelCapabilities } from './model-capabilities';
+import {
+    getModelCapabilities,
+    supportsImageOutput,
+    supportsReasoning,
+    initializeCapabilitiesCache,
+    refreshCapabilitiesCacheInBackground,
+    type ModelCapabilities,
+} from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
@@ -368,6 +375,9 @@ export class APIServer {
     }
 
     private async getModels(_req: express.Request, res: express.Response) {
+        // Trigger background refresh of capabilities cache
+        refreshCapabilitiesCacheInBackground();
+
         try {
             const providersWithModels = databaseService.getAllProviders().filter(provider => provider.enabled);
 
@@ -2812,6 +2822,9 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
     async start(): Promise<number> {
         // Initialize database first
         await databaseService.initialize();
+
+        // Initialize model capabilities cache from API
+        await initializeCapabilitiesCache();
 
         return new Promise((resolve, reject) => {
             this.server = createServer(this.app);

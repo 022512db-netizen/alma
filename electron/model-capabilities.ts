@@ -2,8 +2,8 @@
  * Model Capabilities System
  *
  * This module provides a system for tracking and determining model capabilities
- * across different providers. Since not all provider APIs return complete capability
- * information, we maintain a known capabilities map for popular models.
+ * across different providers. Capabilities are fetched from models.dev API
+ * and cached for 10 minutes.
  */
 
 export interface ModelCapabilities {
@@ -32,169 +32,182 @@ export interface ModelInfo {
 }
 
 /**
- * Known model capabilities map
- * This provides capability information for popular models where the API
- * doesn't return complete capability data.
- *
- * Key format: provider-type:model-id or just model-id for universal patterns
+ * API response types from models.dev
  */
-const KNOWN_MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
-    // ============ OpenAI Models ============
-    // GPT-4o series - multimodal with image input
-    'gpt-4o': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
-    'gpt-4o-2024-11-20': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
-    'gpt-4o-2024-08-06': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
-    'gpt-4o-2024-05-13': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
-    'gpt-4o-mini': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
-    'gpt-4o-mini-2024-07-18': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
+interface ModelsDevApiModel {
+    id: string;
+    name: string;
+    attachment?: boolean;
+    reasoning?: boolean;
+    tool_call?: boolean;
+    structured_output?: boolean;
+    temperature?: boolean;
+    modalities?: {
+        input?: string[];
+        output?: string[];
+    };
+    limit?: {
+        context?: number;
+        output?: number;
+    };
+}
 
-    // GPT-4 Turbo series
-    'gpt-4-turbo': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
-    'gpt-4-turbo-2024-04-09': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
-    'gpt-4-turbo-preview': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 128000 },
+interface ModelsDevApiProvider {
+    id: string;
+    name: string;
+    models: Record<string, ModelsDevApiModel>;
+}
 
-    // GPT-4 Vision
-    'gpt-4-vision-preview': { vision: true, functionCalling: false, jsonMode: false, streaming: true, contextWindow: 128000 },
+type ModelsDevApiResponse = Record<string, ModelsDevApiProvider>;
 
-    // GPT-4 base series
-    'gpt-4': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 8192 },
-    'gpt-4-0613': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 8192 },
-    'gpt-4-32k': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 32768 },
+/**
+ * Cache for model capabilities from API
+ */
+interface CapabilitiesCache {
+    data: Record<string, ModelCapabilities>;
+    fetchedAt: number;
+}
 
-    // GPT-3.5 series
-    'gpt-3.5-turbo': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 16385 },
-    'gpt-3.5-turbo-0125': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 16385 },
-    'gpt-3.5-turbo-1106': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 16385 },
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MODELS_DEV_API_URL = 'https://models.dev/api.json';
 
-    // OpenAI o-series reasoning models
-    o1: { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'o1-preview': { vision: true, functionCalling: false, jsonMode: false, streaming: false, reasoning: true, contextWindow: 128000 },
-    'o1-mini': { vision: false, functionCalling: false, jsonMode: false, streaming: false, reasoning: true, contextWindow: 128000 },
-    'o3-mini': { vision: false, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
+let capabilitiesCache: CapabilitiesCache | null = null;
+let fetchPromise: Promise<void> | null = null;
 
-    // ============ Anthropic Models ============
-    // Claude 4 series (latest)
-    'claude-opus-4-5-20251101': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'claude-opus-4-1-20250805': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'claude-opus-4-20250514': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'claude-sonnet-4-20250514': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
+/**
+ * Transform API model data to our ModelCapabilities format
+ */
+function transformApiModelToCapabilities(apiModel: ModelsDevApiModel): ModelCapabilities {
+    const inputModalities = apiModel.modalities?.input ?? [];
+    const outputModalities = apiModel.modalities?.output ?? [];
 
-    // Claude 3.7 series
-    'claude-3-7-sonnet-20250219': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'claude-3-7-sonnet-latest': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
+    return {
+        vision: inputModalities.includes('image') || inputModalities.includes('video') || apiModel.attachment === true,
+        imageOutput: outputModalities.includes('image'),
+        functionCalling: apiModel.tool_call === true,
+        jsonMode: apiModel.structured_output === true,
+        streaming: true, // Most modern models support streaming
+        reasoning: apiModel.reasoning === true,
+        contextWindow: apiModel.limit?.context,
+        maxOutputTokens: apiModel.limit?.output,
+    };
+}
 
-    // Claude 3.5 series
-    'claude-3-5-sonnet-20241022': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 200000 },
-    'claude-3-5-sonnet-20240620': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 200000 },
-    'claude-3-5-haiku-20241022': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 200000 },
-    'claude-3-5-haiku-latest': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 200000 },
+/**
+ * Fetch capabilities from models.dev API and update cache
+ */
+async function fetchCapabilitiesFromApi(): Promise<void> {
+    try {
+        const response = await fetch(MODELS_DEV_API_URL);
+        if (!response.ok) {
+            throw new Error(`Failed to fetch models.dev API: ${response.status}`);
+        }
 
-    // Claude 3 series
-    'claude-3-opus-20240229': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 200000 },
-    'claude-3-sonnet-20240229': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 200000 },
-    'claude-3-haiku-20240307': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 200000 },
+        const apiData: ModelsDevApiResponse = await response.json();
+        const capabilities: Record<string, ModelCapabilities> = {};
 
-    // Anthropic model aliases
-    'claude-opus-4-5': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'claude-opus-4-1': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'claude-opus-4-0': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
-    'claude-sonnet-4-0': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 200000 },
+        // Process each provider and its models
+        for (const provider of Object.values(apiData)) {
+            if (!provider.models) continue;
 
-    // ============ Google Gemini Models ============
-    // Gemini 2.5 series - native image generation support
-    'gemini-2.5-pro': { vision: true, imageOutput: false, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 1000000 },
-    'gemini-2.5-pro-preview': {
-        vision: true,
-        imageOutput: false,
-        functionCalling: true,
-        jsonMode: true,
-        streaming: true,
-        reasoning: true,
-        contextWindow: 1000000,
-    },
-    'gemini-2.5-flash': { vision: true, imageOutput: false, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 1000000 },
-    'gemini-2.5-flash-preview': {
-        vision: true,
-        imageOutput: false,
-        functionCalling: true,
-        jsonMode: true,
-        streaming: true,
-        reasoning: true,
-        contextWindow: 1000000,
-    },
-    'gemini-2.5-flash-preview-05-20': {
-        vision: true,
-        imageOutput: false,
-        functionCalling: true,
-        jsonMode: true,
-        streaming: true,
-        reasoning: true,
-        contextWindow: 1000000,
-    },
+            for (const model of Object.values(provider.models)) {
+                // Store by model ID
+                capabilities[model.id] = transformApiModelToCapabilities(model);
 
-    // Gemini 2.0 series
-    'gemini-2.0-flash': { vision: true, imageOutput: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 1000000 },
-    'gemini-2.0-flash-exp': { vision: true, imageOutput: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 1000000 },
-    'gemini-2.0-flash-thinking-exp': { vision: true, functionCalling: true, jsonMode: true, streaming: true, reasoning: true, contextWindow: 1000000 },
+                // Also store with provider prefix for disambiguation
+                capabilities[`${provider.id}:${model.id}`] = capabilities[model.id];
+            }
+        }
 
-    // Gemini 1.5 series
-    'gemini-1.5-pro': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 2000000 },
-    'gemini-1.5-pro-latest': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 2000000 },
-    'gemini-1.5-flash': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 1000000 },
-    'gemini-1.5-flash-latest': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 1000000 },
-    'gemini-1.5-flash-8b': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 1000000 },
+        capabilitiesCache = {
+            data: capabilities,
+            fetchedAt: Date.now(),
+        };
 
-    // Gemini 1.0 series
-    'gemini-1.0-pro': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 32000 },
-    'gemini-pro': { vision: false, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 32000 },
-    'gemini-pro-vision': { vision: true, functionCalling: false, jsonMode: false, streaming: true, contextWindow: 16000 },
+        console.log(`[ModelCapabilities] Cached ${Object.keys(capabilities).length} model capabilities from API`);
+    } catch (error) {
+        console.error('[ModelCapabilities] Failed to fetch capabilities from API:', error);
+        // Keep existing cache if fetch fails
+    }
+}
 
-    // Gemini experimental/preview models with image output
-    'gemini-2.5-flash-preview-image-generation': {
-        vision: true,
-        imageOutput: true,
-        functionCalling: true,
-        jsonMode: true,
-        streaming: true,
-        contextWindow: 1000000,
-    },
+/**
+ * Ensure capabilities cache is loaded and fresh
+ */
+async function ensureCacheLoaded(): Promise<void> {
+    const now = Date.now();
 
-    // ============ DeepSeek Models ============
-    'deepseek-chat': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 64000 },
-    'deepseek-reasoner': { vision: false, functionCalling: false, jsonMode: false, streaming: true, reasoning: true, contextWindow: 64000 },
-};
+    // Check if cache is fresh
+    if (capabilitiesCache && now - capabilitiesCache.fetchedAt < CACHE_TTL_MS) {
+        return;
+    }
+
+    // If already fetching, wait for that request
+    if (fetchPromise) {
+        await fetchPromise;
+        return;
+    }
+
+    // Start new fetch
+    fetchPromise = fetchCapabilitiesFromApi();
+    await fetchPromise;
+    fetchPromise = null;
+}
+
+/**
+ * Initialize capabilities cache (call this at app startup)
+ */
+export async function initializeCapabilitiesCache(): Promise<void> {
+    await ensureCacheLoaded();
+}
+
+/**
+ * Get capabilities from cache (synchronous, returns undefined if not cached)
+ */
+function getCachedCapabilities(modelId: string, providerType?: string): ModelCapabilities | undefined {
+    if (!capabilitiesCache) return undefined;
+
+    // Try exact match first
+    if (capabilitiesCache.data[modelId]) {
+        return capabilitiesCache.data[modelId];
+    }
+
+    // Try with provider prefix
+    if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
+        return capabilitiesCache.data[`${providerType}:${modelId}`];
+    }
+
+    return undefined;
+}
 
 /**
  * Pattern-based capability detection for model IDs that match certain patterns
+ * Used as fallback when API data is not available
  */
 const MODEL_CAPABILITY_PATTERNS: Array<{ pattern: RegExp; capabilities: ModelCapabilities }> = [
-    // Gemini 2.x models generally support image output
-    { pattern: /^gemini-.*image/, capabilities: { imageOutput: true, vision: true } },
-    { pattern: /.*nano.*banana.*/, capabilities: { imageOutput: true, vision: true, reasoning: true } },
+    // Gemini models with image output
+    { pattern: /^gemini-.*image/, capabilities: { imageOutput: true, vision: true, streaming: true } },
     // Claude models generally support vision
-    { pattern: /^claude-/, capabilities: { vision: true, functionCalling: true, streaming: true } },
+    { pattern: /^claude-/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
     // GPT-4o models support vision
-    { pattern: /^gpt-4o/, capabilities: { vision: true, functionCalling: true, streaming: true } },
+    { pattern: /^gpt-4o/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
     // GPT-4 turbo models may support vision
-    { pattern: /^gpt-4-turbo/, capabilities: { vision: true, functionCalling: true, streaming: true } },
+    { pattern: /^gpt-4-turbo/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
+    // DeepSeek models
+    { pattern: /^deepseek-/, capabilities: { functionCalling: true, streaming: true } },
+    // Gemini models
+    { pattern: /^gemini-/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
 ];
 
 /**
- * Get capabilities for a model, combining known capabilities with pattern matching
+ * Get capabilities for a model
+ * Priority: 1. Cached API data, 2. Pattern matching, 3. Default
  */
 export function getModelCapabilities(modelId: string, providerType?: string): ModelCapabilities {
-    // First check exact match in known capabilities
-    const exactMatch = KNOWN_MODEL_CAPABILITIES[modelId];
-    if (exactMatch) {
-        return exactMatch;
-    }
-
-    // Check with provider prefix
-    if (providerType) {
-        const withProviderPrefix = KNOWN_MODEL_CAPABILITIES[`${providerType}:${modelId}`];
-        if (withProviderPrefix) {
-            return withProviderPrefix;
-        }
+    // First check cached API data
+    const cachedCaps = getCachedCapabilities(modelId, providerType);
+    if (cachedCaps) {
+        return cachedCaps;
     }
 
     // Fall back to pattern matching
@@ -208,6 +221,31 @@ export function getModelCapabilities(modelId: string, providerType?: string): Mo
     return {
         streaming: true,
     };
+}
+
+/**
+ * Get capabilities for a model asynchronously (ensures cache is loaded first)
+ */
+export async function getModelCapabilitiesAsync(modelId: string, providerType?: string): Promise<ModelCapabilities> {
+    await ensureCacheLoaded();
+    return getModelCapabilities(modelId, providerType);
+}
+
+/**
+ * Trigger a background refresh of the capabilities cache
+ * (non-blocking, useful for keeping cache warm)
+ */
+export function refreshCapabilitiesCacheInBackground(): void {
+    const now = Date.now();
+
+    // Only refresh if cache is stale
+    if (!capabilitiesCache || now - capabilitiesCache.fetchedAt >= CACHE_TTL_MS) {
+        if (!fetchPromise) {
+            fetchPromise = fetchCapabilitiesFromApi().finally(() => {
+                fetchPromise = null;
+            });
+        }
+    }
 }
 
 /**
