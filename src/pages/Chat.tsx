@@ -189,10 +189,16 @@ export function Chat({
     }, [textAreaRef.current]);
 
     useEffect(() => {
-        if (textAreaRef.current) {
-            textAreaRef.current.focus();
+        // Focus input when currentThread becomes available
+        if (currentThread && textAreaRef.current) {
+            // Delay focus to wait for thread transition animation to complete
+            const timer = setTimeout(() => {
+                textAreaRef.current?.focus();
+            }, 50);
+            return () => clearTimeout(timer);
         }
-    }, [threadId]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentThread?.id]);
 
     // Handle input changes and save to thread state
     const handleInputChange = useCallback(
