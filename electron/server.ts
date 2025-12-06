@@ -6,6 +6,7 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { createDeepSeek } from '@ai-sdk/deepseek';
 import {
     streamText,
     generateText,
@@ -580,6 +581,39 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'deepseek': {
+                    try {
+                        const baseURL = provider.baseURL || 'https://api.deepseek.com';
+                        const response = await networkFetch(`${baseURL}/models`, {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            modelsWithCapabilities = modelIds.map((id: string) => ({
+                                id,
+                                name: id,
+                                capabilities: getModelCapabilities(id, 'deepseek'),
+                            }));
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching DeepSeek models:', error);
+                        // Fallback to known models if API call fails
+                        const fallbackModels = ['deepseek-chat', 'deepseek-reasoner'];
+                        modelsWithCapabilities = fallbackModels.map(id => ({
+                            id,
+                            name: id,
+                            capabilities: getModelCapabilities(id, 'deepseek'),
+                        }));
+                    }
+                    break;
+                }
                 case 'custom': {
                     try {
                         if (!provider.baseURL) {
@@ -683,6 +717,14 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 return openrouter(modelId);
+            }
+            case 'deepseek': {
+                const deepseek = createDeepSeek({
+                    apiKey: provider.apiKey,
+                    baseURL: provider.baseURL || undefined,
+                    fetch: networkFetch,
+                });
+                return deepseek(modelId);
             }
             case 'custom': {
                 // For custom providers, assume OpenAI-compatible API

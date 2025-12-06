@@ -32,7 +32,7 @@ export interface ModelWithCapabilities {
 export interface ProviderConfig {
     id: string;
     name: string;
-    type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'custom';
+    type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom';
     apiKey: string;
     baseURL?: string;
     models: ProviderModel[];

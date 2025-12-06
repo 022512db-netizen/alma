@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
-import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare } from 'lucide-react';
+import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface ProviderWithModels extends ProviderConfig {
@@ -111,6 +111,14 @@ const PREDEFINED_PROVIDERS = [
         models: ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'],
     },
     {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        type: 'deepseek' as const,
+        description: 'DeepSeek AI models with reasoning capabilities',
+        baseURL: 'https://api.deepseek.com',
+        models: ['deepseek-chat', 'deepseek-reasoner'],
+    },
+    {
         id: 'openrouter',
         name: 'OpenRouter',
         type: 'openrouter' as const,
@@ -124,6 +132,14 @@ const PREDEFINED_PROVIDER_ORDER = PREDEFINED_PROVIDERS.reduce<Record<string, num
     acc[provider.id] = index;
     return acc;
 }, {});
+
+const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
+    openai: { url: 'https://platform.openai.com/api-keys', label: 'OpenAI API Keys' },
+    anthropic: { url: 'https://console.anthropic.com/settings/keys', label: 'Anthropic Console' },
+    gemini: { url: 'https://aistudio.google.com/apikey', label: 'Google AI Studio' },
+    deepseek: { url: 'https://platform.deepseek.com/api_keys', label: 'DeepSeek Platform' },
+    openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
+};
 
 export function NewProvidersSettings() {
     const { t } = useI18n();
@@ -370,7 +386,7 @@ export function NewProvidersSettings() {
     const createPredefinedProvider = async (predefinedProvider: {
         id: string;
         name: string;
-        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'custom';
+        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom';
         baseURL: string;
     }) => {
         try {
@@ -542,6 +558,22 @@ export function NewProvidersSettings() {
                                                             {showApiKey[provider.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                                         </Button>
                                                     </div>
+                                                    {PROVIDER_API_KEY_LINKS[predefinedProvider.id] && (
+                                                        <p className="text-xs text-muted-foreground mt-1.5">
+                                                            Get your API key from{' '}
+                                                            <a
+                                                                href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
+                                                                onClick={e => {
+                                                                    e.preventDefault();
+                                                                    window.systemFile?.openExternal(PROVIDER_API_KEY_LINKS[predefinedProvider.id].url);
+                                                                }}
+                                                                className="text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                                            >
+                                                                {PROVIDER_API_KEY_LINKS[predefinedProvider.id].label}
+                                                                <ExternalLink className="h-3 w-3" />
+                                                            </a>
+                                                        </p>
+                                                    )}
                                                 </div>
 
                                                 {predefinedProvider.type === 'openai' && (

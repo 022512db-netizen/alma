@@ -158,6 +158,10 @@ const KNOWN_MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
         streaming: true,
         contextWindow: 1000000,
     },
+
+    // ============ DeepSeek Models ============
+    'deepseek-chat': { vision: true, functionCalling: true, jsonMode: true, streaming: true, contextWindow: 64000 },
+    'deepseek-reasoner': { vision: false, functionCalling: false, jsonMode: false, streaming: true, reasoning: true, contextWindow: 64000 },
 };
 
 /**

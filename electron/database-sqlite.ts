@@ -124,7 +124,7 @@ export class DatabaseService {
             CREATE TABLE IF NOT EXISTS providers (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
-                type TEXT NOT NULL CHECK (type IN ('openai', 'anthropic', 'google', 'openrouter', 'custom')),
+                type TEXT NOT NULL CHECK (type IN ('openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'custom')),
                 api_key TEXT NOT NULL,
                 models TEXT NOT NULL,
                 base_url TEXT,
@@ -162,9 +162,83 @@ export class DatabaseService {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN depth INTEGER NOT NULL DEFAULT 0');
         } catch {}
 
+        // Migration: Add 'deepseek' to providers type CHECK constraint
+        // SQLite doesn't support ALTER CHECK, so we need to recreate the table
+        this.migrateProvidersTableForDeepseek();
+
         // Migration: Fix duplicate predefined providers
         // This handles the bug where modifying baseURL caused new providers to be created
         this.migrateDuplicatePredefinedProviders();
+    }
+
+    private migrateProvidersTableForDeepseek(): void {
+        if (!this.sqlite) return;
+
+        try {
+            // Check if migration is needed by trying to insert and rollback a test deepseek provider
+            const testStmt = this.sqlite.prepare(`
+                INSERT INTO providers (id, name, type, api_key, models, enabled, created_at, updated_at)
+                VALUES ('__deepseek_migration_test__', 'test', 'deepseek', '', '[]', 0, '', '')
+            `);
+
+            try {
+                testStmt.run();
+                // If successful, delete the test row and return - migration not needed
+                this.sqlite.prepare(`DELETE FROM providers WHERE id = '__deepseek_migration_test__'`).run();
+                return;
+            } catch (e: unknown) {
+                // Check constraint failed - need to migrate
+                if (e instanceof Error && e.message.includes('CHECK constraint failed')) {
+                    console.log('Migrating providers table to support deepseek type...');
+                } else {
+                    throw e;
+                }
+            }
+
+            // SQLite doesn't support ALTER CHECK, so we need to recreate the table
+            this.sqlite.exec('BEGIN TRANSACTION');
+
+            try {
+                // 1. Create new table with updated CHECK constraint
+                this.sqlite.exec(`
+                    CREATE TABLE providers_new (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        type TEXT NOT NULL CHECK (type IN ('openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'custom')),
+                        api_key TEXT NOT NULL,
+                        models TEXT NOT NULL,
+                        base_url TEXT,
+                        enabled BOOLEAN NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                `);
+
+                // 2. Copy data from old table
+                this.sqlite.exec(`
+                    INSERT INTO providers_new (id, name, type, api_key, models, base_url, enabled, created_at, updated_at)
+                    SELECT id, name, type, api_key, models, base_url, enabled, created_at, updated_at FROM providers
+                `);
+
+                // 3. Drop old table
+                this.sqlite.exec('DROP TABLE providers');
+
+                // 4. Rename new table
+                this.sqlite.exec('ALTER TABLE providers_new RENAME TO providers');
+
+                // 5. Recreate indexes
+                this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_providers_type ON providers(type)');
+                this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_providers_enabled ON providers(enabled)');
+
+                this.sqlite.exec('COMMIT');
+                console.log('Successfully migrated providers table to support deepseek type');
+            } catch (e) {
+                this.sqlite.exec('ROLLBACK');
+                throw e;
+            }
+        } catch (e) {
+            console.error('Error during providers table migration for deepseek:', e);
+        }
     }
 
     private migrateDuplicatePredefinedProviders(): void {
