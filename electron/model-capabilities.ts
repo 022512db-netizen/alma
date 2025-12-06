@@ -162,7 +162,7 @@ export async function initializeCapabilitiesCache(): Promise<void> {
 }
 
 /**
- * Get capabilities from cache (synchronous, returns undefined if not cached)
+ * Get capabilities from cache
  */
 function getCachedCapabilities(modelId: string, providerType?: string): ModelCapabilities | undefined {
     if (!capabilitiesCache) return undefined;
@@ -180,137 +180,57 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
     return undefined;
 }
 
-/**
- * Pattern-based capability detection for model IDs that match certain patterns
- * Used as fallback when API data is not available
- */
-const MODEL_CAPABILITY_PATTERNS: Array<{ pattern: RegExp; capabilities: ModelCapabilities }> = [
-    // Gemini models with image output
-    { pattern: /^gemini-.*image/, capabilities: { imageOutput: true, vision: true, streaming: true } },
-    // Claude models generally support vision
-    { pattern: /^claude-/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
-    // GPT-4o models support vision
-    { pattern: /^gpt-4o/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
-    // GPT-4 turbo models may support vision
-    { pattern: /^gpt-4-turbo/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
-    // DeepSeek models
-    { pattern: /^deepseek-/, capabilities: { functionCalling: true, streaming: true } },
-    // Gemini models
-    { pattern: /^gemini-/, capabilities: { vision: true, functionCalling: true, jsonMode: true, streaming: true } },
-];
+/** Default capabilities for unknown models */
+const DEFAULT_CAPABILITIES: ModelCapabilities = {
+    streaming: true,
+};
 
 /**
- * Get capabilities for a model
- * Priority: 1. Cached API data, 2. Pattern matching, 3. Default
+ * Get capabilities for a model (async)
+ * Ensures cache is loaded, then looks up capabilities
  */
-export function getModelCapabilities(modelId: string, providerType?: string): ModelCapabilities {
-    // First check cached API data
+export async function getModelCapabilities(modelId: string, providerType?: string): Promise<ModelCapabilities> {
+    // Ensure cache is loaded
+    await ensureCacheLoaded();
+
+    // Look up from cache
     const cachedCaps = getCachedCapabilities(modelId, providerType);
     if (cachedCaps) {
         return cachedCaps;
     }
 
-    // Fall back to pattern matching
-    for (const { pattern, capabilities } of MODEL_CAPABILITY_PATTERNS) {
-        if (pattern.test(modelId)) {
-            return capabilities;
-        }
-    }
-
-    // Default capabilities for unknown models
-    return {
-        streaming: true,
-    };
-}
-
-/**
- * Get capabilities for a model asynchronously (ensures cache is loaded first)
- */
-export async function getModelCapabilitiesAsync(modelId: string, providerType?: string): Promise<ModelCapabilities> {
-    await ensureCacheLoaded();
-    return getModelCapabilities(modelId, providerType);
-}
-
-/**
- * Trigger a background refresh of the capabilities cache
- * (non-blocking, useful for keeping cache warm)
- */
-export function refreshCapabilitiesCacheInBackground(): void {
-    const now = Date.now();
-
-    // Only refresh if cache is stale
-    if (!capabilitiesCache || now - capabilitiesCache.fetchedAt >= CACHE_TTL_MS) {
-        if (!fetchPromise) {
-            fetchPromise = fetchCapabilitiesFromApi().finally(() => {
-                fetchPromise = null;
-            });
-        }
-    }
+    // Return default for unknown models
+    return DEFAULT_CAPABILITIES;
 }
 
 /**
  * Check if a model supports image output generation
  */
-export function supportsImageOutput(modelId: string, providerType?: string): boolean {
-    const capabilities = getModelCapabilities(modelId, providerType);
+export async function supportsImageOutput(modelId: string, providerType?: string): Promise<boolean> {
+    const capabilities = await getModelCapabilities(modelId, providerType);
     return capabilities.imageOutput === true;
 }
 
 /**
  * Check if a model supports vision/image input
  */
-export function supportsVision(modelId: string, providerType?: string): boolean {
-    const capabilities = getModelCapabilities(modelId, providerType);
+export async function supportsVision(modelId: string, providerType?: string): Promise<boolean> {
+    const capabilities = await getModelCapabilities(modelId, providerType);
     return capabilities.vision === true;
 }
 
 /**
  * Check if a model supports function calling
  */
-export function supportsFunctionCalling(modelId: string, providerType?: string): boolean {
-    const capabilities = getModelCapabilities(modelId, providerType);
+export async function supportsFunctionCalling(modelId: string, providerType?: string): Promise<boolean> {
+    const capabilities = await getModelCapabilities(modelId, providerType);
     return capabilities.functionCalling === true;
 }
 
 /**
  * Check if a model supports reasoning/extended thinking
  */
-export function supportsReasoning(modelId: string, providerType?: string): boolean {
-    const capabilities = getModelCapabilities(modelId, providerType);
+export async function supportsReasoning(modelId: string, providerType?: string): Promise<boolean> {
+    const capabilities = await getModelCapabilities(modelId, providerType);
     return capabilities.reasoning === true;
-}
-
-/**
- * Get a list of capability badges for display in UI
- */
-export function getCapabilityBadges(modelId: string, providerType?: string): string[] {
-    const capabilities = getModelCapabilities(modelId, providerType);
-    const badges: string[] = [];
-
-    if (capabilities.vision) badges.push('vision');
-    if (capabilities.imageOutput) badges.push('image-gen');
-    if (capabilities.functionCalling) badges.push('tools');
-    if (capabilities.jsonMode) badges.push('json');
-    if (capabilities.reasoning) badges.push('reasoning');
-    if (capabilities.contextWindow) {
-        if (capabilities.contextWindow >= 1000000) {
-            badges.push(`${Math.round(capabilities.contextWindow / 1000000)}M ctx`);
-        } else if (capabilities.contextWindow >= 1000) {
-            badges.push(`${Math.round(capabilities.contextWindow / 1000)}K ctx`);
-        }
-    }
-
-    return badges;
-}
-
-/**
- * Merge capabilities from API response with known capabilities
- * API capabilities take precedence where they exist
- */
-export function mergeCapabilities(modelId: string, apiCapabilities: Partial<ModelCapabilities>, providerType?: string): ModelCapabilities {
-    const knownCapabilities = getModelCapabilities(modelId, providerType);
-    return {
-        ...knownCapabilities,
-        ...apiCapabilities,
-    };
 }

@@ -29,14 +29,7 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
-import {
-    getModelCapabilities,
-    supportsImageOutput,
-    supportsReasoning,
-    initializeCapabilitiesCache,
-    refreshCapabilitiesCacheInBackground,
-    type ModelCapabilities,
-} from './model-capabilities';
+import { getModelCapabilities, supportsImageOutput, supportsReasoning, initializeCapabilitiesCache, type ModelCapabilities } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
@@ -375,9 +368,6 @@ export class APIServer {
     }
 
     private async getModels(_req: express.Request, res: express.Response) {
-        // Trigger background refresh of capabilities cache
-        refreshCapabilitiesCacheInBackground();
-
         try {
             const providersWithModels = databaseService.getAllProviders().filter(provider => provider.enabled);
 
@@ -422,22 +412,26 @@ export class APIServer {
                         if (response.ok) {
                             const data = await response.json();
                             const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
-                            modelsWithCapabilities = modelIds.map((id: string) => ({
-                                id,
-                                name: id,
-                                capabilities: getModelCapabilities(id, 'openai'),
-                            }));
+                            modelsWithCapabilities = await Promise.all(
+                                modelIds.map(async (id: string) => ({
+                                    id,
+                                    name: id,
+                                    capabilities: await getModelCapabilities(id, 'openai'),
+                                }))
+                            );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching OpenAI models:', error);
                         const fallbackModels = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
-                        modelsWithCapabilities = fallbackModels.map(id => ({
-                            id,
-                            name: id,
-                            capabilities: getModelCapabilities(id, 'openai'),
-                        }));
+                        modelsWithCapabilities = await Promise.all(
+                            fallbackModels.map(async id => ({
+                                id,
+                                name: id,
+                                capabilities: await getModelCapabilities(id, 'openai'),
+                            }))
+                        );
                     }
                     break;
                 }
@@ -454,11 +448,13 @@ export class APIServer {
                         if (response.ok) {
                             const data = await response.json();
                             const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
-                            modelsWithCapabilities = modelIds.map((id: string) => ({
-                                id,
-                                name: id,
-                                capabilities: getModelCapabilities(id, 'anthropic'),
-                            }));
+                            modelsWithCapabilities = await Promise.all(
+                                modelIds.map(async (id: string) => ({
+                                    id,
+                                    name: id,
+                                    capabilities: await getModelCapabilities(id, 'anthropic'),
+                                }))
+                            );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
@@ -483,11 +479,13 @@ export class APIServer {
                             'claude-3-7-sonnet-latest',
                             'claude-3-5-haiku-latest',
                         ];
-                        modelsWithCapabilities = fallbackModels.map(id => ({
-                            id,
-                            name: id,
-                            capabilities: getModelCapabilities(id, 'anthropic'),
-                        }));
+                        modelsWithCapabilities = await Promise.all(
+                            fallbackModels.map(async id => ({
+                                id,
+                                name: id,
+                                capabilities: await getModelCapabilities(id, 'anthropic'),
+                            }))
+                        );
                     }
                     break;
                 }
@@ -502,10 +500,10 @@ export class APIServer {
                                 displayName?: string;
                                 supportedGenerationMethods?: string[];
                             }
-                            modelsWithCapabilities =
-                                data.models?.map((model: GoogleModel) => {
+                            modelsWithCapabilities = await Promise.all(
+                                (data.models || []).map(async (model: GoogleModel) => {
                                     const id = model.name.replace('models/', '');
-                                    const baseCapabilities = getModelCapabilities(id, 'google');
+                                    const baseCapabilities = await getModelCapabilities(id, 'google');
                                     // Enhance capabilities from Google API response if available
                                     const apiCapabilities: Partial<ModelCapabilities> = {};
                                     if (model.supportedGenerationMethods) {
@@ -518,18 +516,21 @@ export class APIServer {
                                         name: model.displayName || id,
                                         capabilities: { ...baseCapabilities, ...apiCapabilities },
                                     };
-                                }) || [];
+                                })
+                            );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching Google models:', error);
                         const fallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'];
-                        modelsWithCapabilities = fallbackModels.map(id => ({
-                            id,
-                            name: id,
-                            capabilities: getModelCapabilities(id, 'google'),
-                        }));
+                        modelsWithCapabilities = await Promise.all(
+                            fallbackModels.map(async id => ({
+                                id,
+                                name: id,
+                                capabilities: await getModelCapabilities(id, 'google'),
+                            }))
+                        );
                     }
                     break;
                 }
@@ -555,9 +556,9 @@ export class APIServer {
                                     output_modalities?: string[];
                                 };
                             }
-                            modelsWithCapabilities =
-                                data.data?.map((model: OpenRouterModel) => {
-                                    const baseCapabilities = getModelCapabilities(model.id, 'openrouter');
+                            modelsWithCapabilities = await Promise.all(
+                                (data.data || []).map(async (model: OpenRouterModel) => {
+                                    const baseCapabilities = await getModelCapabilities(model.id, 'openrouter');
                                     // Enhance with OpenRouter API data
                                     const apiCapabilities: Partial<ModelCapabilities> = {};
                                     if (model.context_length) {
@@ -576,18 +577,21 @@ export class APIServer {
                                         name: model.name || model.id,
                                         capabilities: { ...baseCapabilities, ...apiCapabilities },
                                     };
-                                }) || [];
+                                })
+                            );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching OpenRouter models:', error);
                         const fallbackModels = ['openai/gpt-4o', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5'];
-                        modelsWithCapabilities = fallbackModels.map(id => ({
-                            id,
-                            name: id,
-                            capabilities: getModelCapabilities(id, 'openrouter'),
-                        }));
+                        modelsWithCapabilities = await Promise.all(
+                            fallbackModels.map(async id => ({
+                                id,
+                                name: id,
+                                capabilities: await getModelCapabilities(id, 'openrouter'),
+                            }))
+                        );
                     }
                     break;
                 }
@@ -604,11 +608,13 @@ export class APIServer {
                         if (response.ok) {
                             const data = await response.json();
                             const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
-                            modelsWithCapabilities = modelIds.map((id: string) => ({
-                                id,
-                                name: id,
-                                capabilities: getModelCapabilities(id, 'deepseek'),
-                            }));
+                            modelsWithCapabilities = await Promise.all(
+                                modelIds.map(async (id: string) => ({
+                                    id,
+                                    name: id,
+                                    capabilities: await getModelCapabilities(id, 'deepseek'),
+                                }))
+                            );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
@@ -616,11 +622,13 @@ export class APIServer {
                         console.error('Error fetching DeepSeek models:', error);
                         // Fallback to known models if API call fails
                         const fallbackModels = ['deepseek-chat', 'deepseek-reasoner'];
-                        modelsWithCapabilities = fallbackModels.map(id => ({
-                            id,
-                            name: id,
-                            capabilities: getModelCapabilities(id, 'deepseek'),
-                        }));
+                        modelsWithCapabilities = await Promise.all(
+                            fallbackModels.map(async id => ({
+                                id,
+                                name: id,
+                                capabilities: await getModelCapabilities(id, 'deepseek'),
+                            }))
+                        );
                     }
                     break;
                 }
@@ -639,11 +647,13 @@ export class APIServer {
                         if (response.ok) {
                             const data = await response.json();
                             const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
-                            modelsWithCapabilities = modelIds.map((id: string) => ({
-                                id,
-                                name: id,
-                                capabilities: getModelCapabilities(id, 'custom'),
-                            }));
+                            modelsWithCapabilities = await Promise.all(
+                                modelIds.map(async (id: string) => ({
+                                    id,
+                                    name: id,
+                                    capabilities: await getModelCapabilities(id, 'custom'),
+                                }))
+                            );
                         } else {
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
@@ -2160,9 +2170,9 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
             };
 
             // Determine if model supports image output for responseModalities
-            const modelSupportsImageOutput = supportsImageOutput(modelId, provider.type);
+            const modelSupportsImageOutput = await supportsImageOutput(modelId, provider.type);
             // Determine if model supports reasoning/thinking
-            const modelSupportsReasoning = supportsReasoning(modelId, provider.type);
+            const modelSupportsReasoning = await supportsReasoning(modelId, provider.type);
 
             // Build Google provider options
             const googleProviderOptions: Record<string, any> = {};
