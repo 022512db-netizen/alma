@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { useProviders, useI18n, useToolModel } from '@/hooks';
 import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities } from '@/services';
 
 interface ToolModelSelectorProps {
@@ -226,7 +226,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
     const displayText = useMemo(() => {
         if (selectedModel) return selectedModel.modelId;
-        if (effectiveValue) return effectiveValue.split(':')[1] || effectiveValue;
+        if (effectiveValue) return extractModelId(effectiveValue);
         return null;
     }, [selectedModel, effectiveValue]);
 

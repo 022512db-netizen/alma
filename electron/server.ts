@@ -31,6 +31,7 @@ import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
 import { getModelCapabilities, supportsImageOutput, supportsReasoning, initializeCapabilitiesCache, type ModelCapabilities } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
+import { parseModelString, extractModelId } from './model-utils';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -860,10 +861,11 @@ export class APIServer {
             }
 
             // Parse model string to get provider ID and model name
-            const [providerId, modelId] = model.split(':', 2);
-            if (!providerId || !modelId) {
+            const parsedModel = parseModelString(model);
+            if (!parsedModel) {
                 return res.status(400).json({ error: 'Invalid model format. Expected format: providerId:modelName' });
             }
+            const { providerId, modelId } = parsedModel;
 
             // Load provider configuration
             const provider = databaseService.getProviderById(providerId);
@@ -1270,7 +1272,7 @@ export class APIServer {
             let needsEmbeddingRebuild = false;
             const configuredEmbeddingModel = settingsData.memory?.embeddingModel;
             if (configuredEmbeddingModel) {
-                const configuredModelId = configuredEmbeddingModel.includes(':') ? configuredEmbeddingModel.split(':')[1] : configuredEmbeddingModel;
+                const configuredModelId = extractModelId(configuredEmbeddingModel);
                 const storedModelId = memoryService.getStoredEmbeddingModel();
                 const stats = memoryService.getStats();
 
@@ -1298,7 +1300,7 @@ export class APIServer {
             const newEmbeddingModel = settingsData.memory?.embeddingModel;
             if (newEmbeddingModel) {
                 // Extract model ID from "providerId:modelId" format
-                const newModelId = newEmbeddingModel.includes(':') ? newEmbeddingModel.split(':')[1] : newEmbeddingModel;
+                const newModelId = extractModelId(newEmbeddingModel);
                 const storedModelId = memoryService.getStoredEmbeddingModel();
                 const stats = memoryService.getStats();
 
@@ -1684,11 +1686,12 @@ export class APIServer {
                 return null;
             }
 
-            const [providerId, modelId] = toolModelResult.model.split(':', 2);
-            if (!providerId || !modelId) {
+            const parsedToolModel = parseModelString(toolModelResult.model);
+            if (!parsedToolModel) {
                 console.log('[ToolModel] Invalid tool model format');
                 return null;
             }
+            const { providerId, modelId } = parsedToolModel;
 
             const provider = databaseService.getProviderById(providerId);
             if (!provider || !provider.enabled) {
@@ -1801,11 +1804,12 @@ Do NOT include any explanation, just output the title directly.`,
             return emptyResult;
         }
 
-        const [providerId, modelId] = toolModelResult.model.split(':', 2);
-        if (!providerId || !modelId) {
+        const parsedToolModel = parseModelString(toolModelResult.model);
+        if (!parsedToolModel) {
             console.log('[ToolModel] Invalid tool model format for memory extraction');
             return emptyResult;
         }
+        const { providerId, modelId } = parsedToolModel;
 
         const provider = databaseService.getProviderById(providerId);
         if (!provider || !provider.enabled) {
@@ -2104,10 +2108,11 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
 
         try {
             // Parse model string to get provider ID and model name (needed before conversion for normalization)
-            const [providerId, modelId] = model.split(':', 2);
-            if (!providerId || !modelId) {
+            const parsedModel = parseModelString(model);
+            if (!parsedModel) {
                 throw new Error('Invalid model format. Expected format: providerId:modelName');
             }
+            const { providerId, modelId } = parsedModel;
 
             // Load provider configuration
             const provider = databaseService.getProviderById(providerId);
@@ -2627,11 +2632,11 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 const parsed = JSON.parse(settingsResult.settingsData);
                 if (parsed.memory?.embeddingModel) {
                     const embeddingModelValue = parsed.memory.embeddingModel;
-                    if (embeddingModelValue.includes(':')) {
+                    const parsedEmbeddingModel = parseModelString(embeddingModelValue);
+                    if (parsedEmbeddingModel) {
                         // New format: providerId:modelId
-                        const [providerId, modelId] = embeddingModelValue.split(':', 2);
-                        configuredProviderId = providerId;
-                        embeddingModel = modelId;
+                        configuredProviderId = parsedEmbeddingModel.providerId;
+                        embeddingModel = parsedEmbeddingModel.modelId;
                     } else {
                         // Old format: just modelId
                         embeddingModel = embeddingModelValue;

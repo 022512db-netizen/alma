@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { useProviders, useI18n } from '@/hooks';
 import { ChevronDown, Check, Loader2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities } from '@/services';
 
 interface EmbeddingModelSelectorProps {
@@ -263,10 +263,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
     // Get display text for current value
     const displayText = useMemo(() => {
         if (selectedModel) return selectedModel.name;
-        if (effectiveValue) {
-            const parts = effectiveValue.split(':');
-            return parts.length > 1 ? parts[1] : effectiveValue;
-        }
+        if (effectiveValue) return extractModelId(effectiveValue);
         return null;
     }, [selectedModel, effectiveValue]);
 
