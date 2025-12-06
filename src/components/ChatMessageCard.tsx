@@ -1206,7 +1206,7 @@ export function ChatMessageCard({
             {/* Hover toolbar below the bubble */}
             <div
                 className={`px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
-                    menuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
+                    menuOpen || memoryPopoverVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
                 }`}
             >
                 <div className={cn('pointer-events-auto flex items-center gap-1 text-muted-foreground', memoryPopoverVisible && 'memory-popover-open')}>
