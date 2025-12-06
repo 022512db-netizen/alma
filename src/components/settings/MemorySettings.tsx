@@ -61,6 +61,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [refreshing, setRefreshing] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState<(Memory & { score: number })[]>([]);
+    const [rewrittenQuery, setRewrittenQuery] = useState<string | null>(null);
     const [isSearching, setIsSearching] = useState(false);
     const [searchError, setSearchError] = useState<string | null>(null);
     const [newMemoryContent, setNewMemoryContent] = useState('');
@@ -307,6 +308,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
         setIsSearching(true);
         setSearchError(null);
         setSearchResults([]);
+        setRewrittenQuery(null);
         try {
             const response = await fetch(`${baseURL}/api/memories/search`, {
                 method: 'POST',
@@ -315,7 +317,9 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
             });
             if (response.ok) {
                 const data = await response.json();
-                setSearchResults(data);
+                // API returns { results, originalQuery, rewrittenQuery }
+                setSearchResults(data.results || []);
+                setRewrittenQuery(data.rewrittenQuery || null);
             } else {
                 const errorData = await response.json().catch(() => ({ error: response.statusText }));
                 const errorMessage = errorData.error || errorData.message || `Search failed: ${response.status}`;
@@ -462,6 +466,17 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
 
                             {settings.memory.autoRetrieve && (
                                 <div className="space-y-6 ml-7">
+                                    <div className="space-y-4">
+                                        <label className="flex items-center gap-3">
+                                            <Checkbox
+                                                checked={settings.memory.queryRewriting ?? true}
+                                                onCheckedChange={checked => handleMemoryUpdate('queryRewriting', !!checked)}
+                                            />
+                                            <span className="text-sm font-medium">{t('settings.memory.queryRewriting')}</span>
+                                        </label>
+                                        <p className="text-xs text-gray-500 ml-7">{t('settings.memory.queryRewritingDesc')}</p>
+                                    </div>
+
                                     <div>
                                         <label className="block text-sm font-medium mb-2">
                                             {t('settings.memory.maxRetrievedMemories')}: {settings.memory.maxRetrievedMemories}
@@ -669,6 +684,14 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                         <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                                         <p className="text-sm text-red-600 dark:text-red-400">{searchError}</p>
                                     </div>
+                                </div>
+                            )}
+                            {rewrittenQuery && (
+                                <div className="p-3 rounded-lg border border-border/40 bg-muted/30">
+                                    <p className="text-xs text-muted-foreground">
+                                        <span className="font-medium">{t('settings.memory.rewrittenAs')}</span>{' '}
+                                        <span className="italic">"{rewrittenQuery}"</span>
+                                    </p>
                                 </div>
                             )}
                             {searchResults.length > 0 && (

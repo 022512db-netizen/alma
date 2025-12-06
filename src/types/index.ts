@@ -97,6 +97,7 @@ export interface AppSettings {
         autoRetrieve: boolean; // Automatically retrieve relevant memories before chat
         maxRetrievedMemories: number; // Maximum number of memories to inject (1-20)
         similarityThreshold: number; // Minimum similarity score for retrieval (0-1)
+        queryRewriting?: boolean; // Use tool model to optimize search queries before embedding (default: true)
         summarizationModel?: string; // Optional model override for summarization
         toolModel?: string; // Optional tool model override for memory operations (format: providerId:modelId)
         embeddingModel?: string; // Optional embedding model override (default: text-embedding-3-small)

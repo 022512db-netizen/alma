@@ -1619,6 +1619,7 @@ export class APIServer {
         autoRetrieve: boolean;
         maxRetrievedMemories: number;
         similarityThreshold: number;
+        queryRewriting: boolean;
     } {
         const defaults = {
             enabled: true,
@@ -1626,6 +1627,7 @@ export class APIServer {
             autoRetrieve: true,
             maxRetrievedMemories: 5,
             similarityThreshold: 0.1,
+            queryRewriting: true,
         };
 
         try {
@@ -1639,9 +1641,87 @@ export class APIServer {
                 autoRetrieve: parsed.memory?.autoRetrieve ?? defaults.autoRetrieve,
                 maxRetrievedMemories: parsed.memory?.maxRetrievedMemories ?? defaults.maxRetrievedMemories,
                 similarityThreshold: parsed.memory?.similarityThreshold ?? defaults.similarityThreshold,
+                queryRewriting: parsed.memory?.queryRewriting ?? defaults.queryRewriting,
             };
         } catch {
             return defaults;
+        }
+    }
+
+    // Rewrite user query to optimize it for memory embedding search
+    // Uses the tool model to transform conversational queries into semantic search terms
+    private async rewriteQueryForMemorySearch(userMessage: string): Promise<string> {
+        const startTime = performance.now();
+        try {
+            // Get the memory tool model (or fallback to general tool model)
+            const toolModelResult = getMemoryToolModel();
+            if (!toolModelResult.model) {
+                console.log('[Memory] No tool model available for query rewriting, using original query');
+                return userMessage;
+            }
+
+            const parsedToolModel = parseModelString(toolModelResult.model);
+            if (!parsedToolModel) {
+                console.log('[Memory] Invalid tool model format for query rewriting');
+                return userMessage;
+            }
+            const { providerId, modelId } = parsedToolModel;
+
+            const provider = databaseService.getProviderById(providerId);
+            if (!provider || !provider.enabled) {
+                console.log('[Memory] Tool model provider not found or disabled for query rewriting');
+                return userMessage;
+            }
+
+            const aiModel = this.getAIModel(provider, modelId);
+
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'system',
+                        content: `You are a query optimizer for semantic memory search. Transform the user's message into English search terms.
+
+## Key Rules
+1. ALWAYS output in English, regardless of input language
+2. Think: what stored facts would answer this question?
+3. Memories are stored like: "User's name is John", "User works as engineer", "User likes Python"
+4. For broad queries about the user, list multiple specific attributes
+
+## Examples
+
+"我叫什么" → "User's name is"
+"What's my job?" → "User works as occupation job"
+"我喜欢吃什么" → "User likes food eat"
+"介绍一下我" → "User's name is, User works as, User likes, User lives in"
+"Help me with React" → "User React programming frontend"
+"我住在哪里" → "User lives in location city"
+"Remember my favorite color?" → "User's favorite color is"
+"你还记得我的爱好吗" → "User's hobbies are, User likes"
+"Tell me about myself" → "User's name is, User works as, User lives in, User likes"
+"What do you know about me?" → "User's name, User works, User lives, User likes, User prefers"
+
+## Output
+English only. Match the storage format. No quotes around output.`,
+                    },
+                    {
+                        role: 'user',
+                        content: userMessage,
+                    },
+                ],
+            });
+
+            const rewrittenQuery = result.text.trim();
+            const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+            console.log(`[Memory] Query rewriting completed in ${duration}s`);
+            console.log(`[Memory] Original: "${userMessage.substring(0, 100)}..."`);
+            console.log(`[Memory] Rewritten: "${rewrittenQuery}"`);
+
+            return rewrittenQuery || userMessage;
+        } catch (error) {
+            const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+            console.error(`[Memory] Query rewriting failed after ${duration}s:`, error);
+            return userMessage;
         }
     }
 
@@ -1664,7 +1744,13 @@ export class APIServer {
         }
 
         try {
-            const queryEmbedding = await memoryService.generateEmbedding(userMessage, embeddingProvider);
+            // Optionally rewrite the query for better semantic matching
+            let searchQuery = userMessage;
+            if (memorySettings.queryRewriting) {
+                searchQuery = await this.rewriteQueryForMemorySearch(userMessage);
+            }
+
+            const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
             const relevantMemories = await memoryService.searchMemories(queryEmbedding, {
                 limit: memorySettings.maxRetrievedMemories,
                 threshold: memorySettings.similarityThreshold,
@@ -2774,12 +2860,13 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 });
             }
 
-            const { query, limit, threshold, threadId, tags } = req.body as {
+            const { query, limit, threshold, threadId, tags, rewriteQuery } = req.body as {
                 query: string;
                 limit?: number;
                 threshold?: number;
                 threadId?: string;
                 tags?: string[];
+                rewriteQuery?: boolean;
             };
 
             if (!query || typeof query !== 'string' || query.trim().length === 0) {
@@ -2793,8 +2880,21 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 });
             }
 
+            // Optionally rewrite the query for better semantic matching
+            // If rewriteQuery is not specified, check the memory settings
+            const memorySettings = this.getMemorySettings();
+            const shouldRewrite = rewriteQuery ?? memorySettings.queryRewriting;
+
+            let searchQuery = query.trim();
+            let rewrittenQuery: string | undefined;
+
+            if (shouldRewrite) {
+                rewrittenQuery = await this.rewriteQueryForMemorySearch(searchQuery);
+                searchQuery = rewrittenQuery;
+            }
+
             // Generate query embedding
-            const queryEmbedding = await memoryService.generateEmbedding(query.trim(), embeddingProvider);
+            const queryEmbedding = await memoryService.generateEmbedding(searchQuery, embeddingProvider);
 
             // Search memories
             const results = await memoryService.searchMemories(queryEmbedding, {
@@ -2804,7 +2904,12 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 tags,
             });
 
-            res.json(results);
+            // Include the rewritten query in the response for transparency
+            res.json({
+                results,
+                originalQuery: query.trim(),
+                rewrittenQuery: rewrittenQuery,
+            });
         } catch (error: any) {
             console.error('Error searching memories:', error);
             res.status(500).json({
