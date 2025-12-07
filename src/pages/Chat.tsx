@@ -9,6 +9,7 @@ import { TypingIndicator } from '@/components/TypingIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon } from 'lucide-react';
 import {
     PromptInput,
+    PromptInputAttachments,
     PromptInputFileUpload,
     PromptInputModelCombobox,
     PromptInputSubmit,
@@ -885,32 +886,6 @@ export function Chat({
                     </div>
                 )}
 
-                {/* File previews */}
-                {attachedFiles.length > 0 && (
-                    <div className="mb-4 flex flex-wrap gap-2">
-                        {attachedFiles.map((attachment, index) => (
-                            <div key={index} className="relative">
-                                {attachment.mediaType?.startsWith('image/') && attachment.dataUrl ? (
-                                    <img src={attachment.dataUrl} alt={`Upload ${index + 1}`} className="w-24 h-24 object-cover rounded-lg border" />
-                                ) : (
-                                    <div className="w-24 h-24 bg-muted border rounded-lg flex flex-col items-center justify-center p-2">
-                                        <span className="text-xs text-muted-foreground text-center truncate w-full">
-                                            {attachment.file.name.split('.').pop()?.toUpperCase() || 'FILE'}
-                                        </span>
-                                        <span className="text-xs text-muted-foreground mt-1 truncate w-full text-center">{attachment.file.name}</span>
-                                    </div>
-                                )}
-                                <button
-                                    onClick={() => handleRemoveFile(index)}
-                                    className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center hover:bg-red-600"
-                                >
-                                    <XIcon className="w-4 h-4" />
-                                </button>
-                            </div>
-                        ))}
-                    </div>
-                )}
-
                 {/* Edit mode indicator */}
                 {editingTargetId && (
                     <div className="mb-2 flex items-center justify-between rounded-lg border border-border/50 bg-muted/30 px-3 py-2">
@@ -944,6 +919,7 @@ export function Chat({
                     }}
                     className="relative bg-transparent"
                 >
+                    <PromptInputAttachments attachments={attachedFiles} onRemove={handleRemoveFile} />
                     <PromptInputTextarea
                         ref={textAreaRef}
                         value={input}

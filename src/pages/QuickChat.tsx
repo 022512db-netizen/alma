@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useI18n, useModelsWithSync, useModelUsage, useSettings, useAnalytics, AnalyticsEvents } from '@/hooks';
 import {
     PromptInput,
+    PromptInputAttachments,
     PromptInputFileUpload,
     PromptInputModelCombobox,
     PromptInputSubmit,
@@ -755,33 +756,6 @@ export function QuickChat() {
                     </div>
                 )}
 
-                {/* File previews */}
-                {attachedFiles.length > 0 && (
-                    <div className="p-2 pb-0">
-                        <div className="flex flex-wrap gap-2">
-                            {attachedFiles.map((attachment, index) => (
-                                <div key={index} className="relative">
-                                    {attachment.mediaType?.startsWith('image/') && attachment.dataUrl ? (
-                                        <img src={attachment.dataUrl} alt={`Upload ${index + 1}`} className="w-12 h-12 object-cover rounded border" />
-                                    ) : (
-                                        <div className="w-12 h-12 bg-muted border rounded flex items-center justify-center">
-                                            <span className="text-xs text-muted-foreground truncate p-1">
-                                                {attachment.file.name.split('.').pop()?.toUpperCase() || 'FILE'}
-                                            </span>
-                                        </div>
-                                    )}
-                                    <button
-                                        onClick={() => handleRemoveFile(index)}
-                                        className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full w-4 h-4 flex items-center justify-center hover:bg-destructive/90"
-                                    >
-                                        <XIcon className="w-2 h-2" />
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
                 {/* Input form */}
                 <div className="p-2 pt-0">
                     <PromptInput
@@ -791,6 +765,7 @@ export function QuickChat() {
                         }}
                         className="bg-transparent"
                     >
+                        <PromptInputAttachments attachments={attachedFiles} onRemove={handleRemoveFile} />
                         <PromptInputTextarea
                             ref={textAreaRef}
                             value={input}

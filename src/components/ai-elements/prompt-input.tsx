@@ -708,6 +708,61 @@ export type PromptInputFileUploadProps = {
     maxSizeInMB?: number;
 };
 
+// Attachment preview inside input
+export type AttachmentPreviewItem = {
+    file: File;
+    dataUrl?: string;
+    mediaType?: string;
+};
+
+export type PromptInputAttachmentsProps = {
+    attachments: AttachmentPreviewItem[];
+    onRemove: (index: number) => void;
+    className?: string;
+};
+
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} kB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const PromptInputAttachments = ({ attachments, onRemove, className }: PromptInputAttachmentsProps) => {
+    if (attachments.length === 0) return null;
+
+    return (
+        <div className={cn('flex flex-wrap gap-2 px-3 pt-3', className)}>
+            {attachments.map((attachment, index) => (
+                <div
+                    key={index}
+                    className="group/attachment relative flex items-center gap-2 rounded-xl bg-muted/60 border border-border/50 pl-2 pr-8 py-1.5 max-w-[200px]"
+                >
+                    {attachment.mediaType?.startsWith('image/') && attachment.dataUrl ? (
+                        <img src={attachment.dataUrl} alt={attachment.file.name} className="size-10 rounded-lg object-cover flex-shrink-0" />
+                    ) : (
+                        <div className="size-10 rounded-lg bg-pink-500 flex items-center justify-center flex-shrink-0">
+                            <svg className="size-5 text-white" fill="currentColor" viewBox="0 0 24 24">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 2l5 5h-5V4zM6 20V4h5v7h7v9H6z" />
+                            </svg>
+                        </div>
+                    )}
+                    <div className="flex flex-col min-w-0 flex-1">
+                        <span className="text-sm font-medium truncate">{attachment.file.name}</span>
+                        <span className="text-xs text-muted-foreground">{formatFileSize(attachment.file.size)}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => onRemove(index)}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                        <XIcon className="size-4" />
+                    </button>
+                </div>
+            ))}
+        </div>
+    );
+};
+
 // Legacy alias for backward compatibility
 export type PromptInputImageUploadProps = {
     onImageSelect?: (file: File, dataUrl: string) => void;
