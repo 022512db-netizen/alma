@@ -10,13 +10,18 @@ import { createContext, memo, useContext, useEffect, useRef, useState } from 're
 import { useTranslation } from 'react-i18next';
 import { Response } from './response';
 
+export interface MemoryInfo {
+    id: string;
+    content: string;
+}
+
 type ReasoningContextValue = {
     isStreaming: boolean;
     isOpen: boolean;
     setIsOpen: (open: boolean) => void;
     duration: number;
     autoSelectedTools?: string[];
-    retrievedMemoriesCount?: number;
+    memories?: MemoryInfo[];
 };
 
 const ReasoningContext = createContext<ReasoningContextValue | null>(null);
@@ -36,7 +41,7 @@ export type ReasoningProps = ComponentProps<typeof Collapsible> & {
     onOpenChange?: (open: boolean) => void;
     duration?: number;
     autoSelectedTools?: string[];
-    retrievedMemoriesCount?: number;
+    memories?: MemoryInfo[];
 };
 
 const AUTO_CLOSE_DELAY = 1000;
@@ -50,7 +55,7 @@ export const Reasoning = memo(
         onOpenChange,
         duration: durationProp,
         autoSelectedTools,
-        retrievedMemoriesCount,
+        memories,
         children,
         ...props
     }: ReasoningProps) => {
@@ -107,7 +112,7 @@ export const Reasoning = memo(
         };
 
         return (
-            <ReasoningContext.Provider value={{ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, retrievedMemoriesCount }}>
+            <ReasoningContext.Provider value={{ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, memories }}>
                 <Collapsible className={cn('not-prose mb-4', className)} onOpenChange={handleOpenChange} open={isOpen} {...props}>
                     {children}
                 </Collapsible>
@@ -121,11 +126,11 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
 };
 
 export const ReasoningTrigger = memo(({ className, children, ...props }: ReasoningTriggerProps) => {
-    const { isStreaming, isOpen, duration, autoSelectedTools, retrievedMemoriesCount } = useReasoning();
+    const { isStreaming, isOpen, duration, autoSelectedTools, memories } = useReasoning();
     const { t } = useTranslation();
 
-    const showAutoTools = autoSelectedTools && autoSelectedTools.length > 0;
-    const showMemoriesCount = retrievedMemoriesCount && retrievedMemoriesCount > 0;
+    const showAutoTools = Boolean(autoSelectedTools && autoSelectedTools.length > 0);
+    const showMemories = Boolean(memories && memories.length > 0);
 
     return (
         <CollapsibleTrigger className={cn('flex items-center gap-2 text-muted-foreground text-sm', className)} {...props}>
@@ -140,12 +145,31 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <p>{t('reasoning.duration', { duration })}</p>
                     )}
                     <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen ? 'rotate-180' : 'rotate-0')} />
-                    {showMemoriesCount && (
-                        <span className="ml-2 text-primary" onClick={e => e.stopPropagation()}>
-                            ({t('chat.memory.retrievedCount', { count: retrievedMemoriesCount })})
-                        </span>
+                    {showMemories && memories && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <span
+                                    className="ml-2 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    ({t('chat.memory.retrievedCount', { count: memories.length })})
+                                </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="max-w-sm">
+                                <div className="text-xs">
+                                    <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
+                                    <ul className="space-y-1.5">
+                                        {memories.map(memory => (
+                                            <li key={memory.id} className="text-muted-foreground line-clamp-2">
+                                                {memory.content}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </TooltipContent>
+                        </Tooltip>
                     )}
-                    {showAutoTools && (
+                    {showAutoTools && autoSelectedTools && (
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span

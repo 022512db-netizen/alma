@@ -1780,7 +1780,7 @@ English only. Match the storage format. No quotes around output.`,
         userMessage: string,
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         _threadId: string,
-        onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedCount?: number }) => void
+        onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedMemories?: Array<{ id: string; content: string }> }) => void
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
         const memorySettings = this.getMemorySettings();
         if (!memorySettings.enabled || !memorySettings.autoRetrieve) {
@@ -1812,17 +1812,17 @@ English only. Match the storage format. No quotes around output.`,
             if (relevantMemories.length > 0) {
                 console.log(`Retrieved ${relevantMemories.length} relevant memories for context`);
                 const usedMemories = relevantMemories.map(m => ({ id: m.id, content: m.content }));
-                // Broadcast ready stage with count
-                onProgress?.({ stage: 'ready', message: 'Memories retrieved', retrievedCount: usedMemories.length });
+                // Broadcast ready stage with full memories list
+                onProgress?.({ stage: 'ready', message: 'Memories retrieved', retrievedMemories: usedMemories });
                 return { context: formatMemoriesForContext(relevantMemories), usedMemories };
             } else {
-                // No memories found - still broadcast ready with 0 count
-                onProgress?.({ stage: 'ready', message: 'No memories found', retrievedCount: 0 });
+                // No memories found - still broadcast ready with empty array
+                onProgress?.({ stage: 'ready', message: 'No memories found', retrievedMemories: [] });
             }
         } catch (error) {
             console.error('Error retrieving memories:', error);
-            // On error, broadcast ready with 0 count
-            onProgress?.({ stage: 'ready', message: 'Memory retrieval failed', retrievedCount: 0 });
+            // On error, broadcast ready with empty array
+            onProgress?.({ stage: 'ready', message: 'Memory retrieval failed', retrievedMemories: [] });
         }
 
         return { context: '', usedMemories: [] };
@@ -2327,7 +2327,7 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                             threadId,
                             stage: progress.stage,
                             message: progress.message,
-                            retrievedCount: progress.retrievedCount,
+                            retrievedMemories: progress.retrievedMemories,
                         });
                     });
                     memoryContext = memoryResult.context;

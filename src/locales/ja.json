@@ -210,7 +210,8 @@
         },
         "memory": {
             "retrieving": "メモリを取得中...",
-            "retrievedCount": "{{count}} 件のメモリ"
+            "retrievedCount": "{{count}} 件のメモリ",
+            "retrievedMemories": "取得したメモリ"
         }
     },
     "reasoning": {

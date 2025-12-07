@@ -210,7 +210,8 @@
         },
         "memory": {
             "retrieving": "正在检索记忆...",
-            "retrievedCount": "{{count}} 条记忆"
+            "retrievedCount": "{{count}} 条记忆",
+            "retrievedMemories": "检索到的记忆"
         }
     },
     "reasoning": {

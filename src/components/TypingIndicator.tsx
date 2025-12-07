@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ToolAnalysisStage, MemoryRetrievalStage } from '@/types/chat';
+import type { ToolAnalysisStage, MemoryRetrievalStage, RetrievedMemory } from '@/types/chat';
 
 interface TypingIndicatorProps {
     className?: string;
@@ -10,7 +10,7 @@ interface TypingIndicatorProps {
     selectedTools?: string[];
     memoryRetrievalStage?: MemoryRetrievalStage | null;
     memoryRetrievalMessage?: string | null;
-    memoryRetrievalCount?: number;
+    retrievedMemories?: RetrievedMemory[];
 }
 
 export function TypingIndicator({
@@ -20,7 +20,7 @@ export function TypingIndicator({
     selectedTools,
     memoryRetrievalStage,
     memoryRetrievalMessage,
-    memoryRetrievalCount,
+    retrievedMemories,
 }: TypingIndicatorProps) {
     const { t } = useI18n();
 
@@ -34,11 +34,11 @@ export function TypingIndicator({
         displayMessage = t('chat.aiThinking');
     }
 
-    // Show selected tools count when ready
-    const showToolsCount = toolAnalysisStage === 'ready' && selectedTools && selectedTools.length > 0;
+    // Show selected tools count when we have selected tools
+    const showToolsCount = selectedTools && selectedTools.length > 0;
 
-    // Show retrieved memories count when ready
-    const showMemoriesCount = memoryRetrievalStage === 'ready' && memoryRetrievalCount && memoryRetrievalCount > 0;
+    // Show retrieved memories count when we have memories
+    const showMemoriesCount = retrievedMemories && retrievedMemories.length > 0;
 
     return (
         <div className={cn('flex items-start justify-start', className)}>
@@ -51,7 +51,27 @@ export function TypingIndicator({
                 >
                     <span className="text-sm text-muted-foreground">
                         {displayMessage}
-                        {showMemoriesCount && <span className="ml-1 text-primary">({t('chat.memory.retrievedCount', { count: memoryRetrievalCount })})</span>}
+                        {showMemoriesCount && (
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <span className="ml-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
+                                        ({t('chat.memory.retrievedCount', { count: retrievedMemories!.length })})
+                                    </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="max-w-sm">
+                                    <div className="text-xs">
+                                        <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
+                                        <ul className="space-y-1.5">
+                                            {retrievedMemories!.map(memory => (
+                                                <li key={memory.id} className="text-muted-foreground line-clamp-2">
+                                                    {memory.content}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </TooltipContent>
+                            </Tooltip>
+                        )}
                         {showToolsCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>

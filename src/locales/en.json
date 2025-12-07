@@ -210,7 +210,8 @@
         },
         "memory": {
             "retrieving": "Retrieving memories...",
-            "retrievedCount": "{{count}} memories"
+            "retrievedCount": "{{count}} memories",
+            "retrievedMemories": "Retrieved Memories"
         }
     },
     "reasoning": {

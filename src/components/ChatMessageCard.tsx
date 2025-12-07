@@ -240,13 +240,13 @@ function ChatMessageContent({
     isLoading,
     animateUserEntry = false,
     autoSelectedTools: streamingAutoSelectedTools,
-    retrievedMemoriesCount: streamingRetrievedMemoriesCount,
+    retrievedMemories: streamingRetrievedMemories,
 }: {
     message: ChatMessage;
     isLoading: boolean;
     animateUserEntry?: boolean;
     autoSelectedTools?: string[];
-    retrievedMemoriesCount?: number;
+    retrievedMemories?: Array<{ id: string; content: string }>;
 }) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
@@ -254,8 +254,10 @@ function ChatMessageContent({
 
     // Use streaming values when available (during generation), otherwise fall back to persisted metadata
     const autoSelectedTools = isStreaming && streamingAutoSelectedTools ? streamingAutoSelectedTools : message.metadata.autoSelectedTools;
-    const retrievedMemoriesCount =
-        isStreaming && streamingRetrievedMemoriesCount ? streamingRetrievedMemoriesCount : (message.metadata.usedMemories?.length ?? 0);
+    // usedMemories from persisted metadata (after generation completes)
+    const usedMemories = message.metadata.usedMemories;
+    // retrievedMemories from WebSocket (during streaming)
+    const displayMemories = isStreaming && streamingRetrievedMemories?.length ? streamingRetrievedMemories : usedMemories;
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -519,7 +521,7 @@ function ChatMessageContent({
                                         isStreaming={reasoningPart.state === 'streaming'}
                                         duration={message.metadata.reasoningDuration}
                                         autoSelectedTools={autoSelectedTools}
-                                        retrievedMemoriesCount={retrievedMemoriesCount}
+                                        memories={displayMemories}
                                     >
                                         <ReasoningTrigger />
                                         <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>
@@ -662,7 +664,7 @@ interface ChatMessageProps {
     selectedTools?: ToolSelectionMode;
     reasoningEffort?: ReasoningEffort;
     autoSelectedTools?: string[];
-    retrievedMemoriesCount?: number;
+    retrievedMemories?: Array<{ id: string; content: string }>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
@@ -677,7 +679,7 @@ export function ChatMessageCard({
     selectedTools = [],
     reasoningEffort,
     autoSelectedTools,
-    retrievedMemoriesCount,
+    retrievedMemories,
     onEditRequest,
     onBranchRequest,
     onRetryStart,
@@ -1249,7 +1251,7 @@ export function ChatMessageCard({
                 isLoading={messageIsStreaming}
                 animateUserEntry={!isDeleting && animateUserEntry}
                 autoSelectedTools={autoSelectedTools}
-                retrievedMemoriesCount={retrievedMemoriesCount}
+                retrievedMemories={retrievedMemories}
             />
 
             {/* Hover toolbar below the bubble */}

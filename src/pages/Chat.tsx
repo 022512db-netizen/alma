@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
-import type { ToolAnalysisStage, ToolAnalysisProgressData, MemoryRetrievalStage, MemoryRetrievalProgressData } from '@/types/chat';
+import type { ToolAnalysisStage, ToolAnalysisProgressData, MemoryRetrievalStage, MemoryRetrievalProgressData, RetrievedMemory } from '@/types/chat';
 import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
@@ -169,7 +169,7 @@ export function Chat({
     const [toolAnalysisSelectedTools, setToolAnalysisSelectedTools] = useState<string[]>([]);
     const [memoryRetrievalStage, setMemoryRetrievalStage] = useState<MemoryRetrievalStage | null>(null);
     const [memoryRetrievalMessage, setMemoryRetrievalMessage] = useState<string | null>(null);
-    const [memoryRetrievalCount, setMemoryRetrievalCount] = useState<number>(0);
+    const [retrievedMemories, setRetrievedMemories] = useState<RetrievedMemory[]>([]);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -420,7 +420,7 @@ export function Chat({
                     setToolAnalysisSelectedTools([]);
                     setMemoryRetrievalStage(null);
                     setMemoryRetrievalMessage(null);
-                    setMemoryRetrievalCount(0);
+                    setRetrievedMemories([]);
                 }
                 // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error') {
@@ -437,7 +437,7 @@ export function Chat({
                 setToolAnalysisSelectedTools([]);
                 setMemoryRetrievalStage(null);
                 setMemoryRetrievalMessage(null);
-                setMemoryRetrievalCount(0);
+                setRetrievedMemories([]);
             } else if (message.type === 'tool_analysis_progress') {
                 const progressData = message.data as ToolAnalysisProgressData;
                 if (progressData.threadId !== threadId) return;
@@ -449,7 +449,7 @@ export function Chat({
                 if (progressData.threadId !== threadId) return;
                 setMemoryRetrievalStage(progressData.stage);
                 setMemoryRetrievalMessage(progressData.message);
-                setMemoryRetrievalCount(progressData.retrievedCount ?? 0);
+                setRetrievedMemories(progressData.retrievedMemories ?? []);
             }
         });
 
@@ -739,11 +739,11 @@ export function Chat({
                                 if (retryingMessageId && message.id === retryingMessageId) {
                                     return null;
                                 }
-                                // Pass autoSelectedTools and retrievedMemoriesCount only to the last assistant message during streaming
+                                // Pass autoSelectedTools and retrievedMemories only to the last assistant message during streaming
                                 const isLastMessage = message === currentThread.messages[currentThread.messages.length - 1];
                                 const isStreamingAssistant = isLastMessage && message.message.role === 'assistant' && localIsLoading;
                                 const showAutoTools = isStreamingAssistant && toolAnalysisSelectedTools.length > 0;
-                                const showMemoryCount = isStreamingAssistant && memoryRetrievalStage === 'ready' && memoryRetrievalCount > 0;
+                                const showRetrievedMemories = isStreamingAssistant && retrievedMemories.length > 0;
 
                                 return (
                                     <ChatMessageCard
@@ -755,7 +755,7 @@ export function Chat({
                                         selectedTools={selectedTools}
                                         reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
                                         autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
-                                        retrievedMemoriesCount={showMemoryCount ? memoryRetrievalCount : undefined}
+                                        retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
                                         isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                         onEditRequest={({ text, messageId, fileParts }) => {
                                             handleInputChange(text);
@@ -796,7 +796,7 @@ export function Chat({
                                         selectedTools={toolAnalysisSelectedTools}
                                         memoryRetrievalStage={memoryRetrievalStage}
                                         memoryRetrievalMessage={memoryRetrievalMessage}
-                                        memoryRetrievalCount={memoryRetrievalCount}
+                                        retrievedMemories={retrievedMemories}
                                     />
                                 )}
                         </>

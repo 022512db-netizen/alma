@@ -27,17 +27,22 @@ export interface ToolAnalysisProgress {
 
 export type MemoryRetrievalStage = 'retrieving' | 'ready';
 
+export interface RetrievedMemory {
+    id: string;
+    content: string;
+}
+
 export interface MemoryRetrievalProgress {
     stage: MemoryRetrievalStage;
     message: string;
-    retrievedCount?: number;
+    retrievedMemories?: RetrievedMemory[];
 }
 
 export interface MemoryRetrievalProgressData {
     threadId: string;
     stage: MemoryRetrievalStage;
     message: string;
-    retrievedCount?: number;
+    retrievedMemories?: RetrievedMemory[];
 }
 
 export interface BroadcastMessage {
