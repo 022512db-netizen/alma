@@ -63,6 +63,7 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
 
         // Resize state
         const [height, setHeight] = useState<number | null>(null);
+        const [isAnimatingReset, setIsAnimatingReset] = useState(false);
         const isDraggingRef = useRef(false);
         const startYRef = useRef(0);
         const startHeightRef = useRef(0);
@@ -84,11 +85,53 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
             onHeightChange?.(newHeight);
         }, [minHeight, maxHeight, onHeightChange]);
 
-        // Reset height to default
+        // Reset height to default with smooth animation
         const resetHeight = useCallback(() => {
-            setHeight(null);
-            onHeightChange?.(defaultHeight);
-        }, [defaultHeight, onHeightChange]);
+            const textarea = internalRef.current;
+            if (!textarea) {
+                setHeight(null);
+                setIsAnimatingReset(false);
+                onHeightChange?.(defaultHeight);
+                return;
+            }
+
+            // Get current actual height (either from state or from DOM)
+            const currentHeight = height ?? textarea.offsetHeight;
+
+            // If already at default height, just reset without animation
+            if (currentHeight <= defaultHeight) {
+                setHeight(null);
+                setIsAnimatingReset(false);
+                onHeightChange?.(defaultHeight);
+                return;
+            }
+
+            // Step 1: Set height to current value (switch from CSS auto to fixed height)
+            // Don't enable transition yet
+            setHeight(currentHeight);
+
+            // Step 2: In next frame, enable transition and set target height
+            requestAnimationFrame(() => {
+                setIsAnimatingReset(true);
+                // Step 3: Wait another frame for transition class to apply, then animate
+                requestAnimationFrame(() => {
+                    setHeight(defaultHeight);
+                    onHeightChange?.(defaultHeight);
+                });
+            });
+        }, [defaultHeight, height, onHeightChange]);
+
+        // Handle transition end to finalize reset
+        const handleTransitionEnd = useCallback(
+            (e: React.TransitionEvent) => {
+                // Only respond to height transition
+                if (e.propertyName === 'height' && isAnimatingReset) {
+                    setIsAnimatingReset(false);
+                    setHeight(null);
+                }
+            },
+            [isAnimatingReset]
+        );
 
         // Expose methods via ref
         useImperativeHandle(ref, () => {
@@ -292,7 +335,8 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
             requestAnimationFrame(updateCaretPosition);
         };
 
-        const hasCustomHeight = resizable && height !== null;
+        // Keep custom height mode during animation to maintain smooth transition
+        const hasCustomHeight = resizable && (height !== null || isAnimatingReset);
 
         return (
             <div ref={wrapperRef} className="relative overflow-hidden">
@@ -313,9 +357,11 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
                         !hasCustomHeight && 'field-sizing-content max-h-[6lh]',
                         'bg-transparent dark:bg-transparent',
                         'focus-visible:ring-0 caret-transparent',
+                        // Add smooth height transition during reset animation
+                        isAnimatingReset && 'transition-[height] duration-200 ease-out',
                         className
                     )}
-                    style={hasCustomHeight ? { height: `${height}px` } : undefined}
+                    style={hasCustomHeight ? { height: `${height ?? defaultHeight}px` } : undefined}
                     name="message"
                     onChange={e => {
                         onChange?.(e);
@@ -332,6 +378,7 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
                     }}
                     onBlur={() => setIsFocused(false)}
                     onPaste={handlePaste}
+                    onTransitionEnd={handleTransitionEnd}
                     placeholder={placeholder}
                     {...props}
                 />
