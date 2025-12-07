@@ -44,18 +44,20 @@ export function TypingIndicator({
     return (
         <div className={cn('flex items-start justify-start', className)}>
             <div className="flex flex-col gap-1 max-w-[80%] px-4 py-4">
-                <div
-                    className="flex items-center gap-2 fleeting highlight"
-                    style={{
-                        animationDuration: '1.6s',
-                    }}
-                >
-                    <span className="text-sm text-muted-foreground">
-                        {displayMessage}
+                <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground flex items-center gap-2">
+                        <span
+                            className="fleeting highlight"
+                            style={{
+                                animationDuration: '1.6s',
+                            }}
+                        >
+                            {displayMessage}
+                        </span>
                         {showMemoriesCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="ml-1 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
+                                    <span className="inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
                                         <Brain className="size-3" />
                                         {t('chat.memory.retrievedCount', { count: retrievedMemories!.length })}
                                     </span>
@@ -77,7 +79,7 @@ export function TypingIndicator({
                         {showToolsCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="ml-1 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
+                                    <span className="inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
                                         <Wrench className="size-3" />
                                         {t('chat.tools.selectedCount', { count: selectedTools.length })}
                                     </span>
