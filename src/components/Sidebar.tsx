@@ -2,7 +2,8 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon } from 'lucide-react';
+import { CircleX, Cog, ImageIcon, MoreHorizontal } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -30,6 +31,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [startX, setStartX] = useState(0);
     const [startWidth, setStartWidth] = useState(0);
     const [isSettingsClicked, setIsSettingsClicked] = useState(false);
+    const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
     const sidebarRef = useRef<HTMLDivElement>(null);
     const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
     const [removedThreadIds, setRemovedThreadIds] = useState<Set<string>>(new Set());
@@ -329,34 +331,46 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             </div>
 
             {!collapsed && (
-                <div className="p-2 flex items-center gap-1">
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="p-0 justify-start"
-                        onClick={() => {
-                            if (window.galleryWindow) {
-                                window.galleryWindow.open().catch(console.error);
-                            }
-                        }}
-                        title={t('gallery.openGallery')}
-                    >
-                        <ImageIcon size={14} />
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className="p-0 justify-start"
-                        onClick={() => {
-                            setIsSettingsClicked(true);
-                            setTimeout(() => setIsSettingsClicked(false), 300);
-                            if (window.settingsWindow) {
-                                window.settingsWindow.open().catch(console.error);
-                            }
-                        }}
-                    >
-                        <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
-                    </Button>
+                <div className="p-2 flex items-center">
+                    <Popover open={isMoreMenuOpen} onOpenChange={setIsMoreMenuOpen}>
+                        <PopoverTrigger asChild>
+                            <Button variant="ghost" size="sm" className="p-0 justify-start" onMouseEnter={() => setIsMoreMenuOpen(true)}>
+                                <MoreHorizontal size={14} />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent side="top" align="start" className="w-auto p-1 flex flex-col gap-1" onMouseLeave={() => setIsMoreMenuOpen(false)}>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsMoreMenuOpen(false);
+                                    if (window.galleryWindow) {
+                                        window.galleryWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <ImageIcon size={14} />
+                                <span className="text-sm">{t('gallery.title')}</span>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsSettingsClicked(true);
+                                    setTimeout(() => setIsSettingsClicked(false), 300);
+                                    setIsMoreMenuOpen(false);
+                                    if (window.settingsWindow) {
+                                        window.settingsWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <Cog size={14} className={cn('transition-transform duration-300 ease-out', isSettingsClicked && 'rotate-90')} />
+                                <span className="text-sm">{t('settings.title')}</span>
+                            </Button>
+                        </PopoverContent>
+                    </Popover>
                 </div>
             )}
 
