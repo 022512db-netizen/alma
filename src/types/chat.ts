@@ -25,6 +25,21 @@ export interface ToolAnalysisProgress {
     selectedTools?: string[];
 }
 
+export type MemoryRetrievalStage = 'retrieving' | 'ready';
+
+export interface MemoryRetrievalProgress {
+    stage: MemoryRetrievalStage;
+    message: string;
+    retrievedCount?: number;
+}
+
+export interface MemoryRetrievalProgressData {
+    threadId: string;
+    stage: MemoryRetrievalStage;
+    message: string;
+    retrievedCount?: number;
+}
+
 export interface BroadcastMessage {
     type:
         | 'thread_created'
@@ -40,7 +55,8 @@ export interface BroadcastMessage {
         | 'message_deleted'
         | 'generation_error'
         | 'generation_completed'
-        | 'tool_analysis_progress';
+        | 'tool_analysis_progress'
+        | 'memory_retrieval_progress';
 
     data:
         | ChatThread
@@ -49,6 +65,7 @@ export interface BroadcastMessage {
         | { threadId: string; error: string }
         | GenerationCompletedData
         | ToolAnalysisProgressData
+        | MemoryRetrievalProgressData
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         | any;
     timestamp: string;

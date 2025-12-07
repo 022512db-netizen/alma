@@ -207,6 +207,10 @@
                     "description": "在网上搜索最新信息。"
                 }
             }
+        },
+        "memory": {
+            "retrieving": "正在检索记忆...",
+            "retrievedCount": "{{count}} 条记忆"
         }
     },
     "reasoning": {

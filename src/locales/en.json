@@ -207,6 +207,10 @@
                     "description": "Search the web for fresh information."
                 }
             }
+        },
+        "memory": {
+            "retrieving": "Retrieving memories...",
+            "retrievedCount": "{{count}} memories"
         }
     },
     "reasoning": {

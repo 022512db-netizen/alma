@@ -235,10 +235,27 @@ function ToolCallBlock({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
     );
 }
 
-function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { message: ChatMessage; isLoading: boolean; animateUserEntry?: boolean }) {
+function ChatMessageContent({
+    message,
+    isLoading,
+    animateUserEntry = false,
+    autoSelectedTools: streamingAutoSelectedTools,
+    retrievedMemoriesCount: streamingRetrievedMemoriesCount,
+}: {
+    message: ChatMessage;
+    isLoading: boolean;
+    animateUserEntry?: boolean;
+    autoSelectedTools?: string[];
+    retrievedMemoriesCount?: number;
+}) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
     const { t } = useI18n();
+
+    // Use streaming values when available (during generation), otherwise fall back to persisted metadata
+    const autoSelectedTools = isStreaming && streamingAutoSelectedTools ? streamingAutoSelectedTools : message.metadata.autoSelectedTools;
+    const retrievedMemoriesCount =
+        isStreaming && streamingRetrievedMemoriesCount ? streamingRetrievedMemoriesCount : (message.metadata.usedMemories?.length ?? 0);
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -501,6 +518,8 @@ function ChatMessageContent({ message, isLoading, animateUserEntry = false }: { 
                                         key={`${message.id}-${startIndex}`}
                                         isStreaming={reasoningPart.state === 'streaming'}
                                         duration={message.metadata.reasoningDuration}
+                                        autoSelectedTools={autoSelectedTools}
+                                        retrievedMemoriesCount={retrievedMemoriesCount}
                                     >
                                         <ReasoningTrigger />
                                         <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>
@@ -642,6 +661,8 @@ interface ChatMessageProps {
     selectedModel?: string;
     selectedTools?: ToolSelectionMode;
     reasoningEffort?: ReasoningEffort;
+    autoSelectedTools?: string[];
+    retrievedMemoriesCount?: number;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
@@ -655,6 +676,8 @@ export function ChatMessageCard({
     selectedModel,
     selectedTools = [],
     reasoningEffort,
+    autoSelectedTools,
+    retrievedMemoriesCount,
     onEditRequest,
     onBranchRequest,
     onRetryStart,
@@ -1221,7 +1244,13 @@ export function ChatMessageCard({
                 isDeleting ? 'message-smoke-out pointer-events-none' : ''
             }`}
         >
-            <ChatMessageContent message={message} isLoading={messageIsStreaming} animateUserEntry={!isDeleting && animateUserEntry} />
+            <ChatMessageContent
+                message={message}
+                isLoading={messageIsStreaming}
+                animateUserEntry={!isDeleting && animateUserEntry}
+                autoSelectedTools={autoSelectedTools}
+                retrievedMemoriesCount={retrievedMemoriesCount}
+            />
 
             {/* Hover toolbar below the bubble */}
             <div

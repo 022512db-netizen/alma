@@ -1,21 +1,34 @@
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { ToolAnalysisStage } from '@/types/chat';
+import type { ToolAnalysisStage, MemoryRetrievalStage } from '@/types/chat';
 
 interface TypingIndicatorProps {
     className?: string;
     toolAnalysisStage?: ToolAnalysisStage | null;
     toolAnalysisMessage?: string | null;
     selectedTools?: string[];
+    memoryRetrievalStage?: MemoryRetrievalStage | null;
+    memoryRetrievalMessage?: string | null;
+    memoryRetrievalCount?: number;
 }
 
-export function TypingIndicator({ className, toolAnalysisStage, toolAnalysisMessage, selectedTools }: TypingIndicatorProps) {
+export function TypingIndicator({
+    className,
+    toolAnalysisStage,
+    toolAnalysisMessage,
+    selectedTools,
+    memoryRetrievalStage,
+    memoryRetrievalMessage,
+    memoryRetrievalCount,
+}: TypingIndicatorProps) {
     const { t } = useI18n();
 
-    // Determine what message to show
+    // Determine what message to show - prioritize memory retrieval if it's in progress
     let displayMessage: string;
-    if (toolAnalysisStage && toolAnalysisMessage) {
+    if (memoryRetrievalStage === 'retrieving' && memoryRetrievalMessage) {
+        displayMessage = t('chat.memory.retrieving');
+    } else if (toolAnalysisStage && toolAnalysisMessage) {
         displayMessage = toolAnalysisMessage;
     } else {
         displayMessage = t('chat.aiThinking');
@@ -23,6 +36,9 @@ export function TypingIndicator({ className, toolAnalysisStage, toolAnalysisMess
 
     // Show selected tools count when ready
     const showToolsCount = toolAnalysisStage === 'ready' && selectedTools && selectedTools.length > 0;
+
+    // Show retrieved memories count when ready
+    const showMemoriesCount = memoryRetrievalStage === 'ready' && memoryRetrievalCount && memoryRetrievalCount > 0;
 
     return (
         <div className={cn('flex items-start justify-start', className)}>
@@ -35,10 +51,11 @@ export function TypingIndicator({ className, toolAnalysisStage, toolAnalysisMess
                 >
                     <span className="text-sm text-muted-foreground">
                         {displayMessage}
+                        {showMemoriesCount && <span className="ml-1 text-primary">({t('chat.memory.retrievedCount', { count: memoryRetrievalCount })})</span>}
                         {showToolsCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="ml-1 text-fuji cursor-help underline decoration-dotted underline-offset-2">
+                                    <span className="ml-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
                                         ({t('chat.tools.selectedCount', { count: selectedTools.length })})
                                     </span>
                                 </TooltipTrigger>

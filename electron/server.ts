@@ -1779,7 +1779,8 @@ English only. Match the storage format. No quotes around output.`,
     private async retrieveMemoriesForContext(
         userMessage: string,
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _threadId: string
+        _threadId: string,
+        onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedCount?: number }) => void
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
         const memorySettings = this.getMemorySettings();
         if (!memorySettings.enabled || !memorySettings.autoRetrieve) {
@@ -1793,6 +1794,9 @@ English only. Match the storage format. No quotes around output.`,
         }
 
         try {
+            // Broadcast retrieving stage
+            onProgress?.({ stage: 'retrieving', message: 'Retrieving memories...' });
+
             // Optionally rewrite the query for better semantic matching
             let searchQuery = userMessage;
             if (memorySettings.queryRewriting) {
@@ -1808,10 +1812,17 @@ English only. Match the storage format. No quotes around output.`,
             if (relevantMemories.length > 0) {
                 console.log(`Retrieved ${relevantMemories.length} relevant memories for context`);
                 const usedMemories = relevantMemories.map(m => ({ id: m.id, content: m.content }));
+                // Broadcast ready stage with count
+                onProgress?.({ stage: 'ready', message: 'Memories retrieved', retrievedCount: usedMemories.length });
                 return { context: formatMemoriesForContext(relevantMemories), usedMemories };
+            } else {
+                // No memories found - still broadcast ready with 0 count
+                onProgress?.({ stage: 'ready', message: 'No memories found', retrievedCount: 0 });
             }
         } catch (error) {
             console.error('Error retrieving memories:', error);
+            // On error, broadcast ready with 0 count
+            onProgress?.({ stage: 'ready', message: 'Memory retrieval failed', retrievedCount: 0 });
         }
 
         return { context: '', usedMemories: [] };
@@ -2310,7 +2321,15 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             if (lastUserMessage) {
                 const userText = this.extractTextFromUIMessage(lastUserMessage);
                 if (userText.trim()) {
-                    const memoryResult = await this.retrieveMemoriesForContext(userText, threadId);
+                    const memoryResult = await this.retrieveMemoriesForContext(userText, threadId, progress => {
+                        // Broadcast memory retrieval progress to clients
+                        this.broadcastThreadSync('memory_retrieval_progress', {
+                            threadId,
+                            stage: progress.stage,
+                            message: progress.message,
+                            retrievedCount: progress.retrievedCount,
+                        });
+                    });
                     memoryContext = memoryResult.context;
                     usedMemories = memoryResult.usedMemories;
                 }
@@ -2586,13 +2605,24 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 }
             }
 
-            // Update assistant message metadata with used memories
+            // Update assistant message metadata with auto-selected tools and used memories
+            const metadataUpdates: { autoSelectedTools?: string[]; usedMemories?: { id: string; content: string; type: 'used' }[] } = {};
+
+            // Add auto-selected tools if any
+            if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
+                metadataUpdates.autoSelectedTools = effectiveToolKeys;
+            }
+
+            // Add used memories if any
             if (usedMemories.length > 0) {
-                const updatedWithMemories = databaseService.updateMessageMetadata(messageStorageId, {
-                    usedMemories: usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const })),
-                });
-                if (updatedWithMemories) {
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedWithMemories));
+                metadataUpdates.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
+            }
+
+            // Apply metadata updates if there are any
+            if (Object.keys(metadataUpdates).length > 0) {
+                const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, metadataUpdates);
+                if (updatedMessage) {
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessage));
                 }
             }
 

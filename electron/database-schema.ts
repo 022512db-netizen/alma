@@ -34,6 +34,10 @@ export interface ChatMessageMetadata {
     // Flag to indicate if memories have been extracted from this message (prevents duplicate extraction)
     memoryExtracted?: boolean;
     memoryExtractedAt?: string; // ISO timestamp of when memory was extracted
+    // Auto-selected tools (when using auto tool selection mode)
+    autoSelectedTools?: string[];
+    // Number of memories retrieved for context
+    retrievedMemoriesCount?: number;
 }
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';

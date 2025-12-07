@@ -2,6 +2,7 @@
 
 import { useControllableState } from '@radix-ui/react-use-controllable-state';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { BrainIcon, ChevronDownIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
@@ -14,6 +15,8 @@ type ReasoningContextValue = {
     isOpen: boolean;
     setIsOpen: (open: boolean) => void;
     duration: number;
+    autoSelectedTools?: string[];
+    retrievedMemoriesCount?: number;
 };
 
 const ReasoningContext = createContext<ReasoningContextValue | null>(null);
@@ -32,12 +35,25 @@ export type ReasoningProps = ComponentProps<typeof Collapsible> & {
     defaultOpen?: boolean;
     onOpenChange?: (open: boolean) => void;
     duration?: number;
+    autoSelectedTools?: string[];
+    retrievedMemoriesCount?: number;
 };
 
 const AUTO_CLOSE_DELAY = 1000;
 
 export const Reasoning = memo(
-    ({ className, isStreaming = false, open, defaultOpen = false, onOpenChange, duration: durationProp, children, ...props }: ReasoningProps) => {
+    ({
+        className,
+        isStreaming = false,
+        open,
+        defaultOpen = false,
+        onOpenChange,
+        duration: durationProp,
+        autoSelectedTools,
+        retrievedMemoriesCount,
+        children,
+        ...props
+    }: ReasoningProps) => {
         const [isOpen, setIsOpen] = useControllableState({
             prop: open,
             defaultProp: defaultOpen,
@@ -91,7 +107,7 @@ export const Reasoning = memo(
         };
 
         return (
-            <ReasoningContext.Provider value={{ isStreaming, isOpen, setIsOpen, duration }}>
+            <ReasoningContext.Provider value={{ isStreaming, isOpen, setIsOpen, duration, autoSelectedTools, retrievedMemoriesCount }}>
                 <Collapsible className={cn('not-prose mb-4', className)} onOpenChange={handleOpenChange} open={isOpen} {...props}>
                     {children}
                 </Collapsible>
@@ -105,8 +121,11 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
 };
 
 export const ReasoningTrigger = memo(({ className, children, ...props }: ReasoningTriggerProps) => {
-    const { isStreaming, isOpen, duration } = useReasoning();
+    const { isStreaming, isOpen, duration, autoSelectedTools, retrievedMemoriesCount } = useReasoning();
     const { t } = useTranslation();
+
+    const showAutoTools = autoSelectedTools && autoSelectedTools.length > 0;
+    const showMemoriesCount = retrievedMemoriesCount && retrievedMemoriesCount > 0;
 
     return (
         <CollapsibleTrigger className={cn('flex items-center gap-2 text-muted-foreground text-sm', className)} {...props}>
@@ -121,6 +140,33 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <p>{t('reasoning.duration', { duration })}</p>
                     )}
                     <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen ? 'rotate-180' : 'rotate-0')} />
+                    {showMemoriesCount && (
+                        <span className="ml-2 text-primary" onClick={e => e.stopPropagation()}>
+                            ({t('chat.memory.retrievedCount', { count: retrievedMemoriesCount })})
+                        </span>
+                    )}
+                    {showAutoTools && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <span
+                                    className="ml-2 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    ({t('chat.tools.selectedCount', { count: autoSelectedTools.length })})
+                                </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="max-w-xs">
+                                <div className="text-xs">
+                                    <p className="font-medium mb-1">{t('chat.tools.autoSelectedTools')}</p>
+                                    <ul className="list-disc list-inside space-y-0.5">
+                                        {autoSelectedTools.map(tool => (
+                                            <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </TooltipContent>
+                        </Tooltip>
+                    )}
                 </>
             )}
         </CollapsibleTrigger>

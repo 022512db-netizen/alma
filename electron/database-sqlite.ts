@@ -506,7 +506,7 @@ export class DatabaseService {
     addMessage(
         threadId: string,
         uiMesssage: UIMessage,
-        options?: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean }
+        options?: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean; metadata?: ChatMessageMetadata }
     ): [ChatMessage, boolean] {
         if (!this.db) {
             throw new Error('Database not initialized');
@@ -526,7 +526,7 @@ export class DatabaseService {
             threadId,
             message: uiMesssage,
             timestamp: new Date().toISOString(),
-            metadata: {},
+            metadata: options?.metadata ?? {},
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
             parentId: options?.parentId ?? null,
