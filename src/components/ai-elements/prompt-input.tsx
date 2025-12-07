@@ -9,7 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
-import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon, Eye, Wrench, Brain } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler } from 'react';
 import { Children, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -375,7 +377,53 @@ export type ModelOption = {
     label: string;
     providerName?: string;
     providerType?: ProviderType;
+    capabilities?: ModelCapabilities;
 };
+
+// Helper function to get capability badges for display in model selector
+function getModelCapabilityIcons(capabilities: ModelCapabilities | undefined) {
+    if (!capabilities) return [];
+
+    const icons: Array<{ key: string; icon: React.ReactNode; tooltip: string }> = [];
+
+    if (capabilities.vision) {
+        icons.push({
+            key: 'vision',
+            icon: <Eye className="h-2.5 w-2.5 opacity-50" />,
+            tooltip: 'Vision',
+        });
+    }
+
+    if (capabilities.functionCalling) {
+        icons.push({
+            key: 'tools',
+            icon: <Wrench className="h-2.5 w-2.5 opacity-50" />,
+            tooltip: 'Tools',
+        });
+    }
+
+    if (capabilities.reasoning) {
+        icons.push({
+            key: 'reasoning',
+            icon: <Brain className="h-2.5 w-2.5 opacity-50" />,
+            tooltip: 'Reasoning',
+        });
+    }
+
+    if (capabilities.contextWindow) {
+        const ctxLabel =
+            capabilities.contextWindow >= 1000000
+                ? `${Math.round(capabilities.contextWindow / 1000000)}M`
+                : `${Math.round(capabilities.contextWindow / 1000)}K`;
+        icons.push({
+            key: 'context',
+            icon: <span className="text-[9px] font-medium opacity-50">{ctxLabel}</span>,
+            tooltip: `${capabilities.contextWindow.toLocaleString()} tokens`,
+        });
+    }
+
+    return icons;
+}
 
 export type PromptInputModelComboboxProps = {
     value?: string;
@@ -498,21 +546,42 @@ export const PromptInputModelCombobox = ({
                                     </span>
                                 }
                             >
-                                {group.models.map(model => (
-                                    <CommandItem
-                                        key={model.value}
-                                        value={model.value}
-                                        keywords={[model.label, model.providerName || '']}
-                                        onSelect={() => {
-                                            onValueChange?.(model.value);
-                                            setOpen(false);
-                                        }}
-                                        className="gap-2"
-                                    >
-                                        <CheckIcon className={cn('h-4 w-4 shrink-0', value === model.value ? 'opacity-100' : 'opacity-0')} />
-                                        <span className="truncate">{model.label}</span>
-                                    </CommandItem>
-                                ))}
+                                {group.models.map(model => {
+                                    const capabilityIcons = getModelCapabilityIcons(model.capabilities);
+                                    return (
+                                        <CommandItem
+                                            key={model.value}
+                                            value={model.value}
+                                            keywords={[model.label, model.providerName || '']}
+                                            onSelect={() => {
+                                                onValueChange?.(model.value);
+                                                setOpen(false);
+                                            }}
+                                            className="gap-2 items-start"
+                                        >
+                                            <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', value === model.value ? 'opacity-100' : 'opacity-0')} />
+                                            <div className="flex flex-col gap-0.5 min-w-0">
+                                                <span className="truncate">{model.label}</span>
+                                                {capabilityIcons.length > 0 && (
+                                                    <TooltipProvider delayDuration={200}>
+                                                        <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
+                                                            {capabilityIcons.map(({ key, icon, tooltip }) => (
+                                                                <Tooltip key={key}>
+                                                                    <TooltipTrigger asChild>
+                                                                        <span className="inline-flex items-center justify-center">{icon}</span>
+                                                                    </TooltipTrigger>
+                                                                    <TooltipContent side="bottom" className="text-xs">
+                                                                        {tooltip}
+                                                                    </TooltipContent>
+                                                                </Tooltip>
+                                                            ))}
+                                                        </div>
+                                                    </TooltipProvider>
+                                                )}
+                                            </div>
+                                        </CommandItem>
+                                    );
+                                })}
                             </CommandGroup>
                         ))}
                     </CommandList>

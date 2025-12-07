@@ -188,6 +188,13 @@ export function Chat({
         return model?.capabilities?.reasoning === true;
     }, [selectedModel, models]);
 
+    // Check if current model supports tools (function calling)
+    const selectedModelSupportsTools = useMemo(() => {
+        if (!selectedModel || !models) return false;
+        const model = models.find(m => `${m.providerId}:${m.id}` === selectedModel);
+        return model?.capabilities?.functionCalling === true;
+    }, [selectedModel, models]);
+
     useEffect(() => {
         const messagesContainer = messagesContainerRef.current;
         if (!messagesContainer) return;
@@ -921,7 +928,7 @@ export function Chat({
                                 accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
                                 maxSizeInMB={10}
                             />
-                            <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />
+                            {selectedModelSupportsTools && <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />}
                             {selectedModelSupportsReasoning && (
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
@@ -936,6 +943,7 @@ export function Chat({
                                         label: model.name,
                                         providerName: model.providerName,
                                         providerType: model.providerType,
+                                        capabilities: model.capabilities,
                                     })) ?? []
                                 }
                             />
