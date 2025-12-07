@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
@@ -14,8 +14,40 @@ interface GalleryImage {
     createdAt: string;
 }
 
-// Cache for loaded image URLs
+// Cache for loaded image data URLs (from API)
 const imageUrlCache = new Map<string, string>();
+
+// Cache for image metadata
+const metadataCache = new Map<string, GalleryImage>();
+
+// Flag to track if metadata has been fetched
+let metadataFetched = false;
+let metadataFetchPromise: Promise<void> | null = null;
+
+// Fetch all metadata once and cache it
+async function fetchAllMetadata(baseURL: string): Promise<void> {
+    if (metadataFetched) return;
+    if (metadataFetchPromise) return metadataFetchPromise;
+
+    metadataFetchPromise = (async () => {
+        try {
+            const response = await fetch(`${baseURL}/api/gallery/images`);
+            if (!response.ok) return;
+            const images: GalleryImage[] = await response.json();
+            images.forEach(img => metadataCache.set(img.id, img));
+            metadataFetched = true;
+        } catch {
+            // ignore
+        }
+    })();
+
+    return metadataFetchPromise;
+}
+
+// Get metadata from cache
+function getMetadata(imageId: string): GalleryImage | null {
+    return metadataCache.get(imageId) || null;
+}
 
 // Fetch image URL by id
 async function fetchImageUrl(baseURL: string, imageId: string): Promise<string | null> {
@@ -36,98 +68,10 @@ async function fetchImageUrl(baseURL: string, imageId: string): Promise<string |
     }
 }
 
-// Fetch image metadata by id
-async function fetchImageMetadata(baseURL: string, imageId: string): Promise<GalleryImage | null> {
-    try {
-        const response = await fetch(`${baseURL}/api/gallery/images`);
-        if (!response.ok) return null;
-        const images: GalleryImage[] = await response.json();
-        return images.find(img => img.id === imageId) || null;
-    } catch {
-        return null;
-    }
+// Preload an image
+async function preloadImage(baseURL: string, imageId: string): Promise<void> {
+    await fetchImageUrl(baseURL, imageId);
 }
-
-// Convert data URL to Blob for better performance
-function dataUrlToBlob(dataUrl: string): Blob | null {
-    try {
-        const [header, base64Data] = dataUrl.split(',');
-        if (!header || !base64Data) return null;
-
-        const mimeMatch = header.match(/data:([^;]+)/);
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/png';
-
-        const byteCharacters = atob(base64Data);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let i = 0; i < byteCharacters.length; i++) {
-            byteNumbers[i] = byteCharacters.charCodeAt(i);
-        }
-        const byteArray = new Uint8Array(byteNumbers);
-        return new Blob([byteArray], { type: mimeType });
-    } catch {
-        return null;
-    }
-}
-
-// Optimized image component
-const OptimizedImage = ({
-    src,
-    alt,
-    className,
-    onClick,
-}: {
-    src: string;
-    alt: string;
-    className?: string;
-    onClick?: (event: React.MouseEvent<HTMLImageElement>) => void;
-}) => {
-    const [blobUrl, setBlobUrl] = useState<string | null>(null);
-    const blobUrlRef = useRef<string | null>(null);
-    const isDataUrl = src.startsWith('data:');
-
-    useEffect(() => {
-        if (!isDataUrl) return;
-
-        let cancelled = false;
-
-        const blob = dataUrlToBlob(src);
-        if (blob) {
-            const url = URL.createObjectURL(blob);
-
-            const img = new Image();
-            img.onload = () => {
-                if (!cancelled) {
-                    blobUrlRef.current = url;
-                    setBlobUrl(url);
-                }
-            };
-            img.onerror = () => {
-                URL.revokeObjectURL(url);
-            };
-            img.src = url;
-
-            return () => {
-                cancelled = true;
-                if (blobUrlRef.current !== url) {
-                    URL.revokeObjectURL(url);
-                }
-            };
-        }
-    }, [src, isDataUrl]);
-
-    useEffect(() => {
-        return () => {
-            if (blobUrlRef.current) {
-                URL.revokeObjectURL(blobUrlRef.current);
-                blobUrlRef.current = null;
-            }
-        };
-    }, [src]);
-
-    const displaySrc = blobUrl || src;
-
-    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} />;
-};
 
 export function LightboxWindow() {
     const { t } = useI18n();
@@ -180,21 +124,70 @@ export function LightboxWindow() {
         return unsubscribe;
     }, []);
 
-    // Fetch current image URL and metadata when index changes
+    // Fetch all metadata once on mount
+    useEffect(() => {
+        if (!baseURL) return;
+        fetchAllMetadata(baseURL);
+    }, [baseURL]);
+
+    // Update current image when index changes - instant if cached
     useEffect(() => {
         if (!baseURL || imageIds.length === 0) return;
 
         const currentImageId = imageIds[currentIndex];
         if (!currentImageId) return;
 
-        setIsLoading(true);
-        setImageUrl(null);
+        // Check cache - show instantly if available
+        const cachedUrl = imageUrlCache.get(currentImageId);
+        const cachedMetadata = getMetadata(currentImageId);
 
-        Promise.all([fetchImageUrl(baseURL, currentImageId), fetchImageMetadata(baseURL, currentImageId)]).then(([url, metadata]) => {
-            setImageUrl(url);
-            setImageMetadata(metadata);
+        if (cachedUrl) {
+            // Have cached URL - show immediately
+            setImageUrl(cachedUrl);
             setIsLoading(false);
-        });
+            if (cachedMetadata) {
+                setImageMetadata(cachedMetadata);
+            }
+        } else {
+            // No cache - need to fetch
+            setIsLoading(true);
+
+            fetchImageUrl(baseURL, currentImageId).then(url => {
+                if (url && imageIds[currentIndex] === currentImageId) {
+                    setImageUrl(url);
+                    setIsLoading(false);
+                }
+            });
+        }
+
+        // Update metadata when available (non-blocking)
+        if (!cachedMetadata) {
+            fetchAllMetadata(baseURL).then(() => {
+                const metadata = getMetadata(currentImageId);
+                if (metadata && imageIds[currentIndex] === currentImageId) {
+                    setImageMetadata(metadata);
+                }
+            });
+        }
+    }, [baseURL, imageIds, currentIndex]);
+
+    // Preload adjacent images
+    useEffect(() => {
+        if (!baseURL || imageIds.length <= 1) return;
+
+        const prevIndex = currentIndex === 0 ? imageIds.length - 1 : currentIndex - 1;
+        const nextIndex = currentIndex === imageIds.length - 1 ? 0 : currentIndex + 1;
+
+        const prevImageId = imageIds[prevIndex];
+        const nextImageId = imageIds[nextIndex];
+
+        // Preload in background
+        if (prevImageId && !imageUrlCache.has(prevImageId)) {
+            preloadImage(baseURL, prevImageId);
+        }
+        if (nextImageId && !imageUrlCache.has(nextImageId)) {
+            preloadImage(baseURL, nextImageId);
+        }
     }, [baseURL, imageIds, currentIndex]);
 
     const handleClose = useCallback(() => {
@@ -350,13 +343,13 @@ export function LightboxWindow() {
             </div>
 
             {/* Image container */}
-            <div className="flex-1 flex items-center justify-center p-4 relative">
+            <div className="flex-1 min-h-0 flex items-center justify-center p-4 relative">
                 {/* Previous button */}
                 {imageIds.length > 1 && (
                     <Button
                         size="icon"
                         variant="ghost"
-                        className="absolute left-4 text-white/70 hover:text-white hover:bg-white/10 w-12 h-12"
+                        className="absolute left-4 z-10 text-white/70 hover:text-white hover:bg-white/10 w-12 h-12"
                         onClick={handlePrev}
                     >
                         <ChevronLeft className="w-8 h-8" />
@@ -369,7 +362,7 @@ export function LightboxWindow() {
                         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
                     </div>
                 ) : (
-                    <OptimizedImage src={imageUrl} alt={imageMetadata?.filename || 'Image'} className="max-w-full max-h-full object-contain rounded-lg" />
+                    <img src={imageUrl} alt={imageMetadata?.filename || 'Image'} className="max-w-[calc(100%-120px)] max-h-full object-contain rounded-lg" />
                 )}
 
                 {/* Next button */}
@@ -377,7 +370,7 @@ export function LightboxWindow() {
                     <Button
                         size="icon"
                         variant="ghost"
-                        className="absolute right-4 text-white/70 hover:text-white hover:bg-white/10 w-12 h-12"
+                        className="absolute right-4 z-10 text-white/70 hover:text-white hover:bg-white/10 w-12 h-12"
                         onClick={handleNext}
                     >
                         <ChevronRight className="w-8 h-8" />
