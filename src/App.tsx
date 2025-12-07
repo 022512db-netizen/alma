@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import '@/App.css';
@@ -16,46 +16,60 @@ import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
-
-const ONBOARDING_DISMISSED_KEY = 'alma:onboarding-dismissed';
-
-const getOnboardingDismissed = () => {
-    if (typeof window === 'undefined') {
-        return true;
-    }
-
-    return window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === 'true';
-};
+import { settingsApiService } from '@/services/settingsApiService';
 
 function AppContent() {
-    const [isMainVisible, setIsMainVisible] = useState<boolean>(() => getOnboardingDismissed());
-    const [isOnboardingVisible, setIsOnboardingVisible] = useState<boolean>(() => !getOnboardingDismissed());
+    const [isLoading, setIsLoading] = useState(true);
+    const [isMainVisible, setIsMainVisible] = useState(false);
+    const [isOnboardingVisible, setIsOnboardingVisible] = useState(false);
     const { startReveal, hideAllImmediately } = useReveal();
 
     useEffect(() => {
-        // Sync initial state when running in environments where window is defined late.
-        const dismissed = getOnboardingDismissed();
-        setIsMainVisible(dismissed);
-        setIsOnboardingVisible(!dismissed);
-        if (!dismissed) {
-            hideAllImmediately();
-        }
-    }, [hideAllImmediately]);
+        // Load onboarding state from database
+        const loadOnboardingState = async () => {
+            try {
+                const settings = await settingsApiService.loadSettings();
+                const dismissed = settings.onboarding?.dismissed ?? false;
+                setIsMainVisible(dismissed);
+                setIsOnboardingVisible(!dismissed);
+                if (dismissed) {
+                    // If onboarding was already completed, start fast reveal animation
+                    startReveal(true);
+                } else {
+                    hideAllImmediately();
+                }
+            } catch (error) {
+                console.error('Failed to load onboarding state:', error);
+                // On error, show main content to avoid blocking user
+                setIsMainVisible(true);
+                setIsOnboardingVisible(false);
+                startReveal(true);
+            } finally {
+                setIsLoading(false);
+            }
+        };
+
+        loadOnboardingState();
+    }, [hideAllImmediately, startReveal]);
 
     const handleRevealMain = () => {
         setIsMainVisible(true);
     };
 
-    const handleOnboardingComplete = () => {
-        if (typeof window !== 'undefined') {
-            window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, 'true');
+    const handleOnboardingComplete = useCallback(async () => {
+        try {
+            const settings = await settingsApiService.loadSettings();
+            settings.onboarding = { dismissed: true };
+            await settingsApiService.saveSettings(settings);
+        } catch (error) {
+            console.error('Failed to save onboarding state:', error);
         }
 
         setIsOnboardingVisible(false);
         setIsMainVisible(true);
         // Start reveal animation after onboarding has completely faded out
         startReveal();
-    };
+    }, [startReveal]);
 
     useEffect(() => {
         if (typeof window === 'undefined') {
@@ -121,6 +135,10 @@ function AppContent() {
         };
     }, [isOnboardingVisible, hideAllImmediately]);
 
+    if (isLoading) {
+        return <div className="h-screen bg-background" />;
+    }
+
     return (
         <div className="relative h-screen">
             <HashRouter>
@@ -170,12 +188,11 @@ function AppContent() {
 }
 
 function AppWithProviders() {
-    const initialRevealed = getOnboardingDismissed();
-
+    // Initial revealed state is false; AppContent will update it after loading settings from DB
     return (
         <SWRConfig value={swrConfig}>
             <ThemeProvider>
-                <RevealProvider initialRevealed={initialRevealed}>
+                <RevealProvider initialRevealed={false}>
                     <AppContent />
                 </RevealProvider>
             </ThemeProvider>

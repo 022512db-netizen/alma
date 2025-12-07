@@ -77,6 +77,9 @@ const defaultSettings: AppSettings = {
         similarityThreshold: 0.1,
     },
     toolModel: {},
+    onboarding: {
+        dismissed: false,
+    },
 };
 
 export class SettingsAPIService {

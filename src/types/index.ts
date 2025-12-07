@@ -107,6 +107,11 @@ export interface AppSettings {
     toolModel: {
         model?: string; // Tool model for fast operations like title generation (format: providerId:modelId)
     };
+
+    // Onboarding state
+    onboarding?: {
+        dismissed: boolean;
+    };
 }
 
 // Re-export API types
