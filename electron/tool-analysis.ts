@@ -68,16 +68,17 @@ Guidelines:
 1. Only select tools that are clearly relevant to the user's request
 2. For simple chat/questions that don't require external actions, return an empty array
 3. For code-related tasks, include Read, Edit, Write, Grep, Glob as appropriate
-4. For web research, include WebSearch and/or WebFetch
+4. IMPORTANT: For ANY web/internet-related tasks (research, current information, URLs, etc.), you MUST include BOTH WebSearch AND WebFetch together - never just one of them
 5. For command execution, include Bash
 6. For complex multi-step tasks, consider Task and TodoWrite
 7. Be conservative - only include tools that are likely needed
 
 Example responses:
-- User asks "What is the weather today?": {"tools": ["WebSearch"], "reasoning": "Web search needed for current information"}
+- User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
 - User asks "Read my package.json": {"tools": ["Read"], "reasoning": "File reading required"}
 - User asks "Hello, how are you?": {"tools": [], "reasoning": "Simple conversation, no tools needed"}
-- User asks "Fix the bug in src/app.ts": {"tools": ["Read", "Edit", "Grep"], "reasoning": "Code reading and editing required"}`;
+- User asks "Fix the bug in src/app.ts": {"tools": ["Read", "Edit", "Grep"], "reasoning": "Code reading and editing required"}
+- User asks "Summarize this article: https://example.com": {"tools": ["WebSearch", "WebFetch"], "reasoning": "URL provided - both WebSearch and WebFetch are required for web tasks"}`;
 
 function getAIModel(provider: Provider, modelId: string) {
     switch (provider.type) {
@@ -197,6 +198,15 @@ Analyze this message and return the appropriate tools as JSON.`,
 
         // Validate and filter tools
         const validTools = (parsed.tools || []).filter((tool): tool is AnalyzableToolKey => tool in TOOL_DESCRIPTIONS);
+
+        // Ensure WebSearch and WebFetch are always paired together
+        const hasWebSearch = validTools.includes('WebSearch');
+        const hasWebFetch = validTools.includes('WebFetch');
+        if (hasWebSearch && !hasWebFetch) {
+            validTools.push('WebFetch');
+        } else if (hasWebFetch && !hasWebSearch) {
+            validTools.push('WebSearch');
+        }
 
         // Report ready stage with selected tools
         onProgress?.({
