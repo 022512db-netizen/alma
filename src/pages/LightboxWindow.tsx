@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
@@ -82,6 +82,22 @@ export function LightboxWindow() {
     const [isLoading, setIsLoading] = useState(true);
     const [copySuccess, setCopySuccess] = useState(false);
     const [baseURL, setBaseURL] = useState<string>('');
+
+    // Zoom state
+    const [scale, setScale] = useState(1);
+    const [position, setPosition] = useState({ x: 0, y: 0 });
+    const [isDraggingState, setIsDraggingState] = useState(false);
+    const imageContainerRef = useRef<HTMLDivElement>(null);
+    const lastTouchDistance = useRef<number | null>(null);
+    const lastTouchCenter = useRef<{ x: number; y: number } | null>(null);
+    const isDragging = useRef(false);
+    const lastDragPosition = useRef<{ x: number; y: number } | null>(null);
+
+    // Reset zoom when image changes
+    useEffect(() => {
+        setScale(1);
+        setPosition({ x: 0, y: 0 });
+    }, [currentIndex]);
 
     // Parse URL params on mount
     useEffect(() => {
@@ -205,6 +221,109 @@ export function LightboxWindow() {
     const handleNext = useCallback(() => {
         setCurrentIndex(prev => (prev === imageIds.length - 1 ? 0 : prev + 1));
     }, [imageIds.length]);
+
+    // Zoom handlers
+    const handleWheel = useCallback((e: React.WheelEvent) => {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? 0.9 : 1.1;
+        setScale(prev => Math.min(Math.max(prev * delta, 0.5), 5));
+    }, []);
+
+    const handleTouchStart = useCallback(
+        (e: React.TouchEvent) => {
+            if (e.touches.length === 2) {
+                // Pinch start
+                const touch1 = e.touches[0];
+                const touch2 = e.touches[1];
+                const distance = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
+                lastTouchDistance.current = distance;
+                lastTouchCenter.current = {
+                    x: (touch1.clientX + touch2.clientX) / 2,
+                    y: (touch1.clientY + touch2.clientY) / 2,
+                };
+            } else if (e.touches.length === 1 && scale > 1) {
+                // Pan start (only when zoomed in)
+                isDragging.current = true;
+                lastDragPosition.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }
+        },
+        [scale]
+    );
+
+    const handleTouchMove = useCallback(
+        (e: React.TouchEvent) => {
+            if (e.touches.length === 2 && lastTouchDistance.current !== null) {
+                // Pinch zoom
+                const touch1 = e.touches[0];
+                const touch2 = e.touches[1];
+                const distance = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
+                const delta = distance / lastTouchDistance.current;
+                lastTouchDistance.current = distance;
+                setScale(prev => Math.min(Math.max(prev * delta, 0.5), 5));
+            } else if (e.touches.length === 1 && isDragging.current && lastDragPosition.current && scale > 1) {
+                // Pan
+                const deltaX = e.touches[0].clientX - lastDragPosition.current.x;
+                const deltaY = e.touches[0].clientY - lastDragPosition.current.y;
+                lastDragPosition.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                setPosition(prev => ({ x: prev.x + deltaX, y: prev.y + deltaY }));
+            }
+        },
+        [scale]
+    );
+
+    const handleTouchEnd = useCallback(() => {
+        lastTouchDistance.current = null;
+        lastTouchCenter.current = null;
+        isDragging.current = false;
+        lastDragPosition.current = null;
+    }, []);
+
+    // Mouse drag handlers
+    const handleMouseDown = useCallback(
+        (e: React.MouseEvent) => {
+            if (scale > 1) {
+                e.preventDefault();
+                isDragging.current = true;
+                setIsDraggingState(true);
+                lastDragPosition.current = { x: e.clientX, y: e.clientY };
+            }
+        },
+        [scale]
+    );
+
+    const handleMouseMove = useCallback(
+        (e: React.MouseEvent) => {
+            if (isDragging.current && lastDragPosition.current && scale > 1) {
+                const deltaX = e.clientX - lastDragPosition.current.x;
+                const deltaY = e.clientY - lastDragPosition.current.y;
+                lastDragPosition.current = { x: e.clientX, y: e.clientY };
+                setPosition(prev => ({ x: prev.x + deltaX, y: prev.y + deltaY }));
+            }
+        },
+        [scale]
+    );
+
+    const handleMouseUp = useCallback(() => {
+        isDragging.current = false;
+        setIsDraggingState(false);
+        lastDragPosition.current = null;
+    }, []);
+
+    // Double tap to reset zoom
+    const lastTapTime = useRef(0);
+    const handleDoubleTap = useCallback(() => {
+        const now = Date.now();
+        if (now - lastTapTime.current < 300) {
+            // Double tap - toggle zoom
+            if (scale > 1) {
+                setScale(1);
+                setPosition({ x: 0, y: 0 });
+            } else {
+                setScale(2);
+            }
+        }
+        lastTapTime.current = now;
+    }, [scale]);
 
     // Handle keyboard navigation
     useEffect(() => {
@@ -343,14 +462,29 @@ export function LightboxWindow() {
             </div>
 
             {/* Image container */}
-            <div className="flex-1 min-h-0 flex items-center justify-center p-4 relative">
+            <div
+                ref={imageContainerRef}
+                className="flex-1 min-h-0 flex items-center justify-center p-4 relative overflow-hidden"
+                onWheel={handleWheel}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onMouseLeave={handleMouseUp}
+                onClick={handleDoubleTap}
+            >
                 {/* Previous button */}
                 {imageIds.length > 1 && (
                     <Button
                         size="icon"
                         variant="ghost"
                         className="absolute left-4 z-10 text-white/70 hover:text-white hover:bg-white/10 w-12 h-12"
-                        onClick={handlePrev}
+                        onClick={e => {
+                            e.stopPropagation();
+                            handlePrev();
+                        }}
                     >
                         <ChevronLeft className="w-8 h-8" />
                     </Button>
@@ -362,7 +496,17 @@ export function LightboxWindow() {
                         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div>
                     </div>
                 ) : (
-                    <img src={imageUrl} alt={imageMetadata?.filename || 'Image'} className="max-w-[calc(100%-120px)] max-h-full object-contain rounded-lg" />
+                    <img
+                        src={imageUrl}
+                        alt={imageMetadata?.filename || 'Image'}
+                        className="max-w-[calc(100%-120px)] max-h-full object-contain rounded-lg select-none"
+                        style={{
+                            transform: `scale(${scale}) translate(${position.x / scale}px, ${position.y / scale}px)`,
+                            transition: scale === 1 ? 'transform 0.2s ease-out' : 'none',
+                            cursor: isDraggingState ? 'grabbing' : scale > 1 ? 'grab' : 'default',
+                        }}
+                        draggable={false}
+                    />
                 )}
 
                 {/* Next button */}
@@ -371,7 +515,10 @@ export function LightboxWindow() {
                         size="icon"
                         variant="ghost"
                         className="absolute right-4 z-10 text-white/70 hover:text-white hover:bg-white/10 w-12 h-12"
-                        onClick={handleNext}
+                        onClick={e => {
+                            e.stopPropagation();
+                            handleNext();
+                        }}
                     >
                         <ChevronRight className="w-8 h-8" />
                     </Button>
