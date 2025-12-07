@@ -163,6 +163,11 @@ export function Chat({
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
+    // Memoize the index of the message being retried to avoid O(n^2) lookups in render
+    const retryingMessageIndex = useMemo(() => {
+        if (!retryingMessageId || !currentThread?.messages) return -1;
+        return currentThread.messages.findIndex(m => m.id === retryingMessageId);
+    }, [retryingMessageId, currentThread?.messages]);
     const [inputHeight, setInputHeight] = useState(0);
     const [toolAnalysisStage, setToolAnalysisStage] = useState<ToolAnalysisStage | null>(null);
     const [toolAnalysisMessage, setToolAnalysisMessage] = useState<string | null>(null);
@@ -757,9 +762,12 @@ export function Chat({
                 <div ref={messagesContentRef} className="space-y-4 pb-4">
                     {currentThread.messages.length > 0 && (
                         <>
-                            {currentThread.messages.map(message => {
-                                // Hide message that is being retried (optimistic UI)
-                                if (retryingMessageId && message.id === retryingMessageId) {
+                            {currentThread.messages.map((message, index) => {
+                                // Hide message that is being retried and all messages after it (optimistic UI)
+                                // This implements the expected behavior:
+                                // - For retry of assistant message: that message and all following messages should disappear
+                                // - For retry of user message (which actually retries the next assistant): same behavior
+                                if (retryingMessageIndex !== -1 && index >= retryingMessageIndex) {
                                     return null;
                                 }
                                 // Pass autoSelectedTools and retrievedMemories only to the last assistant message during streaming

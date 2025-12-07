@@ -2388,7 +2388,11 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 const target = databaseService.getMessageById(opts.retryOfMessageId);
                 if (!target) throw new Error('Target message for retry not found');
                 databaseService.beginReplaceAtSlot(threadId, target.id);
-                this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+                // Note: We don't broadcast thread_updated here because:
+                // 1. The activePath has been truncated, but the new message will be added shortly
+                // 2. Broadcasting now would cause the frontend to refetch with truncated activePath,
+                //    making all messages after the retry target disappear temporarily
+                // 3. The message_added event will trigger a proper refetch with the new message included
                 insertOptions = {
                     parentId: target.parentId ?? null,
                     slotId: target.slotId ?? target.id,

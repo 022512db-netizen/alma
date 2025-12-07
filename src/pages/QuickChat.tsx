@@ -82,6 +82,11 @@ export function QuickChat() {
     const [inputHeight, setInputHeight] = useState(0);
     const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
+    // Memoize the index of the message being retried to avoid O(n^2) lookups in render
+    const retryingMessageIndex = useMemo(() => {
+        if (!retryingMessageId || !currentThread?.messages) return -1;
+        return currentThread.messages.findIndex(m => m.id === retryingMessageId);
+    }, [retryingMessageId, currentThread?.messages]);
     const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
     const lastThreadIdRef = useRef<string | null>(null);
@@ -659,9 +664,12 @@ export function QuickChat() {
                 {currentThread && currentThread.messages && currentThread.messages.length > 0 ? (
                     <div className="h-full overflow-y-auto overflow-x-hidden px-2 py-2" ref={messagesContainerRef}>
                         <div ref={messagesContentRef} className="space-y-2 pb-4">
-                            {currentThread.messages.map(message => {
-                                // Hide message that is being retried (optimistic UI)
-                                if (retryingMessageId && message.id === retryingMessageId) {
+                            {currentThread.messages.map((message, index) => {
+                                // Hide message that is being retried and all messages after it (optimistic UI)
+                                // This implements the expected behavior:
+                                // - For retry of assistant message: that message and all following messages should disappear
+                                // - For retry of user message (which actually retries the next assistant): same behavior
+                                if (retryingMessageIndex !== -1 && index >= retryingMessageIndex) {
                                     return null;
                                 }
                                 return (
