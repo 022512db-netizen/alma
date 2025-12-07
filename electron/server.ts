@@ -1967,7 +1967,7 @@ Do NOT include any explanation, just output the title directly.`,
             console.log('[Memory] No embedding provider available for memory storage');
             return emptyResult;
         }
-        console.log(`[Memory] Using embedding provider: ${embeddingProvider.type}`);
+        console.log(`[Memory] Using embedding provider: ${embeddingProvider.type}, model: ${embeddingProvider.model}`);
 
         // Get the memory tool model
         const toolModelResult = getMemoryToolModel();
