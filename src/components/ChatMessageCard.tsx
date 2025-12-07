@@ -117,6 +117,11 @@ function getToolExecutionDuration(part: ToolUIPart | DynamicToolUIPart): number 
     return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
 }
 
+function getToolExecutionStartedAt(part: ToolUIPart | DynamicToolUIPart): number | undefined {
+    const candidate = (part as { executionStartedAt?: unknown }).executionStartedAt;
+    return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
+}
+
 function formatDuration(ms: number): string {
     if (ms >= 1000) {
         const seconds = ms / 1000;
@@ -127,27 +132,35 @@ function formatDuration(ms: number): string {
 
 function useLiveToolDuration(part: ToolUIPart | DynamicToolUIPart): number | undefined {
     const reportedDuration = getToolExecutionDuration(part);
+    const executionStartedAt = getToolExecutionStartedAt(part);
     const [liveDuration, setLiveDuration] = useState<number | undefined>(reportedDuration);
-    const startTimeRef = useRef<number | null>(null);
     const intervalRef = useRef<number | null>(null);
-    const toolCallIdRef = useRef(part.toolCallId);
+    // Fallback start time for backward compatibility (old messages without executionStartedAt)
+    const fallbackStartTimeRef = useRef<number | null>(null);
 
     useEffect(() => {
-        if (toolCallIdRef.current !== part.toolCallId) {
-            toolCallIdRef.current = part.toolCallId;
-            startTimeRef.current = null;
-        }
         setLiveDuration(reportedDuration);
+        // Clear fallback when we have final duration
         if (reportedDuration != null) {
-            startTimeRef.current = null;
+            fallbackStartTimeRef.current = null;
         }
     }, [part.toolCallId, reportedDuration]);
 
     useEffect(() => {
-        if (typeof window === 'undefined' || typeof performance === 'undefined') {
+        if (typeof window === 'undefined') {
             return;
         }
 
+        // If we have the final duration, no need to calculate live
+        if (reportedDuration != null) {
+            if (intervalRef.current !== null) {
+                window.clearInterval(intervalRef.current);
+                intervalRef.current = null;
+            }
+            return;
+        }
+
+        // Only calculate live duration when tool is executing
         if (part.state !== 'input-available') {
             if (intervalRef.current !== null) {
                 window.clearInterval(intervalRef.current);
@@ -161,17 +174,27 @@ function useLiveToolDuration(part: ToolUIPart | DynamicToolUIPart): number | und
             intervalRef.current = null;
         }
 
-        const baseline = startTimeRef.current ?? performance.now() - (reportedDuration ?? 0);
-        startTimeRef.current = baseline;
-        setLiveDuration(prev => (typeof prev === 'number' ? prev : (reportedDuration ?? 0)));
+        // Determine the start time to use
+        let getElapsed: () => number;
 
-        intervalRef.current = window.setInterval(() => {
-            if (startTimeRef.current == null) {
-                return;
+        if (executionStartedAt != null) {
+            // Use server-provided timestamp (persisted across remounts)
+            getElapsed = () => Math.max(0, Math.round(Date.now() - executionStartedAt));
+        } else {
+            // Backward compatibility: use local fallback for old messages without executionStartedAt
+            if (fallbackStartTimeRef.current == null) {
+                fallbackStartTimeRef.current = performance.now();
             }
-            const elapsed = Math.max(0, Math.round(performance.now() - startTimeRef.current));
-            setLiveDuration(elapsed);
-        }, 120);
+            const fallbackStart = fallbackStartTimeRef.current;
+            getElapsed = () => Math.max(0, Math.round(performance.now() - fallbackStart));
+        }
+
+        const updateDuration = () => {
+            setLiveDuration(getElapsed());
+        };
+
+        updateDuration(); // Update immediately
+        intervalRef.current = window.setInterval(updateDuration, 120);
 
         return () => {
             if (intervalRef.current !== null) {
@@ -179,7 +202,7 @@ function useLiveToolDuration(part: ToolUIPart | DynamicToolUIPart): number | und
                 intervalRef.current = null;
             }
         };
-    }, [part.state, reportedDuration]);
+    }, [part.state, part.toolCallId, reportedDuration, executionStartedAt]);
 
     return liveDuration;
 }

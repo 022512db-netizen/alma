@@ -239,7 +239,8 @@ export function Chat({
         if (threadId) {
             const state = getThreadState(threadId);
             setInput(state.input);
-            setLocalIsLoading(state.isLoading);
+            // Use server-side isGenerating state as source of truth, fallback to cached state
+            setLocalIsLoading(currentThread?.isGenerating ?? state.isLoading);
             setAttachedFiles(state.attachedFiles);
             setSelectedTools(state.selectedTools ?? []);
             // Load reasoningEffort from persisted thread data if available, otherwise use session state
@@ -252,7 +253,7 @@ export function Chat({
             setSelectedTools([]);
             setReasoningEffort('medium');
         }
-    }, [threadId, getThreadState, currentThread?.reasoningEffort]);
+    }, [threadId, getThreadState, currentThread?.reasoningEffort, currentThread?.isGenerating]);
 
     useEffect(() => {
         setGenerationError(null);
@@ -425,6 +426,10 @@ export function Chat({
         const unsubscribeThreads = chatThreadManager.addListener((message: BroadcastMessage) => {
             if (message.type === 'thread_generating') {
                 const threadData = message.data as ChatThread;
+                // Always update threadStates for any thread's generation status
+                // This ensures we have accurate state when switching back to that thread
+                saveThreadState(threadData.id, { isLoading: threadData.isGenerating });
+
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
                 // Clear tool analysis and memory retrieval state when generation ends
@@ -439,6 +444,10 @@ export function Chat({
                 // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error') {
                 const errorData = message.data as { threadId?: string; error: string };
+                // Always update threadStates for any thread's generation error
+                if (errorData.threadId) {
+                    saveThreadState(errorData.threadId, { isLoading: false });
+                }
                 if (errorData.threadId && errorData.threadId !== threadId) return;
                 const errorText = errorData.error?.trim() ? errorData.error : t('errors.generationError');
                 console.error('Generation error:', errorText);
@@ -470,7 +479,7 @@ export function Chat({
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, handleIsLoadingChange, t]);
+    }, [threadId, handleIsLoadingChange, saveThreadState, t]);
 
     // Clear retryingMessageId when the message is no longer in the thread (replaced by new response)
     useEffect(() => {

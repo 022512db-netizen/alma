@@ -48,6 +48,7 @@ interface ModelWithCapabilities {
 
 type ToolCallTimingTracker = {
     startTimes: Map<string, number>;
+    startTimestamps: Map<string, number>; // Wall-clock timestamps for persistence across reconnects
     durations: Map<string, number>;
 };
 
@@ -1573,8 +1574,26 @@ export class APIServer {
             }
 
             const { toolCallId, state } = info;
+
+            // Check if part already has executionStartedAt (from database persistence)
+            const existingStartedAt = (part as { executionStartedAt?: number }).executionStartedAt;
+
             if (!tracker.startTimes.has(toolCallId)) {
-                tracker.startTimes.set(toolCallId, performance.now());
+                if (existingStartedAt != null) {
+                    // Restore from persisted value - use it for timestamp, estimate startTime based on elapsed
+                    tracker.startTimestamps.set(toolCallId, existingStartedAt);
+                    tracker.startTimes.set(toolCallId, performance.now() - (Date.now() - existingStartedAt));
+                } else {
+                    // New tool call - record current time
+                    tracker.startTimes.set(toolCallId, performance.now());
+                    tracker.startTimestamps.set(toolCallId, Date.now());
+                }
+            }
+
+            // Always attach the start timestamp so frontend can calculate duration across remounts
+            const startTimestamp = tracker.startTimestamps.get(toolCallId);
+            if (startTimestamp != null) {
+                (part as Record<string, unknown>).executionStartedAt = startTimestamp;
             }
 
             if ((state === 'output-available' || state === 'output-error') && !tracker.durations.has(toolCallId)) {
@@ -2496,6 +2515,7 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
 
             const toolTimingTracker: ToolCallTimingTracker = {
                 startTimes: new Map(),
+                startTimestamps: new Map(),
                 durations: new Map(),
             };
             const uiMessageId = databaseService.generateId();
