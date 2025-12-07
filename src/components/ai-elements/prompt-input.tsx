@@ -199,7 +199,7 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
         };
 
         return (
-            <div ref={wrapperRef} className="relative">
+            <div ref={wrapperRef} className="relative overflow-hidden">
                 <Textarea
                     ref={setRefs}
                     className={cn(
@@ -217,6 +217,7 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
                     onKeyUp={updateCaretPosition}
                     onMouseUp={updateCaretPosition}
                     onSelect={updateCaretPosition}
+                    onScroll={updateCaretPosition}
                     onFocus={() => {
                         setIsFocused(true);
                         requestAnimationFrame(updateCaretPosition);
