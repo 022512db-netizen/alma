@@ -622,7 +622,7 @@ function ChatMessageContent({
 
     return (
         <>
-            <Message from={message.message.role} key={message.id}>
+            <Message from={message.message.role}>
                 <MessageContent
                     className={animateUserEntry ? 'message-user-entry' : undefined}
                     style={{

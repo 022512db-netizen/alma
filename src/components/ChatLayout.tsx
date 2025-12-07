@@ -217,17 +217,92 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 return;
             }
 
-            const shouldRefetch = message.type === 'thread_updated' || message.type === 'message_added';
-            if (shouldRefetch) {
-                let tid: string | undefined;
-                if (message.type === 'thread_updated') {
-                    tid = (message.data as ChatThread).id;
-                } else if (message.data && typeof message.data === 'object' && 'threadId' in message.data) {
-                    tid = (message.data as { threadId?: string }).threadId;
-                }
-                if (!tid || tid !== threadId) return;
+            // Handle message_added: preserve slotId from optimistic message at same position
+            if (message.type === 'message_added') {
+                const newMessage = message.data as ChatMessage;
+                if (newMessage.threadId !== threadId) return;
+                // Refetch the thread but preserve slotId from message at same depth
                 chatThreadManager.getThread(threadId).then(thread => {
-                    if (thread) setCurrentThread(applyPendingDeletions(thread));
+                    if (!thread) return;
+                    setCurrentThread(prevThread => {
+                        if (!prevThread) return applyPendingDeletions(thread);
+                        // Build a map of depth -> slotId from previous messages (for optimistic message matching)
+                        const prevSlotIdsByDepth = new Map<number, string>();
+                        for (const msg of prevThread.messages) {
+                            const depth = msg.metadata?.depth;
+                            if (typeof depth === 'number' && msg.metadata?.slotId) {
+                                prevSlotIdsByDepth.set(depth, msg.metadata.slotId);
+                            }
+                        }
+                        // Also build id -> slotId map for messages that already exist
+                        const prevSlotIdsById = new Map<string, string>();
+                        for (const msg of prevThread.messages) {
+                            if (msg.metadata?.slotId) {
+                                prevSlotIdsById.set(msg.id, msg.metadata.slotId);
+                            }
+                        }
+                        // Preserve slotIds in new messages
+                        const messagesWithPreservedSlotIds = thread.messages.map(msg => {
+                            // First try to match by ID (for existing messages)
+                            let prevSlotId = prevSlotIdsById.get(msg.id);
+                            // If not found, try to match by depth (for optimistic -> real message replacement)
+                            if (!prevSlotId && typeof msg.metadata?.depth === 'number') {
+                                prevSlotId = prevSlotIdsByDepth.get(msg.metadata.depth);
+                            }
+                            if (prevSlotId && prevSlotId !== msg.metadata?.slotId) {
+                                return {
+                                    ...msg,
+                                    metadata: {
+                                        ...msg.metadata,
+                                        slotId: prevSlotId,
+                                    },
+                                };
+                            }
+                            return msg;
+                        });
+                        return applyPendingDeletions({
+                            ...thread,
+                            messages: messagesWithPreservedSlotIds,
+                        });
+                    });
+                });
+                return;
+            }
+
+            // Handle thread_updated: just refetch without slotId preservation (structural changes)
+            if (message.type === 'thread_updated') {
+                const tid = (message.data as ChatThread).id;
+                if (tid !== threadId) return;
+                chatThreadManager.getThread(threadId).then(thread => {
+                    if (!thread) return;
+                    setCurrentThread(prevThread => {
+                        if (!prevThread) return applyPendingDeletions(thread);
+                        // Build id -> slotId map for existing messages
+                        const prevSlotIdsById = new Map<string, string>();
+                        for (const msg of prevThread.messages) {
+                            if (msg.metadata?.slotId) {
+                                prevSlotIdsById.set(msg.id, msg.metadata.slotId);
+                            }
+                        }
+                        // Preserve slotIds for messages that still exist
+                        const messagesWithPreservedSlotIds = thread.messages.map(msg => {
+                            const prevSlotId = prevSlotIdsById.get(msg.id);
+                            if (prevSlotId && prevSlotId !== msg.metadata?.slotId) {
+                                return {
+                                    ...msg,
+                                    metadata: {
+                                        ...msg.metadata,
+                                        slotId: prevSlotId,
+                                    },
+                                };
+                            }
+                            return msg;
+                        });
+                        return applyPendingDeletions({
+                            ...thread,
+                            messages: messagesWithPreservedSlotIds,
+                        });
+                    });
                 });
                 return;
             }

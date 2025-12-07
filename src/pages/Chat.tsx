@@ -690,14 +690,29 @@ export function Chat({
                     const targetIdx = thread.messages.findIndex(m => m.id === targetId);
                     if (targetIdx !== -1) {
                         const syncedMessages = [...thread.messages];
-                        syncedMessages[targetIdx] = createdMessage;
+                        // Preserve slotId from optimistic message to keep React key stable
+                        const originalSlotId = thread.messages[targetIdx].metadata?.slotId;
+                        syncedMessages[targetIdx] = {
+                            ...createdMessage,
+                            metadata: {
+                                ...createdMessage.metadata,
+                                slotId: originalSlotId || createdMessage.metadata?.slotId,
+                            },
+                        };
                         return { ...thread, messages: syncedMessages };
                     }
 
                     const existingIdx = thread.messages.findIndex(m => m.id === createdMessage.id);
                     if (existingIdx !== -1) {
                         const syncedMessages = [...thread.messages];
-                        syncedMessages[existingIdx] = createdMessage;
+                        const originalSlotId = thread.messages[existingIdx].metadata?.slotId;
+                        syncedMessages[existingIdx] = {
+                            ...createdMessage,
+                            metadata: {
+                                ...createdMessage.metadata,
+                                slotId: originalSlotId || createdMessage.metadata?.slotId,
+                            },
+                        };
                         return { ...thread, messages: syncedMessages };
                     }
 
@@ -784,7 +799,7 @@ export function Chat({
 
                                 return (
                                     <ChatMessageCard
-                                        key={message.id}
+                                        key={message.metadata?.slotId || message.id}
                                         currentThread={currentThread}
                                         message={message}
                                         isLoading={localIsLoading}
