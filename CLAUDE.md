@@ -55,7 +55,7 @@ This application serves as an AI provider management desktop app that provides u
 
 ### Backend Architecture
 
-- **Express API Server**: Runs in Electron main process on port 3001
+- **Express API Server**: Runs in Electron main process on port 23001
 - **Database**: SQLite with Better-SQLite3 and Drizzle ORM
 - **WebSocket Support**: For real-time chat thread synchronization
 - **AI SDK Integration**: Uses Vercel AI SDK (@ai-sdk/\*) for provider integrations
@@ -94,7 +94,7 @@ The application uses SQLite for local data persistence:
 
 ### API Endpoints & WebSocket Architecture
 
-The Express API server (port 3001) provides the following key endpoints:
+The Express API server (port 23001) provides the following key endpoints:
 
 #### Provider Management
 

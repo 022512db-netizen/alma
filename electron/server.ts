@@ -116,7 +116,7 @@ export class APIServer {
     private activeGenerations = new Map<string, AbortController>();
     private providerModelsCache = new Map<string, ProviderModelsCache>();
 
-    constructor(port: number = 3001) {
+    constructor(port: number = 23001) {
         this.port = port;
         this.app = express();
         this.setupMiddleware();
