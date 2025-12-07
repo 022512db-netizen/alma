@@ -138,3 +138,7 @@ export const sortToolKeys = (keys: ToolKey[]): ToolKey[] => {
         return aIndex - bIndex;
     });
 };
+
+// Special value for auto tool selection mode
+export const AUTO_TOOL_SELECTION = '__auto__' as const;
+export type ToolSelectionMode = ToolKey[] | typeof AUTO_TOOL_SELECTION;

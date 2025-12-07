@@ -122,9 +122,13 @@
             "button": "ツール",
             "noneSelected": "ツールは無効です",
             "someSelected": "{{count}} 個のツールを使用",
+            "selectedCount": "{{count}} 個のツール",
             "description": "次の応答で利用するツールを選択します。",
             "selectAll": "すべて選択",
             "clearAll": "すべて解除",
+            "auto": "自動",
+            "autoDescription": "メッセージに基づいて、最も適切なツールを Alma が自動的に選択します。",
+            "autoSelectedTools": "自動選択されたツール：",
             "selectGroup": "このカテゴリをすべて選択",
             "clearGroup": "このカテゴリの選択を解除",
             "groups": {

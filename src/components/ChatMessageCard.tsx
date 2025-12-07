@@ -27,7 +27,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
-import type { ToolKey } from '@/constants/tools';
+import type { ToolSelectionMode } from '@/constants/tools';
+import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -639,7 +640,7 @@ interface ChatMessageProps {
     message: ChatMessage;
     isLoading: boolean;
     selectedModel?: string;
-    selectedTools?: ToolKey[];
+    selectedTools?: ToolSelectionMode;
     reasoningEffort?: ReasoningEffort;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
@@ -791,10 +792,13 @@ export function ChatMessageCard({
                     : currentThread.messages.findIndex(m => m.id === targetMessage.id);
             const parentContext = currentThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
 
+            // Convert ToolSelectionMode to array for API
+            const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+
             await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
             await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, parentContext, {
                 retryOfMessageId: targetMessage.id,
-                tools: selectedTools,
+                tools: toolsForApi,
                 reasoningEffort,
             });
         },
@@ -807,12 +811,14 @@ export function ChatMessageCard({
         const lastAssistantMessage = [...currentThread.messages].reverse().find(m => m.message.role === 'assistant');
         // Optimistically set loading state immediately
         onRetryStart?.(lastAssistantMessage?.id ?? '');
+        // Convert ToolSelectionMode to array for API
+        const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
         await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
         await chatThreadManager.generateResponse(
             currentThread.id,
             modelForGeneration,
             currentThread.messages.map(m => m.message),
-            { tools: selectedTools, reasoningEffort }
+            { tools: toolsForApi, reasoningEffort }
         );
     }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, reasoningEffort, onRetryStart]);
 

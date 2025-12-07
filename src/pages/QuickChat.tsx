@@ -19,8 +19,8 @@ import { keybindingManager } from '@/lib/keybindings';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
-import type { ToolKey } from '@/constants/tools';
-import { sortToolKeys } from '@/constants/tools';
+import type { ToolSelectionMode } from '@/constants/tools';
+import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 
 const sanitizeGenerationError = (rawError: string, fallback: string): string => {
     if (!rawError) return fallback;
@@ -67,7 +67,7 @@ export function QuickChat() {
     const { settings } = useSettings();
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
-    const [selectedTools, setSelectedTools] = useState<ToolKey[]>([]);
+    const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
     const textAreaRef = useRef<HTMLTextAreaElement>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -221,8 +221,12 @@ export function QuickChat() {
         [recordModelUsage]
     );
 
-    const handleSelectedToolsChange = useCallback((tools: ToolKey[]) => {
-        setSelectedTools(sortToolKeys(tools));
+    const handleSelectedToolsChange = useCallback((tools: ToolSelectionMode) => {
+        if (tools === AUTO_TOOL_SELECTION) {
+            setSelectedTools(AUTO_TOOL_SELECTION);
+        } else {
+            setSelectedTools(sortToolKeys(tools));
+        }
     }, []);
 
     // Keep track of whether user is near bottom; resume follow when they return
@@ -588,10 +592,13 @@ export function QuickChat() {
         setIsLoading(true);
         // Do not change followBottom automatically here
 
+        // Convert ToolSelectionMode to array for API
+        const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+
         try {
             // Add user message
             await chatThreadManager.addMessage(threadToUse.id, userMessage, {
-                tools: selectedTools,
+                tools: toolsForApi,
                 fromQuickChat: true,
                 model: selectedModel,
             });
@@ -608,7 +615,7 @@ export function QuickChat() {
                 threadToUse.id,
                 selectedModel,
                 messagesForGeneration.map(msg => msg.message),
-                { tools: selectedTools }
+                { tools: toolsForApi }
             );
 
             // Keep focus on input for continued conversation

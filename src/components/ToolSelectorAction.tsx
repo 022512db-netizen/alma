@@ -1,36 +1,43 @@
-import { useCallback } from 'react';
-import { CheckSquareIcon, SquareMinusIcon, WrenchIcon } from 'lucide-react';
+import { useCallback, useMemo } from 'react';
+import { CheckSquareIcon, SquareMinusIcon, WrenchIcon, SparklesIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { TOOL_GROUPS, ALL_TOOL_KEYS, sortToolKeys, type ToolKey } from '@/constants/tools';
+import { TOOL_GROUPS, ALL_TOOL_KEYS, sortToolKeys, AUTO_TOOL_SELECTION, type ToolKey, type ToolSelectionMode } from '@/constants/tools';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
 type ToolSelectorActionProps = {
-    selectedTools: ToolKey[];
-    onChange: (next: ToolKey[]) => void;
+    selectedTools: ToolSelectionMode;
+    onChange: (next: ToolSelectionMode) => void;
     disabled?: boolean;
 };
 
 export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSelectorActionProps) {
     const { t } = useI18n();
-    const selectedCount = selectedTools.length;
+    const isAutoMode = selectedTools === AUTO_TOOL_SELECTION;
+    const toolsArray = useMemo(() => (isAutoMode ? [] : selectedTools), [isAutoMode, selectedTools]);
+    const selectedCount = isAutoMode ? -1 : toolsArray.length;
 
     const handleToggle = useCallback(
         (tool: ToolKey, value: boolean) => {
-            if (value && selectedTools.includes(tool)) {
+            if (isAutoMode) {
+                // Switching from auto to manual mode with this tool
+                onChange(value ? [tool] : []);
                 return;
             }
-            if (!value && !selectedTools.includes(tool)) {
+            if (value && toolsArray.includes(tool)) {
                 return;
             }
-            const next = value ? sortToolKeys([...selectedTools, tool]) : selectedTools.filter(item => item !== tool);
+            if (!value && !toolsArray.includes(tool)) {
+                return;
+            }
+            const next = value ? sortToolKeys([...toolsArray, tool]) : toolsArray.filter(item => item !== tool);
             onChange(next);
         },
-        [onChange, selectedTools]
+        [onChange, toolsArray, isAutoMode]
     );
 
     const handleSelectAll = useCallback(() => {
@@ -38,13 +45,22 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
     }, [onChange]);
 
     const handleClearAll = useCallback(() => {
-        if (selectedTools.length === 0) return;
+        if (!isAutoMode && toolsArray.length === 0) return;
         onChange([]);
-    }, [onChange, selectedTools]);
+    }, [onChange, toolsArray, isAutoMode]);
+
+    const handleAutoMode = useCallback(() => {
+        onChange(AUTO_TOOL_SELECTION);
+    }, [onChange]);
 
     const handleSelectGroup = useCallback(
         (groupKeys: ToolKey[]) => {
-            const existing = new Set(selectedTools);
+            if (isAutoMode) {
+                // Switch from auto to manual with this group
+                onChange(sortToolKeys([...groupKeys]));
+                return;
+            }
+            const existing = new Set(toolsArray);
             let changed = false;
             for (const key of groupKeys) {
                 if (!existing.has(key)) {
@@ -55,17 +71,18 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
             if (!changed) return;
             onChange(sortToolKeys(Array.from(existing)));
         },
-        [onChange, selectedTools]
+        [onChange, toolsArray, isAutoMode]
     );
 
     const handleClearGroup = useCallback(
         (groupKeys: ToolKey[]) => {
+            if (isAutoMode) return;
             const groupSet = new Set(groupKeys);
-            const next = selectedTools.filter(key => !groupSet.has(key));
-            if (next.length === selectedTools.length) return;
+            const next = toolsArray.filter(key => !groupSet.has(key));
+            if (next.length === toolsArray.length) return;
             onChange(next);
         },
-        [onChange, selectedTools]
+        [onChange, toolsArray, isAutoMode]
     );
 
     return (
@@ -75,13 +92,25 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                     <Action
                         label={t('chat.tools.button')}
                         disabled={disabled}
-                        className={cn(selectedCount > 0 ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+                        className={cn(
+                            isAutoMode
+                                ? 'bg-violet-500/10 text-violet-500 hover:text-violet-500 focus-visible:text-violet-500'
+                                : selectedCount > 0
+                                  ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary'
+                                  : 'text-muted-foreground'
+                        )}
                     >
-                        <WrenchIcon className="size-4" />
-                        {selectedCount > 0 && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[9px] leading-none min-w-3.5 h-3.5 flex items-center justify-center">
-                                {selectedCount}
+                        {isAutoMode ? <SparklesIcon className="size-4" /> : <WrenchIcon className="size-4" />}
+                        {isAutoMode ? (
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-violet-500 text-white text-[8px] leading-none min-w-3.5 h-3.5 flex items-center justify-center font-medium">
+                                A
                             </span>
+                        ) : (
+                            selectedCount > 0 && (
+                                <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[9px] leading-none min-w-3.5 h-3.5 flex items-center justify-center">
+                                    {selectedCount}
+                                </span>
+                            )
                         )}
                     </Action>
                 </div>
@@ -90,7 +119,17 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                 <div className="border-b px-4 py-3">
                     <p className="text-sm font-medium leading-tight text-foreground">{t('chat.tools.button')}</p>
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('chat.tools.description')}</p>
-                    <div className="mt-2 flex gap-2">
+                    <div className="mt-2 flex flex-wrap gap-2">
+                        <Button
+                            size="sm"
+                            variant={isAutoMode ? 'default' : 'outline'}
+                            type="button"
+                            onClick={handleAutoMode}
+                            className={cn(isAutoMode && 'bg-violet-500 hover:bg-violet-600')}
+                        >
+                            <SparklesIcon className="size-3.5 mr-1" />
+                            {t('chat.tools.auto')}
+                        </Button>
                         <Button size="sm" variant="secondary" type="button" onClick={handleSelectAll}>
                             {t('chat.tools.selectAll')}
                         </Button>
@@ -98,13 +137,14 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                             {t('chat.tools.clearAll')}
                         </Button>
                     </div>
+                    {isAutoMode && <p className="mt-2 text-xs text-violet-500 leading-snug">{t('chat.tools.autoDescription')}</p>}
                 </div>
                 <div className="max-h-64 overflow-y-auto pr-2">
                     <div className="py-2">
                         {TOOL_GROUPS.map(group => {
                             const groupKeys = group.tools.map(tool => tool.key);
-                            const groupAllSelected = groupKeys.every(key => selectedTools.includes(key));
-                            const groupHasSelection = groupKeys.some(key => selectedTools.includes(key));
+                            const groupAllSelected = !isAutoMode && groupKeys.every(key => toolsArray.includes(key));
+                            const groupHasSelection = !isAutoMode && groupKeys.some(key => toolsArray.includes(key));
                             const iconLabel = groupAllSelected ? t('chat.tools.clearGroup') : t('chat.tools.selectGroup');
                             const IconComponent = groupAllSelected ? SquareMinusIcon : CheckSquareIcon;
                             const handleGroupIconClick = () => {
@@ -134,7 +174,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                     <div className="mt-2 space-y-2">
                                         {group.tools.map(tool => {
                                             const checkboxId = `tool-option-${tool.key}`;
-                                            const checked = selectedTools.includes(tool.key);
+                                            const checked = !isAutoMode && toolsArray.includes(tool.key);
                                             return (
                                                 <div
                                                     key={tool.key}

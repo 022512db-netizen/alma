@@ -1,5 +1,4 @@
 import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, APIServerInfo, UIMessage } from '@/types';
-import type { ToolKey } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
 class ChatAPIClient {
@@ -157,7 +156,7 @@ class ChatAPIClient {
         threadId: string,
         model: string,
         messages: Array<UIMessage>,
-        options?: { retryOfMessageId?: string; tools?: ToolKey[]; reasoningEffort?: ReasoningEffort }
+        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort }
     ) {
         const ws = this.threadSyncWs;
         if (ws && ws.readyState === WebSocket.OPEN) {

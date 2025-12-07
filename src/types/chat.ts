@@ -17,6 +17,14 @@ export interface GenerationCompletedData {
     fromQuickChat?: boolean;
 }
 
+export type ToolAnalysisStage = 'analyzing' | 'selecting' | 'ready';
+
+export interface ToolAnalysisProgress {
+    stage: ToolAnalysisStage;
+    message: string;
+    selectedTools?: string[];
+}
+
 export interface BroadcastMessage {
     type:
         | 'thread_created'
@@ -31,10 +39,26 @@ export interface BroadcastMessage {
         | 'message_streaming'
         | 'message_deleted'
         | 'generation_error'
-        | 'generation_completed';
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: ChatThread | ChatMessage | { id: string; threadId?: string } | { threadId: string; error: string } | GenerationCompletedData | any;
+        | 'generation_completed'
+        | 'tool_analysis_progress';
+
+    data:
+        | ChatThread
+        | ChatMessage
+        | { id: string; threadId?: string }
+        | { threadId: string; error: string }
+        | GenerationCompletedData
+        | ToolAnalysisProgressData
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        | any;
     timestamp: string;
+}
+
+export interface ToolAnalysisProgressData {
+    threadId: string;
+    stage: ToolAnalysisStage;
+    message: string;
+    selectedTools?: string[];
 }
 
 export interface ChatMessage {

@@ -122,9 +122,13 @@
             "button": "工具",
             "noneSelected": "未启用任何工具",
             "someSelected": "已启用 {{count}} 个工具",
+            "selectedCount": "{{count}} 个工具",
             "description": "允许 Alma 在下一次回复时使用所选工具。",
             "selectAll": "全选",
             "clearAll": "全不选",
+            "auto": "自动",
+            "autoDescription": "让 Alma 根据你的消息自动选择最相关的工具。",
+            "autoSelectedTools": "自动选择的工具：",
             "selectGroup": "全选该分类",
             "clearGroup": "全不选该分类",
             "groups": {

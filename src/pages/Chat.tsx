@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
+import type { ToolAnalysisStage, ToolAnalysisProgressData } from '@/types/chat';
 import { useI18n } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
@@ -21,8 +22,8 @@ import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
-import type { ToolKey } from '@/constants/tools';
-import { sortToolKeys } from '@/constants/tools';
+import type { ToolSelectionMode } from '@/constants/tools';
+import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
 
 // Per-thread state storage
@@ -32,7 +33,7 @@ const threadStates = new Map<
         input: string;
         isLoading: boolean;
         attachedFiles: AttachmentDraft[];
-        selectedTools: ToolKey[];
+        selectedTools: ToolSelectionMode;
         reasoningEffort: ReasoningEffort;
     }
 >();
@@ -158,11 +159,14 @@ export function Chat({
     const [localIsLoading, setLocalIsLoading] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
-    const [selectedTools, setSelectedTools] = useState<ToolKey[]>([]);
+    const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
     const [inputHeight, setInputHeight] = useState(0);
+    const [toolAnalysisStage, setToolAnalysisStage] = useState<ToolAnalysisStage | null>(null);
+    const [toolAnalysisMessage, setToolAnalysisMessage] = useState<string | null>(null);
+    const [toolAnalysisSelectedTools, setToolAnalysisSelectedTools] = useState<string[]>([]);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<HTMLTextAreaElement>(null);
@@ -206,7 +210,13 @@ export function Chat({
     const saveThreadState = useCallback(
         (
             id: string,
-            state: Partial<{ input: string; isLoading: boolean; attachedFiles: AttachmentDraft[]; selectedTools: ToolKey[]; reasoningEffort: ReasoningEffort }>
+            state: Partial<{
+                input: string;
+                isLoading: boolean;
+                attachedFiles: AttachmentDraft[];
+                selectedTools: ToolSelectionMode;
+                reasoningEffort: ReasoningEffort;
+            }>
         ) => {
             const currentState = getThreadState(id);
             threadStates.set(id, { ...currentState, ...state });
@@ -310,11 +320,18 @@ export function Chat({
     );
 
     const handleSelectedToolsChange = useCallback(
-        (tools: ToolKey[]) => {
-            const sorted = sortToolKeys(tools);
-            setSelectedTools(sorted);
-            if (threadId) {
-                saveThreadState(threadId, { selectedTools: sorted });
+        (tools: ToolSelectionMode) => {
+            if (tools === AUTO_TOOL_SELECTION) {
+                setSelectedTools(AUTO_TOOL_SELECTION);
+                if (threadId) {
+                    saveThreadState(threadId, { selectedTools: AUTO_TOOL_SELECTION });
+                }
+            } else {
+                const sorted = sortToolKeys(tools);
+                setSelectedTools(sorted);
+                if (threadId) {
+                    saveThreadState(threadId, { selectedTools: sorted });
+                }
             }
         },
         [threadId, saveThreadState]
@@ -393,6 +410,12 @@ export function Chat({
                 const threadData = message.data as ChatThread;
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
+                // Clear tool analysis state when generation ends
+                if (!threadData.isGenerating) {
+                    setToolAnalysisStage(null);
+                    setToolAnalysisMessage(null);
+                    setToolAnalysisSelectedTools([]);
+                }
                 // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error') {
                 const errorData = message.data as { threadId?: string; error: string };
@@ -402,6 +425,16 @@ export function Chat({
                 setGenerationError(errorText);
                 handleIsLoadingChange(false);
                 setRetryingMessageId(null);
+                // Clear tool analysis state on error
+                setToolAnalysisStage(null);
+                setToolAnalysisMessage(null);
+                setToolAnalysisSelectedTools([]);
+            } else if (message.type === 'tool_analysis_progress') {
+                const progressData = message.data as ToolAnalysisProgressData;
+                if (progressData.threadId !== threadId) return;
+                setToolAnalysisStage(progressData.stage);
+                setToolAnalysisMessage(progressData.message);
+                setToolAnalysisSelectedTools(progressData.selectedTools ?? []);
             }
         });
 
@@ -585,9 +618,12 @@ export function Chat({
             // Ensure we follow bottom when sending and streaming
             setFollowBottom(true);
 
+            // Convert ToolSelectionMode to array for API
+            const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+
             const createdMessage = await chatThreadManager.addMessage(currentThread.id, userMessage, {
                 replaceMessageId: editingTargetIdSnapshot ?? undefined,
-                tools: selectedTools,
+                tools: toolsForApi,
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
                 model: selectedModel,
             });
@@ -631,7 +667,7 @@ export function Chat({
                 currentThread.id,
                 selectedModel,
                 updatedThread.messages.map(msg => msg.message),
-                { tools: selectedTools, reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined }
+                { tools: toolsForApi, reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined }
             );
         } catch (error) {
             console.error('Chat error:', error);
@@ -730,7 +766,13 @@ export function Chat({
                             {(localIsLoading || retryingMessageId) &&
                                 currentThread.messages &&
                                 currentThread.messages.length > 0 &&
-                                (retryingMessageId || currentThread.messages[currentThread.messages.length - 1].message.role === 'user') && <TypingIndicator />}
+                                (retryingMessageId || currentThread.messages[currentThread.messages.length - 1].message.role === 'user') && (
+                                    <TypingIndicator
+                                        toolAnalysisStage={toolAnalysisStage}
+                                        toolAnalysisMessage={toolAnalysisMessage}
+                                        selectedTools={toolAnalysisSelectedTools}
+                                    />
+                                )}
                         </>
                     )}
                     <div ref={messagesEndRef} />

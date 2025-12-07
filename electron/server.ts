@@ -33,6 +33,9 @@ import { networkFetch, invalidateNetworkSettingsCache } from './network';
 import { getModelCapabilities, supportsImageOutput, supportsReasoning, initializeCapabilitiesCache, type ModelCapabilities } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
+import { analyzeToolsForMessage, type ToolAnalysisProgress } from './tool-analysis';
+
+const AUTO_TOOL_SELECTION = '__auto__';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -2269,7 +2272,36 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                 throw new Error('Model not found or not enabled for this provider');
             }
 
-            const selectedTools = this.resolveToolSelection(opts?.toolKeys);
+            // === AUTO TOOL SELECTION: If auto mode, analyze the message to select tools ===
+            let effectiveToolKeys = opts?.toolKeys;
+            if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
+                // Get user message text for analysis
+                const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
+                const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
+
+                if (userText.trim()) {
+                    try {
+                        const analysisResult = await analyzeToolsForMessage(userText, (progress: ToolAnalysisProgress) => {
+                            // Broadcast progress to clients
+                            this.broadcastThreadSync('tool_analysis_progress', {
+                                threadId,
+                                stage: progress.stage,
+                                message: progress.message,
+                                selectedTools: progress.selectedTools,
+                            });
+                        });
+                        effectiveToolKeys = analysisResult.tools;
+                        console.log('Auto tool selection result:', analysisResult);
+                    } catch (error) {
+                        console.error('Auto tool selection failed, using no tools:', error);
+                        effectiveToolKeys = [];
+                    }
+                } else {
+                    effectiveToolKeys = [];
+                }
+            }
+
+            const selectedTools = this.resolveToolSelection(effectiveToolKeys);
 
             // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
             const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');

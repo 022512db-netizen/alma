@@ -1,6 +1,5 @@
 import { TextUIPart, UIMessage } from 'ai';
 import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage, GenerationCompletedData } from '@/services';
-import type { ToolKey } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import posthog from 'posthog-js';
 import { AnalyticsEvents } from '@/hooks/useAnalytics';
@@ -191,7 +190,7 @@ class NewChatThreadManager {
     async addMessage(
         threadId: string,
         message: { role: UIMessage['role']; parts: UIMessage['parts'] },
-        options?: { replaceMessageId?: string; tools?: ToolKey[]; reasoningEffort?: ReasoningEffort; fromQuickChat?: boolean; model?: string }
+        options?: { replaceMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort; fromQuickChat?: boolean; model?: string }
     ): Promise<ChatMessage | undefined> {
         try {
             console.log('=== FRONTEND ADD MESSAGE DEBUG ===');
@@ -297,7 +296,7 @@ class NewChatThreadManager {
         threadId: string,
         model: string,
         messages: Array<UIMessage>,
-        options?: { retryOfMessageId?: string; tools?: ToolKey[]; reasoningEffort?: ReasoningEffort }
+        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort }
     ): Promise<void> {
         try {
             await chatApiClient.generateResponse(threadId, model, messages, options);

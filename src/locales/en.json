@@ -122,9 +122,13 @@
             "button": "Tools",
             "noneSelected": "Tools disabled",
             "someSelected": "{{count}} tools selected",
+            "selectedCount": "{{count}} tools",
             "description": "Allow Alma to use the selected tools for the next response.",
             "selectAll": "Select all",
             "clearAll": "Clear all",
+            "auto": "Auto",
+            "autoDescription": "Let Alma automatically select the most relevant tools based on your message.",
+            "autoSelectedTools": "Auto-selected tools:",
             "selectGroup": "Select this category",
             "clearGroup": "Clear this category",
             "groups": {
