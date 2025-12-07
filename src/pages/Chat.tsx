@@ -943,6 +943,7 @@ export function Chat({
                         onImagePaste={(file, dataUrl) => handleFileSelect(file, dataUrl, file.type || 'image/png')}
                         placeholder={t('chat.typing')}
                         disabled={!selectedModel}
+                        resizable
                     />
                     <PromptInputToolbar>
                         <PromptInputTools>

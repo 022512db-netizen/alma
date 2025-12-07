@@ -12,7 +12,7 @@ import type { ChatStatus } from 'ai';
 import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon, Eye, Wrench, Brain } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
-import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler } from 'react';
+import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent } from 'react';
 import { Children, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
@@ -25,15 +25,80 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     minHeight?: number;
     maxHeight?: number;
     onImagePaste?: (file: File, dataUrl: string) => void;
+    resizable?: boolean;
+    defaultHeight?: number;
+    onHeightChange?: (height: number) => void;
 };
 
+const DEFAULT_MIN_HEIGHT = 44;
+const DEFAULT_MAX_HEIGHT = 400;
+const DEFAULT_HEIGHT = 44;
+
 export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTextareaProps>(
-    ({ onChange, className, placeholder = 'What would you like to know?', onImagePaste, ...props }, ref) => {
+    (
+        {
+            onChange,
+            className,
+            placeholder = 'What would you like to know?',
+            onImagePaste,
+            resizable = false,
+            minHeight = DEFAULT_MIN_HEIGHT,
+            maxHeight = DEFAULT_MAX_HEIGHT,
+            defaultHeight = DEFAULT_HEIGHT,
+            onHeightChange,
+            ...props
+        },
+        ref
+    ) => {
         const internalRef = useRef<HTMLTextAreaElement | null>(null);
         const caretRef = useRef<HTMLDivElement>(null);
         const wrapperRef = useRef<HTMLDivElement>(null);
         const [isFocused, setIsFocused] = useState(false);
         const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
+
+        // Resize state
+        const [height, setHeight] = useState<number | null>(null);
+        const isDraggingRef = useRef(false);
+        const startYRef = useRef(0);
+        const startHeightRef = useRef(0);
+
+        const handleResizePointerDown = useCallback(
+            (e: ReactPointerEvent<HTMLDivElement>) => {
+                e.preventDefault();
+                isDraggingRef.current = true;
+                startYRef.current = e.clientY;
+                startHeightRef.current = height ?? defaultHeight;
+
+                const target = e.currentTarget;
+                target.setPointerCapture(e.pointerId);
+                document.body.style.cursor = 'ns-resize';
+                document.body.style.userSelect = 'none';
+            },
+            [height, defaultHeight]
+        );
+
+        const handleResizePointerMove = useCallback(
+            (e: ReactPointerEvent<HTMLDivElement>) => {
+                if (!isDraggingRef.current) return;
+
+                // Dragging up (negative deltaY) increases height
+                const deltaY = startYRef.current - e.clientY;
+                const newHeight = Math.min(maxHeight, Math.max(minHeight, startHeightRef.current + deltaY));
+                setHeight(newHeight);
+                onHeightChange?.(newHeight);
+            },
+            [minHeight, maxHeight, onHeightChange]
+        );
+
+        const handleResizePointerUp = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
+            if (!isDraggingRef.current) return;
+
+            isDraggingRef.current = false;
+            const target = e.currentTarget;
+            target.releasePointerCapture(e.pointerId);
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+        }, []);
 
         // Merge refs
         const setRefs = useCallback(
@@ -198,16 +263,30 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
             requestAnimationFrame(updateCaretPosition);
         };
 
+        const hasCustomHeight = resizable && height !== null;
+
         return (
             <div ref={wrapperRef} className="relative overflow-hidden">
+                {/* Resize handle at the top */}
+                {resizable && (
+                    <div
+                        className="h-1.5 cursor-ns-resize hover:bg-muted-foreground/10 transition-colors duration-150"
+                        onPointerDown={handleResizePointerDown}
+                        onPointerMove={handleResizePointerMove}
+                        onPointerUp={handleResizePointerUp}
+                        onPointerCancel={handleResizePointerUp}
+                    />
+                )}
                 <Textarea
                     ref={setRefs}
                     className={cn(
                         'w-full resize-none rounded-none border-none p-3 shadow-none outline-none ring-0',
-                        'field-sizing-content max-h-[6lh] bg-transparent dark:bg-transparent',
+                        !hasCustomHeight && 'field-sizing-content max-h-[6lh]',
+                        'bg-transparent dark:bg-transparent',
                         'focus-visible:ring-0 caret-transparent',
                         className
                     )}
+                    style={hasCustomHeight ? { height: `${height}px` } : undefined}
                     name="message"
                     onChange={e => {
                         onChange?.(e);
