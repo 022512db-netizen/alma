@@ -74,6 +74,7 @@ export default defineConfig({
                     index: path.resolve(__dirname, 'index.html'),
                     settings: path.resolve(__dirname, 'settings.html'),
                     gallery: path.resolve(__dirname, 'gallery.html'),
+                    lightbox: path.resolve(__dirname, 'lightbox.html'),
                 },
             },
         },

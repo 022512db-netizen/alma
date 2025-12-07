@@ -114,6 +114,7 @@ let win: BrowserWindow | null;
 let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
+let lightboxWin: BrowserWindow | null = null;
 let apiServer: APIServer;
 let currentQuickChatShortcut: string | null = null;
 let pendingSettingsTab: string | null = null;
@@ -536,6 +537,96 @@ ipcMain.handle('gallery-window-close', () => {
 
 ipcMain.handle('gallery-navigate-to-thread', (_, threadId: string) => {
     // Close gallery window
+    if (galleryWin && !galleryWin.isDestroyed()) {
+        galleryWin.close();
+    }
+
+    // Show or focus main window and navigate to thread
+    if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) {
+            win.restore();
+        }
+        win.show();
+        win.focus();
+        win.webContents.send('navigate-to-thread', threadId);
+        return 'navigated';
+    }
+    return 'failed';
+});
+
+// Lightbox window management IPC handlers
+ipcMain.handle('lightbox-window-open', (_, params: { imageIds: string[]; currentIndex: number }) => {
+    const { imageIds, currentIndex } = params;
+
+    if (lightboxWin && !lightboxWin.isDestroyed()) {
+        // Update existing window with new params
+        lightboxWin.webContents.send('lightbox-update', { imageIds, currentIndex });
+        lightboxWin.focus();
+        return 'focused';
+    }
+
+    lightboxWin = new BrowserWindow({
+        width: 1000,
+        height: 700,
+        minWidth: 600,
+        minHeight: 400,
+        title: 'Image Viewer',
+        transparent: true,
+        modal: false,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    // Load lightbox page with params
+    const queryParams = new URLSearchParams({
+        imageIds: JSON.stringify(imageIds),
+        currentIndex: currentIndex.toString(),
+    });
+
+    if (VITE_DEV_SERVER_URL) {
+        lightboxWin.loadURL(`${VITE_DEV_SERVER_URL}/lightbox.html?${queryParams.toString()}`);
+    } else {
+        lightboxWin.loadFile(path.join(RENDERER_DIST, 'lightbox.html'), {
+            query: { imageIds: JSON.stringify(imageIds), currentIndex: currentIndex.toString() },
+        });
+    }
+
+    // Apply liquid glass effect after page loads
+    lightboxWin.webContents.once('did-finish-load', () => {
+        if (lightboxWin) {
+            applyLiquidGlassEffect(lightboxWin);
+        }
+    });
+
+    // Clean up reference when window is closed
+    lightboxWin.on('closed', () => {
+        lightboxWin = null;
+    });
+
+    return 'opened';
+});
+
+ipcMain.handle('lightbox-window-close', () => {
+    if (lightboxWin && !lightboxWin.isDestroyed()) {
+        lightboxWin.close();
+    }
+});
+
+ipcMain.handle('lightbox-navigate-to-thread', (_, threadId: string) => {
+    // Close lightbox window
+    if (lightboxWin && !lightboxWin.isDestroyed()) {
+        lightboxWin.close();
+    }
+
+    // Close gallery window too
     if (galleryWin && !galleryWin.isDestroyed()) {
         galleryWin.close();
     }

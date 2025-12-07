@@ -62,6 +62,12 @@ interface Window {
         navigateToThread: (threadId: string) => Promise<string>;
         onNavigateToImage: (callback: (imageId: string) => void) => () => void;
     };
+    lightboxWindow: {
+        open: (params: { imageIds: string[]; currentIndex: number }) => Promise<string>;
+        close: () => Promise<void>;
+        navigateToThread: (threadId: string) => Promise<string>;
+        onUpdate: (callback: (params: { imageIds: string[]; currentIndex: number }) => void) => () => void;
+    };
     almaApp: {
         getInfo: () => Promise<import('../src/types/auto-update').AppInfo>;
         checkForUpdates: () => Promise<import('../src/types/auto-update').ManualUpdateResult>;

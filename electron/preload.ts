@@ -88,6 +88,17 @@ contextBridge.exposeInMainWorld('galleryWindow', {
     },
 });
 
+// Expose lightbox window API
+contextBridge.exposeInMainWorld('lightboxWindow', {
+    open: (params: { imageIds: string[]; currentIndex: number }) => ipcRenderer.invoke('lightbox-window-open', params),
+    close: () => ipcRenderer.invoke('lightbox-window-close'),
+    navigateToThread: (threadId: string) => ipcRenderer.invoke('lightbox-navigate-to-thread', threadId),
+    onUpdate: (callback: (params: { imageIds: string[]; currentIndex: number }) => void) => {
+        ipcRenderer.on('lightbox-update', (_, params) => callback(params));
+        return () => ipcRenderer.removeAllListeners('lightbox-update');
+    },
+});
+
 contextBridge.exposeInMainWorld('almaApp', {
     getInfo: () => ipcRenderer.invoke('app-get-info') as Promise<AppInfo>,
     checkForUpdates: () => ipcRenderer.invoke('app-check-for-updates') as Promise<ManualUpdateResult>,
