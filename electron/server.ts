@@ -22,6 +22,7 @@ import {
 } from 'ai';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
+import net from 'net';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
 import { memoryService, type EmbeddingProvider, formatMemoriesForContext, MEMORY_SUMMARIZATION_PROMPT, type ParsedMemory } from './memory-service';
@@ -3195,6 +3196,48 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         }
     }
 
+    private async isPortAvailable(port: number): Promise<boolean> {
+        // Try to connect to the port - if connection succeeds, port is in use
+        const checkHost = (host: string): Promise<boolean> => {
+            return new Promise(resolve => {
+                const socket = new net.Socket();
+                socket.setTimeout(200);
+
+                socket.once('connect', () => {
+                    socket.destroy();
+                    resolve(false); // Port is in use
+                });
+
+                socket.once('timeout', () => {
+                    socket.destroy();
+                    resolve(true); // Port is available
+                });
+
+                socket.once('error', () => {
+                    socket.destroy();
+                    resolve(true); // Port is available
+                });
+
+                socket.connect(port, host);
+            });
+        };
+
+        // Check both IPv4 and IPv6 localhost
+        const [ipv4Available, ipv6Available] = await Promise.all([checkHost('127.0.0.1'), checkHost('::1')]);
+
+        // Port is only available if nothing is listening on either address
+        return ipv4Available && ipv6Available;
+    }
+
+    private async findAvailablePort(startPort: number): Promise<number> {
+        let port = startPort;
+        while (!(await this.isPortAvailable(port))) {
+            console.log(`Port ${port} is in use, trying ${port + 1}...`);
+            port++;
+        }
+        return port;
+    }
+
     async start(): Promise<number> {
         // Initialize database first
         await databaseService.initialize();
@@ -3202,10 +3245,13 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         // Initialize model capabilities cache from API
         await initializeCapabilitiesCache();
 
+        // Find an available port before starting
+        this.port = await this.findAvailablePort(this.port);
+
         return new Promise((resolve, reject) => {
             this.server = createServer(this.app);
 
-            this.server.listen(this.port, () => {
+            this.server.listen(this.port, '127.0.0.1', () => {
                 console.log(`API server started on http://localhost:${this.port}`);
                 this.setupWebSocket();
                 resolve(this.port);
