@@ -195,6 +195,13 @@ export function Chat({
         return model?.capabilities?.functionCalling === true;
     }, [selectedModel, models]);
 
+    // Auto-enable auto tool selection when model supports tools
+    useEffect(() => {
+        if (selectedModelSupportsTools && Array.isArray(selectedTools) && selectedTools.length === 0) {
+            handleSelectedToolsChange(AUTO_TOOL_SELECTION);
+        }
+    }, [selectedModelSupportsTools, selectedTools, handleSelectedToolsChange]);
+
     useEffect(() => {
         const messagesContainer = messagesContainerRef.current;
         if (!messagesContainer) return;
