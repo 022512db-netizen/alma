@@ -1797,7 +1797,6 @@ English only. Match the storage format. No quotes around output.`,
     // Returns both the formatted context and the used memory info for tracking
     private async retrieveMemoriesForContext(
         userMessage: string,
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
         _threadId: string,
         onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedMemories?: Array<{ id: string; content: string }> }) => void
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
