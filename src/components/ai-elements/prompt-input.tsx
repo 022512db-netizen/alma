@@ -727,37 +727,98 @@ function formatFileSize(bytes: number): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// Individual attachment item to manage blob URL lifecycle
+const AttachmentItem = ({ attachment, index, onRemove }: { attachment: AttachmentPreviewItem; index: number; onRemove: (index: number) => void }) => {
+    const isImage = attachment.mediaType?.startsWith('image/');
+    // Check if file has real content (size > 0) - placeholder files from edit mode have size 0
+    const hasRealFile = attachment.file.size > 0;
+
+    // Start with dataUrl if available (instant display), then switch to blob URL after preload
+    const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    const [blobReady, setBlobReady] = useState(false);
+
+    // Create blob URL in background and preload it before switching
+    useEffect(() => {
+        if (!isImage || !hasRealFile) return;
+
+        let url: string | null = null;
+        let cancelled = false;
+
+        try {
+            url = URL.createObjectURL(attachment.file);
+        } catch {
+            return;
+        }
+
+        // Preload the image to ensure it can be displayed
+        const img = new Image();
+        img.onload = () => {
+            if (!cancelled) {
+                setBlobUrl(url);
+                setBlobReady(true);
+            }
+        };
+        img.onerror = () => {
+            // Blob URL failed, clean up and stick with dataUrl
+            if (url) {
+                URL.revokeObjectURL(url);
+            }
+        };
+        img.src = url;
+
+        return () => {
+            cancelled = true;
+            if (url && !blobReady) {
+                URL.revokeObjectURL(url);
+            }
+        };
+    }, [attachment.file, isImage, hasRealFile, blobReady]);
+
+    // Clean up blob URL on unmount
+    useEffect(() => {
+        return () => {
+            if (blobUrl) {
+                URL.revokeObjectURL(blobUrl);
+            }
+        };
+    }, [blobUrl]);
+
+    // Use dataUrl initially (instant), switch to blob URL once ready (better performance for re-renders)
+    const thumbnailUrl = isImage ? (blobReady && blobUrl ? blobUrl : attachment.dataUrl) : null;
+
+    return (
+        <div className="group/attachment relative flex items-center gap-2 rounded-xl bg-muted/60 border border-border/50 pl-2 pr-8 py-1.5 max-w-[200px]">
+            {thumbnailUrl ? (
+                <img src={thumbnailUrl} alt={attachment.file.name} className="size-10 rounded-lg object-cover flex-shrink-0" />
+            ) : (
+                <div className="size-10 rounded-lg bg-pink-500 flex items-center justify-center flex-shrink-0">
+                    <svg className="size-5 text-white" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 2l5 5h-5V4zM6 20V4h5v7h7v9H6z" />
+                    </svg>
+                </div>
+            )}
+            <div className="flex flex-col min-w-0 flex-1">
+                <span className="text-sm font-medium truncate">{attachment.file.name}</span>
+                {hasRealFile && <span className="text-xs text-muted-foreground">{formatFileSize(attachment.file.size)}</span>}
+            </div>
+            <button
+                type="button"
+                onClick={() => onRemove(index)}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors"
+            >
+                <XIcon className="size-4" />
+            </button>
+        </div>
+    );
+};
+
 export const PromptInputAttachments = ({ attachments, onRemove, className }: PromptInputAttachmentsProps) => {
     if (attachments.length === 0) return null;
 
     return (
         <div className={cn('flex flex-wrap gap-2 px-3 pt-3', className)}>
             {attachments.map((attachment, index) => (
-                <div
-                    key={index}
-                    className="group/attachment relative flex items-center gap-2 rounded-xl bg-muted/60 border border-border/50 pl-2 pr-8 py-1.5 max-w-[200px]"
-                >
-                    {attachment.mediaType?.startsWith('image/') && attachment.dataUrl ? (
-                        <img src={attachment.dataUrl} alt={attachment.file.name} className="size-10 rounded-lg object-cover flex-shrink-0" />
-                    ) : (
-                        <div className="size-10 rounded-lg bg-pink-500 flex items-center justify-center flex-shrink-0">
-                            <svg className="size-5 text-white" fill="currentColor" viewBox="0 0 24 24">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 2l5 5h-5V4zM6 20V4h5v7h7v9H6z" />
-                            </svg>
-                        </div>
-                    )}
-                    <div className="flex flex-col min-w-0 flex-1">
-                        <span className="text-sm font-medium truncate">{attachment.file.name}</span>
-                        <span className="text-xs text-muted-foreground">{formatFileSize(attachment.file.size)}</span>
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => onRemove(index)}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded-full hover:bg-muted-foreground/20 text-muted-foreground hover:text-foreground transition-colors"
-                    >
-                        <XIcon className="size-4" />
-                    </button>
-                </div>
+                <AttachmentItem key={index} attachment={attachment} index={index} onRemove={onRemove} />
             ))}
         </div>
     );
