@@ -202,12 +202,29 @@ export function Chat({
         return model?.capabilities?.functionCalling === true;
     }, [selectedModel, models]);
 
+    // Track the previous thread id to detect thread switches
+    const prevThreadIdForScrollRef = useRef<string | undefined>(undefined);
+    const shouldScrollOnMessagesLoadRef = useRef(false);
+
+    // When switching threads, mark that we need to scroll when messages load
     useEffect(() => {
-        const messagesContainer = messagesContainerRef.current;
-        if (!messagesContainer) return;
-        const isNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight <= 80;
-        setFollowBottom(isNearBottom);
+        if (currentThread?.id !== prevThreadIdForScrollRef.current) {
+            prevThreadIdForScrollRef.current = currentThread?.id;
+            shouldScrollOnMessagesLoadRef.current = true;
+            setFollowBottom(true);
+        }
     }, [currentThread?.id]);
+
+    // When messages are loaded and we need to scroll, do it
+    useEffect(() => {
+        if (shouldScrollOnMessagesLoadRef.current && currentThread?.messages && currentThread.messages.length > 0) {
+            shouldScrollOnMessagesLoadRef.current = false;
+            // Use requestAnimationFrame to ensure DOM is updated
+            requestAnimationFrame(() => {
+                messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
+            });
+        }
+    }, [currentThread?.messages]);
 
     // Get or initialize thread state
     const getThreadState = useCallback((id: string) => {
