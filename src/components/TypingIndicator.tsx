@@ -1,8 +1,12 @@
+import { useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Brain, Wrench } from 'lucide-react';
 import type { ToolAnalysisStage, MemoryRetrievalStage, RetrievedMemory } from '@/types/chat';
+
+// Duration to show conclusive messages before reverting to "Thinking..."
+const CONCLUSIVE_MESSAGE_DURATION = 2000; // 2 seconds
 
 interface TypingIndicatorProps {
     className?: string;
@@ -25,11 +29,30 @@ export function TypingIndicator({
 }: TypingIndicatorProps) {
     const { t } = useI18n();
 
+    // Track whether to show conclusive messages or revert to "Thinking..."
+    const [hideConclusiveMessage, setHideConclusiveMessage] = useState(false);
+
+    // Check if current tool analysis message is conclusive (ready stage)
+    const isConclusiveToolMessage = toolAnalysisStage === 'ready';
+
+    // When tool analysis reaches 'ready' stage, start timer to hide conclusive message
+    useEffect(() => {
+        if (isConclusiveToolMessage) {
+            setHideConclusiveMessage(false); // Reset when new conclusive message arrives
+            const timer = setTimeout(() => {
+                setHideConclusiveMessage(true);
+            }, CONCLUSIVE_MESSAGE_DURATION);
+            return () => clearTimeout(timer);
+        } else {
+            setHideConclusiveMessage(false); // Reset when not in ready stage
+        }
+    }, [isConclusiveToolMessage, toolAnalysisMessage]);
+
     // Determine what message to show - prioritize memory retrieval if it's in progress
     let displayMessage: string;
     if (memoryRetrievalStage === 'retrieving' && memoryRetrievalMessage) {
         displayMessage = t('chat.memory.retrieving');
-    } else if (toolAnalysisStage && toolAnalysisMessage) {
+    } else if (toolAnalysisStage && toolAnalysisMessage && !(isConclusiveToolMessage && hideConclusiveMessage)) {
         displayMessage = toolAnalysisMessage;
     } else {
         displayMessage = t('chat.aiThinking');
