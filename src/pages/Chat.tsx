@@ -183,6 +183,8 @@ export function Chat({
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const inputContainerRef = useRef<HTMLDivElement>(null);
     const [followBottom, setFollowBottom] = useState(true);
+    const followBottomRef = useRef(followBottom);
+    followBottomRef.current = followBottom;
     const sanitizedGenerationError = useMemo(() => {
         if (!generationError) return null;
         return sanitizeGenerationError(generationError, t('errors.generationError'));
@@ -520,19 +522,22 @@ export function Chat({
 
     // Monitor messages container height changes (for Markdown rendering completion)
     // Observe content height changes (e.g., streaming tokens, images loading)
+    // Use ref to always read the latest followBottom value without recreating the observer
+    // Re-run when currentThread?.id changes to ensure we observe the correct DOM element
+    // (messagesContentRef DOM element only exists when currentThread is not null)
     useEffect(() => {
         const contentEl = messagesContentRef.current;
         if (!contentEl) return;
 
         const resizeObserver = new ResizeObserver(() => {
-            if (followBottom) {
+            if (followBottomRef.current) {
                 scrollToBottom();
             }
         });
 
         resizeObserver.observe(contentEl);
         return () => resizeObserver.disconnect();
-    }, [followBottom]);
+    }, [currentThread?.id]);
 
     const sendMessage = async () => {
         if (!currentThread) return;
