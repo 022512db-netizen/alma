@@ -260,18 +260,36 @@ export function Chat({
         [getThreadState]
     );
 
+    // Track previous threadId to detect actual thread switches
+    const prevThreadIdForStateRef = useRef<string | undefined>(undefined);
+
     // Load thread state when threadId changes
     useEffect(() => {
+        const isThreadSwitch = prevThreadIdForStateRef.current !== threadId;
+        prevThreadIdForStateRef.current = threadId;
+
         if (threadId) {
             const state = getThreadState(threadId);
-            setInput(state.input);
-            // Use server-side isGenerating state as source of truth, fallback to cached state
-            setLocalIsLoading(currentThread?.isGenerating ?? state.isLoading);
-            setAttachedFiles(state.attachedFiles);
-            setSelectedTools(state.selectedTools ?? []);
+            // Check if currentThread has been updated to match the new threadId
+            // This is important because currentThread updates asynchronously
+            const isCurrentThreadSynced = currentThread?.id === threadId;
+
             // Load reasoningEffort from persisted thread data if available, otherwise use session state
-            const persistedEffort = currentThread?.reasoningEffort as ReasoningEffort | undefined;
+            const persistedEffort = isCurrentThreadSynced ? (currentThread?.reasoningEffort as ReasoningEffort | undefined) : undefined;
             setReasoningEffort(persistedEffort ?? state.reasoningEffort ?? 'medium');
+
+            // Only reset input/loading/files/tools when actually switching threads
+            // This prevents refetch-triggered currentThread updates from resetting localIsLoading
+            // while user is in the middle of sending a message
+            if (isThreadSwitch) {
+                setInput(state.input);
+                // Use server-side isGenerating state only if currentThread matches the new threadId
+                // Otherwise use cached state (defaults to false for new threads)
+                const serverIsGenerating = isCurrentThreadSynced ? currentThread?.isGenerating : undefined;
+                setLocalIsLoading(serverIsGenerating ?? state.isLoading);
+                setAttachedFiles(state.attachedFiles);
+                setSelectedTools(state.selectedTools ?? []);
+            }
         } else {
             setInput('');
             setLocalIsLoading(false);
@@ -279,7 +297,7 @@ export function Chat({
             setSelectedTools([]);
             setReasoningEffort('medium');
         }
-    }, [threadId, getThreadState, currentThread?.reasoningEffort, currentThread?.isGenerating]);
+    }, [threadId, getThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating]);
 
     useEffect(() => {
         setGenerationError(null);
