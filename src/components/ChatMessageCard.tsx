@@ -52,6 +52,94 @@ function isImageFilePart(part: unknown): part is FileUIPart {
     return isFilePart(part) && part.mediaType.includes('image');
 }
 
+// Convert data URL to Blob for better performance
+function dataUrlToBlob(dataUrl: string): Blob | null {
+    try {
+        const [header, base64Data] = dataUrl.split(',');
+        if (!header || !base64Data) return null;
+
+        const mimeMatch = header.match(/data:([^;]+)/);
+        const mimeType = mimeMatch ? mimeMatch[1] : 'image/png';
+
+        const byteCharacters = atob(base64Data);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+            byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        return new Blob([byteArray], { type: mimeType });
+    } catch {
+        return null;
+    }
+}
+
+// Optimized image component that converts data URL to blob URL for better performance
+const OptimizedImage = ({
+    src,
+    alt,
+    className,
+    onClick,
+    onContextMenu,
+}: {
+    src: string;
+    alt: string;
+    className?: string;
+    onClick?: () => void;
+    onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
+}) => {
+    const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    const blobUrlRef = useRef<string | null>(null);
+    const isDataUrl = src.startsWith('data:');
+
+    useEffect(() => {
+        if (!isDataUrl) return;
+
+        let cancelled = false;
+
+        // Convert data URL to blob URL in background
+        const blob = dataUrlToBlob(src);
+        if (blob) {
+            const url = URL.createObjectURL(blob);
+
+            // Preload to ensure it works
+            const img = new Image();
+            img.onload = () => {
+                if (!cancelled) {
+                    blobUrlRef.current = url;
+                    setBlobUrl(url);
+                }
+            };
+            img.onerror = () => {
+                URL.revokeObjectURL(url);
+            };
+            img.src = url;
+
+            return () => {
+                cancelled = true;
+                // Only revoke if we haven't set it to state yet
+                if (blobUrlRef.current !== url) {
+                    URL.revokeObjectURL(url);
+                }
+            };
+        }
+    }, [src, isDataUrl]);
+
+    // Clean up blob URL on unmount or when src changes
+    useEffect(() => {
+        return () => {
+            if (blobUrlRef.current) {
+                URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+        };
+    }, [src]);
+
+    // Use blob URL if ready, otherwise use original src (data URL or regular URL)
+    const displaySrc = blobUrl || src;
+
+    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} />;
+};
+
 /**
  * Groups message parts to handle the AI SDK bug where image file parts
  * appear interleaved with reasoning parts instead of after them.
@@ -620,7 +708,7 @@ function ChatMessageContent({
                                                 <>
                                                     <Response className="grid gap-2">{reasoningPart.text}</Response>
                                                     {imageParts.map((imgPart, imgIdx) => (
-                                                        <img
+                                                        <OptimizedImage
                                                             key={`${message.id}-${startIndex}-img-${imgIdx}`}
                                                             src={imgPart.url}
                                                             alt="Thinking image"
@@ -668,7 +756,7 @@ function ChatMessageContent({
                                     if (part.mediaType.includes('image')) {
                                         const filePart = part as FileUIPart;
                                         return (
-                                            <img
+                                            <OptimizedImage
                                                 key={`${message.id}-${i}`}
                                                 src={part.url}
                                                 alt="Image"
