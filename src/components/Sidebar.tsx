@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog } from 'lucide-react';
+import { CircleX, Cog, ImageIcon } from 'lucide-react';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -329,7 +329,20 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             </div>
 
             {!collapsed && (
-                <div className="p-2">
+                <div className="p-2 flex items-center gap-1">
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="p-0 justify-start"
+                        onClick={() => {
+                            if (window.galleryWindow) {
+                                window.galleryWindow.open().catch(console.error);
+                            }
+                        }}
+                        title={t('gallery.openGallery')}
+                    >
+                        <ImageIcon size={14} />
+                    </Button>
                     <Button
                         variant="ghost"
                         size="sm"

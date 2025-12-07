@@ -287,6 +287,10 @@ export class APIServer {
         this.app.put('/api/memories/:id', this.updateMemory.bind(this));
         this.app.delete('/api/memories/:id', this.deleteMemory_.bind(this));
         this.app.delete('/api/memories', this.clearMemories.bind(this));
+
+        // Gallery routes
+        this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
+        this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -3326,6 +3330,116 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                     resolve();
                 });
             });
+        }
+    }
+
+    // Gallery API - Get all images metadata from assistant messages (without URL data)
+    private getGalleryImages(_req: express.Request, res: express.Response) {
+        try {
+            // Get all messages in one query (avoid N+1)
+            const allMessages = databaseService.getAllAssistantMessagesWithImages();
+
+            const images: Array<{
+                id: string;
+                mediaType: string;
+                filename?: string;
+                threadId: string;
+                threadTitle: string;
+                messageId: string;
+                partIndex: number;
+                createdAt: string;
+            }> = [];
+
+            for (const msg of allMessages) {
+                const parts = msg.message.parts;
+                if (!parts) continue;
+
+                let partIndex = 0;
+                for (const part of parts) {
+                    if (
+                        typeof part === 'object' &&
+                        part !== null &&
+                        'type' in part &&
+                        part.type === 'file' &&
+                        'mediaType' in part &&
+                        typeof part.mediaType === 'string' &&
+                        part.mediaType.includes('image')
+                    ) {
+                        images.push({
+                            id: `${msg.id}-${partIndex}`,
+                            mediaType: part.mediaType,
+                            filename: 'filename' in part && typeof part.filename === 'string' ? part.filename : undefined,
+                            threadId: msg.threadId,
+                            threadTitle: msg.threadTitle,
+                            messageId: msg.id,
+                            partIndex,
+                            createdAt: msg.createdAt,
+                        });
+                        partIndex++;
+                    }
+                }
+            }
+
+            // Already sorted by createdAt desc from query
+            res.json(images);
+        } catch (error) {
+            console.error('Error getting gallery images:', error);
+            res.status(500).json({ error: 'Failed to get gallery images' });
+        }
+    }
+
+    // Gallery API - Get single image URL by id
+    private getGalleryImageById(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            // id format: messageId-partIndex
+            const lastDash = id.lastIndexOf('-');
+            if (lastDash === -1) {
+                return res.status(400).json({ error: 'Invalid image id format' });
+            }
+
+            const messageId = id.substring(0, lastDash);
+            const partIndex = parseInt(id.substring(lastDash + 1), 10);
+
+            if (isNaN(partIndex)) {
+                return res.status(400).json({ error: 'Invalid part index' });
+            }
+
+            const message = databaseService.getMessageById(messageId);
+            if (!message) {
+                return res.status(404).json({ error: 'Message not found' });
+            }
+
+            const parts = message.message.parts;
+            if (!parts) {
+                return res.status(404).json({ error: 'No parts in message' });
+            }
+
+            // Find the image part at the specified index
+            let currentImageIndex = 0;
+            for (const part of parts) {
+                if (
+                    typeof part === 'object' &&
+                    part !== null &&
+                    'type' in part &&
+                    part.type === 'file' &&
+                    'mediaType' in part &&
+                    typeof part.mediaType === 'string' &&
+                    part.mediaType.includes('image') &&
+                    'url' in part &&
+                    typeof part.url === 'string'
+                ) {
+                    if (currentImageIndex === partIndex) {
+                        return res.json({ url: part.url });
+                    }
+                    currentImageIndex++;
+                }
+            }
+
+            res.status(404).json({ error: 'Image not found' });
+        } catch (error) {
+            console.error('Error getting gallery image:', error);
+            res.status(500).json({ error: 'Failed to get gallery image' });
         }
     }
 

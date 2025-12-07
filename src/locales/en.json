@@ -696,5 +696,10 @@
     },
     "warnings": {
         "threadNotFound": "Thread not found"
+    },
+    "gallery": {
+        "title": "Gallery",
+        "empty": "No images yet",
+        "openGallery": "Open Gallery"
     }
 }

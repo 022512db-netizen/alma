@@ -696,5 +696,10 @@
     },
     "warnings": {
         "threadNotFound": "未找到对话"
+    },
+    "gallery": {
+        "title": "图库",
+        "empty": "暂无图片",
+        "openGallery": "打开图库"
     }
 }

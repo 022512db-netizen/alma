@@ -56,6 +56,12 @@ interface Window {
         openInPreview: (filePath: string) => Promise<boolean>;
         openExternal: (url: string) => Promise<boolean>;
     };
+    galleryWindow: {
+        open: (imageId?: string) => Promise<string>;
+        close: () => Promise<void>;
+        navigateToThread: (threadId: string) => Promise<string>;
+        onNavigateToImage: (callback: (imageId: string) => void) => () => void;
+    };
     almaApp: {
         getInfo: () => Promise<import('../src/types/auto-update').AppInfo>;
         checkForUpdates: () => Promise<import('../src/types/auto-update').ManualUpdateResult>;

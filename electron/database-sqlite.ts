@@ -503,6 +503,53 @@ export class DatabaseService {
         return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(asc(chatMessages.timestamp)).all();
     }
 
+    // Get all assistant messages with thread info for gallery (optimized single query)
+    getAllAssistantMessagesWithImages(): Array<ChatMessage & { threadTitle: string }> {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        // Join messages with threads to get thread title in one query
+        // Filter for messages that likely contain images (assistant messages with parts)
+        const results = this.db
+            .select({
+                id: chatMessages.id,
+                threadId: chatMessages.threadId,
+                message: chatMessages.message,
+                timestamp: chatMessages.timestamp,
+                metadata: chatMessages.metadata,
+                parentId: chatMessages.parentId,
+                slotId: chatMessages.slotId,
+                depth: chatMessages.depth,
+                createdAt: chatMessages.createdAt,
+                updatedAt: chatMessages.updatedAt,
+                threadTitle: chatThreads.title,
+            })
+            .from(chatMessages)
+            .innerJoin(chatThreads, eq(chatMessages.threadId, chatThreads.id))
+            .orderBy(desc(chatMessages.createdAt))
+            .all();
+
+        // Filter for assistant messages with image parts in memory
+        // This is more efficient than parsing JSON in SQL
+        return results.filter(msg => {
+            if (msg.message.role !== 'assistant') return false;
+            const parts = msg.message.parts;
+            if (!parts || !Array.isArray(parts)) return false;
+
+            return parts.some(
+                part =>
+                    typeof part === 'object' &&
+                    part !== null &&
+                    'type' in part &&
+                    part.type === 'file' &&
+                    'mediaType' in part &&
+                    typeof part.mediaType === 'string' &&
+                    part.mediaType.includes('image')
+            );
+        });
+    }
+
     addMessage(
         threadId: string,
         uiMesssage: UIMessage,

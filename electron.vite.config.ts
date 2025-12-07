@@ -73,6 +73,7 @@ export default defineConfig({
                 input: {
                     index: path.resolve(__dirname, 'index.html'),
                     settings: path.resolve(__dirname, 'settings.html'),
+                    gallery: path.resolve(__dirname, 'gallery.html'),
                 },
             },
         },

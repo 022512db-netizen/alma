@@ -77,6 +77,17 @@ contextBridge.exposeInMainWorld('systemFile', {
     openExternal: (url: string) => ipcRenderer.invoke('open-external-url', url),
 });
 
+// Expose gallery window API
+contextBridge.exposeInMainWorld('galleryWindow', {
+    open: (imageId?: string) => ipcRenderer.invoke('gallery-window-open', imageId),
+    close: () => ipcRenderer.invoke('gallery-window-close'),
+    navigateToThread: (threadId: string) => ipcRenderer.invoke('gallery-navigate-to-thread', threadId),
+    onNavigateToImage: (callback: (imageId: string) => void) => {
+        ipcRenderer.on('gallery-navigate-to-image', (_, imageId) => callback(imageId));
+        return () => ipcRenderer.removeAllListeners('gallery-navigate-to-image');
+    },
+});
+
 contextBridge.exposeInMainWorld('almaApp', {
     getInfo: () => ipcRenderer.invoke('app-get-info') as Promise<AppInfo>,
     checkForUpdates: () => ipcRenderer.invoke('app-check-for-updates') as Promise<ManualUpdateResult>,

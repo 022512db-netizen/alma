@@ -113,6 +113,7 @@ function getAppIconPath(targetPlatform: NodeJS.Platform = process.platform): str
 let win: BrowserWindow | null;
 let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
+let galleryWin: BrowserWindow | null = null;
 let apiServer: APIServer;
 let currentQuickChatShortcut: string | null = null;
 let pendingSettingsTab: string | null = null;
@@ -467,6 +468,87 @@ ipcMain.handle('quick-chat-window-expand', (_, threadId?: string) => {
 
             return 'expanded';
         }
+    }
+    return 'failed';
+});
+
+// Gallery window management IPC handlers
+ipcMain.handle('gallery-window-open', (_, imageId?: string) => {
+    if (galleryWin && !galleryWin.isDestroyed()) {
+        galleryWin.focus();
+        // If imageId is specified, send message to navigate to that image
+        if (imageId) {
+            galleryWin.webContents.send('gallery-navigate-to-image', imageId);
+        }
+        return 'focused';
+    }
+
+    galleryWin = new BrowserWindow({
+        width: 1200,
+        height: 800,
+        minWidth: 800,
+        minHeight: 600,
+        title: 'Gallery',
+        transparent: true,
+        modal: false,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    // Load gallery page
+    if (VITE_DEV_SERVER_URL) {
+        const url = imageId ? `${VITE_DEV_SERVER_URL}/gallery.html?imageId=${imageId}` : `${VITE_DEV_SERVER_URL}/gallery.html`;
+        galleryWin.loadURL(url);
+    } else {
+        galleryWin.loadFile(path.join(RENDERER_DIST, 'gallery.html'), {
+            query: imageId ? { imageId } : undefined,
+        });
+    }
+
+    // Apply liquid glass effect after page loads
+    galleryWin.webContents.once('did-finish-load', () => {
+        if (galleryWin) {
+            applyLiquidGlassEffect(galleryWin);
+        }
+    });
+
+    // Clean up reference when window is closed
+    galleryWin.on('closed', () => {
+        galleryWin = null;
+    });
+
+    return 'opened';
+});
+
+ipcMain.handle('gallery-window-close', () => {
+    if (galleryWin && !galleryWin.isDestroyed()) {
+        galleryWin.close();
+    }
+});
+
+ipcMain.handle('gallery-navigate-to-thread', (_, threadId: string) => {
+    // Close gallery window
+    if (galleryWin && !galleryWin.isDestroyed()) {
+        galleryWin.close();
+    }
+
+    // Show or focus main window and navigate to thread
+    if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) {
+            win.restore();
+        }
+        win.show();
+        win.focus();
+        win.webContents.send('navigate-to-thread', threadId);
+        return 'navigated';
     }
     return 'failed';
 });
