@@ -34,6 +34,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const prevThreadIdRef = useRef<string | undefined>(threadId);
     const pendingThreadIdRef = useRef<string | undefined>(undefined);
 
+    // Track the current active path to filter streaming events during version switches
+    // This is updated synchronously when thread_updated arrives to avoid race conditions
+    const activePathRef = useRef<string[]>([]);
+
     const clearDeletionState = useCallback(() => {
         setDeletingMessageIds(() => new Set());
         deletionSnapshotsRef.current.clear();
@@ -164,15 +168,19 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (id) {
                 const thread = await chatThreadManager.getThread(id);
                 if (thread) {
+                    // Initialize activePathRef from thread messages
+                    activePathRef.current = thread.messages.map(m => m.id);
                     setCurrentThread(applyPendingDeletions(thread));
                     if (thread.model) {
                         setSelectedModel(thread.model);
                     }
                 } else {
                     console.warn('Thread not found:', id);
+                    activePathRef.current = [];
                     setCurrentThread(null);
                 }
             } else {
+                activePathRef.current = [];
                 setCurrentThread(null);
             }
         };
@@ -221,9 +229,17 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (message.type === 'message_added') {
                 const newMessage = message.data as ChatMessage;
                 if (newMessage.threadId !== threadId) return;
+
+                // Immediately add the new message ID to activePathRef so streaming events for it are accepted
+                if (!activePathRef.current.includes(newMessage.id)) {
+                    activePathRef.current = [...activePathRef.current, newMessage.id];
+                }
+
                 // Refetch the thread but preserve slotId from message at same depth
                 chatThreadManager.getThread(threadId).then(thread => {
                     if (!thread) return;
+                    // Update activePathRef with the fetched thread's message IDs
+                    activePathRef.current = thread.messages.map(m => m.id);
                     setCurrentThread(prevThread => {
                         if (!prevThread) return applyPendingDeletions(thread);
                         // Build a map of depth -> slotId from previous messages (for optimistic message matching)
@@ -271,10 +287,20 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
             // Handle thread_updated: just refetch without slotId preservation (structural changes)
             if (message.type === 'thread_updated') {
-                const tid = (message.data as ChatThread).id;
-                if (tid !== threadId) return;
+                const threadData = message.data as ChatThread & { metadata?: { activePath?: string[] } };
+                if (threadData.id !== threadId) return;
+
+                // Immediately update activePathRef from the event data to filter streaming events
+                // This happens synchronously before the async getThread call
+                const eventActivePath = threadData.metadata?.activePath;
+                if (Array.isArray(eventActivePath)) {
+                    activePathRef.current = eventActivePath;
+                }
+
                 chatThreadManager.getThread(threadId).then(thread => {
                     if (!thread) return;
+                    // Update activePathRef with the fetched thread's message IDs
+                    activePathRef.current = thread.messages.map(m => m.id);
                     setCurrentThread(prevThread => {
                         if (!prevThread) return applyPendingDeletions(thread);
                         // Build id -> slotId map for existing messages
@@ -310,6 +336,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (message.type === 'message_streaming' || message.type === 'message_updated') {
                 const messageData = message.data as ChatMessage;
                 if (messageData.threadId !== threadId) return;
+
+                // Check if the message is in the current active path
+                // This prevents streaming updates from affecting the UI after version switch
+                // The streaming continues in the background and updates the database,
+                // but we only update the UI if the message is in the currently displayed path
+                if (activePathRef.current.length > 0 && !activePathRef.current.includes(messageData.id)) {
+                    return;
+                }
+
                 setCurrentThread(prevThread => {
                     if (!prevThread) return prevThread;
                     const idx = prevThread.messages.findIndex(m => m.id === messageData.id);

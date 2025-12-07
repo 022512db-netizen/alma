@@ -2527,6 +2527,23 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
             let prevIsReasoning = false;
             let firstTokenTimestamp: number | null = null;
             let lastStreamTimestamp: number | null = null;
+
+            // Cache active path to avoid repeated database queries during streaming
+            // Refresh periodically to detect version switches
+            let cachedActivePath: string[] = [];
+            let lastActivePathRefresh = 0;
+            const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
+
+            const refreshActivePath = () => {
+                const now = Date.now();
+                if (now - lastActivePathRefresh > ACTIVE_PATH_REFRESH_INTERVAL) {
+                    const thread = databaseService.getThreadById(threadId);
+                    cachedActivePath = (thread?.metadata as any)?.activePath || [];
+                    lastActivePathRefresh = now;
+                }
+                return cachedActivePath;
+            };
+
             for await (const uiMessage of readUIMessageStream({
                 stream: result.toUIMessageStream(),
                 terminateOnError: true,
@@ -2565,10 +2582,24 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                     m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
                 }
                 prevIsReasoning = isReasoning;
+
+                // Check if message is in current active path before broadcasting
+                // This prevents streaming events from being sent after version switch
+                // The message is still saved to database, but UI won't show it until user switches back
+                const currentActivePath = refreshActivePath();
+                const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(m.id);
+
                 if (!exists) {
-                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(m));
+                    // Always broadcast message_added so the message appears in the thread
+                    // But only if it's in the current active path
+                    if (isInActivePath) {
+                        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(m));
+                    }
                 } else {
-                    this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
+                    // Only broadcast streaming updates if message is in active path
+                    if (isInActivePath) {
+                        this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
+                    }
                 }
             }
 
