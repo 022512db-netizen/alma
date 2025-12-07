@@ -21,6 +21,7 @@ import {
     Save,
     Info,
     Brain,
+    Wrench,
 } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -495,6 +496,19 @@ function ChatMessageContent({
               )
             : null;
 
+    // Check if message has reasoning parts
+    const hasReasoningPart = useMemo(() => {
+        const parts = message.message.parts;
+        if (!parts) return false;
+        return parts.some(isReasoningPart);
+    }, [message.message.parts]);
+
+    // Show tools/memories indicator for assistant messages without reasoning
+    const showToolsMemoriesIndicator =
+        message.message.role === 'assistant' &&
+        !hasReasoningPart &&
+        ((autoSelectedTools && autoSelectedTools.length > 0) || (displayMemories && displayMemories.length > 0));
+
     return (
         <>
             <Message from={message.message.role} key={message.id}>
@@ -504,6 +518,59 @@ function ChatMessageContent({
                         backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
                     }}
                 >
+                    {/* Tools/Memories indicator for messages without reasoning */}
+                    {showToolsMemoriesIndicator && (
+                        <div className="flex items-center gap-3 text-muted-foreground text-sm mb-2">
+                            {displayMemories && displayMemories.length > 0 && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span
+                                            className="inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                            onClick={e => e.stopPropagation()}
+                                        >
+                                            <Brain className="size-3" />
+                                            {t('chat.memory.retrievedCount', { count: displayMemories.length })}
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="max-w-sm">
+                                        <div className="text-xs">
+                                            <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
+                                            <ul className="space-y-1.5">
+                                                {displayMemories.map(memory => (
+                                                    <li key={memory.id} className="text-muted-foreground line-clamp-2">
+                                                        {memory.content}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    </TooltipContent>
+                                </Tooltip>
+                            )}
+                            {autoSelectedTools && autoSelectedTools.length > 0 && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span
+                                            className="inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                            onClick={e => e.stopPropagation()}
+                                        >
+                                            <Wrench className="size-3" />
+                                            {t('chat.tools.selectedCount', { count: autoSelectedTools.length })}
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="max-w-xs">
+                                        <div className="text-xs">
+                                            <p className="font-medium mb-1">{t('chat.tools.autoSelectedTools')}</p>
+                                            <ul className="list-disc list-inside space-y-0.5">
+                                                {autoSelectedTools.map(tool => (
+                                                    <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    </TooltipContent>
+                                </Tooltip>
+                            )}
+                        </div>
+                    )}
                     {(() => {
                         const parts = message.message.parts;
                         if (!parts) return null;

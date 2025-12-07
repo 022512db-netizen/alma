@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Brain, Wrench } from 'lucide-react';
 import type { ToolAnalysisStage, MemoryRetrievalStage, RetrievedMemory } from '@/types/chat';
 
 interface TypingIndicatorProps {
@@ -54,8 +55,9 @@ export function TypingIndicator({
                         {showMemoriesCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="ml-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
-                                        ({t('chat.memory.retrievedCount', { count: retrievedMemories!.length })})
+                                    <span className="ml-1 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
+                                        <Brain className="size-3" />
+                                        {t('chat.memory.retrievedCount', { count: retrievedMemories!.length })}
                                     </span>
                                 </TooltipTrigger>
                                 <TooltipContent side="top" className="max-w-sm">
@@ -75,8 +77,9 @@ export function TypingIndicator({
                         {showToolsCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="ml-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
-                                        ({t('chat.tools.selectedCount', { count: selectedTools.length })})
+                                    <span className="ml-1 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
+                                        <Wrench className="size-3" />
+                                        {t('chat.tools.selectedCount', { count: selectedTools.length })}
                                     </span>
                                 </TooltipTrigger>
                                 <TooltipContent side="top" className="max-w-xs">

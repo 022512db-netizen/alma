@@ -4,7 +4,7 @@ import { useControllableState } from '@radix-ui/react-use-controllable-state';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { BrainIcon, ChevronDownIcon } from 'lucide-react';
+import { BrainIcon, ChevronDownIcon, WrenchIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -149,10 +149,11 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="ml-2 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                    className="ml-2 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
                                     onClick={e => e.stopPropagation()}
                                 >
-                                    ({t('chat.memory.retrievedCount', { count: memories.length })})
+                                    <BrainIcon className="size-3" />
+                                    {t('chat.memory.retrievedCount', { count: memories.length })}
                                 </span>
                             </TooltipTrigger>
                             <TooltipContent side="top" className="max-w-sm">
@@ -173,10 +174,11 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                         <Tooltip>
                             <TooltipTrigger asChild>
                                 <span
-                                    className="ml-2 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                    className="ml-2 inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
                                     onClick={e => e.stopPropagation()}
                                 >
-                                    ({t('chat.tools.selectedCount', { count: autoSelectedTools.length })})
+                                    <WrenchIcon className="size-3" />
+                                    {t('chat.tools.selectedCount', { count: autoSelectedTools.length })}
                                 </span>
                             </TooltipTrigger>
                             <TooltipContent side="top" className="max-w-xs">
