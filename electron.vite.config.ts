@@ -9,6 +9,9 @@ const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playw
 export default defineConfig({
     main: {
         plugins: [externalizeDepsPlugin()],
+        define: {
+            'process.env.SENTRY_DSN': JSON.stringify(process.env.SENTRY_DSN || ''),
+        },
         build: {
             minify: 'terser',
             terserOptions: {
