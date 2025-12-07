@@ -846,12 +846,16 @@
 
     .streaming-response > *:last-child::after {
         animation: none !important;
-        opacity: 0.5;
+        opacity: 0.6;
     }
 
     .with-streaming-cursor::after {
         animation: none !important;
-        opacity: 0.5;
+        opacity: 0.6;
+    }
+
+    .streaming-cursor-trail {
+        display: none !important;
     }
 }
 
@@ -896,8 +900,66 @@
         transform: scaleY(1);
     }
     50% {
-        opacity: 0.8;
-        transform: scaleY(1.1);
+        opacity: 0.9;
+        transform: scaleY(1.05);
+    }
+}
+
+/* Streaming cursor caret - similar to prompt input cursor */
+.streaming-cursor-caret {
+    color: var(--primary);
+    font-weight: 400;
+    animation: streamingCursorPulse 1.2s ease-in-out infinite;
+}
+
+/* Streaming cursor trail effect - gradient tail that follows the cursor */
+.streaming-cursor-trail {
+    position: absolute;
+    height: 1em;
+    max-width: 28px;
+    border-radius: 1px;
+    pointer-events: none;
+}
+
+.streaming-cursor-trail.moving-right {
+    background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) calc(l + 0.15) calc(c * 0.6) h / 0.5) 100%);
+    transform-origin: right center;
+    animation: streaming-cursor-trail-move-right 0.15s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+.dark .streaming-cursor-trail.moving-right {
+    background: linear-gradient(to right, transparent 0%, oklch(from var(--primary) l c h / 0.4) 100%);
+}
+
+.streaming-cursor-trail.moving-left {
+    background: linear-gradient(to left, transparent 0%, oklch(from var(--primary) calc(l + 0.15) calc(c * 0.6) h / 0.5) 100%);
+    transform-origin: left center;
+    animation: streaming-cursor-trail-move-left 0.15s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+}
+
+.dark .streaming-cursor-trail.moving-left {
+    background: linear-gradient(to left, transparent 0%, oklch(from var(--primary) l c h / 0.4) 100%);
+}
+
+@keyframes streaming-cursor-trail-move-right {
+    0% {
+        opacity: 0.4;
+        clip-path: inset(0 0 0 0);
+    }
+    100% {
+        opacity: 0;
+        clip-path: inset(0 0 0 100%);
+    }
+}
+
+@keyframes streaming-cursor-trail-move-left {
+    0% {
+        opacity: 0.4;
+        clip-path: inset(0 0 0 0);
+    }
+    100% {
+        opacity: 0;
+        clip-path: inset(0 100% 0 0);
     }
 }
 
@@ -920,11 +982,10 @@
 .streaming-response > *:last-child::after {
     content: '▎';
     display: inline;
-    margin-left: 1px;
+    margin-left: 2px;
     color: var(--primary);
-    opacity: 0.7;
-    animation: streamingCursorPulse 1s ease-in-out infinite;
-    font-weight: 300;
+    font-weight: 400;
+    animation: streamingCursorPulse 1.2s ease-in-out infinite;
 }
 
 /* Streaming cursor for tool call blocks */
@@ -933,9 +994,8 @@
     display: block;
     margin-top: 8px;
     color: var(--primary);
-    opacity: 0.7;
-    animation: streamingCursorPulse 1s ease-in-out infinite;
-    font-weight: 300;
+    font-weight: 400;
+    animation: streamingCursorPulse 1.2s ease-in-out infinite;
 }
 
 /* Smooth text appearance for child elements */
