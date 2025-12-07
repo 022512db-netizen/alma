@@ -510,7 +510,8 @@ function ChatMessageContent({
 
                         const groupedParts = groupPartsForRendering(parts);
 
-                        return groupedParts.map(group => {
+                        return groupedParts.map((group, groupIdx) => {
+                            const isLastGroup = groupIdx === groupedParts.length - 1;
                             if (group.type === 'reasoning-with-images') {
                                 const { reasoningPart, imageParts, startIndex } = group;
                                 const hasImages = imageParts.length > 0;
@@ -550,20 +551,29 @@ function ChatMessageContent({
                             const { part, index: i } = group;
 
                             if (isToolUIPart(part) || isDynamicToolPart(part)) {
-                                return <ToolCallBlock key={`${message.id}-${i}`} part={part} />;
+                                // Show streaming cursor after the last tool call if streaming
+                                const showCursor = isStreaming && isLastGroup && message.message.role === 'assistant';
+                                return (
+                                    <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                        <ToolCallBlock part={part} />
+                                    </div>
+                                );
                             }
 
                             switch (part.type) {
-                                case 'text':
+                                case 'text': {
+                                    // Show streaming cursor only on the last text part if it's the last group
+                                    const showCursor = isStreaming && isLastGroup;
                                     return message.message.role === 'user' ? (
                                         <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
                                             {part.text}
                                         </div>
                                     ) : (
-                                        <Response key={`${message.id}-${i}`} isStreaming={isStreaming} shikiTheme={['one-light', 'one-dark-pro']}>
+                                        <Response key={`${message.id}-${i}`} isStreaming={showCursor} shikiTheme={['one-light', 'one-dark-pro']}>
                                             {part.text}
                                         </Response>
                                     );
+                                }
                                 case 'file':
                                     if (part.mediaType.includes('image')) {
                                         const filePart = part as FileUIPart;

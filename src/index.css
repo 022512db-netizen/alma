@@ -848,6 +848,11 @@
         animation: none !important;
         opacity: 0.5;
     }
+
+    .with-streaming-cursor::after {
+        animation: none !important;
+        opacity: 0.5;
+    }
 }
 
 /* Streaming response text fade-in animation */
@@ -916,6 +921,17 @@
     content: '▎';
     display: inline;
     margin-left: 1px;
+    color: var(--primary);
+    opacity: 0.7;
+    animation: streamingCursorPulse 1s ease-in-out infinite;
+    font-weight: 300;
+}
+
+/* Streaming cursor for tool call blocks */
+.with-streaming-cursor::after {
+    content: '▎';
+    display: block;
+    margin-top: 8px;
     color: var(--primary);
     opacity: 0.7;
     animation: streamingCursorPulse 1s ease-in-out infinite;
