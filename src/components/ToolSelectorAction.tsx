@@ -94,7 +94,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                         disabled={disabled}
                         className={cn(
                             isAutoMode
-                                ? 'bg-violet-500/10 text-violet-500 hover:text-violet-500 focus-visible:text-violet-500'
+                                ? 'bg-fuji/10 text-fuji hover:text-fuji focus-visible:text-fuji'
                                 : selectedCount > 0
                                   ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary'
                                   : 'text-muted-foreground'
@@ -102,7 +102,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                     >
                         {isAutoMode ? <SparklesIcon className="size-4" /> : <WrenchIcon className="size-4" />}
                         {isAutoMode ? (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-violet-500 text-white text-[8px] leading-none min-w-3.5 h-3.5 flex items-center justify-center font-medium">
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-fuji text-fuji-foreground text-[8px] leading-none min-w-3.5 h-3.5 flex items-center justify-center font-medium">
                                 A
                             </span>
                         ) : (
@@ -125,7 +125,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                             variant={isAutoMode ? 'default' : 'outline'}
                             type="button"
                             onClick={handleAutoMode}
-                            className={cn(isAutoMode && 'bg-violet-500 hover:bg-violet-600')}
+                            className={cn(isAutoMode && 'bg-fuji hover:bg-fuji/90')}
                         >
                             <SparklesIcon className="size-3.5 mr-1" />
                             {t('chat.tools.auto')}
@@ -137,7 +137,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                             {t('chat.tools.clearAll')}
                         </Button>
                     </div>
-                    {isAutoMode && <p className="mt-2 text-xs text-violet-500 leading-snug">{t('chat.tools.autoDescription')}</p>}
+                    {isAutoMode && <p className="mt-2 text-xs text-fuji leading-snug">{t('chat.tools.autoDescription')}</p>}
                 </div>
                 <div className="max-h-64 overflow-y-auto pr-2">
                     <div className="py-2">

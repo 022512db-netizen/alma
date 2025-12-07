@@ -38,7 +38,7 @@ export function TypingIndicator({ className, toolAnalysisStage, toolAnalysisMess
                         {showToolsCount && (
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                    <span className="ml-1 text-violet-500 cursor-help underline decoration-dotted underline-offset-2">
+                                    <span className="ml-1 text-fuji cursor-help underline decoration-dotted underline-offset-2">
                                         ({t('chat.tools.selectedCount', { count: selectedTools.length })})
                                     </span>
                                 </TooltipTrigger>
