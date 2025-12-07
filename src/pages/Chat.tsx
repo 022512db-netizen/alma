@@ -159,6 +159,7 @@ export function Chat({
     const navigate = useNavigate();
     const [input, setInput] = useState('');
     const [localIsLoading, setLocalIsLoading] = useState(false);
+    const [showOptimisticTypingIndicator, setShowOptimisticTypingIndicator] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
@@ -441,6 +442,7 @@ export function Chat({
                 handleIsLoadingChange(threadData.isGenerating);
                 // Clear tool analysis and memory retrieval state when generation ends
                 if (!threadData.isGenerating) {
+                    setShowOptimisticTypingIndicator(false);
                     setToolAnalysisStage(null);
                     setToolAnalysisMessage(null);
                     setToolAnalysisSelectedTools([]);
@@ -460,6 +462,7 @@ export function Chat({
                 console.error('Generation error:', errorText);
                 setGenerationError(errorText);
                 handleIsLoadingChange(false);
+                setShowOptimisticTypingIndicator(false);
                 setRetryingMessageId(null);
                 // Clear tool analysis and memory retrieval state on error
                 setToolAnalysisStage(null);
@@ -496,6 +499,15 @@ export function Chat({
             setRetryingMessageId(null);
         }
     }, [retryingMessageId, currentThread]);
+
+    // Clear optimistic typing indicator when assistant message appears
+    useEffect(() => {
+        if (!showOptimisticTypingIndicator || !currentThread?.messages?.length) return;
+        const lastMessage = currentThread.messages[currentThread.messages.length - 1];
+        if (lastMessage.message.role === 'assistant') {
+            setShowOptimisticTypingIndicator(false);
+        }
+    }, [showOptimisticTypingIndicator, currentThread?.messages]);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -570,6 +582,7 @@ export function Chat({
             saveThreadState(threadId, { attachedFiles: [] });
         }
         handleIsLoadingChange(true);
+        setShowOptimisticTypingIndicator(true);
 
         // Keep input focused
         setTimeout(() => {
@@ -739,6 +752,7 @@ export function Chat({
                 rollbackOptimistic();
             }
             handleIsLoadingChange(false);
+            setShowOptimisticTypingIndicator(false);
         }
 
         // Ensure input is refocused after completion
@@ -836,23 +850,25 @@ export function Chat({
                                         onRetryStart={messageId => {
                                             setRetryingMessageId(messageId);
                                             handleIsLoadingChange(true);
+                                            setShowOptimisticTypingIndicator(true);
                                         }}
                                     />
                                 );
                             })}
-                            {(localIsLoading || retryingMessageId) &&
-                                currentThread.messages &&
-                                currentThread.messages.length > 0 &&
-                                (retryingMessageId || currentThread.messages[currentThread.messages.length - 1].message.role === 'user') && (
-                                    <TypingIndicator
-                                        toolAnalysisStage={toolAnalysisStage}
-                                        toolAnalysisMessage={toolAnalysisMessage}
-                                        selectedTools={toolAnalysisSelectedTools}
-                                        memoryRetrievalStage={memoryRetrievalStage}
-                                        memoryRetrievalMessage={memoryRetrievalMessage}
-                                        retrievedMemories={retrievedMemories}
-                                    />
-                                )}
+                            {(showOptimisticTypingIndicator ||
+                                ((localIsLoading || retryingMessageId) &&
+                                    currentThread.messages &&
+                                    currentThread.messages.length > 0 &&
+                                    (retryingMessageId || currentThread.messages[currentThread.messages.length - 1].message.role === 'user'))) && (
+                                <TypingIndicator
+                                    toolAnalysisStage={toolAnalysisStage}
+                                    toolAnalysisMessage={toolAnalysisMessage}
+                                    selectedTools={toolAnalysisSelectedTools}
+                                    memoryRetrievalStage={memoryRetrievalStage}
+                                    memoryRetrievalMessage={memoryRetrievalMessage}
+                                    retrievedMemories={retrievedMemories}
+                                />
+                            )}
                         </>
                     )}
                     <div ref={messagesEndRef} />
