@@ -140,6 +140,7 @@ function createWindow() {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
             contextIsolation: true,
+            devTools: !app.isPackaged,
         },
     });
 
@@ -285,6 +286,7 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
             contextIsolation: true,
+            devTools: !app.isPackaged,
         },
     });
 
@@ -372,6 +374,7 @@ function createQuickChatWindow() {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
             contextIsolation: true,
+            devTools: !app.isPackaged,
         },
     });
 
