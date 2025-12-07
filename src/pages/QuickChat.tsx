@@ -6,6 +6,7 @@ import {
     PromptInputModelCombobox,
     PromptInputSubmit,
     PromptInputTextarea,
+    PromptInputTextareaRef,
     PromptInputToolbar,
     PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
@@ -69,7 +70,7 @@ export function QuickChat() {
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
-    const textAreaRef = useRef<HTMLTextAreaElement>(null);
+    const textAreaRef = useRef<PromptInputTextareaRef>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);

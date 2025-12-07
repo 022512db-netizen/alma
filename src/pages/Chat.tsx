@@ -13,6 +13,7 @@ import {
     PromptInputModelCombobox,
     PromptInputSubmit,
     PromptInputTextarea,
+    PromptInputTextareaRef,
     PromptInputToolbar,
     PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
@@ -177,7 +178,7 @@ export function Chat({
     const [retrievedMemories, setRetrievedMemories] = useState<RetrievedMemory[]>([]);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
-    const textAreaRef = useRef<HTMLTextAreaElement>(null);
+    const textAreaRef = useRef<PromptInputTextareaRef>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const inputContainerRef = useRef<HTMLDivElement>(null);
     const [followBottom, setFollowBottom] = useState(true);
@@ -676,6 +677,10 @@ export function Chat({
             }
 
             setEditingTargetId(null);
+            // Reset input height if exiting edit mode
+            if (wasEditing) {
+                textAreaRef.current?.resetHeight?.();
+            }
 
             if (updateThread) {
                 updateThread(thread => {
@@ -798,7 +803,7 @@ export function Chat({
                                                 saveThreadState(threadId, { attachedFiles: restoredAttachments });
                                             }
 
-                                            // Focus input for editing
+                                            // Focus input for editing and adjust height to content
                                             setTimeout(() => {
                                                 textAreaRef.current?.focus();
                                                 // Move caret to end
@@ -806,6 +811,8 @@ export function Chat({
                                                 if (el) {
                                                     const len = el.value.length;
                                                     el.setSelectionRange(len, len);
+                                                    // Adjust height to fit the message content
+                                                    el.adjustToContent?.();
                                                 }
                                             }, 0);
                                         }}
@@ -919,6 +926,7 @@ export function Chat({
                                 setEditingTargetId(null);
                                 handleInputChange('');
                                 setAttachedFiles([]);
+                                textAreaRef.current?.resetHeight?.();
                                 if (threadId) {
                                     saveThreadState(threadId, { input: '', attachedFiles: [] });
                                 }

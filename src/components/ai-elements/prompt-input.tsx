@@ -13,7 +13,7 @@ import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, Send
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent } from 'react';
-import { Children, forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Children, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
 
@@ -30,11 +30,16 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     onHeightChange?: (height: number) => void;
 };
 
+export type PromptInputTextareaRef = HTMLTextAreaElement & {
+    adjustToContent: () => void;
+    resetHeight: () => void;
+};
+
 const DEFAULT_MIN_HEIGHT = 44;
 const DEFAULT_MAX_HEIGHT = 400;
 const DEFAULT_HEIGHT = 44;
 
-export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTextareaProps>(
+export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInputTextareaProps>(
     (
         {
             onChange,
@@ -61,6 +66,38 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
         const isDraggingRef = useRef(false);
         const startYRef = useRef(0);
         const startHeightRef = useRef(0);
+
+        // Adjust height to fit content
+        const adjustToContent = useCallback(() => {
+            const textarea = internalRef.current;
+            if (!textarea) return;
+
+            // Temporarily reset height to auto to get accurate scrollHeight
+            const originalHeight = textarea.style.height;
+            textarea.style.height = 'auto';
+            const contentHeight = textarea.scrollHeight;
+            textarea.style.height = originalHeight;
+
+            // Clamp to min/max bounds
+            const newHeight = Math.min(maxHeight, Math.max(minHeight, contentHeight));
+            setHeight(newHeight);
+            onHeightChange?.(newHeight);
+        }, [minHeight, maxHeight, onHeightChange]);
+
+        // Reset height to default
+        const resetHeight = useCallback(() => {
+            setHeight(null);
+            onHeightChange?.(defaultHeight);
+        }, [defaultHeight, onHeightChange]);
+
+        // Expose methods via ref
+        useImperativeHandle(ref, () => {
+            const textarea = internalRef.current;
+            return Object.assign(textarea ?? ({} as HTMLTextAreaElement), {
+                adjustToContent,
+                resetHeight,
+            });
+        }, [adjustToContent, resetHeight]);
 
         const handleResizePointerDown = useCallback(
             (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -100,18 +137,10 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
             document.body.style.userSelect = '';
         }, []);
 
-        // Merge refs
-        const setRefs = useCallback(
-            (node: HTMLTextAreaElement | null) => {
-                internalRef.current = node;
-                if (typeof ref === 'function') {
-                    ref(node);
-                } else if (ref) {
-                    ref.current = node;
-                }
-            },
-            [ref]
-        );
+        // Set internal ref (external ref is handled by useImperativeHandle)
+        const setInternalRef = useCallback((node: HTMLTextAreaElement | null) => {
+            internalRef.current = node;
+        }, []);
 
         const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
             const wrapper = wrapperRef.current;
@@ -278,7 +307,7 @@ export const PromptInputTextarea = forwardRef<HTMLTextAreaElement, PromptInputTe
                     />
                 )}
                 <Textarea
-                    ref={setRefs}
+                    ref={setInternalRef}
                     className={cn(
                         'w-full resize-none rounded-none border-none p-3 shadow-none outline-none ring-0',
                         !hasCustomHeight && 'field-sizing-content max-h-[6lh]',
