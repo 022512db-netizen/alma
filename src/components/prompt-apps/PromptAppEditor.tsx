@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { TwemojiIcon } from '@/components/TwemojiIcon';
 import { useI18n, useModels } from '@/hooks';
 import { usePromptApps } from '@/hooks/usePromptApps';
@@ -18,6 +19,7 @@ import type { ToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { PromptInputModelCombobox } from '@/components/ai-elements/prompt-input';
+import EmojiPicker, { EmojiStyle } from 'emoji-picker-react';
 
 interface PromptAppEditorProps {
     open: boolean;
@@ -35,8 +37,6 @@ const PLACEHOLDER_TYPES: { value: PlaceholderType; label: string }[] = [
     { value: 'image', label: 'Image' },
     { value: 'file', label: 'File' },
 ];
-
-const DEFAULT_ICONS = ['📝', '💬', '🔄', '📧', '✨', '🎨', '📊', '🔍', '💡', '🚀', '📚', '🛠️'];
 
 // Parse placeholder names from template text
 // Supports both {{name}} and ｛｛name｝｝ syntax
@@ -74,6 +74,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     const [enabled, setEnabled] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [expandedPlaceholder, setExpandedPlaceholder] = useState<string | null>(null);
+    const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
 
     // Model configuration
     const [selectedModel, setSelectedModel] = useState<string | null>(null);
@@ -246,22 +247,27 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                             {/* Icon Selector */}
                             <div className="space-y-2">
                                 <Label>{t('promptApps.editor.icon') || 'Icon'}</Label>
-                                <Select value={icon} onValueChange={setIcon}>
-                                    <SelectTrigger className="w-20 h-10">
-                                        <SelectValue>
-                                            <TwemojiIcon emoji={icon} className="text-xl" />
-                                        </SelectValue>
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <div className="grid grid-cols-4 gap-1 p-1">
-                                            {DEFAULT_ICONS.map(emoji => (
-                                                <SelectItem key={emoji} value={emoji} className="cursor-pointer">
-                                                    <TwemojiIcon emoji={emoji} className="text-xl" />
-                                                </SelectItem>
-                                            ))}
-                                        </div>
-                                    </SelectContent>
-                                </Select>
+                                <Popover open={emojiPickerOpen} onOpenChange={setEmojiPickerOpen}>
+                                    <PopoverTrigger asChild>
+                                        <Button variant="outline" className="w-14 h-10">
+                                            <TwemojiIcon emoji={icon} className="text-2xl" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-auto p-0 border-none shadow-lg" align="start" sideOffset={5}>
+                                        <EmojiPicker
+                                            emojiStyle={EmojiStyle.NATIVE}
+                                            onEmojiClick={emoji => {
+                                                setIcon(emoji.emoji);
+                                                setEmojiPickerOpen(false);
+                                            }}
+                                            width={350}
+                                            height={400}
+                                            lazyLoadEmojis={true}
+                                            searchPlaceHolder="Search emoji..."
+                                            skinTonesDisabled
+                                        />
+                                    </PopoverContent>
+                                </Popover>
                             </div>
 
                             {/* Name */}

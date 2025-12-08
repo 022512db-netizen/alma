@@ -22,7 +22,7 @@ export function TwemojiIcon({ emoji, className }: TwemojiIconProps) {
     }, [emoji]);
 
     return (
-        <span ref={ref} className={className}>
+        <span ref={ref} className={`inline-flex items-center justify-center ${className || ''}`}>
             {emoji}
         </span>
     );
