@@ -294,11 +294,11 @@ export class APIServer {
 
         // Prompt Apps routes
         this.app.get('/api/prompt-apps', this.getPromptApps.bind(this));
-        this.app.get('/api/prompt-apps/:id', this.getPromptApp.bind(this));
         this.app.post('/api/prompt-apps', this.createPromptApp.bind(this));
+        this.app.put('/api/prompt-apps/reorder', this.reorderPromptApps.bind(this)); // Must be before :id routes
+        this.app.get('/api/prompt-apps/:id', this.getPromptApp.bind(this));
         this.app.put('/api/prompt-apps/:id', this.updatePromptApp.bind(this));
         this.app.delete('/api/prompt-apps/:id', this.deletePromptApp.bind(this));
-        this.app.put('/api/prompt-apps/reorder', this.reorderPromptApps.bind(this));
 
         // Prompt App Executions routes
         this.app.get('/api/prompt-apps/:id/executions', this.getPromptAppExecutions.bind(this));

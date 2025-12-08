@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { PromptApp, CreatePromptAppInput, UpdatePromptAppInput } from '@/types/prompt-app';
 import { promptAppsApiClient } from '@/services/promptAppsApiClient';
 
@@ -38,24 +38,33 @@ export function usePromptApps() {
 
     const reorderPromptApps = useCallback(
         async (orderedIds: string[]) => {
+            // Optimistically update the cache first
+            mutate(
+                current => {
+                    if (!current) return current;
+                    const byId = new Map(current.map(app => [app.id, app]));
+                    return orderedIds
+                        .map((id, index) => {
+                            const app = byId.get(id);
+                            return app ? { ...app, sortOrder: index } : null;
+                        })
+                        .filter((app): app is PromptApp => app !== null);
+                },
+                { revalidate: false }
+            );
+            // Then save to server
             await promptAppsApiClient.reorderPromptApps(orderedIds);
-            mutate(current => {
-                if (!current) return current;
-                const byId = new Map(current.map(app => [app.id, app]));
-                return orderedIds
-                    .map((id, index) => {
-                        const app = byId.get(id);
-                        return app ? { ...app, sortOrder: index } : null;
-                    })
-                    .filter((app): app is PromptApp => app !== null);
-            }, false);
         },
         [mutate]
     );
 
+    const sortedApps = useMemo(() => (data ?? []).slice().sort((a, b) => a.sortOrder - b.sortOrder), [data]);
+
+    const enabledApps = useMemo(() => sortedApps.filter(app => app.enabled), [sortedApps]);
+
     return {
-        promptApps: data ?? [],
-        enabledPromptApps: (data ?? []).filter(app => app.enabled),
+        promptApps: sortedApps,
+        enabledPromptApps: enabledApps,
         isLoading,
         error,
         mutate,
