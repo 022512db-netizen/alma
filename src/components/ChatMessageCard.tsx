@@ -418,24 +418,22 @@ function ChatMessageContent({
         });
     };
 
-    const openImageExternally = async (url: string) => {
-        if (typeof window === 'undefined') return;
-        if (window.systemFile?.openInPreview) {
-            try {
-                await window.systemFile.openInPreview(url);
-                return;
-            } catch (error) {
-                console.error('Failed to open image with system preview:', error);
-            }
-        }
-
+    const openImageInLightbox = async (url: string, filename?: string) => {
+        if (typeof window === 'undefined' || !window.lightboxWindow?.open) return;
         try {
-            const openedWindow = window.open(url, '_blank', 'noopener,noreferrer');
-            if (!openedWindow) {
-                throw new Error('Window blocked');
-            }
+            await window.lightboxWindow.open({
+                images: [
+                    {
+                        id: url,
+                        mediaType: 'image/png',
+                        filename,
+                        url,
+                    },
+                ],
+                currentIndex: 0,
+            });
         } catch (error) {
-            console.error('Failed to open image in new window:', error);
+            console.error('Failed to open image in lightbox:', error);
         }
     };
 
@@ -527,7 +525,7 @@ function ChatMessageContent({
             if (action === 'copy') {
                 await copyImageToClipboard(url);
             } else if (action === 'open') {
-                await openImageExternally(url);
+                await openImageInLightbox(url, filename);
             } else if (action === 'save') {
                 await saveImageToDisk(url, filename);
             }
@@ -713,7 +711,7 @@ function ChatMessageContent({
                                                             src={imgPart.url}
                                                             alt="Thinking image"
                                                             className="max-w-full max-h-64 rounded-lg border mt-2 cursor-pointer hover:opacity-90 transition-opacity"
-                                                            onClick={() => openImageExternally(imgPart.url)}
+                                                            onClick={() => openImageInLightbox(imgPart.url, imgPart.filename)}
                                                             onContextMenu={event => handleImageContextMenu(event, imgPart.url, imgPart.filename)}
                                                         />
                                                     ))}
@@ -761,7 +759,7 @@ function ChatMessageContent({
                                                 src={part.url}
                                                 alt="Image"
                                                 className="max-w-full max-h-64 rounded-lg border my-2 cursor-pointer hover:opacity-90 transition-opacity"
-                                                onClick={() => openImageExternally(part.url)}
+                                                onClick={() => openImageInLightbox(part.url, filePart.filename)}
                                                 onContextMenu={event => handleImageContextMenu(event, part.url, filePart.filename)}
                                             />
                                         );

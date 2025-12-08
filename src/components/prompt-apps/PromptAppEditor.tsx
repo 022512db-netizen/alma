@@ -557,7 +557,8 @@ function PlaceholderEditor({ placeholder, expanded, onToggleExpand, onUpdate, on
                             <Label className="text-xs">{t('promptApps.placeholder.options') || 'Options (one per line)'}</Label>
                             <Textarea
                                 value={(placeholder.options || []).join('\n')}
-                                onChange={e => onUpdate({ options: e.target.value.split('\n').filter(Boolean) })}
+                                onChange={e => onUpdate({ options: e.target.value.split('\n') })}
+                                onBlur={e => onUpdate({ options: e.target.value.split('\n').filter(Boolean) })}
                                 onKeyDown={e => e.stopPropagation()}
                                 placeholder="Option 1&#10;Option 2&#10;Option 3"
                                 className="min-h-[80px] text-sm"

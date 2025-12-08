@@ -68,11 +68,12 @@ interface Window {
                 id: string;
                 mediaType: string;
                 filename?: string;
-                threadId: string;
-                threadTitle: string;
-                messageId: string;
-                partIndex: number;
-                createdAt: string;
+                threadId?: string;
+                threadTitle?: string;
+                messageId?: string;
+                partIndex?: number;
+                createdAt?: string;
+                url?: string;
             }>;
             currentIndex: number;
         }) => Promise<string>;
@@ -84,11 +85,12 @@ interface Window {
                     id: string;
                     mediaType: string;
                     filename?: string;
-                    threadId: string;
-                    threadTitle: string;
-                    messageId: string;
-                    partIndex: number;
-                    createdAt: string;
+                    threadId?: string;
+                    threadTitle?: string;
+                    messageId?: string;
+                    partIndex?: number;
+                    createdAt?: string;
+                    url?: string;
                 }>;
                 currentIndex: number;
             }) => void

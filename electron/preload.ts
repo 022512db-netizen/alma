@@ -100,11 +100,12 @@ interface GalleryImageMeta {
     id: string;
     mediaType: string;
     filename?: string;
-    threadId: string;
-    threadTitle: string;
-    messageId: string;
-    partIndex: number;
-    createdAt: string;
+    threadId?: string;
+    threadTitle?: string;
+    messageId?: string;
+    partIndex?: number;
+    createdAt?: string;
+    url?: string; // Direct URL - if provided, skip API fetch
 }
 
 // Expose lightbox window API

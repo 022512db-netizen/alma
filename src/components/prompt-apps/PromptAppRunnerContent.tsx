@@ -404,20 +404,22 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         setImageMenuState({ url, filename, left: event.clientX, top: event.clientY + 8 });
     }, []);
 
-    const openImageExternally = useCallback(async (url: string) => {
-        if (typeof window === 'undefined') return;
-        if (window.systemFile?.openInPreview) {
-            try {
-                await window.systemFile.openInPreview(url);
-                return;
-            } catch (error) {
-                console.error('Failed to open image with system preview:', error);
-            }
-        }
+    const openImageInLightbox = useCallback(async (url: string, filename?: string) => {
+        if (typeof window === 'undefined' || !window.lightboxWindow?.open) return;
         try {
-            window.open(url, '_blank', 'noopener,noreferrer');
+            await window.lightboxWindow.open({
+                images: [
+                    {
+                        id: url,
+                        mediaType: 'image/png',
+                        filename,
+                        url,
+                    },
+                ],
+                currentIndex: 0,
+            });
         } catch (error) {
-            console.error('Failed to open image:', error);
+            console.error('Failed to open image in lightbox:', error);
         }
     }, []);
 
@@ -456,7 +458,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             const { url, filename } = imageMenuState;
             try {
                 if (action === 'copy') await copyImageToClipboard(url);
-                else if (action === 'open') await openImageExternally(url);
+                else if (action === 'open') await openImageInLightbox(url, filename);
                 else if (action === 'save') await saveImageToDisk(url, filename);
             } catch (error) {
                 console.error('Image action failed:', error);
@@ -464,7 +466,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 hideImageMenu();
             }
         },
-        [imageMenuState, copyImageToClipboard, openImageExternally, saveImageToDisk, hideImageMenu]
+        [imageMenuState, copyImageToClipboard, openImageInLightbox, saveImageToDisk, hideImageMenu]
     );
 
     useEffect(() => {
@@ -618,7 +620,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                                                             src={filePart.url}
                                                             alt={filePart.filename || 'Generated image'}
                                                             className="max-h-48 w-auto rounded-lg border border-black/10 dark:border-white/10 object-contain cursor-pointer hover:opacity-90 transition-opacity"
-                                                            onClick={() => openImageExternally(filePart.url)}
+                                                            onClick={() => openImageInLightbox(filePart.url, filePart.filename)}
                                                             onContextMenu={event => handleImageContextMenu(event, filePart.url, filePart.filename)}
                                                         />
                                                     ) : (

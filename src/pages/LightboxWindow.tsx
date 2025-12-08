@@ -7,11 +7,12 @@ interface GalleryImage {
     id: string;
     mediaType: string;
     filename?: string;
-    threadId: string;
-    threadTitle: string;
-    messageId: string;
-    partIndex: number;
-    createdAt: string;
+    threadId?: string;
+    threadTitle?: string;
+    messageId?: string;
+    partIndex?: number;
+    createdAt?: string;
+    url?: string; // Direct URL - if provided, skip API fetch
 }
 
 // Cache for loaded image data URLs (from API)
@@ -92,12 +93,22 @@ export function LightboxWindow() {
         return unsubscribe;
     }, []);
 
-    // Update current image when index changes - instant if cached
+    // Update current image when index changes - instant if cached or has direct URL
     useEffect(() => {
-        if (!baseURL || images.length === 0) return;
+        if (images.length === 0) return;
 
         const currentImage = images[currentIndex];
         if (!currentImage) return;
+
+        // If image has direct URL, use it immediately
+        if (currentImage.url) {
+            setImageUrl(currentImage.url);
+            setIsLoading(false);
+            return;
+        }
+
+        // Need baseURL for API fetch
+        if (!baseURL) return;
 
         const currentImageId = currentImage.id;
 
@@ -109,7 +120,7 @@ export function LightboxWindow() {
             setImageUrl(cachedUrl);
             setIsLoading(false);
         } else {
-            // No cache - need to fetch
+            // No cache - need to fetch from API
             setIsLoading(true);
 
             fetchImageUrl(baseURL, currentImageId).then(url => {
@@ -123,20 +134,20 @@ export function LightboxWindow() {
 
     // Preload adjacent images
     useEffect(() => {
-        if (!baseURL || images.length <= 1) return;
+        if (images.length <= 1) return;
 
         const prevIndex = currentIndex === 0 ? images.length - 1 : currentIndex - 1;
         const nextIndex = currentIndex === images.length - 1 ? 0 : currentIndex + 1;
 
-        const prevImageId = images[prevIndex]?.id;
-        const nextImageId = images[nextIndex]?.id;
+        const prevImage = images[prevIndex];
+        const nextImage = images[nextIndex];
 
-        // Preload in background
-        if (prevImageId && !imageUrlCache.has(prevImageId)) {
-            preloadImage(baseURL, prevImageId);
+        // Preload in background (skip if image has direct URL - already available)
+        if (baseURL && prevImage && !prevImage.url && !imageUrlCache.has(prevImage.id)) {
+            preloadImage(baseURL, prevImage.id);
         }
-        if (nextImageId && !imageUrlCache.has(nextImageId)) {
-            preloadImage(baseURL, nextImageId);
+        if (baseURL && nextImage && !nextImage.url && !imageUrlCache.has(nextImage.id)) {
+            preloadImage(baseURL, nextImage.id);
         }
     }, [baseURL, images, currentIndex]);
 
@@ -280,7 +291,7 @@ export function LightboxWindow() {
     }, [handleClose, handlePrev, handleNext]);
 
     const handleNavigateToThread = useCallback(() => {
-        if (imageMetadata && window.lightboxWindow?.navigateToThread) {
+        if (imageMetadata?.threadId && window.lightboxWindow?.navigateToThread) {
             window.lightboxWindow.navigateToThread(imageMetadata.threadId);
         }
     }, [imageMetadata]);
@@ -361,7 +372,7 @@ export function LightboxWindow() {
             <div className="flex items-center justify-between px-4 py-3 bg-black/50" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <span className="text-white/70 text-sm">{images.length > 0 ? `${currentIndex + 1} / ${images.length}` : '-'}</span>
-                    {imageMetadata && (
+                    {imageMetadata?.threadTitle && (
                         <button className="text-white/70 hover:text-white text-sm flex items-center gap-1 transition-colors" onClick={handleNavigateToThread}>
                             <ExternalLink className="w-3.5 h-3.5" />
                             {imageMetadata.threadTitle}
@@ -460,7 +471,7 @@ export function LightboxWindow() {
             </div>
 
             {/* Footer info */}
-            {imageMetadata && (
+            {imageMetadata?.createdAt && (
                 <div className="px-4 py-2 bg-black/50 text-center">
                     <span className="text-white/50 text-xs">{new Date(imageMetadata.createdAt).toLocaleString()}</span>
                 </div>
