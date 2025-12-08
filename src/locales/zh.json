@@ -767,7 +767,9 @@
             "clickToUpload": "点击上传",
             "orDragDrop": "或拖放文件",
             "anyFile": "任意文件类型",
-            "addMore": "添加更多"
+            "addMore": "添加更多",
+            "pasteHint": "PNG, JPG, GIF, WebP • 支持从剪贴板粘贴",
+            "pasteToAdd": "从剪贴板粘贴以添加更多图片"
         },
         "history": {
             "title": "历史记录",

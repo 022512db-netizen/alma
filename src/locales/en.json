@@ -767,7 +767,9 @@
             "clickToUpload": "Click to upload",
             "orDragDrop": "or drag and drop",
             "anyFile": "Any file type",
-            "addMore": "Add more"
+            "addMore": "Add more",
+            "pasteHint": "PNG, JPG, GIF, WebP • Paste from clipboard supported",
+            "pasteToAdd": "Paste from clipboard to add more images"
         },
         "history": {
             "title": "History",
