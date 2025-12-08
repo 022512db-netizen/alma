@@ -143,6 +143,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
     const triggerRegenerationRef = useRef<(() => Promise<void>) | null>(null);
     const resultMessageRef = useRef<ChatMessage | null>(null);
+    const imageFoundRef = useRef<boolean>(false);
 
     const hasImagePlaceholder = useMemo(() => {
         return promptApp.placeholders.some(p => p.type === 'image');
@@ -172,6 +173,13 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 if (chatMessage.message.role === 'assistant') {
                     resultMessageRef.current = chatMessage;
                     setResultMessage(chatMessage);
+                    // Check for image in message parts and set flag to stop retries
+                    if (promptApp.expectsImageResult && !imageFoundRef.current) {
+                        const fileParts = extractFileParts(chatMessage.message.parts);
+                        if (fileParts.some(part => part.mediaType?.startsWith('image/'))) {
+                            imageFoundRef.current = true;
+                        }
+                    }
                 }
             } else if (message.type === 'thread_generating') {
                 const threadData = message.data as { id: string; isGenerating: boolean };
@@ -180,14 +188,47 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 }
             } else if (message.type === 'generation_error') {
                 const errorData = message.data as { threadId?: string; error: string };
+                // Ignore AbortError when user clicks stop
+                if (errorData.error?.includes('aborted') || errorData.error?.includes('AbortError')) {
+                    setIsGenerating(false);
+                    return;
+                }
                 setGenerationError(errorData.error || t('errors.generationError') || 'Generation failed');
                 setIsGenerating(false);
             } else if (message.type === 'generation_completed') {
-                const currentResult = resultMessageRef.current;
-                if (promptApp.expectsImageResult && currentResult) {
-                    const fileParts = extractFileParts(currentResult.message.parts);
-                    const hasImageInResult = fileParts.some(part => part.mediaType?.startsWith('image/'));
-                    if (!hasImageInResult) {
+                // If image was already found during streaming, stop immediately
+                if (imageFoundRef.current) {
+                    setIsGenerating(false);
+                    return;
+                }
+
+                if (!promptApp.expectsImageResult) {
+                    setIsGenerating(false);
+                    return;
+                }
+
+                // Fetch the latest thread data to check for images
+                const checkResultAndRetry = async () => {
+                    try {
+                        const thread = await newChatThreadManager.getThread(generatedThreadId);
+                        const assistantMessage = thread?.messages.find(m => m.message.role === 'assistant');
+
+                        // Update the ref if we have an assistant message
+                        if (assistantMessage) {
+                            resultMessageRef.current = assistantMessage;
+                            setResultMessage(assistantMessage);
+
+                            const fileParts = extractFileParts(assistantMessage.message.parts);
+                            const hasImageInResult = fileParts.some(part => part.mediaType?.startsWith('image/'));
+
+                            if (hasImageInResult) {
+                                imageFoundRef.current = true;
+                                setIsGenerating(false);
+                                return;
+                            }
+                        }
+
+                        // No image found (or no assistant message), retry if under limit
                         setRetryCount(currentRetry => {
                             if (currentRetry < MAX_IMAGE_RETRIES) {
                                 setTimeout(() => {
@@ -201,10 +242,13 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                             }
                             return currentRetry;
                         });
-                        return;
+                    } catch (error) {
+                        console.error('Failed to check result:', error);
+                        setIsGenerating(false);
                     }
-                }
-                setIsGenerating(false);
+                };
+
+                checkResultAndRetry();
             }
         });
 
@@ -272,6 +316,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         setGenerationError(null);
         setResultMessage(null);
         resultMessageRef.current = null;
+        imageFoundRef.current = false;
         setRetryCount(0);
 
         try {
@@ -337,9 +382,6 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     const triggerRegeneration = useCallback(async () => {
         if (!generatedThreadId) return;
 
-        const messageToRetry = resultMessageRef.current;
-        if (!messageToRetry) return;
-
         setIsGenerating(true);
 
         try {
@@ -349,18 +391,39 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             if (model && updatedThread) {
                 const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
 
-                // Calculate depth and get parent context (same as retryAssistantMessage in ChatMessageCard)
-                const depth =
-                    typeof messageToRetry.metadata?.depth === 'number'
-                        ? messageToRetry.metadata.depth
-                        : updatedThread.messages.findIndex(m => m.id === messageToRetry.id);
-                const parentContext = updatedThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
+                const messageToRetry = resultMessageRef.current;
 
-                await newChatThreadManager.generateResponse(generatedThreadId, model, parentContext, {
-                    tools: toolsForApi,
-                    reasoningEffort: promptApp.reasoningEffort || undefined,
-                    retryOfMessageId: messageToRetry.id,
-                });
+                if (messageToRetry) {
+                    // If we have an existing assistant message, retry it (create new version)
+                    const depth =
+                        typeof messageToRetry.metadata?.depth === 'number'
+                            ? messageToRetry.metadata.depth
+                            : updatedThread.messages.findIndex(m => m.id === messageToRetry.id);
+                    const parentContext = updatedThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
+
+                    await newChatThreadManager.generateResponse(generatedThreadId, model, parentContext, {
+                        tools: toolsForApi,
+                        reasoningEffort: promptApp.reasoningEffort || undefined,
+                        retryOfMessageId: messageToRetry.id,
+                    });
+                } else {
+                    // No assistant message exists, retry the user message
+                    const userMessage = updatedThread.messages.find(m => m.message.role === 'user');
+                    if (userMessage) {
+                        const depth =
+                            typeof userMessage.metadata?.depth === 'number'
+                                ? userMessage.metadata.depth
+                                : updatedThread.messages.findIndex(m => m.id === userMessage.id);
+                        // Include user message in context (depth + 1) since we're retrying from user message
+                        const parentContext = updatedThread.messages.slice(0, Math.max(0, depth + 1)).map(m => m.message);
+
+                        await newChatThreadManager.generateResponse(generatedThreadId, model, parentContext, {
+                            tools: toolsForApi,
+                            reasoningEffort: promptApp.reasoningEffort || undefined,
+                            retryOfMessageId: userMessage.id,
+                        });
+                    }
+                }
             } else {
                 setGenerationError('No model available for AI generation');
                 setIsGenerating(false);
