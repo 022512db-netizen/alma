@@ -6,21 +6,34 @@ import type { PromptApp } from '@/types/prompt-app';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
+// Get twemoji SVG URL for an emoji
+function getTwemojiUrl(emoji: string): string {
+    const codePoints = [...emoji]
+        .map(char => char.codePointAt(0)?.toString(16))
+        .filter(Boolean)
+        .join('-');
+    return `https://cdn.jsdelivr.net/gh/twitter/twemoji@latest/assets/svg/${codePoints}.svg`;
+}
+
+// Set favicon dynamically
+function setFavicon(url: string) {
+    let link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
+    if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+    }
+    link.href = url;
+}
+
 export function PromptAppRunnerWindow() {
     const { t } = useI18n();
     const [promptApp, setPromptApp] = useState<PromptApp | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const [isMac, setIsMac] = useState(false);
 
     useEffect(() => {
         const initialize = async () => {
-            // Check platform
-            if (window.platform?.get) {
-                const platform = await window.platform.get();
-                setIsMac(platform === 'darwin');
-            }
-
             // Fetch prompt app
             try {
                 if (window.promptAppRunner?.getPromptApp) {
@@ -43,6 +56,15 @@ export function PromptAppRunnerWindow() {
 
         initialize();
     }, []);
+
+    // Update document title and favicon when promptApp is loaded
+    useEffect(() => {
+        if (promptApp) {
+            const emoji = promptApp.icon || '📝';
+            document.title = `${emoji} ${promptApp.name}`;
+            setFavicon(getTwemojiUrl(emoji));
+        }
+    }, [promptApp]);
 
     const handleClose = () => {
         if (window.promptAppRunner?.close) {
@@ -77,15 +99,7 @@ export function PromptAppRunnerWindow() {
     return (
         <div className="flex h-screen flex-col bg-background">
             {/* Custom title bar */}
-            <div
-                className="flex h-12 items-center justify-between border-b pr-4 shrink-0"
-                style={
-                    {
-                        WebkitAppRegion: 'drag',
-                        paddingLeft: isMac ? 80 : 16,
-                    } as React.CSSProperties
-                }
-            >
+            <div className="flex h-12 items-center justify-between border-b px-4 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-3" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-2xl" />
                     <h1 className="text-lg font-semibold">{promptApp.name}</h1>

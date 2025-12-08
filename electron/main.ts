@@ -354,7 +354,7 @@ ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
         resizable: true,
         autoHideMenuBar: true,
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-        trafficLightPosition: process.platform === 'darwin' ? { x: 16, y: 16 } : undefined,
+        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
