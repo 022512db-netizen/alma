@@ -344,7 +344,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         <PopoverContent
                             side="top"
                             align="start"
-                            className="w-auto min-w-[180px] p-1 flex flex-col gap-1"
+                            className="w-auto min-w-[180px] max-w-[220px] p-1 flex flex-col gap-1"
                             onMouseLeave={() => setIsMoreMenuOpen(false)}
                         >
                             <PromptAppsMenuItems
