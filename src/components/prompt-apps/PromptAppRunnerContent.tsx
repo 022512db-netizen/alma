@@ -338,6 +338,8 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         if (!generatedThreadId) return;
 
         const messageToRetry = resultMessageRef.current;
+        if (!messageToRetry) return;
+
         setIsGenerating(true);
 
         try {
@@ -347,13 +349,17 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             if (model && updatedThread) {
                 const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
 
-                // Find the user message to use as context (exclude the assistant message being retried)
-                const userMessages = updatedThread.messages.filter(msg => msg.message.role === 'user').map(msg => msg.message);
+                // Calculate depth and get parent context (same as retryAssistantMessage in ChatMessageCard)
+                const depth =
+                    typeof messageToRetry.metadata?.depth === 'number'
+                        ? messageToRetry.metadata.depth
+                        : updatedThread.messages.findIndex(m => m.id === messageToRetry.id);
+                const parentContext = updatedThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
 
-                await newChatThreadManager.generateResponse(generatedThreadId, model, userMessages, {
+                await newChatThreadManager.generateResponse(generatedThreadId, model, parentContext, {
                     tools: toolsForApi,
                     reasoningEffort: promptApp.reasoningEffort || undefined,
-                    retryOfMessageId: messageToRetry?.id,
+                    retryOfMessageId: messageToRetry.id,
                 });
             } else {
                 setGenerationError('No model available for AI generation');
