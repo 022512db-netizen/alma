@@ -42,31 +42,6 @@ function getDefaultValue(placeholder: PlaceholderConfig): unknown {
     }
 }
 
-function generatePrompt(template: string, values: InputValues, placeholders: PlaceholderConfig[]): string {
-    let result = template;
-
-    for (const placeholder of placeholders) {
-        if (!placeholder.name) continue;
-
-        const value = values[placeholder.name];
-        // Escape special regex characters in placeholder name
-        const escapedName = placeholder.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        // Support both halfwidth {{ }} and fullwidth ｛｛ ｝｝ curly braces
-        const regex = new RegExp(`(?:\\{\\{|｛｛)\\s*${escapedName}\\s*(?:\\}\\}|｝｝)`, 'g');
-
-        let replacement = '';
-        if (placeholder.type === 'checkbox') {
-            replacement = value ? 'Yes' : 'No';
-        } else if (value !== undefined && value !== null && value !== '') {
-            replacement = String(value);
-        }
-
-        result = result.replace(regex, replacement);
-    }
-
-    return result;
-}
-
 // Convert File to data URL
 async function fileToDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -163,10 +138,6 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         }
         return true;
     }, [promptApp.placeholders, inputValues, imageFiles]);
-
-    const generatedPrompt = useMemo(() => {
-        return generatePrompt(promptApp.promptTemplate, inputValues, promptApp.placeholders);
-    }, [promptApp.promptTemplate, inputValues, promptApp.placeholders]);
 
     const handleGenerate = useCallback(async () => {
         if (!isValid) return;
@@ -303,23 +274,6 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                                 )
                             )
                         )}
-
-                        {/* Preview */}
-                        <div className="space-y-2 pt-4 border-t">
-                            <div className="flex items-center gap-2">
-                                <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                                    {t('promptApps.runner.preview') || 'Preview'}
-                                </div>
-                                <div className="flex-1 h-px bg-border" />
-                            </div>
-                            <div className="bg-muted/30 rounded-lg p-4 text-sm whitespace-pre-wrap max-h-[150px] overflow-y-auto border">
-                                {generatedPrompt || (
-                                    <span className="text-muted-foreground italic">
-                                        {t('promptApps.runner.emptyPreview') || 'Fill in the fields above to see preview'}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
                     </div>
 
                     <DialogFooter className="flex-shrink-0">
