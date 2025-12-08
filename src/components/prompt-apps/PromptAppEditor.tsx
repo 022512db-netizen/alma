@@ -72,6 +72,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     const [promptTemplate, setPromptTemplate] = useState('');
     const [placeholders, setPlaceholders] = useState<PlaceholderConfig[]>([]);
     const [enabled, setEnabled] = useState(true);
+    const [expectsImageResult, setExpectsImageResult] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [expandedPlaceholder, setExpandedPlaceholder] = useState<string | null>(null);
     const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
@@ -105,6 +106,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setPromptTemplate(promptApp.promptTemplate);
                 setPlaceholders(promptApp.placeholders || []);
                 setEnabled(promptApp.enabled);
+                setExpectsImageResult(promptApp.expectsImageResult || false);
                 setSelectedModel(promptApp.model || null);
                 setSelectedTools(promptApp.tools || AUTO_TOOL_SELECTION);
                 setReasoningEffort(promptApp.reasoningEffort || 'medium');
@@ -116,6 +118,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setPromptTemplate('');
                 setPlaceholders([]);
                 setEnabled(true);
+                setExpectsImageResult(false);
                 setSelectedModel(null);
                 setSelectedTools(AUTO_TOOL_SELECTION);
                 setReasoningEffort('medium');
@@ -185,6 +188,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     promptTemplate: promptTemplate.trim(),
                     placeholders,
                     enabled,
+                    expectsImageResult,
                     model: selectedModel || null,
                     tools: selectedModel && selectedModelSupportsTools ? selectedTools : null,
                     reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : null,
@@ -198,6 +202,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     promptTemplate: promptTemplate.trim(),
                     placeholders,
                     enabled,
+                    expectsImageResult,
                     model: selectedModel || undefined,
                     tools: selectedModel && selectedModelSupportsTools ? selectedTools : undefined,
                     reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : undefined,
@@ -217,6 +222,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
         promptTemplate,
         placeholders,
         enabled,
+        expectsImageResult,
         selectedModel,
         selectedTools,
         reasoningEffort,
@@ -295,6 +301,17 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                         <div className="flex items-center gap-2">
                             <Switch checked={enabled} onCheckedChange={setEnabled} />
                             <Label>{t('promptApps.editor.enabled') || 'Enabled'}</Label>
+                        </div>
+
+                        {/* Expects Image Result */}
+                        <div className="flex items-center gap-2">
+                            <Switch checked={expectsImageResult} onCheckedChange={setExpectsImageResult} />
+                            <div className="flex flex-col">
+                                <Label>{t('promptApps.editor.expectsImageResult') || 'Expects Image Result'}</Label>
+                                <span className="text-xs text-muted-foreground">
+                                    {t('promptApps.editor.expectsImageResultHint') || 'Auto-retry up to 10 times if result contains no image'}
+                                </span>
+                            </div>
                         </div>
                     </div>
 

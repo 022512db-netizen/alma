@@ -28,6 +28,7 @@ export interface PromptApp {
     model?: string | null;
     tools?: ToolSelectionMode | null;
     reasoningEffort?: ReasoningEffort | null;
+    expectsImageResult?: boolean;
     enabled: boolean;
     sortOrder: number;
     createdAt: string;
@@ -53,6 +54,7 @@ export interface CreatePromptAppInput {
     model?: string;
     tools?: ToolSelectionMode;
     reasoningEffort?: ReasoningEffort;
+    expectsImageResult?: boolean;
     enabled?: boolean;
 }
 
@@ -65,6 +67,7 @@ export interface UpdatePromptAppInput {
     model?: string | null;
     tools?: ToolSelectionMode | null;
     reasoningEffort?: ReasoningEffort | null;
+    expectsImageResult?: boolean;
     enabled?: boolean;
     sortOrder?: number;
 }

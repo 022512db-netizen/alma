@@ -156,10 +156,15 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
     const [resultMessage, setResultMessage] = useState<ChatMessage | null>(null);
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+    const [retryCount, setRetryCount] = useState(0);
+    const MAX_IMAGE_RETRIES = 10;
 
     // Image context menu state
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
+
+    // Ref for triggerRegeneration to avoid circular dependency in useEffect
+    const triggerRegenerationRef = useRef<(() => Promise<void>) | null>(null);
 
     // Check if there's an image placeholder
     const hasImagePlaceholder = useMemo(() => {
@@ -183,6 +188,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             setResultMessage(null);
             setGenerationError(null);
             setCopied(false);
+            setRetryCount(0);
         }
     }, [open, promptApp]);
 
@@ -210,12 +216,38 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                 setGenerationError(errorData.error || t('errors.generationError') || 'Generation failed');
                 setIsGenerating(false);
             } else if (message.type === 'generation_completed') {
-                setIsGenerating(false);
+                // Check if we need to retry for image result
+                setResultMessage(prev => {
+                    if (promptApp.expectsImageResult && prev) {
+                        const fileParts = extractFileParts(prev.message.parts);
+                        const hasImageInResult = fileParts.some(part => part.mediaType?.startsWith('image/'));
+                        if (!hasImageInResult) {
+                            setRetryCount(currentRetry => {
+                                if (currentRetry < MAX_IMAGE_RETRIES) {
+                                    // Schedule retry using ref
+                                    setTimeout(() => {
+                                        triggerRegenerationRef.current?.();
+                                    }, 100);
+                                    return currentRetry + 1;
+                                } else {
+                                    // Max retries reached
+                                    setIsGenerating(false);
+                                    const fallbackError = `No image generated after ${MAX_IMAGE_RETRIES} attempts`;
+                                    setGenerationError(t('promptApps.runner.maxRetriesReached') || fallbackError);
+                                }
+                                return currentRetry;
+                            });
+                            return prev;
+                        }
+                    }
+                    setIsGenerating(false);
+                    return prev;
+                });
             }
         });
 
         return () => unsubscribe();
-    }, [generatedThreadId, t]);
+    }, [generatedThreadId, t, promptApp.expectsImageResult]);
 
     // Handle paste at dialog level for image placeholders
     useEffect(() => {
@@ -281,6 +313,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         setIsGenerating(true);
         setGenerationError(null);
         setResultMessage(null);
+        setRetryCount(0);
 
         try {
             // Execute the prompt app via API - this creates the thread on the server
@@ -349,6 +382,45 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             console.error('Failed to stop generation:', error);
         }
     }, [generatedThreadId]);
+
+    // Trigger regeneration on the same thread for image retry
+    const triggerRegeneration = useCallback(async () => {
+        if (!generatedThreadId) return;
+
+        setIsGenerating(true);
+        setResultMessage(null);
+
+        try {
+            const updatedThread = await newChatThreadManager.getThread(generatedThreadId);
+            const model = promptApp.model || updatedThread?.model || settings?.chat?.defaultModel;
+
+            if (model && updatedThread) {
+                const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
+
+                await newChatThreadManager.generateResponse(
+                    generatedThreadId,
+                    model,
+                    updatedThread.messages.map(msg => msg.message),
+                    {
+                        tools: toolsForApi,
+                        reasoningEffort: promptApp.reasoningEffort || undefined,
+                    }
+                );
+            } else {
+                setGenerationError('No model available for AI generation');
+                setIsGenerating(false);
+            }
+        } catch (error) {
+            console.error('Failed to regenerate:', error);
+            setGenerationError(error instanceof Error ? error.message : 'Regeneration failed');
+            setIsGenerating(false);
+        }
+    }, [generatedThreadId, promptApp, settings]);
+
+    // Keep ref in sync with callback
+    useEffect(() => {
+        triggerRegenerationRef.current = triggerRegeneration;
+    }, [triggerRegeneration]);
 
     const handleCopy = useCallback(async () => {
         if (!resultMessage) return;
@@ -582,7 +654,12 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                                                     <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
                                                     <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
                                                 </div>
-                                                <span>{t('promptApps.runner.generating') || 'Generating...'}</span>
+                                                <span>
+                                                    {retryCount > 0
+                                                        ? t('promptApps.runner.retrying', { count: retryCount, max: MAX_IMAGE_RETRIES }) ||
+                                                          `Retrying for image (${retryCount}/${MAX_IMAGE_RETRIES})...`
+                                                        : t('promptApps.runner.generating') || 'Generating...'}
+                                                </span>
                                             </>
                                         ) : (
                                             <span>{t('promptApps.runner.result') || 'Result'}</span>

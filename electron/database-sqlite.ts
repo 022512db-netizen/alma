@@ -253,6 +253,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN reasoning_effort TEXT');
         } catch {}
+        // Migration: Add expects_image_result column to prompt_apps
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN expects_image_result INTEGER NOT NULL DEFAULT 0');
+        } catch {}
         // Migration: Add tools column to chat_threads
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN tools TEXT');
