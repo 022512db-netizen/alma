@@ -6,19 +6,20 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useI18n, useSettings } from '@/hooks';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { promptAppsApiClient } from '@/services/promptAppsApiClient';
 import { newChatThreadManager } from '@/lib/newChatThreads';
-import { History, Sparkles, Upload, X, ImageIcon, FileIcon } from 'lucide-react';
+import { History, Sparkles, Upload, X, ImageIcon, FileIcon, Copy, Check, ExternalLink, RefreshCw, StopCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { PromptApp, PlaceholderConfig, ExecutePromptAppInput } from '@/types/prompt-app';
 import { ExecutionHistory } from './ExecutionHistory';
-import type { FileUIPart, TextUIPart } from 'ai';
+import type { FileUIPart, TextUIPart, UIMessage } from 'ai';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
-import { setThreadLoadingState } from '@/lib/threadState';
+import { BroadcastMessage, ChatMessage } from '@/services';
+import { Response } from '@/components/ai-elements/response';
 
 interface PromptAppRunnerProps {
     open: boolean;
@@ -52,22 +53,41 @@ async function fileToDataUrl(file: File): Promise<string> {
     });
 }
 
+// Extract text content from UIMessage parts
+function extractTextFromParts(parts: UIMessage['parts']): string {
+    return parts
+        .filter((p): p is TextUIPart => p.type === 'text')
+        .map(p => p.text)
+        .join('\n');
+}
+
 export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunnerProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
     const { closeManager } = usePromptAppsContext();
     const navigate = useSafeNavigate();
+
+    // Form state
     const [inputValues, setInputValues] = useState<InputValues>({});
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [isHistoryOpen, setIsHistoryOpen] = useState(false);
     const [imageFiles, setImageFiles] = useState<File[]>([]);
+    const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+
+    // Generation state
+    const [isGenerating, setIsGenerating] = useState(false);
+    const [generatedThreadId, setGeneratedThreadId] = useState<string | null>(null);
+    const [resultMessage, setResultMessage] = useState<ChatMessage | null>(null);
+    const [generationError, setGenerationError] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
 
     // Check if there's an image placeholder
     const hasImagePlaceholder = useMemo(() => {
         return promptApp.placeholders.some(p => p.type === 'image');
     }, [promptApp.placeholders]);
 
-    // Initialize input values when prompt app changes
+    // Has result to show
+    const hasResult = resultMessage || generationError;
+
+    // Reset state when dialog opens or promptApp changes
     useEffect(() => {
         if (open && promptApp) {
             const initialValues: InputValues = {};
@@ -76,15 +96,50 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             }
             setInputValues(initialValues);
             setImageFiles([]);
+            setIsGenerating(false);
+            setGeneratedThreadId(null);
+            setResultMessage(null);
+            setGenerationError(null);
+            setCopied(false);
         }
     }, [open, promptApp]);
+
+    // Listen for generation events
+    useEffect(() => {
+        if (!generatedThreadId) return;
+
+        const unsubscribe = newChatThreadManager.addListener((message: BroadcastMessage) => {
+            // Only handle messages for our thread
+            const threadId = (message.data as { threadId?: string; id?: string })?.threadId || (message.data as { id?: string })?.id;
+            if (threadId !== generatedThreadId && (message.data as ChatMessage)?.threadId !== generatedThreadId) return;
+
+            if (message.type === 'message_added' || message.type === 'message_updated') {
+                const chatMessage = message.data as ChatMessage;
+                if (chatMessage.message.role === 'assistant') {
+                    setResultMessage(chatMessage);
+                }
+            } else if (message.type === 'thread_generating') {
+                const threadData = message.data as { id: string; isGenerating: boolean };
+                if (!threadData.isGenerating) {
+                    setIsGenerating(false);
+                }
+            } else if (message.type === 'generation_error') {
+                const errorData = message.data as { threadId?: string; error: string };
+                setGenerationError(errorData.error || t('errors.generationError') || 'Generation failed');
+                setIsGenerating(false);
+            } else if (message.type === 'generation_completed') {
+                setIsGenerating(false);
+            }
+        });
+
+        return () => unsubscribe();
+    }, [generatedThreadId, t]);
 
     // Handle paste at dialog level for image placeholders
     useEffect(() => {
         if (!open || !hasImagePlaceholder) return;
 
         const handlePaste = (e: ClipboardEvent) => {
-            // Don't intercept if user is typing in a text input
             const activeElement = document.activeElement;
             if (activeElement instanceof HTMLInputElement || activeElement instanceof HTMLTextAreaElement) {
                 return;
@@ -124,7 +179,6 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         for (const placeholder of promptApp.placeholders) {
             if (placeholder.required) {
                 if (placeholder.type === 'image') {
-                    // For image type, check imageFiles
                     if (imageFiles.length === 0) {
                         return false;
                     }
@@ -143,6 +197,9 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         if (!isValid) return;
 
         setIsGenerating(true);
+        setGenerationError(null);
+        setResultMessage(null);
+
         try {
             // Execute the prompt app via API - this creates the thread on the server
             const executeInput: ExecutePromptAppInput = {
@@ -151,9 +208,8 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             };
 
             const result = await promptAppsApiClient.executePromptApp(promptApp.id, executeInput);
-
-            // Use the thread created by the server (don't create a duplicate!)
             const threadId = result.thread.id;
+            setGeneratedThreadId(threadId);
 
             // Build message parts with text and file attachments
             const parts: (TextUIPart | FileUIPart)[] = [{ type: 'text', text: result.generatedPrompt }];
@@ -170,67 +226,80 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                 } as FileUIPart);
             }
 
-            // Add the generated prompt as a user message with attachments
+            // Add the generated prompt as a user message
             await newChatThreadManager.addMessage(threadId, {
                 role: 'user',
                 parts,
             });
 
-            // Set loading state BEFORE navigating so the chat page shows loading immediately
-            setThreadLoadingState(threadId, true);
+            // Get the updated thread and trigger AI generation
+            const updatedThread = await newChatThreadManager.getThread(threadId);
+            const model = promptApp.model || updatedThread?.model || settings?.chat?.defaultModel;
 
-            // Close the dialog and navigate to the thread
-            onOpenChange(false);
-            if (navigate) {
-                navigate(`/chat/${threadId}`);
-            }
+            if (model && updatedThread) {
+                const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
 
-            // Trigger AI generation asynchronously (don't block navigation)
-            (async () => {
-                try {
-                    // Get the updated thread with the message we just added
-                    const updatedThread = await newChatThreadManager.getThread(threadId);
-
-                    // Determine the model to use (prompt app model > thread model > default model from settings)
-                    const model = promptApp.model || updatedThread?.model || settings?.chat?.defaultModel;
-
-                    // Trigger AI generation if we have a model
-                    if (model && updatedThread) {
-                        // Build tools array for API (convert ToolSelectionMode to string[])
-                        const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
-
-                        await newChatThreadManager.generateResponse(
-                            threadId,
-                            model,
-                            updatedThread.messages.map(msg => msg.message),
-                            {
-                                tools: toolsForApi,
-                                reasoningEffort: promptApp.reasoningEffort || undefined,
-                            }
-                        );
-                    } else {
-                        console.warn('No model available for AI generation');
+                await newChatThreadManager.generateResponse(
+                    threadId,
+                    model,
+                    updatedThread.messages.map(msg => msg.message),
+                    {
+                        tools: toolsForApi,
+                        reasoningEffort: promptApp.reasoningEffort || undefined,
                     }
-                } catch (err) {
-                    console.error('Failed to generate AI response:', err);
-                }
-            })();
+                );
+            } else {
+                setGenerationError('No model available for AI generation');
+                setIsGenerating(false);
+            }
         } catch (error) {
             console.error('Failed to generate:', error);
-        } finally {
+            setGenerationError(error instanceof Error ? error.message : 'Generation failed');
             setIsGenerating(false);
         }
-    }, [isValid, inputValues, imageFiles, promptApp, navigate, onOpenChange, settings]);
+    }, [isValid, inputValues, imageFiles, promptApp, settings]);
+
+    const handleStop = useCallback(async () => {
+        if (!generatedThreadId) return;
+        try {
+            await newChatThreadManager.stopGeneration(generatedThreadId);
+        } catch (error) {
+            console.error('Failed to stop generation:', error);
+        }
+    }, [generatedThreadId]);
+
+    const handleCopy = useCallback(async () => {
+        if (!resultMessage) return;
+        const text = extractTextFromParts(resultMessage.message.parts);
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+    }, [resultMessage]);
+
+    const handleOpenThread = useCallback(() => {
+        if (!generatedThreadId) return;
+        onOpenChange(false);
+        closeManager();
+        if (navigate) {
+            navigate(`/chat/${generatedThreadId}`);
+        }
+    }, [generatedThreadId, navigate, onOpenChange, closeManager]);
 
     const handleRerun = useCallback((values: Record<string, unknown>) => {
         setInputValues(values);
         setIsHistoryOpen(false);
     }, []);
 
+    const handleClear = useCallback(() => {
+        setGeneratedThreadId(null);
+        setResultMessage(null);
+        setGenerationError(null);
+    }, []);
+
     return (
         <>
             <Dialog open={open} onOpenChange={onOpenChange}>
-                <DialogContent className="max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
+                <DialogContent className="max-w-xl max-h-[90vh] overflow-hidden flex flex-col">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-2xl" />
@@ -249,6 +318,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                     </DialogHeader>
 
                     <div className="flex-1 overflow-y-auto space-y-4 px-6 py-4">
+                        {/* Form inputs */}
                         {promptApp.placeholders.length === 0 ? (
                             <div className="text-sm text-muted-foreground text-center py-4">
                                 {t('promptApps.runner.noPlaceholders') || 'This prompt app has no input fields.'}
@@ -274,17 +344,105 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                                 )
                             )
                         )}
+
+                        {/* Result area */}
+                        {(isGenerating || hasResult) && (
+                            <div className="border-t pt-4 mt-4">
+                                {/* Result header */}
+                                <div className="flex items-center gap-2 mb-3">
+                                    <div className="text-sm font-medium flex items-center gap-2">
+                                        {isGenerating ? (
+                                            <>
+                                                <div className="flex items-center gap-1">
+                                                    <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
+                                                    <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
+                                                    <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
+                                                </div>
+                                                <span>{t('promptApps.runner.generating') || 'Generating...'}</span>
+                                            </>
+                                        ) : (
+                                            <span>{t('promptApps.runner.result') || 'Result'}</span>
+                                        )}
+                                    </div>
+                                    <div className="flex-1" />
+                                    {isGenerating ? (
+                                        <Button variant="ghost" size="sm" onClick={handleStop} className="gap-1 h-7 text-xs">
+                                            <StopCircle size={12} />
+                                            {t('common.stop') || 'Stop'}
+                                        </Button>
+                                    ) : (
+                                        resultMessage && (
+                                            <div className="flex items-center gap-1">
+                                                <Button variant="ghost" size="sm" onClick={handleCopy} className="gap-1 h-7 text-xs">
+                                                    {copied ? <Check size={12} /> : <Copy size={12} />}
+                                                    {copied ? t('common.copied') || 'Copied' : t('common.copy') || 'Copy'}
+                                                </Button>
+                                                <Button variant="ghost" size="sm" onClick={handleOpenThread} className="gap-1 h-7 text-xs">
+                                                    <ExternalLink size={12} />
+                                                    {t('promptApps.runner.openThread') || 'Open'}
+                                                </Button>
+                                                <Button variant="ghost" size="sm" onClick={handleClear} className="gap-1 h-7 text-xs">
+                                                    <X size={12} />
+                                                </Button>
+                                            </div>
+                                        )
+                                    )}
+                                </div>
+
+                                {/* Result content */}
+                                <div className="bg-muted/30 rounded-lg p-4 max-h-[300px] overflow-y-auto relative">
+                                    {generationError ? (
+                                        <div className="text-sm text-destructive">{generationError}</div>
+                                    ) : resultMessage ? (
+                                        <>
+                                            <Response className="text-sm">{extractTextFromParts(resultMessage.message.parts)}</Response>
+                                            {generatedThreadId && (
+                                                <button
+                                                    onClick={handleOpenThread}
+                                                    className="absolute bottom-2 right-2 text-[10px] text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+                                                >
+                                                    {t('promptApps.runner.viewInChat') || 'View in Chat →'}
+                                                </button>
+                                            )}
+                                        </>
+                                    ) : isGenerating ? (
+                                        <div className="text-sm text-muted-foreground">
+                                            {t('promptApps.runner.pleaseWait') || 'Please wait while AI processes your request...'}
+                                        </div>
+                                    ) : null}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
-                    <DialogFooter className="flex-shrink-0">
+                    {/* Footer */}
+                    <div className="flex items-center justify-end gap-2 px-6 py-4 border-t shrink-0">
                         <Button variant="outline" onClick={() => onOpenChange(false)}>
                             {t('common.cancel') || 'Cancel'}
                         </Button>
                         <Button onClick={handleGenerate} disabled={!isValid || isGenerating} className="gap-1">
-                            <Sparkles size={16} />
-                            {isGenerating ? t('promptApps.runner.generating') || 'Generating...' : t('promptApps.runner.generate') || 'Generate'}
+                            {isGenerating ? (
+                                <>
+                                    <div className="flex items-center gap-0.5">
+                                        <div className="w-1 h-1 rounded-full bg-current animate-bounce [animation-delay:-0.3s]" />
+                                        <div className="w-1 h-1 rounded-full bg-current animate-bounce [animation-delay:-0.15s]" />
+                                        <div className="w-1 h-1 rounded-full bg-current animate-bounce" />
+                                    </div>
+                                    {t('promptApps.runner.generating') || 'Generating...'}
+                                </>
+                            ) : hasResult ? (
+                                <>
+                                    <RefreshCw size={16} />
+                                    {t('promptApps.runner.regenerate') || 'Regenerate'}
+                                </>
+                            ) : (
+                                <>
+                                    <Sparkles size={16} />
+                                    {t('promptApps.runner.generate') || 'Generate'}
+                                </>
+                            )}
                         </Button>
-                    </DialogFooter>
+                    </div>
                 </DialogContent>
             </Dialog>
 

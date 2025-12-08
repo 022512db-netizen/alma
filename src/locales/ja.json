@@ -659,7 +659,10 @@
         "selectPreset": "プリセットを選択...",
         "enable": "有効化",
         "disable": "無効化",
-        "confirm": "確認"
+        "confirm": "確認",
+        "stop": "停止",
+        "copy": "コピー",
+        "copied": "コピーしました"
     },
     "sidebar": {
         "expand": "サイドバーを展開",
@@ -754,6 +757,11 @@
         "runner": {
             "generate": "生成",
             "generating": "生成中...",
+            "regenerate": "再生成",
+            "pleaseWait": "AIがリクエストを処理しています。お待ちください...",
+            "result": "結果",
+            "openThread": "開く",
+            "viewInChat": "チャットで表示 →",
             "preview": "プレビュー",
             "emptyPreview": "上記のフィールドに入力するとプレビューが表示されます",
             "noPlaceholders": "このプロンプトアプリには入力フィールドがありません。",

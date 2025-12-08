@@ -664,7 +664,10 @@
         "selectPreset": "Select preset...",
         "enable": "Enable",
         "disable": "Disable",
-        "confirm": "Confirm"
+        "confirm": "Confirm",
+        "stop": "Stop",
+        "copy": "Copy",
+        "copied": "Copied"
     },
     "sidebar": {
         "expand": "Expand Sidebar",
@@ -759,6 +762,11 @@
         "runner": {
             "generate": "Generate",
             "generating": "Generating...",
+            "regenerate": "Regenerate",
+            "pleaseWait": "Please wait while AI processes your request...",
+            "result": "Result",
+            "openThread": "Open",
+            "viewInChat": "View in Chat →",
             "preview": "Preview",
             "emptyPreview": "Fill in the fields above to see preview",
             "noPlaceholders": "This prompt app has no input fields.",

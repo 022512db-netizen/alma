@@ -664,7 +664,10 @@
         "selectPreset": "选择预设...",
         "enable": "启用",
         "disable": "禁用",
-        "confirm": "确认"
+        "confirm": "确认",
+        "stop": "停止",
+        "copy": "复制",
+        "copied": "已复制"
     },
     "sidebar": {
         "expand": "展开侧边栏",
@@ -759,6 +762,11 @@
         "runner": {
             "generate": "生成",
             "generating": "生成中...",
+            "regenerate": "重新生成",
+            "pleaseWait": "请稍候，AI 正在处理您的请求...",
+            "result": "结果",
+            "openThread": "打开",
+            "viewInChat": "在对话中查看 →",
             "preview": "预览",
             "emptyPreview": "填写上面的字段以查看预览",
             "noPlaceholders": "此提示词应用没有输入字段。",
