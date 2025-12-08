@@ -716,7 +716,7 @@
             "enabled": "有効",
             "modelConfig": "モデル設定",
             "model": "モデル",
-            "selectModel": "モデルを選択（オプション）",
+            "selectModel": "モデルを選択",
             "useDefault": "デフォルトモデルを使用",
             "modelHint": "空のままにすると、このアプリ実行時にデフォルトモデルが使用されます。",
             "tools": "ツール",

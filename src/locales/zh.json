@@ -721,7 +721,7 @@
             "enabled": "启用",
             "modelConfig": "模型配置",
             "model": "模型",
-            "selectModel": "选择模型（可选）",
+            "selectModel": "选择模型",
             "useDefault": "使用默认模型",
             "modelHint": "留空则运行此应用时使用默认模型。",
             "tools": "工具",

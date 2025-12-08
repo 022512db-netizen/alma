@@ -38,12 +38,24 @@ const PLACEHOLDER_TYPES: { value: PlaceholderType; label: string }[] = [
 
 const DEFAULT_ICONS = ['📝', '💬', '🔄', '📧', '✨', '🎨', '📊', '🔍', '💡', '🚀', '📚', '🛠️'];
 
-function createDefaultPlaceholder(): PlaceholderConfig {
+// Parse placeholder names from template text
+// Supports both {{name}} and ｛｛name｝｝ syntax
+function parseTemplatePlaceholders(template: string): string[] {
+    const regex = /(?:\{\{|｛｛)\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\}\}|｝｝)/g;
+    const names = new Set<string>();
+    let match;
+    while ((match = regex.exec(template)) !== null) {
+        names.add(match[1]);
+    }
+    return Array.from(names);
+}
+
+function createDefaultPlaceholder(name: string = ''): PlaceholderConfig {
     return {
         id: uuidv4(),
-        name: '',
+        name,
         type: 'text',
-        label: '',
+        label: name, // Use name as default label
         required: false,
     };
 }
@@ -111,6 +123,26 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
             setExpandedPlaceholder(null);
         }
     }, [open, promptApp]);
+
+    // Auto-sync placeholders from template
+    useEffect(() => {
+        const templateNames = parseTemplatePlaceholders(promptTemplate);
+
+        setPlaceholders(prev => {
+            const existingNames = new Set(prev.map(p => p.name).filter(Boolean));
+
+            // Find names in template that don't have a placeholder config
+            const newNames = templateNames.filter(name => !existingNames.has(name));
+
+            if (newNames.length > 0) {
+                // Add new placeholders for names found in template
+                const newPlaceholders = newNames.map(name => createDefaultPlaceholder(name));
+                return [...prev, ...newPlaceholders];
+            }
+
+            return prev;
+        });
+    }, [promptTemplate]);
 
     const handleAddPlaceholder = useCallback(() => {
         const newPlaceholder = createDefaultPlaceholder();
@@ -293,7 +325,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                                                 capabilities: model.capabilities,
                                             })) ?? []
                                         }
-                                        placeholder={t('promptApps.editor.selectModel') || 'Select a model (optional)'}
+                                        placeholder={t('promptApps.editor.selectModel') || 'Select a model'}
                                     />
                                     {selectedModel && (
                                         <Button variant="ghost" size="sm" onClick={() => setSelectedModel(null)} className="text-muted-foreground">
@@ -503,6 +535,7 @@ function PlaceholderEditor({ placeholder, expanded, onToggleExpand, onUpdate, on
                             <Textarea
                                 value={(placeholder.options || []).join('\n')}
                                 onChange={e => onUpdate({ options: e.target.value.split('\n').filter(Boolean) })}
+                                onKeyDown={e => e.stopPropagation()}
                                 placeholder="Option 1&#10;Option 2&#10;Option 3"
                                 className="min-h-[80px] text-sm"
                             />

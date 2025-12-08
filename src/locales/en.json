@@ -721,7 +721,7 @@
             "enabled": "Enabled",
             "modelConfig": "Model Configuration",
             "model": "Model",
-            "selectModel": "Select a model (optional)",
+            "selectModel": "Select a model",
             "useDefault": "Use default model",
             "modelHint": "Leave empty to use the default model when running this app.",
             "tools": "Tools",

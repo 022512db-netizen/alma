@@ -45,8 +45,13 @@ function generatePrompt(template: string, values: InputValues, placeholders: Pla
     let result = template;
 
     for (const placeholder of placeholders) {
+        if (!placeholder.name) continue;
+
         const value = values[placeholder.name];
-        const regex = new RegExp(`\\{\\{${placeholder.name}\\}\\}`, 'g');
+        // Escape special regex characters in placeholder name
+        const escapedName = placeholder.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        // Support both halfwidth {{ }} and fullwidth ｛｛ ｝｝ curly braces
+        const regex = new RegExp(`(?:\\{\\{|｛｛)\\s*${escapedName}\\s*(?:\\}\\}|｝｝)`, 'g');
 
         let replacement = '';
         if (placeholder.type === 'checkbox') {
