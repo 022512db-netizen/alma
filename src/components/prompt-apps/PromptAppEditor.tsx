@@ -332,22 +332,6 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                         </CollapsibleContent>
                     </Collapsible>
 
-                    {/* Prompt Template */}
-                    <div className="space-y-2">
-                        <Label>{t('promptApps.editor.template') || 'Prompt Template'} *</Label>
-                        <Textarea
-                            value={promptTemplate}
-                            onChange={e => setPromptTemplate(e.target.value)}
-                            placeholder={
-                                t('promptApps.editor.templatePlaceholder') || 'Enter your prompt template here. Use {{placeholder_name}} for dynamic values.'
-                            }
-                            className="min-h-[150px] font-mono text-sm"
-                        />
-                        <p className="text-xs text-muted-foreground">
-                            {t('promptApps.editor.templateHint') || 'Use {{placeholder_name}} syntax to add dynamic placeholders that users can fill in.'}
-                        </p>
-                    </div>
-
                     {/* Placeholders */}
                     <div className="space-y-3">
                         <div className="flex items-center justify-between">
@@ -378,6 +362,22 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                                 ))}
                             </div>
                         )}
+                    </div>
+
+                    {/* Prompt Template */}
+                    <div className="space-y-2">
+                        <Label>{t('promptApps.editor.template') || 'Prompt Template'} *</Label>
+                        <Textarea
+                            value={promptTemplate}
+                            onChange={e => setPromptTemplate(e.target.value)}
+                            placeholder={
+                                t('promptApps.editor.templatePlaceholder') || 'Enter your prompt template here. Use {{placeholder_name}} for dynamic values.'
+                            }
+                            className="min-h-[150px] font-mono text-sm"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            {t('promptApps.editor.templateHint') || 'Use {{placeholder_name}} syntax to add dynamic placeholders that users can fill in.'}
+                        </p>
                     </div>
                 </div>
 
