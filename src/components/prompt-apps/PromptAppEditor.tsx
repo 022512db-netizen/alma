@@ -243,13 +243,13 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 <div className="flex-1 overflow-y-auto space-y-6 px-6 py-4">
                     {/* Basic Info */}
                     <div className="space-y-4">
-                        <div className="flex gap-4">
+                        <div className="flex items-end gap-4">
                             {/* Icon Selector */}
-                            <div className="space-y-2">
+                            <div className="flex flex-col gap-2">
                                 <Label>{t('promptApps.editor.icon') || 'Icon'}</Label>
                                 <Popover open={emojiPickerOpen} onOpenChange={setEmojiPickerOpen}>
                                     <PopoverTrigger asChild>
-                                        <Button variant="outline" className="w-14 h-10">
+                                        <Button variant="outline" className="w-14 h-9">
                                             <TwemojiIcon emoji={icon} className="text-2xl" />
                                         </Button>
                                     </PopoverTrigger>
