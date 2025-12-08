@@ -338,11 +338,9 @@ ipcMain.handle('settings-window-close', () => {
 // Prompt app runner window management
 ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
     const appData = promptApp as { id: string; name: string };
-    const existingWin = promptAppRunnerWindows.get(appData.id);
-    if (existingWin && !existingWin.isDestroyed()) {
-        existingWin.focus();
-        return 'focused';
-    }
+
+    // Generate unique window ID to allow multiple instances of the same prompt app
+    const windowId = `${appData.id}-${Date.now()}`;
 
     const promptAppWin = new BrowserWindow({
         width: 520,
@@ -367,7 +365,7 @@ ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
     const webContentsId = promptAppWin.webContents.id;
     pendingPromptApps.set(webContentsId, promptApp);
 
-    promptAppRunnerWindows.set(appData.id, promptAppWin);
+    promptAppRunnerWindows.set(windowId, promptAppWin);
 
     // Load prompt app runner page
     if (VITE_DEV_SERVER_URL) {
@@ -385,7 +383,7 @@ ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
 
     // Clean up reference when window is closed
     promptAppWin.on('closed', () => {
-        promptAppRunnerWindows.delete(appData.id);
+        promptAppRunnerWindows.delete(windowId);
         pendingPromptApps.delete(webContentsId);
     });
 
