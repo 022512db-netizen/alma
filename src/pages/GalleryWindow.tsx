@@ -38,27 +38,6 @@ async function fetchImageUrl(baseURL: string, imageId: string): Promise<string |
     }
 }
 
-// Convert data URL to Blob for better performance
-function dataUrlToBlob(dataUrl: string): Blob | null {
-    try {
-        const [header, base64Data] = dataUrl.split(',');
-        if (!header || !base64Data) return null;
-
-        const mimeMatch = header.match(/data:([^;]+)/);
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/png';
-
-        const byteCharacters = atob(base64Data);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let i = 0; i < byteCharacters.length; i++) {
-            byteNumbers[i] = byteCharacters.charCodeAt(i);
-        }
-        const byteArray = new Uint8Array(byteNumbers);
-        return new Blob([byteArray], { type: mimeType });
-    } catch {
-        return null;
-    }
-}
-
 // Lazy loading image component with Intersection Observer and on-demand URL fetching
 const LazyImage = ({
     imageId,
@@ -78,9 +57,7 @@ const LazyImage = ({
     const [isInView, setIsInView] = useState(false);
     const [isLoaded, setIsLoaded] = useState(false);
     const [imageUrl, setImageUrl] = useState<string | null>(null);
-    const [blobUrl, setBlobUrl] = useState<string | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
-    const blobUrlRef = useRef<string | null>(null);
 
     // Intersection Observer for lazy loading
     useEffect(() => {
@@ -126,49 +103,6 @@ const LazyImage = ({
         };
     }, [isInView, baseURL, imageId]);
 
-    // Convert data URL to blob URL for better performance
-    useEffect(() => {
-        if (!imageUrl || !imageUrl.startsWith('data:')) return;
-
-        let cancelled = false;
-
-        const blob = dataUrlToBlob(imageUrl);
-        if (blob) {
-            const url = URL.createObjectURL(blob);
-
-            const img = new Image();
-            img.onload = () => {
-                if (!cancelled) {
-                    blobUrlRef.current = url;
-                    setBlobUrl(url);
-                }
-            };
-            img.onerror = () => {
-                URL.revokeObjectURL(url);
-            };
-            img.src = url;
-
-            return () => {
-                cancelled = true;
-                if (blobUrlRef.current !== url) {
-                    URL.revokeObjectURL(url);
-                }
-            };
-        }
-    }, [imageUrl]);
-
-    // Clean up blob URL on unmount
-    useEffect(() => {
-        return () => {
-            if (blobUrlRef.current) {
-                URL.revokeObjectURL(blobUrlRef.current);
-                blobUrlRef.current = null;
-            }
-        };
-    }, [imageId]);
-
-    const displaySrc = blobUrl || imageUrl;
-
     const handleLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
         setIsLoaded(true);
         onLoad?.(event);
@@ -176,10 +110,10 @@ const LazyImage = ({
 
     return (
         <div ref={containerRef} className="relative">
-            {!displaySrc || !isLoaded ? <div className="w-full aspect-square bg-muted/50 animate-pulse rounded-lg" /> : null}
-            {displaySrc && (
+            {!imageUrl || !isLoaded ? <div className="w-full aspect-square bg-muted/50 animate-pulse rounded-lg" /> : null}
+            {imageUrl && (
                 <img
-                    src={displaySrc}
+                    src={imageUrl}
                     alt={alt}
                     className={`${className} ${!isLoaded ? 'absolute inset-0 opacity-0' : ''}`}
                     onClick={onClick}
