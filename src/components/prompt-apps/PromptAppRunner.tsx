@@ -18,6 +18,7 @@ import type { PromptApp, PlaceholderConfig, ExecutePromptAppInput } from '@/type
 import { ExecutionHistory } from './ExecutionHistory';
 import type { FileUIPart, TextUIPart } from 'ai';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
+import { setThreadLoadingState } from '@/lib/threadState';
 
 interface PromptAppRunnerProps {
     open: boolean;
@@ -204,35 +205,45 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                 parts,
             });
 
-            // Get the updated thread with the message we just added
-            const updatedThread = await newChatThreadManager.getThread(threadId);
-
-            // Determine the model to use (prompt app model > thread model > default model from settings)
-            const model = promptApp.model || updatedThread?.model || settings?.chat?.defaultModel;
-
-            // Trigger AI generation if we have a model
-            if (model && updatedThread) {
-                // Build tools array for API (convert ToolSelectionMode to string[])
-                const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
-
-                await newChatThreadManager.generateResponse(
-                    threadId,
-                    model,
-                    updatedThread.messages.map(msg => msg.message),
-                    {
-                        tools: toolsForApi,
-                        reasoningEffort: promptApp.reasoningEffort || undefined,
-                    }
-                );
-            } else {
-                console.warn('No model available for AI generation');
-            }
+            // Set loading state BEFORE navigating so the chat page shows loading immediately
+            setThreadLoadingState(threadId, true);
 
             // Close the dialog and navigate to the thread
             onOpenChange(false);
             if (navigate) {
                 navigate(`/chat/${threadId}`);
             }
+
+            // Trigger AI generation asynchronously (don't block navigation)
+            (async () => {
+                try {
+                    // Get the updated thread with the message we just added
+                    const updatedThread = await newChatThreadManager.getThread(threadId);
+
+                    // Determine the model to use (prompt app model > thread model > default model from settings)
+                    const model = promptApp.model || updatedThread?.model || settings?.chat?.defaultModel;
+
+                    // Trigger AI generation if we have a model
+                    if (model && updatedThread) {
+                        // Build tools array for API (convert ToolSelectionMode to string[])
+                        const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
+
+                        await newChatThreadManager.generateResponse(
+                            threadId,
+                            model,
+                            updatedThread.messages.map(msg => msg.message),
+                            {
+                                tools: toolsForApi,
+                                reasoningEffort: promptApp.reasoningEffort || undefined,
+                            }
+                        );
+                    } else {
+                        console.warn('No model available for AI generation');
+                    }
+                } catch (err) {
+                    console.error('Failed to generate AI response:', err);
+                }
+            })();
         } catch (error) {
             console.error('Failed to generate:', error);
         } finally {

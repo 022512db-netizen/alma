@@ -27,18 +27,7 @@ import { ReasoningEffortAction, type ReasoningEffort } from '@/components/Reason
 import type { ToolSelectionMode } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
-
-// Per-thread state storage
-const threadStates = new Map<
-    string,
-    {
-        input: string;
-        isLoading: boolean;
-        attachedFiles: AttachmentDraft[];
-        selectedTools: ToolSelectionMode;
-        reasoningEffort: ReasoningEffort;
-    }
->();
+import { threadStates } from '@/lib/threadState';
 
 const extractResponseBodyError = (responseBodyJson: string): string | null => {
     // Fix invalid JSON escape sequences (e.g., \` which is not valid in JSON)

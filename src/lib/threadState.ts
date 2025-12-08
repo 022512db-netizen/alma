@@ -1,0 +1,30 @@
+import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import type { ToolSelectionMode } from '@/constants/tools';
+import type { AttachmentDraft } from '@/lib/attachmentUtils';
+
+export interface ThreadState {
+    input: string;
+    isLoading: boolean;
+    attachedFiles: AttachmentDraft[];
+    selectedTools: ToolSelectionMode;
+    reasoningEffort: ReasoningEffort;
+}
+
+// Per-thread state storage (shared between Chat page and other components)
+export const threadStates = new Map<string, ThreadState>();
+
+// Set thread loading state from outside (e.g., prompt app runner)
+export function setThreadLoadingState(threadId: string, isLoading: boolean): void {
+    const current = threadStates.get(threadId);
+    if (current) {
+        threadStates.set(threadId, { ...current, isLoading });
+    } else {
+        threadStates.set(threadId, {
+            input: '',
+            isLoading,
+            attachedFiles: [],
+            selectedTools: [],
+            reasoningEffort: 'medium',
+        });
+    }
+}
