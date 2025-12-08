@@ -182,12 +182,12 @@ function AppContent() {
                         />
                     </Routes>
                 </div>
+
+                {/* Global modals - must be inside HashRouter for navigation to work */}
+                <PromptAppsModals />
             </HashRouter>
 
             {isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
-
-            {/* Global modals */}
-            <PromptAppsModals />
         </div>
     );
 }

@@ -1212,7 +1212,6 @@ export class APIServer {
             console.log('Thread ID:', threadId);
             console.log('Role:', role);
             console.log('Parts count:', parts?.length);
-            console.log('Parts:', JSON.stringify(parts, null, 2));
 
             if (!role || !parts) {
                 return res.status(400).json({ error: 'Role and content are required' });
@@ -2291,7 +2290,6 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
         console.log('Thread ID:', threadId);
         console.log('Model:', model);
         console.log('Messages count:', messages.length);
-        console.log('Messages:', JSON.stringify(messages, null, 2));
 
         const abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
@@ -3595,9 +3593,13 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 }
             }
 
-            // Create a new thread with prompt app association
+            // Create a new thread with prompt app association (inherit model config from prompt app)
             const threadTitle = app.name;
-            const thread = databaseService.createThreadWithPromptApp(threadTitle, id, app.model || undefined);
+            const thread = databaseService.createThreadWithPromptApp(threadTitle, id, {
+                model: app.model || undefined,
+                tools: app.tools || undefined,
+                reasoningEffort: app.reasoningEffort || undefined,
+            });
 
             // Create execution record
             const execution = databaseService.createPromptAppExecution({

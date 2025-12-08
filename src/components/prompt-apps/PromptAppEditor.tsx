@@ -7,11 +7,17 @@ import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TwemojiIcon } from '@/components/TwemojiIcon';
-import { useI18n } from '@/hooks';
+import { useI18n, useModels } from '@/hooks';
 import { usePromptApps } from '@/hooks/usePromptApps';
-import { Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Trash2, ChevronDown, ChevronUp, Settings2 } from 'lucide-react';
 import type { PromptApp, PlaceholderConfig, PlaceholderType, CreatePromptAppInput, UpdatePromptAppInput } from '@/types/prompt-app';
 import { v4 as uuidv4 } from 'uuid';
+import { ToolSelectorAction } from '@/components/ToolSelectorAction';
+import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
+import type { ToolSelectionMode } from '@/constants/tools';
+import { AUTO_TOOL_SELECTION } from '@/constants/tools';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { PromptInputModelCombobox } from '@/components/ai-elements/prompt-input';
 
 interface PromptAppEditorProps {
     open: boolean;
@@ -44,6 +50,7 @@ function createDefaultPlaceholder(): PlaceholderConfig {
 
 export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEditorProps) {
     const { t } = useI18n();
+    const { models } = useModels();
     const { createPromptApp, updatePromptApp } = usePromptApps();
     const isEditing = !!promptApp;
 
@@ -56,6 +63,25 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     const [isSaving, setIsSaving] = useState(false);
     const [expandedPlaceholder, setExpandedPlaceholder] = useState<string | null>(null);
 
+    // Model configuration
+    const [selectedModel, setSelectedModel] = useState<string | null>(null);
+    const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>(AUTO_TOOL_SELECTION);
+    const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
+    const [isModelConfigOpen, setIsModelConfigOpen] = useState(false);
+
+    // Check if selected model supports tools/reasoning
+    const selectedModelSupportsTools = useMemo(() => {
+        if (!selectedModel || !models) return false;
+        const model = models.find(m => `${m.providerId}:${m.id}` === selectedModel);
+        return model?.capabilities?.functionCalling === true;
+    }, [selectedModel, models]);
+
+    const selectedModelSupportsReasoning = useMemo(() => {
+        if (!selectedModel || !models) return false;
+        const model = models.find(m => `${m.providerId}:${m.id}` === selectedModel);
+        return model?.capabilities?.reasoning === true;
+    }, [selectedModel, models]);
+
     // Reset form when dialog opens or promptApp changes
     useEffect(() => {
         if (open) {
@@ -66,6 +92,10 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setPromptTemplate(promptApp.promptTemplate);
                 setPlaceholders(promptApp.placeholders || []);
                 setEnabled(promptApp.enabled);
+                setSelectedModel(promptApp.model || null);
+                setSelectedTools(promptApp.tools || AUTO_TOOL_SELECTION);
+                setReasoningEffort(promptApp.reasoningEffort || 'medium');
+                setIsModelConfigOpen(!!promptApp.model);
             } else {
                 setName('');
                 setDescription('');
@@ -73,6 +103,10 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setPromptTemplate('');
                 setPlaceholders([]);
                 setEnabled(true);
+                setSelectedModel(null);
+                setSelectedTools(AUTO_TOOL_SELECTION);
+                setReasoningEffort('medium');
+                setIsModelConfigOpen(false);
             }
             setExpandedPlaceholder(null);
         }
@@ -118,6 +152,9 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     promptTemplate: promptTemplate.trim(),
                     placeholders,
                     enabled,
+                    model: selectedModel || null,
+                    tools: selectedModel && selectedModelSupportsTools ? selectedTools : null,
+                    reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : null,
                 };
                 await updatePromptApp(promptApp.id, updateData);
             } else {
@@ -128,6 +165,9 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     promptTemplate: promptTemplate.trim(),
                     placeholders,
                     enabled,
+                    model: selectedModel || undefined,
+                    tools: selectedModel && selectedModelSupportsTools ? selectedTools : undefined,
+                    reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : undefined,
                 };
                 await createPromptApp(createData);
             }
@@ -137,7 +177,24 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
         } finally {
             setIsSaving(false);
         }
-    }, [name, description, icon, promptTemplate, placeholders, enabled, isEditing, promptApp, createPromptApp, updatePromptApp, onOpenChange]);
+    }, [
+        name,
+        description,
+        icon,
+        promptTemplate,
+        placeholders,
+        enabled,
+        selectedModel,
+        selectedTools,
+        reasoningEffort,
+        selectedModelSupportsTools,
+        selectedModelSupportsReasoning,
+        isEditing,
+        promptApp,
+        createPromptApp,
+        updatePromptApp,
+        onOpenChange,
+    ]);
 
     const isValid = useMemo(() => {
         return name.trim().length > 0 && promptTemplate.trim().length > 0;
@@ -202,6 +259,78 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                             <Label>{t('promptApps.editor.enabled') || 'Enabled'}</Label>
                         </div>
                     </div>
+
+                    {/* Model Configuration */}
+                    <Collapsible open={isModelConfigOpen} onOpenChange={setIsModelConfigOpen}>
+                        <CollapsibleTrigger asChild>
+                            <Button variant="outline" className="w-full justify-between">
+                                <span className="flex items-center gap-2">
+                                    <Settings2 size={16} />
+                                    {t('promptApps.editor.modelConfig') || 'Model Configuration'}
+                                    {selectedModel && (
+                                        <span className="text-xs text-muted-foreground">
+                                            ({models?.find(m => `${m.providerId}:${m.id}` === selectedModel)?.name || selectedModel})
+                                        </span>
+                                    )}
+                                </span>
+                                {isModelConfigOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                            </Button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent className="pt-4 space-y-4">
+                            {/* Model Selector */}
+                            <div className="space-y-2">
+                                <Label>{t('promptApps.editor.model') || 'Model'}</Label>
+                                <div className="flex items-center gap-2">
+                                    <PromptInputModelCombobox
+                                        value={selectedModel || ''}
+                                        onValueChange={v => setSelectedModel(v || null)}
+                                        models={
+                                            models?.map(model => ({
+                                                value: `${model.providerId}:${model.id}`,
+                                                label: model.name,
+                                                providerName: model.providerName,
+                                                providerType: model.providerType,
+                                                capabilities: model.capabilities,
+                                            })) ?? []
+                                        }
+                                        placeholder={t('promptApps.editor.selectModel') || 'Select a model (optional)'}
+                                    />
+                                    {selectedModel && (
+                                        <Button variant="ghost" size="sm" onClick={() => setSelectedModel(null)} className="text-muted-foreground">
+                                            {t('promptApps.editor.useDefault') || 'Use default'}
+                                        </Button>
+                                    )}
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    {t('promptApps.editor.modelHint') || 'Leave empty to use the default model when running this app.'}
+                                </p>
+                            </div>
+
+                            {/* Tools & Reasoning - only show if model is selected */}
+                            {selectedModel && (
+                                <div className="flex items-center gap-4 p-3 bg-muted/30 rounded-lg">
+                                    {selectedModelSupportsTools && (
+                                        <div className="flex items-center gap-2">
+                                            <Label className="text-sm">{t('promptApps.editor.tools') || 'Tools'}:</Label>
+                                            <ToolSelectorAction selectedTools={selectedTools} onChange={setSelectedTools} />
+                                        </div>
+                                    )}
+                                    {selectedModelSupportsReasoning && (
+                                        <div className="flex items-center gap-2">
+                                            <Label className="text-sm">{t('promptApps.editor.reasoning') || 'Reasoning'}:</Label>
+                                            <ReasoningEffortAction value={reasoningEffort} onChange={setReasoningEffort} />
+                                        </div>
+                                    )}
+                                    {!selectedModelSupportsTools && !selectedModelSupportsReasoning && (
+                                        <p className="text-sm text-muted-foreground">
+                                            {t('promptApps.editor.noAdvancedFeatures') ||
+                                                'This model does not support advanced features like tools or reasoning.'}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                        </CollapsibleContent>
+                    </Collapsible>
 
                     {/* Prompt Template */}
                     <div className="space-y-2">

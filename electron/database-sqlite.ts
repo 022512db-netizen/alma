@@ -35,6 +35,7 @@ import {
     type PromptAppExecution,
     type NewPromptAppExecution,
     type PlaceholderConfig,
+    type ReasoningEffort,
     ChatMessageMetadata,
 } from './database-schema';
 import { UIMessage } from 'ai';
@@ -244,6 +245,17 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN prompt_app_id TEXT REFERENCES prompt_apps(id) ON DELETE SET NULL');
+        } catch {}
+        // Migration: Add tools and reasoning_effort columns to prompt_apps
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN tools TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN reasoning_effort TEXT');
+        } catch {}
+        // Migration: Add tools column to chat_threads
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN tools TEXT');
         } catch {}
 
         // Create indexes that depend on migrated columns
@@ -1394,7 +1406,15 @@ export class DatabaseService {
     }
 
     // Create thread with prompt app association
-    createThreadWithPromptApp(title: string, promptAppId: string, model?: string): ChatThread {
+    createThreadWithPromptApp(
+        title: string,
+        promptAppId: string,
+        options?: {
+            model?: string;
+            tools?: string[] | '__auto__' | null;
+            reasoningEffort?: ReasoningEffort | null;
+        }
+    ): ChatThread {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -1405,7 +1425,9 @@ export class DatabaseService {
         const newThread: NewChatThread = {
             id,
             title,
-            model: model || null,
+            model: options?.model || null,
+            tools: options?.tools || null,
+            reasoningEffort: options?.reasoningEffort || 'medium',
             promptAppId,
             isGenerating: false,
             metadata: {},

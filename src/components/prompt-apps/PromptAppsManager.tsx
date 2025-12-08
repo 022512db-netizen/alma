@@ -112,7 +112,7 @@ export function PromptAppsManager({ open, onOpenChange }: PromptAppsManagerProps
                                                 variant="ghost"
                                                 size="sm"
                                                 onClick={() => handleViewHistory(app)}
-                                                title={t('promptApps.history') || 'History'}
+                                                title={t('promptApps.history.title') || 'History'}
                                             >
                                                 <History size={16} />
                                             </Button>

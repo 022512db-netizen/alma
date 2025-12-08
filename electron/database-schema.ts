@@ -68,6 +68,8 @@ export const promptApps = sqliteTable('prompt_apps', {
     promptTemplate: text('prompt_template').notNull(),
     placeholders: text('placeholders', { mode: 'json' }).$type<PlaceholderConfig[]>().notNull().default([]),
     model: text('model'),
+    tools: text('tools', { mode: 'json' }).$type<string[] | '__auto__'>(), // Tool selection: array of tool keys or '__auto__'
+    reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>(),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: text('created_at').notNull(),
@@ -78,6 +80,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     id: text('id').primaryKey(),
     title: text('title').notNull(),
     model: text('model'),
+    tools: text('tools', { mode: 'json' }).$type<string[] | '__auto__'>(), // Tool selection: array of tool keys or '__auto__'
     promptAppId: text('prompt_app_id').references(() => promptApps.id, { onDelete: 'set null' }),
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),

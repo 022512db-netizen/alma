@@ -13,9 +13,10 @@ interface ExecutionHistoryProps {
     onOpenChange: (open: boolean) => void;
     promptApp: PromptApp;
     onRerun?: (values: Record<string, unknown>) => void;
+    onNavigateToChat?: () => void;
 }
 
-export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun }: ExecutionHistoryProps) {
+export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun, onNavigateToChat }: ExecutionHistoryProps) {
     const { t } = useI18n();
     const navigate = useSafeNavigate();
     const { executions, isLoading, deleteExecution } = usePromptAppExecutions(promptApp?.id);
@@ -23,11 +24,12 @@ export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun }: Exe
     const handleOpenThread = useCallback(
         (threadId: string) => {
             onOpenChange(false);
+            onNavigateToChat?.();
             if (navigate) {
                 navigate(`/chat/${threadId}`);
             }
         },
-        [navigate, onOpenChange]
+        [navigate, onOpenChange, onNavigateToChat]
     );
 
     const handleRerun = useCallback(
