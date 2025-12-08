@@ -58,6 +58,14 @@ contextBridge.exposeInMainWorld('settingsWindow', {
     },
 });
 
+// Expose prompt app runner window API
+contextBridge.exposeInMainWorld('promptAppRunner', {
+    open: (promptApp: unknown) => ipcRenderer.invoke('prompt-app-runner-open', promptApp),
+    close: () => ipcRenderer.invoke('prompt-app-runner-close'),
+    getPromptApp: () => ipcRenderer.invoke('prompt-app-runner-get-prompt-app'),
+    navigateToThread: (threadId: string) => ipcRenderer.invoke('prompt-app-runner-navigate-to-thread', threadId),
+});
+
 // Expose quick chat window API
 contextBridge.exposeInMainWorld('quickChatWindow', {
     toggle: () => ipcRenderer.invoke('quick-chat-window-toggle'),

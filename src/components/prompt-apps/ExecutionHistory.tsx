@@ -23,10 +23,17 @@ export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun, onNav
 
     const handleOpenThread = useCallback(
         (threadId: string) => {
-            onOpenChange(false);
-            onNavigateToChat?.();
-            if (navigate) {
-                navigate(`/chat/${threadId}`);
+            // Check if we're in a standalone window with IPC available
+            if (window.promptAppRunner?.navigateToThread) {
+                // Keep dialogs open in standalone window, just navigate main window
+                window.promptAppRunner.navigateToThread(threadId);
+            } else {
+                // In dialog mode, close everything and navigate
+                onOpenChange(false);
+                onNavigateToChat?.();
+                if (navigate) {
+                    navigate(`/chat/${threadId}`);
+                }
             }
         },
         [navigate, onOpenChange, onNavigateToChat]

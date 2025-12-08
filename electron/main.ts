@@ -115,6 +115,8 @@ let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
+const promptAppRunnerWindows: Map<string, BrowserWindow> = new Map();
+const pendingPromptApps: Map<number, unknown> = new Map(); // webContentsId -> promptApp
 let apiServer: APIServer;
 let currentQuickChatShortcut: string | null = null;
 let pendingSettingsTab: string | null = null;
@@ -331,6 +333,91 @@ ipcMain.handle('settings-window-close', () => {
     if (settingsWin && !settingsWin.isDestroyed()) {
         settingsWin.close();
     }
+});
+
+// Prompt app runner window management
+ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
+    const appData = promptApp as { id: string; name: string };
+    const existingWin = promptAppRunnerWindows.get(appData.id);
+    if (existingWin && !existingWin.isDestroyed()) {
+        existingWin.focus();
+        return 'focused';
+    }
+
+    const promptAppWin = new BrowserWindow({
+        width: 520,
+        height: 680,
+        minWidth: 400,
+        minHeight: 500,
+        title: appData.name || 'Prompt App',
+        transparent: true,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: process.platform === 'darwin' ? { x: 16, y: 16 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    // Store the prompt app keyed by webContentsId for the renderer to fetch
+    const webContentsId = promptAppWin.webContents.id;
+    pendingPromptApps.set(webContentsId, promptApp);
+
+    promptAppRunnerWindows.set(appData.id, promptAppWin);
+
+    // Load prompt app runner page
+    if (VITE_DEV_SERVER_URL) {
+        promptAppWin.loadURL(VITE_DEV_SERVER_URL + '/prompt-app-runner.html');
+    } else {
+        promptAppWin.loadFile(path.join(RENDERER_DIST, 'prompt-app-runner.html'));
+    }
+
+    // Apply liquid glass effect after page loads
+    promptAppWin.webContents.once('did-finish-load', () => {
+        if (promptAppWin && !promptAppWin.isDestroyed()) {
+            applyLiquidGlassEffect(promptAppWin);
+        }
+    });
+
+    // Clean up reference when window is closed
+    promptAppWin.on('closed', () => {
+        promptAppRunnerWindows.delete(appData.id);
+        pendingPromptApps.delete(webContentsId);
+    });
+
+    return 'opened';
+});
+
+ipcMain.handle('prompt-app-runner-get-prompt-app', event => {
+    const webContentsId = event.sender.id;
+    const app = pendingPromptApps.get(webContentsId);
+    return app || null;
+});
+
+ipcMain.handle('prompt-app-runner-close', event => {
+    const webContents = event.sender;
+    const promptAppWin = BrowserWindow.fromWebContents(webContents);
+    if (promptAppWin && !promptAppWin.isDestroyed()) {
+        promptAppWin.close();
+    }
+});
+
+ipcMain.handle('prompt-app-runner-navigate-to-thread', (_, threadId: string) => {
+    // Show or focus main window and navigate to thread (keep runner window open)
+    if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) {
+            win.restore();
+        }
+        win.show();
+        win.focus();
+        win.webContents.send('navigate-to-thread', threadId);
+        return 'navigated';
+    }
+    return 'failed';
 });
 
 // Quick chat window management

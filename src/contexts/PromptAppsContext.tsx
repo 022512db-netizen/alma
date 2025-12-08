@@ -5,21 +5,23 @@ interface PromptAppsContextValue {
     isManagerOpen: boolean;
     openManager: () => void;
     closeManager: () => void;
-    runningApp: PromptApp | null;
     openRunner: (app: PromptApp) => void;
-    closeRunner: () => void;
 }
 
 const PromptAppsContext = createContext<PromptAppsContextValue | null>(null);
 
 export function PromptAppsProvider({ children }: { children: ReactNode }) {
     const [isManagerOpen, setIsManagerOpen] = useState(false);
-    const [runningApp, setRunningApp] = useState<PromptApp | null>(null);
 
     const openManager = useCallback(() => setIsManagerOpen(true), []);
     const closeManager = useCallback(() => setIsManagerOpen(false), []);
-    const openRunner = useCallback((app: PromptApp) => setRunningApp(app), []);
-    const closeRunner = useCallback(() => setRunningApp(null), []);
+
+    // Open prompt app in a new window via IPC
+    const openRunner = useCallback((app: PromptApp) => {
+        if (window.promptAppRunner?.open) {
+            window.promptAppRunner.open(app);
+        }
+    }, []);
 
     return (
         <PromptAppsContext.Provider
@@ -27,9 +29,7 @@ export function PromptAppsProvider({ children }: { children: ReactNode }) {
                 isManagerOpen,
                 openManager,
                 closeManager,
-                runningApp,
                 openRunner,
-                closeRunner,
             }}
         >
             {children}

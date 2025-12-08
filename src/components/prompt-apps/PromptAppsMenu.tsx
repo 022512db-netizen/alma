@@ -6,7 +6,6 @@ import { usePromptApps } from '@/hooks/usePromptApps';
 import { Settings2 } from 'lucide-react';
 import type { PromptApp } from '@/types/prompt-app';
 import { PromptAppsManager } from './PromptAppsManager';
-import { PromptAppRunner } from './PromptAppRunner';
 
 interface PromptAppsMenuItemsProps {
     onOpenManager: () => void;
@@ -51,11 +50,13 @@ interface PromptAppsMenuProps {
 
 export function PromptAppsMenu({ onItemClick }: PromptAppsMenuProps) {
     const [isManagerOpen, setIsManagerOpen] = useState(false);
-    const [runningApp, setRunningApp] = useState<PromptApp | null>(null);
 
     const handleRunApp = useCallback(
         (app: PromptApp) => {
-            setRunningApp(app);
+            // Open prompt app in a new window via IPC
+            if (window.promptAppRunner?.open) {
+                window.promptAppRunner.open(app);
+            }
             onItemClick?.();
         },
         [onItemClick]
@@ -66,19 +67,12 @@ export function PromptAppsMenu({ onItemClick }: PromptAppsMenuProps) {
         onItemClick?.();
     }, [onItemClick]);
 
-    const handleRunnerClose = useCallback(() => {
-        setRunningApp(null);
-    }, []);
-
     return (
         <>
             <PromptAppsMenuItems onOpenManager={handleOpenManager} onRunApp={handleRunApp} />
 
             {/* Manager Dialog - rendered outside popover context */}
             <PromptAppsManager open={isManagerOpen} onOpenChange={setIsManagerOpen} />
-
-            {/* Runner Dialog - rendered outside popover context */}
-            {runningApp && <PromptAppRunner open={!!runningApp} onOpenChange={handleRunnerClose} promptApp={runningApp} />}
         </>
     );
 }
