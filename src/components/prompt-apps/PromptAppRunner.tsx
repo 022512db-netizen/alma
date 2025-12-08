@@ -142,14 +142,21 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
     const isValid = useMemo(() => {
         for (const placeholder of promptApp.placeholders) {
             if (placeholder.required) {
-                const value = inputValues[placeholder.name];
-                if (value === undefined || value === null || value === '') {
-                    return false;
+                if (placeholder.type === 'image') {
+                    // For image type, check imageFiles
+                    if (imageFiles.length === 0) {
+                        return false;
+                    }
+                } else {
+                    const value = inputValues[placeholder.name];
+                    if (value === undefined || value === null || value === '') {
+                        return false;
+                    }
                 }
             }
         }
         return true;
-    }, [promptApp.placeholders, inputValues]);
+    }, [promptApp.placeholders, inputValues, imageFiles]);
 
     const generatedPrompt = useMemo(() => {
         return generatePrompt(promptApp.promptTemplate, inputValues, promptApp.placeholders);
