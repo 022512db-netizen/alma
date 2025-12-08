@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useSafeNavigate } from '@/hooks/useSafeNavigate';
 import { Button } from '@/components/ui/button';
 import { TwemojiIcon } from '@/components/TwemojiIcon';
@@ -12,7 +13,7 @@ import { useI18n, useSettings } from '@/hooks';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { promptAppsApiClient } from '@/services/promptAppsApiClient';
 import { newChatThreadManager } from '@/lib/newChatThreads';
-import { History, Sparkles, Upload, X, ImageIcon, FileIcon, Copy, Check, ExternalLink, RefreshCw, StopCircle } from 'lucide-react';
+import { History, Sparkles, Upload, X, ImageIcon, FileIcon, Copy, Check, ExternalLink, RefreshCw, StopCircle, Save } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { PromptApp, PlaceholderConfig, ExecutePromptAppInput } from '@/types/prompt-app';
 import { ExecutionHistory } from './ExecutionHistory';
@@ -61,6 +62,83 @@ function extractTextFromParts(parts: UIMessage['parts']): string {
         .join('\n');
 }
 
+// Extract file parts (images) from UIMessage parts
+function extractFileParts(parts: UIMessage['parts']): FileUIPart[] {
+    return parts.filter((p): p is FileUIPart => p.type === 'file');
+}
+
+// Convert data URL to Blob for better performance
+function dataUrlToBlob(dataUrl: string): Blob | null {
+    try {
+        const [header, base64Data] = dataUrl.split(',');
+        if (!header || !base64Data) return null;
+
+        const mimeMatch = header.match(/data:([^;]+)/);
+        const mimeType = mimeMatch ? mimeMatch[1] : 'image/png';
+
+        const byteCharacters = atob(base64Data);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+            byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        return new Blob([byteArray], { type: mimeType });
+    } catch {
+        return null;
+    }
+}
+
+// Optimized image component that converts data URL to blob URL
+const OptimizedImage = ({
+    src,
+    alt,
+    className,
+    onClick,
+    onContextMenu,
+}: {
+    src: string;
+    alt: string;
+    className?: string;
+    onClick?: () => void;
+    onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
+}) => {
+    const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    const blobUrlRef = useRef<string | null>(null);
+    const isDataUrl = src.startsWith('data:');
+
+    useEffect(() => {
+        if (!isDataUrl) {
+            setBlobUrl(null);
+            return;
+        }
+
+        const blob = dataUrlToBlob(src);
+        if (blob) {
+            const url = URL.createObjectURL(blob);
+            blobUrlRef.current = url;
+            setBlobUrl(url);
+        }
+
+        return () => {
+            if (blobUrlRef.current) {
+                URL.revokeObjectURL(blobUrlRef.current);
+                blobUrlRef.current = null;
+            }
+        };
+    }, [src, isDataUrl]);
+
+    const displaySrc = blobUrl || src;
+
+    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} />;
+};
+
+type ImageContextMenuState = {
+    top: number;
+    left: number;
+    url: string;
+    filename?: string;
+};
+
 export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunnerProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
@@ -78,6 +156,10 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
     const [resultMessage, setResultMessage] = useState<ChatMessage | null>(null);
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+
+    // Image context menu state
+    const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
+    const imageMenuRef = useRef<HTMLDivElement | null>(null);
 
     // Check if there's an image placeholder
     const hasImagePlaceholder = useMemo(() => {
@@ -113,7 +195,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             const threadId = (message.data as { threadId?: string; id?: string })?.threadId || (message.data as { id?: string })?.id;
             if (threadId !== generatedThreadId && (message.data as ChatMessage)?.threadId !== generatedThreadId) return;
 
-            if (message.type === 'message_added' || message.type === 'message_updated') {
+            if (message.type === 'message_added' || message.type === 'message_updated' || message.type === 'message_streaming') {
                 const chatMessage = message.data as ChatMessage;
                 if (chatMessage.message.role === 'assistant') {
                     setResultMessage(chatMessage);
@@ -296,6 +378,148 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         setGenerationError(null);
     }, []);
 
+    // Image context menu handlers
+    const hideImageMenu = useCallback(() => {
+        setImageMenuState(null);
+    }, []);
+
+    const handleImageContextMenu = useCallback((event: React.MouseEvent<HTMLImageElement>, url: string, filename?: string) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setImageMenuState({
+            url,
+            filename,
+            left: event.clientX,
+            top: event.clientY + 8,
+        });
+    }, []);
+
+    const openImageExternally = useCallback(async (url: string) => {
+        if (typeof window === 'undefined') return;
+        if (window.systemFile?.openInPreview) {
+            try {
+                await window.systemFile.openInPreview(url);
+                return;
+            } catch (error) {
+                console.error('Failed to open image with system preview:', error);
+            }
+        }
+        try {
+            window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (error) {
+            console.error('Failed to open image:', error);
+        }
+    }, []);
+
+    const copyImageToClipboard = useCallback(async (url: string) => {
+        try {
+            const response = await fetch(url);
+            const blob = await response.blob();
+            await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+        } catch (error) {
+            console.error('Failed to copy image:', error);
+        }
+    }, []);
+
+    const saveImageToDisk = useCallback(async (url: string, filename?: string) => {
+        try {
+            const response = await fetch(url);
+            const blob = await response.blob();
+            const objectUrl = URL.createObjectURL(blob);
+            const ext = blob.type.split('/')[1] || 'png';
+            const downloadName = filename || `image-${Date.now()}.${ext}`;
+            const link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = downloadName;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(objectUrl);
+        } catch (error) {
+            console.error('Failed to save image:', error);
+        }
+    }, []);
+
+    const handleImageMenuAction = useCallback(
+        async (action: 'copy' | 'open' | 'save') => {
+            if (!imageMenuState) return;
+            const { url, filename } = imageMenuState;
+            try {
+                if (action === 'copy') {
+                    await copyImageToClipboard(url);
+                } else if (action === 'open') {
+                    await openImageExternally(url);
+                } else if (action === 'save') {
+                    await saveImageToDisk(url, filename);
+                }
+            } catch (error) {
+                console.error('Image action failed:', error);
+            } finally {
+                hideImageMenu();
+            }
+        },
+        [imageMenuState, copyImageToClipboard, openImageExternally, saveImageToDisk, hideImageMenu]
+    );
+
+    // Close image menu on click outside or escape
+    useEffect(() => {
+        if (!imageMenuState) return;
+        const handleMouseDown = (event: MouseEvent) => {
+            if (imageMenuRef.current && !imageMenuRef.current.contains(event.target as Node)) {
+                hideImageMenu();
+            }
+        };
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                hideImageMenu();
+            }
+        };
+        document.addEventListener('mousedown', handleMouseDown);
+        window.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', handleMouseDown);
+            window.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [imageMenuState, hideImageMenu]);
+
+    // Image context menu portal
+    const imageMenuPortal =
+        imageMenuState && typeof document !== 'undefined'
+            ? createPortal(
+                  <div
+                      ref={imageMenuRef}
+                      role="menu"
+                      style={{ top: imageMenuState.top, left: imageMenuState.left }}
+                      className="fixed z-[2050] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground"
+                      onClick={event => event.stopPropagation()}
+                      onContextMenu={event => event.preventDefault()}
+                  >
+                      <button
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          onClick={() => handleImageMenuAction('copy')}
+                      >
+                          <Copy className="w-3.5 h-3.5 flex-shrink-0" />
+                          {t('chat.imageMenu.copyImage') || 'Copy Image'}
+                      </button>
+                      <button
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          onClick={() => handleImageMenuAction('open')}
+                      >
+                          <ExternalLink className="w-3.5 h-3.5 flex-shrink-0" />
+                          {t('chat.imageMenu.openImage') || 'Open in Preview'}
+                      </button>
+                      <button
+                          className="w-full text-left px-3 h-9 leading-9 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2"
+                          onClick={() => handleImageMenuAction('save')}
+                      >
+                          <Save className="w-3.5 h-3.5 flex-shrink-0" />
+                          {t('chat.imageMenu.saveImage') || 'Save Image'}
+                      </button>
+                  </div>,
+                  document.body
+              )
+            : null;
+
     return (
         <>
             <Dialog open={open} onOpenChange={onOpenChange}>
@@ -395,7 +619,34 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                                         <div className="text-sm text-destructive">{generationError}</div>
                                     ) : resultMessage ? (
                                         <>
-                                            <Response className="text-sm">{extractTextFromParts(resultMessage.message.parts)}</Response>
+                                            {/* Render text content */}
+                                            {extractTextFromParts(resultMessage.message.parts) && (
+                                                <Response className="text-sm">{extractTextFromParts(resultMessage.message.parts)}</Response>
+                                            )}
+                                            {/* Render image/file content */}
+                                            {extractFileParts(resultMessage.message.parts).length > 0 && (
+                                                <div className="flex flex-wrap gap-2 mt-2">
+                                                    {extractFileParts(resultMessage.message.parts).map((filePart, index) =>
+                                                        filePart.mediaType?.startsWith('image/') ? (
+                                                            <OptimizedImage
+                                                                key={index}
+                                                                src={filePart.url}
+                                                                alt={filePart.filename || 'Generated image'}
+                                                                className="max-h-48 w-auto rounded-lg border border-black/10 dark:border-white/10 object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                                                                onClick={() => openImageExternally(filePart.url)}
+                                                                onContextMenu={event => handleImageContextMenu(event, filePart.url, filePart.filename)}
+                                                            />
+                                                        ) : (
+                                                            <div
+                                                                key={index}
+                                                                className="rounded-md border border-dashed border-black/20 dark:border-white/20 bg-black/5 dark:bg-white/5 px-3 py-2 text-xs text-muted-foreground"
+                                                            >
+                                                                {filePart.filename || 'attachment'} ({filePart.mediaType || 'file'})
+                                                            </div>
+                                                        )
+                                                    )}
+                                                </div>
+                                            )}
                                             {generatedThreadId && (
                                                 <button
                                                     onClick={handleOpenThread}
@@ -456,6 +707,8 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                     closeManager();
                 }}
             />
+
+            {imageMenuPortal}
         </>
     );
 }
