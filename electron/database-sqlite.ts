@@ -5,7 +5,7 @@ import path from 'path';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, desc, asc } from 'drizzle-orm';
+import { eq, desc, asc, isNull } from 'drizzle-orm';
 import {
     chatThreads,
     chatMessages,
@@ -432,7 +432,8 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        return this.db.select().from(chatThreads).orderBy(desc(chatThreads.updatedAt)).all();
+        // Filter out threads created by prompt apps (they have promptAppId set)
+        return this.db.select().from(chatThreads).where(isNull(chatThreads.promptAppId)).orderBy(desc(chatThreads.updatedAt)).all();
     }
 
     getThreadById(id: string): ChatThread | undefined {

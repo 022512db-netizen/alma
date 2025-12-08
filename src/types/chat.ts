@@ -97,6 +97,7 @@ export interface ChatThread {
     id: string;
     title: string;
     model?: string;
+    promptAppId?: string | null;
     isGenerating: boolean;
     reasoningEffort?: ReasoningEffort;
     createdAt: string;
