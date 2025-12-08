@@ -722,6 +722,8 @@
             "description": "Description",
             "descriptionPlaceholder": "A brief description of what this app does",
             "enabled": "Enabled",
+            "expectsImageResult": "Expects Image Result",
+            "expectsImageResultHint": "Auto-retry up to 10 times if result contains no image",
             "modelConfig": "Model Configuration",
             "model": "Model",
             "selectModel": "Select a model",
@@ -777,7 +779,9 @@
             "anyFile": "Any file type",
             "addMore": "Add more",
             "pasteHint": "PNG, JPG, GIF, WebP • Paste from clipboard supported",
-            "pasteToAdd": "Paste from clipboard to add more images"
+            "pasteToAdd": "Paste from clipboard to add more images",
+            "retrying": "Retrying for image ({{count}}/{{max}})...",
+            "maxRetriesReached": "No image generated after maximum retries"
         },
         "history": {
             "title": "History",

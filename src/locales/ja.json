@@ -717,6 +717,8 @@
             "description": "説明",
             "descriptionPlaceholder": "このアプリの機能の簡単な説明",
             "enabled": "有効",
+            "expectsImageResult": "画像結果を期待",
+            "expectsImageResultHint": "結果に画像がない場合、最大10回まで自動リトライ",
             "modelConfig": "モデル設定",
             "model": "モデル",
             "selectModel": "モデルを選択",
@@ -772,7 +774,9 @@
             "anyFile": "すべてのファイル形式",
             "addMore": "追加",
             "pasteHint": "PNG, JPG, GIF, WebP • クリップボードからの貼り付けに対応",
-            "pasteToAdd": "クリップボードから貼り付けて画像を追加"
+            "pasteToAdd": "クリップボードから貼り付けて画像を追加",
+            "retrying": "画像取得をリトライ中 ({{count}}/{{max}})...",
+            "maxRetriesReached": "最大リトライ回数に達しましたが画像が生成されませんでした"
         },
         "history": {
             "title": "履歴",
