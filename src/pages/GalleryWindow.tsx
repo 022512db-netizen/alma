@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { X, ImageIcon } from 'lucide-react';
+import { X, ImageIcon, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 
@@ -13,6 +13,8 @@ interface GalleryImage {
     partIndex: number;
     createdAt: string;
 }
+
+const PAGE_SIZE = 30;
 
 // Cache for loaded image URLs
 const imageUrlCache = new Map<string, string>();
@@ -266,47 +268,105 @@ export function GalleryWindow() {
     const { t } = useI18n();
     const [images, setImages] = useState<GalleryImage[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [baseURL, setBaseURL] = useState<string>('');
+    const [hasMore, setHasMore] = useState(true);
+    const loadMoreRef = useRef<HTMLDivElement>(null);
+    const isLoadingRef = useRef(false);
 
-    // Fetch images from API
-    useEffect(() => {
-        const fetchImages = async () => {
-            try {
+    // Fetch images with pagination
+    const fetchImages = useCallback(async (url: string, offset: number, append: boolean) => {
+        if (isLoadingRef.current) return;
+        isLoadingRef.current = true;
+
+        try {
+            if (append) {
+                setIsLoadingMore(true);
+            } else {
                 setIsLoading(true);
-                setError(null);
+            }
+            setError(null);
 
+            const response = await fetch(`${url}/api/gallery/images?limit=${PAGE_SIZE}&offset=${offset}`);
+            if (!response.ok) {
+                throw new Error('Failed to fetch gallery images');
+            }
+
+            const data = await response.json();
+
+            if (data.images) {
+                // New paginated response format
+                if (append) {
+                    setImages(prev => [...prev, ...data.images]);
+                } else {
+                    setImages(data.images);
+                }
+                setHasMore(data.hasMore);
+            } else if (Array.isArray(data)) {
+                // Legacy response format (all images at once)
+                setImages(data);
+                setHasMore(false);
+            }
+        } catch (err) {
+            console.error('Error fetching gallery images:', err);
+            setError(err instanceof Error ? err.message : 'Unknown error');
+        } finally {
+            setIsLoading(false);
+            setIsLoadingMore(false);
+            isLoadingRef.current = false;
+        }
+    }, []);
+
+    // Initial fetch
+    useEffect(() => {
+        const init = async () => {
+            try {
                 const info = await window.apiServer.getInfo();
                 if (!info.baseURL) {
                     throw new Error('API server not available');
                 }
-
                 setBaseURL(info.baseURL);
-
-                const response = await fetch(`${info.baseURL}/api/gallery/images`);
-                if (!response.ok) {
-                    throw new Error('Failed to fetch gallery images');
-                }
-
-                const data = await response.json();
-                setImages(data);
+                fetchImages(info.baseURL, 0, false);
             } catch (err) {
-                console.error('Error fetching gallery images:', err);
+                console.error('Error initializing gallery:', err);
                 setError(err instanceof Error ? err.message : 'Unknown error');
-            } finally {
                 setIsLoading(false);
             }
         };
+        init();
+    }, [fetchImages]);
 
-        fetchImages();
-    }, []);
+    // Load more when scrolling to bottom
+    const loadMore = useCallback(() => {
+        if (baseURL && hasMore && !isLoadingRef.current) {
+            fetchImages(baseURL, images.length, true);
+        }
+    }, [baseURL, hasMore, images.length, fetchImages]);
+
+    // Intersection observer for infinite scroll
+    useEffect(() => {
+        const target = loadMoreRef.current;
+        if (!target) return;
+
+        const observer = new IntersectionObserver(
+            entries => {
+                if (entries[0].isIntersecting && hasMore && !isLoading && !isLoadingMore) {
+                    loadMore();
+                }
+            },
+            { rootMargin: '200px', threshold: 0 }
+        );
+
+        observer.observe(target);
+        return () => observer.disconnect();
+    }, [hasMore, isLoading, isLoadingMore, loadMore]);
 
     // Handle image click - open lightbox in new window
     const handleImageClick = useCallback(
         (index: number) => {
             if (window.lightboxWindow) {
-                const imageIds = images.map(img => img.id);
-                window.lightboxWindow.open({ imageIds, currentIndex: index }).catch(console.error);
+                window.lightboxWindow.open({ images, currentIndex: index }).catch(console.error);
             }
         },
         [images]
@@ -363,7 +423,23 @@ export function GalleryWindow() {
                         </div>
                     </div>
                 ) : (
-                    <MasonryGrid images={images} baseURL={baseURL} onImageClick={handleImageClick} />
+                    <>
+                        <MasonryGrid images={images} baseURL={baseURL} onImageClick={handleImageClick} />
+                        {/* Infinite scroll trigger and loading indicator */}
+                        {hasMore && (
+                            <div ref={loadMoreRef} className="flex items-center justify-center py-6">
+                                {isLoadingMore ? (
+                                    <div className="flex items-center gap-2 text-muted-foreground">
+                                        <Loader2 className="w-5 h-5 animate-spin" />
+                                        <span className="text-sm">{t('common.loading')}</span>
+                                    </div>
+                                ) : (
+                                    /* Spacer for intersection observer */
+                                    <div className="h-8" />
+                                )}
+                            </div>
+                        )}
+                    </>
                 )}
             </div>
         </div>

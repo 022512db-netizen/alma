@@ -96,12 +96,23 @@ contextBridge.exposeInMainWorld('galleryWindow', {
     },
 });
 
+interface GalleryImageMeta {
+    id: string;
+    mediaType: string;
+    filename?: string;
+    threadId: string;
+    threadTitle: string;
+    messageId: string;
+    partIndex: number;
+    createdAt: string;
+}
+
 // Expose lightbox window API
 contextBridge.exposeInMainWorld('lightboxWindow', {
-    open: (params: { imageIds: string[]; currentIndex: number }) => ipcRenderer.invoke('lightbox-window-open', params),
+    open: (params: { images: GalleryImageMeta[]; currentIndex: number }) => ipcRenderer.invoke('lightbox-window-open', params),
     close: () => ipcRenderer.invoke('lightbox-window-close'),
     navigateToThread: (threadId: string) => ipcRenderer.invoke('lightbox-navigate-to-thread', threadId),
-    onUpdate: (callback: (params: { imageIds: string[]; currentIndex: number }) => void) => {
+    onUpdate: (callback: (params: { images: GalleryImageMeta[]; currentIndex: number }) => void) => {
         ipcRenderer.on('lightbox-update', (_, params) => callback(params));
         return () => ipcRenderer.removeAllListeners('lightbox-update');
     },

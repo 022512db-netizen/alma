@@ -3345,13 +3345,19 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         }
     }
 
-    // Gallery API - Get all images metadata from assistant messages (without URL data)
-    private getGalleryImages(_req: express.Request, res: express.Response) {
+    // Gallery API - Get images metadata from assistant messages (with pagination)
+    private getGalleryImages(req: express.Request, res: express.Response) {
         try {
-            // Get all messages in one query (avoid N+1)
-            const allMessages = databaseService.getAllAssistantMessagesWithImages();
+            // Parse pagination params
+            const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+            const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
-            const images: Array<{
+            // Get messages with pagination
+            const { messages, total: totalMessages } = databaseService.getAssistantMessagesWithImages(
+                limit !== undefined ? { limit: limit * 2, offset: 0 } : undefined // Fetch more messages since we extract multiple images per message
+            );
+
+            const allImages: Array<{
                 id: string;
                 mediaType: string;
                 filename?: string;
@@ -3362,7 +3368,7 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 createdAt: string;
             }> = [];
 
-            for (const msg of allMessages) {
+            for (const msg of messages) {
                 const parts = msg.message.parts;
                 if (!parts) continue;
 
@@ -3377,7 +3383,7 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                         typeof part.mediaType === 'string' &&
                         part.mediaType.includes('image')
                     ) {
-                        images.push({
+                        allImages.push({
                             id: `${msg.id}-${partIndex}`,
                             mediaType: part.mediaType,
                             filename: 'filename' in part && typeof part.filename === 'string' ? part.filename : undefined,
@@ -3392,8 +3398,20 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
                 }
             }
 
-            // Already sorted by createdAt desc from query
-            res.json(images);
+            // Apply pagination to images
+            if (limit !== undefined) {
+                const paginatedImages = allImages.slice(offset, offset + limit);
+                // Estimate total (may not be exact due to multiple images per message)
+                const hasMore = allImages.length > offset + limit || totalMessages > messages.length;
+                res.json({
+                    images: paginatedImages,
+                    total: hasMore ? -1 : allImages.length, // -1 indicates unknown total, client should keep loading
+                    hasMore,
+                });
+            } else {
+                // Legacy response format for backward compatibility
+                res.json(allImages);
+            }
         } catch (error) {
             console.error('Error getting gallery images:', error);
             res.status(500).json({ error: 'Failed to get gallery images' });

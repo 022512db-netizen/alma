@@ -17,38 +17,6 @@ interface GalleryImage {
 // Cache for loaded image data URLs (from API)
 const imageUrlCache = new Map<string, string>();
 
-// Cache for image metadata
-const metadataCache = new Map<string, GalleryImage>();
-
-// Flag to track if metadata has been fetched
-let metadataFetched = false;
-let metadataFetchPromise: Promise<void> | null = null;
-
-// Fetch all metadata once and cache it
-async function fetchAllMetadata(baseURL: string): Promise<void> {
-    if (metadataFetched) return;
-    if (metadataFetchPromise) return metadataFetchPromise;
-
-    metadataFetchPromise = (async () => {
-        try {
-            const response = await fetch(`${baseURL}/api/gallery/images`);
-            if (!response.ok) return;
-            const images: GalleryImage[] = await response.json();
-            images.forEach(img => metadataCache.set(img.id, img));
-            metadataFetched = true;
-        } catch {
-            // ignore
-        }
-    })();
-
-    return metadataFetchPromise;
-}
-
-// Get metadata from cache
-function getMetadata(imageId: string): GalleryImage | null {
-    return metadataCache.get(imageId) || null;
-}
-
 // Fetch image URL by id
 async function fetchImageUrl(baseURL: string, imageId: string): Promise<string | null> {
     const cached = imageUrlCache.get(imageId);
@@ -75,13 +43,15 @@ async function preloadImage(baseURL: string, imageId: string): Promise<void> {
 
 export function LightboxWindow() {
     const { t } = useI18n();
-    const [imageIds, setImageIds] = useState<string[]>([]);
+    const [images, setImages] = useState<GalleryImage[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
     const [imageUrl, setImageUrl] = useState<string | null>(null);
-    const [imageMetadata, setImageMetadata] = useState<GalleryImage | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [copySuccess, setCopySuccess] = useState(false);
     const [baseURL, setBaseURL] = useState<string>('');
+
+    // Current image metadata from array
+    const imageMetadata = images[currentIndex] || null;
 
     // Zoom state
     const [scale, setScale] = useState(1);
@@ -99,32 +69,14 @@ export function LightboxWindow() {
         setPosition({ x: 0, y: 0 });
     }, [currentIndex]);
 
-    // Parse URL params on mount
+    // Initialize API base URL on mount
     useEffect(() => {
         const init = async () => {
             const info = await window.apiServer.getInfo();
             if (info.baseURL) {
                 setBaseURL(info.baseURL);
             }
-
-            const params = new URLSearchParams(window.location.search);
-            const imageIdsParam = params.get('imageIds');
-            const currentIndexParam = params.get('currentIndex');
-
-            if (imageIdsParam) {
-                try {
-                    const ids = JSON.parse(imageIdsParam);
-                    setImageIds(ids);
-                } catch {
-                    console.error('Failed to parse imageIds');
-                }
-            }
-
-            if (currentIndexParam) {
-                setCurrentIndex(parseInt(currentIndexParam, 10) || 0);
-            }
         };
-
         init();
     }, []);
 
@@ -133,69 +85,51 @@ export function LightboxWindow() {
         if (!window.lightboxWindow?.onUpdate) return;
 
         const unsubscribe = window.lightboxWindow.onUpdate(params => {
-            setImageIds(params.imageIds);
+            setImages(params.images);
             setCurrentIndex(params.currentIndex);
         });
 
         return unsubscribe;
     }, []);
 
-    // Fetch all metadata once on mount
-    useEffect(() => {
-        if (!baseURL) return;
-        fetchAllMetadata(baseURL);
-    }, [baseURL]);
-
     // Update current image when index changes - instant if cached
     useEffect(() => {
-        if (!baseURL || imageIds.length === 0) return;
+        if (!baseURL || images.length === 0) return;
 
-        const currentImageId = imageIds[currentIndex];
-        if (!currentImageId) return;
+        const currentImage = images[currentIndex];
+        if (!currentImage) return;
+
+        const currentImageId = currentImage.id;
 
         // Check cache - show instantly if available
         const cachedUrl = imageUrlCache.get(currentImageId);
-        const cachedMetadata = getMetadata(currentImageId);
 
         if (cachedUrl) {
             // Have cached URL - show immediately
             setImageUrl(cachedUrl);
             setIsLoading(false);
-            if (cachedMetadata) {
-                setImageMetadata(cachedMetadata);
-            }
         } else {
             // No cache - need to fetch
             setIsLoading(true);
 
             fetchImageUrl(baseURL, currentImageId).then(url => {
-                if (url && imageIds[currentIndex] === currentImageId) {
+                if (url && images[currentIndex]?.id === currentImageId) {
                     setImageUrl(url);
                     setIsLoading(false);
                 }
             });
         }
-
-        // Update metadata when available (non-blocking)
-        if (!cachedMetadata) {
-            fetchAllMetadata(baseURL).then(() => {
-                const metadata = getMetadata(currentImageId);
-                if (metadata && imageIds[currentIndex] === currentImageId) {
-                    setImageMetadata(metadata);
-                }
-            });
-        }
-    }, [baseURL, imageIds, currentIndex]);
+    }, [baseURL, images, currentIndex]);
 
     // Preload adjacent images
     useEffect(() => {
-        if (!baseURL || imageIds.length <= 1) return;
+        if (!baseURL || images.length <= 1) return;
 
-        const prevIndex = currentIndex === 0 ? imageIds.length - 1 : currentIndex - 1;
-        const nextIndex = currentIndex === imageIds.length - 1 ? 0 : currentIndex + 1;
+        const prevIndex = currentIndex === 0 ? images.length - 1 : currentIndex - 1;
+        const nextIndex = currentIndex === images.length - 1 ? 0 : currentIndex + 1;
 
-        const prevImageId = imageIds[prevIndex];
-        const nextImageId = imageIds[nextIndex];
+        const prevImageId = images[prevIndex]?.id;
+        const nextImageId = images[nextIndex]?.id;
 
         // Preload in background
         if (prevImageId && !imageUrlCache.has(prevImageId)) {
@@ -204,7 +138,7 @@ export function LightboxWindow() {
         if (nextImageId && !imageUrlCache.has(nextImageId)) {
             preloadImage(baseURL, nextImageId);
         }
-    }, [baseURL, imageIds, currentIndex]);
+    }, [baseURL, images, currentIndex]);
 
     const handleClose = useCallback(() => {
         if (window.lightboxWindow?.close) {
@@ -215,12 +149,12 @@ export function LightboxWindow() {
     }, []);
 
     const handlePrev = useCallback(() => {
-        setCurrentIndex(prev => (prev === 0 ? imageIds.length - 1 : prev - 1));
-    }, [imageIds.length]);
+        setCurrentIndex(prev => (prev === 0 ? images.length - 1 : prev - 1));
+    }, [images.length]);
 
     const handleNext = useCallback(() => {
-        setCurrentIndex(prev => (prev === imageIds.length - 1 ? 0 : prev + 1));
-    }, [imageIds.length]);
+        setCurrentIndex(prev => (prev === images.length - 1 ? 0 : prev + 1));
+    }, [images.length]);
 
     // Zoom handlers
     const handleWheel = useCallback((e: React.WheelEvent) => {
@@ -426,7 +360,7 @@ export function LightboxWindow() {
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 bg-black/50" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <span className="text-white/70 text-sm">{imageIds.length > 0 ? `${currentIndex + 1} / ${imageIds.length}` : '-'}</span>
+                    <span className="text-white/70 text-sm">{images.length > 0 ? `${currentIndex + 1} / ${images.length}` : '-'}</span>
                     {imageMetadata && (
                         <button className="text-white/70 hover:text-white text-sm flex items-center gap-1 transition-colors" onClick={handleNavigateToThread}>
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -476,7 +410,7 @@ export function LightboxWindow() {
                 onClick={handleDoubleTap}
             >
                 {/* Previous button */}
-                {imageIds.length > 1 && (
+                {images.length > 1 && (
                     <Button
                         size="icon"
                         variant="ghost"
@@ -510,7 +444,7 @@ export function LightboxWindow() {
                 )}
 
                 {/* Next button */}
-                {imageIds.length > 1 && (
+                {images.length > 1 && (
                     <Button
                         size="icon"
                         variant="ghost"

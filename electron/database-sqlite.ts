@@ -573,8 +573,12 @@ export class DatabaseService {
         return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(asc(chatMessages.timestamp)).all();
     }
 
-    // Get all assistant messages with thread info for gallery (optimized single query)
-    getAllAssistantMessagesWithImages(): Array<ChatMessage & { threadTitle: string }> {
+    // Get assistant messages with thread info for gallery (with pagination support)
+    // Returns messages that contain image parts
+    getAssistantMessagesWithImages(options?: { limit?: number; offset?: number }): {
+        messages: Array<ChatMessage & { threadTitle: string }>;
+        total: number;
+    } {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -602,7 +606,7 @@ export class DatabaseService {
 
         // Filter for assistant messages with image parts in memory
         // This is more efficient than parsing JSON in SQL
-        return results.filter(msg => {
+        const filtered = results.filter(msg => {
             if (msg.message.role !== 'assistant') return false;
             const parts = msg.message.parts;
             if (!parts || !Array.isArray(parts)) return false;
@@ -618,6 +622,24 @@ export class DatabaseService {
                     part.mediaType.includes('image')
             );
         });
+
+        const total = filtered.length;
+
+        // Apply pagination if provided
+        if (options?.limit !== undefined) {
+            const offset = options.offset ?? 0;
+            return {
+                messages: filtered.slice(offset, offset + options.limit),
+                total,
+            };
+        }
+
+        return { messages: filtered, total };
+    }
+
+    // Legacy method for backward compatibility
+    getAllAssistantMessagesWithImages(): Array<ChatMessage & { threadTitle: string }> {
+        return this.getAssistantMessagesWithImages().messages;
     }
 
     addMessage(

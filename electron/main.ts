@@ -642,15 +642,32 @@ ipcMain.handle('gallery-navigate-to-thread', (_, threadId: string) => {
 });
 
 // Lightbox window management IPC handlers
-ipcMain.handle('lightbox-window-open', (_, params: { imageIds: string[]; currentIndex: number }) => {
-    const { imageIds, currentIndex } = params;
+interface GalleryImageMeta {
+    id: string;
+    mediaType: string;
+    filename?: string;
+    threadId: string;
+    threadTitle: string;
+    messageId: string;
+    partIndex: number;
+    createdAt: string;
+}
+
+// Store pending lightbox data to send after window loads
+let pendingLightboxData: { images: GalleryImageMeta[]; currentIndex: number } | null = null;
+
+ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[]; currentIndex: number }) => {
+    const { images, currentIndex } = params;
 
     if (lightboxWin && !lightboxWin.isDestroyed()) {
         // Update existing window with new params
-        lightboxWin.webContents.send('lightbox-update', { imageIds, currentIndex });
+        lightboxWin.webContents.send('lightbox-update', { images, currentIndex });
         lightboxWin.focus();
         return 'focused';
     }
+
+    // Store data to send after window loads
+    pendingLightboxData = { images, currentIndex };
 
     lightboxWin = new BrowserWindow({
         width: 1000,
@@ -672,30 +689,29 @@ ipcMain.handle('lightbox-window-open', (_, params: { imageIds: string[]; current
         },
     });
 
-    // Load lightbox page with params
-    const queryParams = new URLSearchParams({
-        imageIds: JSON.stringify(imageIds),
-        currentIndex: currentIndex.toString(),
-    });
-
+    // Load lightbox page without URL params (data sent via IPC after load)
     if (VITE_DEV_SERVER_URL) {
-        lightboxWin.loadURL(`${VITE_DEV_SERVER_URL}/lightbox.html?${queryParams.toString()}`);
+        lightboxWin.loadURL(`${VITE_DEV_SERVER_URL}/lightbox.html`);
     } else {
-        lightboxWin.loadFile(path.join(RENDERER_DIST, 'lightbox.html'), {
-            query: { imageIds: JSON.stringify(imageIds), currentIndex: currentIndex.toString() },
-        });
+        lightboxWin.loadFile(path.join(RENDERER_DIST, 'lightbox.html'));
     }
 
-    // Apply liquid glass effect after page loads
+    // Apply liquid glass effect and send data after page loads
     lightboxWin.webContents.once('did-finish-load', () => {
         if (lightboxWin) {
             applyLiquidGlassEffect(lightboxWin);
+            // Send pending data via IPC instead of URL params
+            if (pendingLightboxData) {
+                lightboxWin.webContents.send('lightbox-update', pendingLightboxData);
+                pendingLightboxData = null;
+            }
         }
     });
 
     // Clean up reference when window is closed
     lightboxWin.on('closed', () => {
         lightboxWin = null;
+        pendingLightboxData = null;
     });
 
     return 'opened';
