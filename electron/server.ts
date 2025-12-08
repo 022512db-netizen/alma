@@ -3585,9 +3585,12 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
             // Generate the prompt from template
             let generatedPrompt = app.promptTemplate;
             for (const [key, value] of Object.entries(inputValues || {})) {
-                const regex = new RegExp(`\\{\\{${key}:[^}]+\\}\\}`, 'g');
+                // Escape special regex characters in placeholder name
+                const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                // Support both halfwidth {{ }} and fullwidth ｛｛ ｝｝ curly braces
+                const regex = new RegExp(`(?:\\{\\{|｛｛)\\s*${escapedKey}\\s*(?:\\}\\}|｝｝)`, 'g');
                 if (typeof value === 'boolean') {
-                    generatedPrompt = generatedPrompt.replace(regex, value ? `[${key}: enabled]` : '');
+                    generatedPrompt = generatedPrompt.replace(regex, value ? 'Yes' : 'No');
                 } else {
                     generatedPrompt = generatedPrompt.replace(regex, String(value));
                 }
