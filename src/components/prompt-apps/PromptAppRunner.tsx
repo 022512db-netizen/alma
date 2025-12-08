@@ -167,6 +167,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
     const triggerRegenerationRef = useRef<(() => Promise<void>) | null>(null);
     const resultMessageRef = useRef<ChatMessage | null>(null);
     const imageFoundRef = useRef<boolean>(false);
+    const retryCountRef = useRef<number>(0);
 
     // Check if there's an image placeholder
     const hasImagePlaceholder = useMemo(() => {
@@ -190,6 +191,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             setResultMessage(null);
             resultMessageRef.current = null;
             imageFoundRef.current = false;
+            retryCountRef.current = 0;
             setGenerationError(null);
             setCopied(false);
             setRetryCount(0);
@@ -233,22 +235,18 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                 setGenerationError(errorData.error || t('errors.generationError') || 'Generation failed');
                 setIsGenerating(false);
             } else if (message.type === 'generation_completed') {
-                // If image was already found during streaming, stop immediately
-                if (imageFoundRef.current) {
-                    setIsGenerating(false);
-                    return;
-                }
-
                 if (!promptApp.expectsImageResult) {
                     setIsGenerating(false);
                     return;
                 }
 
-                // Fetch the latest thread data to check for images
+                // Always fetch the latest thread data to get complete message with image
                 const checkResultAndRetry = async () => {
                     try {
                         const thread = await newChatThreadManager.getThread(generatedThreadId);
-                        const assistantMessage = thread?.messages.find(m => m.message.role === 'assistant');
+                        // Find the latest assistant message (last one in the list)
+                        const assistantMessages = thread?.messages.filter(m => m.message.role === 'assistant') || [];
+                        const assistantMessage = assistantMessages[assistantMessages.length - 1];
 
                         // Update the ref if we have an assistant message
                         if (assistantMessage) {
@@ -266,19 +264,19 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                         }
 
                         // No image found (or no assistant message), retry if under limit
-                        setRetryCount(currentRetry => {
-                            if (currentRetry < MAX_IMAGE_RETRIES) {
-                                setTimeout(() => {
-                                    triggerRegenerationRef.current?.();
-                                }, 100);
-                                return currentRetry + 1;
-                            } else {
-                                setIsGenerating(false);
-                                const fallbackError = `No image generated after ${MAX_IMAGE_RETRIES} attempts`;
-                                setGenerationError(t('promptApps.runner.maxRetriesReached') || fallbackError);
-                            }
-                            return currentRetry;
-                        });
+                        const newCount = retryCountRef.current + 1;
+                        retryCountRef.current = newCount;
+                        setRetryCount(newCount);
+
+                        if (newCount <= MAX_IMAGE_RETRIES) {
+                            setTimeout(() => {
+                                triggerRegenerationRef.current?.();
+                            }, 100);
+                        } else {
+                            setIsGenerating(false);
+                            const fallbackError = `No image generated after ${MAX_IMAGE_RETRIES} attempts`;
+                            setGenerationError(t('promptApps.runner.maxRetriesReached') || fallbackError);
+                        }
                     } catch (error) {
                         console.error('Failed to check result:', error);
                         setIsGenerating(false);
@@ -356,6 +354,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         setIsGenerating(true);
         setGenerationError(null);
         setResultMessage(null);
+        retryCountRef.current = 0;
         setRetryCount(0);
 
         try {
