@@ -42,10 +42,43 @@ export interface ChatMessageMetadata {
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';
 
+// Prompt Apps - reusable prompt templates with placeholders
+export type PlaceholderType = 'text' | 'textarea' | 'select' | 'image' | 'file' | 'checkbox' | 'number' | 'date';
+
+export interface PlaceholderConfig {
+    id: string;
+    name: string;
+    type: PlaceholderType;
+    label: string;
+    required: boolean;
+    defaultValue?: string | boolean | number;
+    placeholder?: string;
+    options?: string[];
+    accept?: string;
+    multiple?: boolean;
+    min?: number;
+    max?: number;
+}
+
+export const promptApps = sqliteTable('prompt_apps', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description'),
+    icon: text('icon'),
+    promptTemplate: text('prompt_template').notNull(),
+    placeholders: text('placeholders', { mode: 'json' }).$type<PlaceholderConfig[]>().notNull().default([]),
+    model: text('model'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
 export const chatThreads = sqliteTable('chat_threads', {
     id: text('id').primaryKey(),
     title: text('title').notNull(),
     model: text('model'),
+    promptAppId: text('prompt_app_id').references(() => promptApps.id, { onDelete: 'set null' }),
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -109,9 +142,42 @@ export const providers = sqliteTable('providers', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Prompt App Executions - history of prompt app runs
+export const promptAppExecutions = sqliteTable('prompt_app_executions', {
+    id: text('id').primaryKey(),
+    promptAppId: text('prompt_app_id')
+        .notNull()
+        .references(() => promptApps.id, { onDelete: 'cascade' }),
+    threadId: text('thread_id').references(() => chatThreads.id, { onDelete: 'set null' }),
+    inputValues: text('input_values', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+    generatedPrompt: text('generated_prompt').notNull(),
+    attachmentCount: integer('attachment_count').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+});
+
 // Relations
-export const chatThreadsRelations = relations(chatThreads, ({ many }) => ({
+export const promptAppsRelations = relations(promptApps, ({ many }) => ({
+    executions: many(promptAppExecutions),
+    threads: many(chatThreads),
+}));
+
+export const chatThreadsRelations = relations(chatThreads, ({ many, one }) => ({
     messages: many(chatMessages),
+    promptApp: one(promptApps, {
+        fields: [chatThreads.promptAppId],
+        references: [promptApps.id],
+    }),
+}));
+
+export const promptAppExecutionsRelations = relations(promptAppExecutions, ({ one }) => ({
+    promptApp: one(promptApps, {
+        fields: [promptAppExecutions.promptAppId],
+        references: [promptApps.id],
+    }),
+    thread: one(chatThreads, {
+        fields: [promptAppExecutions.threadId],
+        references: [chatThreads.id],
+    }),
 }));
 
 export const chatMessagesRelations = relations(chatMessages, ({ one }) => ({
@@ -130,6 +196,10 @@ export type AppSettings = InferSelectModel<typeof appSettings>;
 export type NewAppSettings = InferInsertModel<typeof appSettings>;
 export type Provider = InferSelectModel<typeof providers>;
 export type NewProvider = InferInsertModel<typeof providers>;
+export type PromptApp = InferSelectModel<typeof promptApps>;
+export type NewPromptApp = InferInsertModel<typeof promptApps>;
+export type PromptAppExecution = InferSelectModel<typeof promptAppExecutions>;
+export type NewPromptAppExecution = InferInsertModel<typeof promptAppExecutions>;
 
 export interface ChatThreadWithMessages extends ChatThread {
     messages: ChatMessage[];

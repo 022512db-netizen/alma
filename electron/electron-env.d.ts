@@ -62,6 +62,10 @@ interface Window {
         navigateToThread: (threadId: string) => Promise<string>;
         onNavigateToImage: (callback: (imageId: string) => void) => () => void;
     };
+    promptAppsWindow: {
+        open: () => Promise<string>;
+        close: () => Promise<void>;
+    };
     lightboxWindow: {
         open: (params: { imageIds: string[]; currentIndex: number }) => Promise<string>;
         close: () => Promise<void>;

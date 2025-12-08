@@ -88,6 +88,12 @@ contextBridge.exposeInMainWorld('galleryWindow', {
     },
 });
 
+// Expose prompt apps window API
+contextBridge.exposeInMainWorld('promptAppsWindow', {
+    open: () => ipcRenderer.invoke('prompt-apps-window-open'),
+    close: () => ipcRenderer.invoke('prompt-apps-window-close'),
+});
+
 // Expose lightbox window API
 contextBridge.exposeInMainWorld('lightboxWindow', {
     open: (params: { imageIds: string[]; currentIndex: number }) => ipcRenderer.invoke('lightbox-window-open', params),

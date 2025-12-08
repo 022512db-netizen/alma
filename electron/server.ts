@@ -291,6 +291,20 @@ export class APIServer {
         // Gallery routes
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
         this.app.get('/api/gallery/images/:id', this.getGalleryImageById.bind(this));
+
+        // Prompt Apps routes
+        this.app.get('/api/prompt-apps', this.getPromptApps.bind(this));
+        this.app.get('/api/prompt-apps/:id', this.getPromptApp.bind(this));
+        this.app.post('/api/prompt-apps', this.createPromptApp.bind(this));
+        this.app.put('/api/prompt-apps/:id', this.updatePromptApp.bind(this));
+        this.app.delete('/api/prompt-apps/:id', this.deletePromptApp.bind(this));
+        this.app.put('/api/prompt-apps/reorder', this.reorderPromptApps.bind(this));
+
+        // Prompt App Executions routes
+        this.app.get('/api/prompt-apps/:id/executions', this.getPromptAppExecutions.bind(this));
+        this.app.post('/api/prompt-apps/:id/execute', this.executePromptApp.bind(this));
+        this.app.get('/api/prompt-app-executions/:id', this.getPromptAppExecution.bind(this));
+        this.app.delete('/api/prompt-app-executions/:id', this.deletePromptAppExecution.bind(this));
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -3440,6 +3454,203 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
         } catch (error) {
             console.error('Error getting gallery image:', error);
             res.status(500).json({ error: 'Failed to get gallery image' });
+        }
+    }
+
+    // Prompt Apps API
+    private async getPromptApps(_req: express.Request, res: express.Response) {
+        try {
+            const apps = databaseService.getAllPromptApps();
+            res.json(apps);
+        } catch (error) {
+            console.error('Error getting prompt apps:', error);
+            res.status(500).json({ error: 'Failed to get prompt apps' });
+        }
+    }
+
+    private async getPromptApp(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const app = databaseService.getPromptAppById(id);
+
+            if (!app) {
+                return res.status(404).json({ error: 'Prompt app not found' });
+            }
+
+            res.json(app);
+        } catch (error) {
+            console.error('Error getting prompt app:', error);
+            res.status(500).json({ error: 'Failed to get prompt app' });
+        }
+    }
+
+    private async createPromptApp(req: express.Request, res: express.Response) {
+        try {
+            const { name, description, icon, promptTemplate, placeholders, model, enabled } = req.body;
+
+            if (!name || !promptTemplate) {
+                return res.status(400).json({ error: 'Missing required fields: name and promptTemplate' });
+            }
+
+            const newApp = databaseService.createPromptApp({
+                name,
+                description,
+                icon,
+                promptTemplate,
+                placeholders,
+                model,
+                enabled,
+            });
+
+            res.status(201).json(newApp);
+        } catch (error) {
+            console.error('Error creating prompt app:', error);
+            res.status(500).json({ error: 'Failed to create prompt app' });
+        }
+    }
+
+    private async updatePromptApp(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            const updatedApp = databaseService.updatePromptApp(id, updates);
+
+            if (!updatedApp) {
+                return res.status(404).json({ error: 'Prompt app not found' });
+            }
+
+            res.json(updatedApp);
+        } catch (error) {
+            console.error('Error updating prompt app:', error);
+            res.status(500).json({ error: 'Failed to update prompt app' });
+        }
+    }
+
+    private async deletePromptApp(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deletePromptApp(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Prompt app not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting prompt app:', error);
+            res.status(500).json({ error: 'Failed to delete prompt app' });
+        }
+    }
+
+    private async reorderPromptApps(req: express.Request, res: express.Response) {
+        try {
+            const { orderedIds } = req.body;
+
+            if (!Array.isArray(orderedIds)) {
+                return res.status(400).json({ error: 'orderedIds must be an array' });
+            }
+
+            databaseService.reorderPromptApps(orderedIds);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error reordering prompt apps:', error);
+            res.status(500).json({ error: 'Failed to reorder prompt apps' });
+        }
+    }
+
+    // Prompt App Executions API
+    private async getPromptAppExecutions(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+
+            const executions = databaseService.getPromptAppExecutions(id, limit);
+            res.json(executions);
+        } catch (error) {
+            console.error('Error getting prompt app executions:', error);
+            res.status(500).json({ error: 'Failed to get prompt app executions' });
+        }
+    }
+
+    private async executePromptApp(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { inputValues, attachmentCount } = req.body;
+
+            // Get the prompt app
+            const app = databaseService.getPromptAppById(id);
+            if (!app) {
+                return res.status(404).json({ error: 'Prompt app not found' });
+            }
+
+            // Generate the prompt from template
+            let generatedPrompt = app.promptTemplate;
+            for (const [key, value] of Object.entries(inputValues || {})) {
+                const regex = new RegExp(`\\{\\{${key}:[^}]+\\}\\}`, 'g');
+                if (typeof value === 'boolean') {
+                    generatedPrompt = generatedPrompt.replace(regex, value ? `[${key}: enabled]` : '');
+                } else {
+                    generatedPrompt = generatedPrompt.replace(regex, String(value));
+                }
+            }
+
+            // Create a new thread with prompt app association
+            const threadTitle = app.name;
+            const thread = databaseService.createThreadWithPromptApp(threadTitle, id, app.model || undefined);
+
+            // Create execution record
+            const execution = databaseService.createPromptAppExecution({
+                promptAppId: id,
+                threadId: thread.id,
+                inputValues: inputValues || {},
+                generatedPrompt,
+                attachmentCount: attachmentCount || 0,
+            });
+
+            // Broadcast thread creation
+            this.broadcastThreadSync('thread_created', thread);
+
+            res.status(201).json({
+                execution,
+                thread,
+                generatedPrompt,
+            });
+        } catch (error) {
+            console.error('Error executing prompt app:', error);
+            res.status(500).json({ error: 'Failed to execute prompt app' });
+        }
+    }
+
+    private async getPromptAppExecution(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const execution = databaseService.getPromptAppExecutionById(id);
+
+            if (!execution) {
+                return res.status(404).json({ error: 'Execution not found' });
+            }
+
+            res.json(execution);
+        } catch (error) {
+            console.error('Error getting prompt app execution:', error);
+            res.status(500).json({ error: 'Failed to get prompt app execution' });
+        }
+    }
+
+    private async deletePromptAppExecution(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deletePromptAppExecution(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Execution not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting prompt app execution:', error);
+            res.status(500).json({ error: 'Failed to delete prompt app execution' });
         }
     }
 

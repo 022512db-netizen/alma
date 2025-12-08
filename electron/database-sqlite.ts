@@ -13,6 +13,8 @@ import {
     providers,
     modelCapabilitiesCache,
     providerModelsCache,
+    promptApps,
+    promptAppExecutions,
     type ChatThread,
     type NewChatThread,
     type ChatMessage,
@@ -28,6 +30,11 @@ import {
     type NewProviderModelsCache,
     type StoredModelCapabilities,
     type StoredProviderModel,
+    type PromptApp,
+    type NewPromptApp,
+    type PromptAppExecution,
+    type NewPromptAppExecution,
+    type PlaceholderConfig,
     ChatMessageMetadata,
 } from './database-schema';
 import { UIMessage } from 'ai';
@@ -37,7 +44,7 @@ const _require = createRequire(import.meta.url);
 const DatabaseConstructor = _require('better-sqlite3');
 
 // Re-export types for backward compatibility
-export type { ChatThread, ChatMessage, ChatThreadWithMessages, Provider };
+export type { ChatThread, ChatMessage, ChatThreadWithMessages, Provider, PromptApp, PromptAppExecution, PlaceholderConfig };
 
 export interface ThreadSearchResult {
     id: string;
@@ -164,7 +171,38 @@ export class DatabaseService {
             )
         `;
 
-        const createIndexes = [
+        const createPromptAppsTable = `
+            CREATE TABLE IF NOT EXISTS prompt_apps (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT,
+                icon TEXT,
+                prompt_template TEXT NOT NULL,
+                placeholders TEXT NOT NULL DEFAULT '[]',
+                model TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        const createPromptAppExecutionsTable = `
+            CREATE TABLE IF NOT EXISTS prompt_app_executions (
+                id TEXT PRIMARY KEY,
+                prompt_app_id TEXT NOT NULL,
+                thread_id TEXT,
+                input_values TEXT NOT NULL,
+                generated_prompt TEXT NOT NULL,
+                attachment_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (prompt_app_id) REFERENCES prompt_apps(id) ON DELETE CASCADE,
+                FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE SET NULL
+            )
+        `;
+
+        // Base indexes that don't depend on migrations
+        const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
             'CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON chat_messages(timestamp)',
             'CREATE INDEX IF NOT EXISTS idx_messages_parent_id ON chat_messages(parent_id)',
@@ -174,6 +212,11 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_providers_type ON providers(type)',
             'CREATE INDEX IF NOT EXISTS idx_providers_enabled ON providers(enabled)',
             'CREATE INDEX IF NOT EXISTS idx_provider_models_cache_provider_id ON provider_models_cache(provider_id)',
+            'CREATE INDEX IF NOT EXISTS idx_prompt_apps_enabled ON prompt_apps(enabled)',
+            'CREATE INDEX IF NOT EXISTS idx_prompt_apps_sort_order ON prompt_apps(sort_order)',
+            'CREATE INDEX IF NOT EXISTS idx_prompt_app_executions_prompt_app_id ON prompt_app_executions(prompt_app_id)',
+            'CREATE INDEX IF NOT EXISTS idx_prompt_app_executions_thread_id ON prompt_app_executions(thread_id)',
+            'CREATE INDEX IF NOT EXISTS idx_prompt_app_executions_created_at ON prompt_app_executions(created_at)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -182,7 +225,9 @@ export class DatabaseService {
         this.sqlite.exec(createProvidersTable);
         this.sqlite.exec(createModelCapabilitiesCacheTable);
         this.sqlite.exec(createProviderModelsCacheTable);
-        createIndexes.forEach(index => this.sqlite!.exec(index));
+        this.sqlite.exec(createPromptAppsTable);
+        this.sqlite.exec(createPromptAppExecutionsTable);
+        createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Best-effort lightweight migrations for existing DBs
         try {
@@ -196,6 +241,14 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN prompt_app_id TEXT REFERENCES prompt_apps(id) ON DELETE SET NULL');
+        } catch {}
+
+        // Create indexes that depend on migrated columns
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_threads_prompt_app_id ON chat_threads(prompt_app_id)');
         } catch {}
 
         // Migration: Add 'deepseek' to providers type CHECK constraint
@@ -1168,6 +1221,199 @@ export class DatabaseService {
             })
             .filter(Boolean)
             .join('\n');
+    }
+
+    // Prompt Apps CRUD
+    getAllPromptApps(): PromptApp[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(promptApps).orderBy(asc(promptApps.sortOrder), desc(promptApps.createdAt)).all();
+    }
+
+    getEnabledPromptApps(): PromptApp[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(promptApps).where(eq(promptApps.enabled, true)).orderBy(asc(promptApps.sortOrder), desc(promptApps.createdAt)).all();
+    }
+
+    getPromptAppById(id: string): PromptApp | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(promptApps).where(eq(promptApps.id, id)).get();
+    }
+
+    createPromptApp(data: {
+        name: string;
+        description?: string;
+        icon?: string;
+        promptTemplate: string;
+        placeholders?: PlaceholderConfig[];
+        model?: string;
+        enabled?: boolean;
+    }): PromptApp {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        // Get max sort order
+        const maxSortOrder = this.db.select({ maxSort: promptApps.sortOrder }).from(promptApps).orderBy(desc(promptApps.sortOrder)).limit(1).get();
+        const sortOrder = (maxSortOrder?.maxSort ?? -1) + 1;
+
+        const newPromptApp: NewPromptApp = {
+            id,
+            name: data.name,
+            description: data.description || null,
+            icon: data.icon || null,
+            promptTemplate: data.promptTemplate,
+            placeholders: data.placeholders || [],
+            model: data.model || null,
+            enabled: data.enabled ?? true,
+            sortOrder,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(promptApps).values(newPromptApp).returning().get();
+    }
+
+    updatePromptApp(id: string, updates: Partial<Omit<PromptApp, 'id' | 'createdAt'>>): PromptApp | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateData: Partial<NewPromptApp> = {
+            ...updates,
+            updatedAt: now,
+        };
+
+        return this.db.update(promptApps).set(updateData).where(eq(promptApps.id, id)).returning().get();
+    }
+
+    deletePromptApp(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        // Executions will be cascade deleted
+        const result = this.db.delete(promptApps).where(eq(promptApps.id, id)).run();
+        return result.changes > 0;
+    }
+
+    reorderPromptApps(orderedIds: string[]): void {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateStmt = this.sqlite.prepare('UPDATE prompt_apps SET sort_order = ?, updated_at = ? WHERE id = ?');
+
+        const transaction = this.sqlite.transaction(() => {
+            orderedIds.forEach((id, index) => {
+                updateStmt.run(index, now, id);
+            });
+        });
+
+        transaction();
+    }
+
+    // Prompt App Executions CRUD
+    getPromptAppExecutions(promptAppId: string, limit?: number): PromptAppExecution[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const query = this.db
+            .select()
+            .from(promptAppExecutions)
+            .where(eq(promptAppExecutions.promptAppId, promptAppId))
+            .orderBy(desc(promptAppExecutions.createdAt));
+
+        if (limit) {
+            return query.limit(limit).all();
+        }
+        return query.all();
+    }
+
+    getPromptAppExecutionById(id: string): PromptAppExecution | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(promptAppExecutions).where(eq(promptAppExecutions.id, id)).get();
+    }
+
+    createPromptAppExecution(data: {
+        promptAppId: string;
+        threadId?: string;
+        inputValues: Record<string, unknown>;
+        generatedPrompt: string;
+        attachmentCount?: number;
+    }): PromptAppExecution {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        const newExecution: NewPromptAppExecution = {
+            id,
+            promptAppId: data.promptAppId,
+            threadId: data.threadId || null,
+            inputValues: data.inputValues,
+            generatedPrompt: data.generatedPrompt,
+            attachmentCount: data.attachmentCount ?? 0,
+            createdAt: now,
+        };
+
+        return this.db.insert(promptAppExecutions).values(newExecution).returning().get();
+    }
+
+    deletePromptAppExecution(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(promptAppExecutions).where(eq(promptAppExecutions.id, id)).run();
+        return result.changes > 0;
+    }
+
+    // Get threads by prompt app ID
+    getThreadsByPromptAppId(promptAppId: string): ChatThread[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(chatThreads).where(eq(chatThreads.promptAppId, promptAppId)).orderBy(desc(chatThreads.updatedAt)).all();
+    }
+
+    // Create thread with prompt app association
+    createThreadWithPromptApp(title: string, promptAppId: string, model?: string): ChatThread {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        const newThread: NewChatThread = {
+            id,
+            title,
+            model: model || null,
+            promptAppId,
+            isGenerating: false,
+            metadata: {},
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(chatThreads).values(newThread).returning().get();
     }
 }
 

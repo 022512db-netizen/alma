@@ -701,5 +701,71 @@
         "title": "图库",
         "empty": "暂无图片",
         "openGallery": "打开图库"
+    },
+    "promptApps": {
+        "title": "提示词应用",
+        "create": "新建应用",
+        "edit": "编辑提示词应用",
+        "delete": "删除",
+        "manage": "管理提示词应用",
+        "run": "运行",
+        "empty": "暂无提示词应用",
+        "emptyHint": "创建一个提示词应用开始使用",
+        "deleteConfirm": "确定要删除此提示词应用吗？",
+        "editor": {
+            "icon": "图标",
+            "name": "名称",
+            "namePlaceholder": "我的提示词应用",
+            "description": "描述",
+            "descriptionPlaceholder": "简要描述此应用的功能",
+            "enabled": "启用",
+            "template": "提示词模板",
+            "templatePlaceholder": "在此输入提示词模板。使用 {{placeholder_name}} 表示动态值。",
+            "templateHint": "使用 {{placeholder_name}} 语法添加动态占位符，用户可以在运行时填写。",
+            "placeholders": "占位符",
+            "addPlaceholder": "添加",
+            "noPlaceholders": "尚未配置占位符。添加一个使您的提示词更灵活。"
+        },
+        "placeholder": {
+            "name": "变量名",
+            "type": "类型",
+            "label": "显示标签",
+            "placeholderText": "占位文本",
+            "required": "必填",
+            "options": "选项（每行一个）",
+            "min": "最小值",
+            "max": "最大值",
+            "accept": "接受类型（MIME）",
+            "multiple": "允许多选",
+            "defaultValue": "默认值",
+            "defaultChecked": "默认选中",
+            "text": "文本",
+            "textarea": "文本区域",
+            "select": "下拉选择",
+            "number": "数字",
+            "checkbox": "复选框",
+            "date": "日期",
+            "image": "图片",
+            "file": "文件"
+        },
+        "runner": {
+            "generate": "生成",
+            "generating": "生成中...",
+            "preview": "预览",
+            "noPlaceholders": "此提示词应用没有输入字段。",
+            "selectOption": "选择一个选项",
+            "selectedFiles": "已选择"
+        },
+        "history": {
+            "title": "历史记录",
+            "empty": "暂无执行历史",
+            "emptyHint": "运行此应用以创建历史记录",
+            "openChat": "打开对话",
+            "rerun": "使用这些值重新运行",
+            "deleteConfirm": "删除此执行记录？",
+            "attachments": "个附件",
+            "threadDeleted": "对话已删除",
+            "showPrompt": "显示生成的提示词"
+        }
     }
 }

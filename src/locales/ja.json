@@ -696,5 +696,71 @@
         "title": "ギャラリー",
         "empty": "画像がありません",
         "openGallery": "ギャラリーを開く"
+    },
+    "promptApps": {
+        "title": "プロンプトアプリ",
+        "create": "新規作成",
+        "edit": "プロンプトアプリを編集",
+        "delete": "削除",
+        "manage": "プロンプトアプリを管理",
+        "run": "実行",
+        "empty": "プロンプトアプリがありません",
+        "emptyHint": "プロンプトアプリを作成して始めましょう",
+        "deleteConfirm": "このプロンプトアプリを削除してもよろしいですか？",
+        "editor": {
+            "icon": "アイコン",
+            "name": "名前",
+            "namePlaceholder": "マイプロンプトアプリ",
+            "description": "説明",
+            "descriptionPlaceholder": "このアプリの機能の簡単な説明",
+            "enabled": "有効",
+            "template": "プロンプトテンプレート",
+            "templatePlaceholder": "プロンプトテンプレートを入力してください。{{placeholder_name}} で動的な値を指定できます。",
+            "templateHint": "{{placeholder_name}} 構文を使用して、ユーザーが入力できる動的プレースホルダーを追加します。",
+            "placeholders": "プレースホルダー",
+            "addPlaceholder": "追加",
+            "noPlaceholders": "プレースホルダーが設定されていません。追加してプロンプトを動的にしましょう。"
+        },
+        "placeholder": {
+            "name": "変数名",
+            "type": "タイプ",
+            "label": "表示ラベル",
+            "placeholderText": "プレースホルダーテキスト",
+            "required": "必須",
+            "options": "オプション（1行に1つ）",
+            "min": "最小値",
+            "max": "最大値",
+            "accept": "受け入れ（MIMEタイプ）",
+            "multiple": "複数選択を許可",
+            "defaultValue": "デフォルト値",
+            "defaultChecked": "デフォルトでチェック",
+            "text": "テキスト",
+            "textarea": "テキストエリア",
+            "select": "セレクト",
+            "number": "数値",
+            "checkbox": "チェックボックス",
+            "date": "日付",
+            "image": "画像",
+            "file": "ファイル"
+        },
+        "runner": {
+            "generate": "生成",
+            "generating": "生成中...",
+            "preview": "プレビュー",
+            "noPlaceholders": "このプロンプトアプリには入力フィールドがありません。",
+            "selectOption": "オプションを選択",
+            "selectedFiles": "選択済み"
+        },
+        "history": {
+            "title": "履歴",
+            "empty": "実行履歴がありません",
+            "emptyHint": "このアプリを実行して履歴を作成します",
+            "openChat": "チャットを開く",
+            "rerun": "これらの値で再実行",
+            "deleteConfirm": "この実行記録を削除しますか？",
+            "attachments": "添付ファイル",
+            "threadDeleted": "スレッドは削除されました",
+            "showPrompt": "生成されたプロンプトを表示"
+        }
     }
 }

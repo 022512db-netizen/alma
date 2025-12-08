@@ -701,5 +701,71 @@
         "title": "Gallery",
         "empty": "No images yet",
         "openGallery": "Open Gallery"
+    },
+    "promptApps": {
+        "title": "Prompt Apps",
+        "create": "New App",
+        "edit": "Edit Prompt App",
+        "delete": "Delete",
+        "manage": "Manage Prompt Apps",
+        "run": "Run",
+        "empty": "No prompt apps yet",
+        "emptyHint": "Create a prompt app to get started",
+        "deleteConfirm": "Are you sure you want to delete this prompt app?",
+        "editor": {
+            "icon": "Icon",
+            "name": "Name",
+            "namePlaceholder": "My Prompt App",
+            "description": "Description",
+            "descriptionPlaceholder": "A brief description of what this app does",
+            "enabled": "Enabled",
+            "template": "Prompt Template",
+            "templatePlaceholder": "Enter your prompt template here. Use {{placeholder_name}} for dynamic values.",
+            "templateHint": "Use {{placeholder_name}} syntax to add dynamic placeholders that users can fill in.",
+            "placeholders": "Placeholders",
+            "addPlaceholder": "Add",
+            "noPlaceholders": "No placeholders configured. Add one to make your prompt dynamic."
+        },
+        "placeholder": {
+            "name": "Variable Name",
+            "type": "Type",
+            "label": "Display Label",
+            "placeholderText": "Placeholder Text",
+            "required": "Required",
+            "options": "Options (one per line)",
+            "min": "Min",
+            "max": "Max",
+            "accept": "Accept (MIME types)",
+            "multiple": "Allow Multiple",
+            "defaultValue": "Default Value",
+            "defaultChecked": "Default Checked",
+            "text": "Text",
+            "textarea": "Textarea",
+            "select": "Select",
+            "number": "Number",
+            "checkbox": "Checkbox",
+            "date": "Date",
+            "image": "Image",
+            "file": "File"
+        },
+        "runner": {
+            "generate": "Generate",
+            "generating": "Generating...",
+            "preview": "Preview",
+            "noPlaceholders": "This prompt app has no input fields.",
+            "selectOption": "Select an option",
+            "selectedFiles": "Selected"
+        },
+        "history": {
+            "title": "History",
+            "empty": "No execution history yet",
+            "emptyHint": "Run this app to create history",
+            "openChat": "Open Chat",
+            "rerun": "Re-run with these values",
+            "deleteConfirm": "Delete this execution record?",
+            "attachments": "attachments",
+            "threadDeleted": "Thread deleted",
+            "showPrompt": "Show generated prompt"
+        }
     }
 }
