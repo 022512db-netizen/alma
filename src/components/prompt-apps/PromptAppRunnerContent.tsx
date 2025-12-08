@@ -142,6 +142,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
     const triggerRegenerationRef = useRef<(() => Promise<void>) | null>(null);
+    const resultMessageRef = useRef<ChatMessage | null>(null);
 
     const hasImagePlaceholder = useMemo(() => {
         return promptApp.placeholders.some(p => p.type === 'image');
@@ -169,6 +170,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             if (message.type === 'message_added' || message.type === 'message_updated' || message.type === 'message_streaming') {
                 const chatMessage = message.data as ChatMessage;
                 if (chatMessage.message.role === 'assistant') {
+                    resultMessageRef.current = chatMessage;
                     setResultMessage(chatMessage);
                 }
             } else if (message.type === 'thread_generating') {
@@ -181,30 +183,28 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 setGenerationError(errorData.error || t('errors.generationError') || 'Generation failed');
                 setIsGenerating(false);
             } else if (message.type === 'generation_completed') {
-                setResultMessage(prev => {
-                    if (promptApp.expectsImageResult && prev) {
-                        const fileParts = extractFileParts(prev.message.parts);
-                        const hasImageInResult = fileParts.some(part => part.mediaType?.startsWith('image/'));
-                        if (!hasImageInResult) {
-                            setRetryCount(currentRetry => {
-                                if (currentRetry < MAX_IMAGE_RETRIES) {
-                                    setTimeout(() => {
-                                        triggerRegenerationRef.current?.();
-                                    }, 100);
-                                    return currentRetry + 1;
-                                } else {
-                                    setIsGenerating(false);
-                                    const fallbackError = `No image generated after ${MAX_IMAGE_RETRIES} attempts`;
-                                    setGenerationError(t('promptApps.runner.maxRetriesReached') || fallbackError);
-                                }
-                                return currentRetry;
-                            });
-                            return prev;
-                        }
+                const currentResult = resultMessageRef.current;
+                if (promptApp.expectsImageResult && currentResult) {
+                    const fileParts = extractFileParts(currentResult.message.parts);
+                    const hasImageInResult = fileParts.some(part => part.mediaType?.startsWith('image/'));
+                    if (!hasImageInResult) {
+                        setRetryCount(currentRetry => {
+                            if (currentRetry < MAX_IMAGE_RETRIES) {
+                                setTimeout(() => {
+                                    triggerRegenerationRef.current?.();
+                                }, 100);
+                                return currentRetry + 1;
+                            } else {
+                                setIsGenerating(false);
+                                const fallbackError = `No image generated after ${MAX_IMAGE_RETRIES} attempts`;
+                                setGenerationError(t('promptApps.runner.maxRetriesReached') || fallbackError);
+                            }
+                            return currentRetry;
+                        });
+                        return;
                     }
-                    setIsGenerating(false);
-                    return prev;
-                });
+                }
+                setIsGenerating(false);
             }
         });
 
@@ -271,6 +271,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         setIsGenerating(true);
         setGenerationError(null);
         setResultMessage(null);
+        resultMessageRef.current = null;
         setRetryCount(0);
 
         try {
@@ -336,8 +337,8 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     const triggerRegeneration = useCallback(async () => {
         if (!generatedThreadId) return;
 
+        const messageToRetry = resultMessageRef.current;
         setIsGenerating(true);
-        setResultMessage(null);
 
         try {
             const updatedThread = await newChatThreadManager.getThread(generatedThreadId);
@@ -346,12 +347,14 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             if (model && updatedThread) {
                 const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
 
-                await newChatThreadManager.generateResponse(
-                    generatedThreadId,
-                    model,
-                    updatedThread.messages.map(msg => msg.message),
-                    { tools: toolsForApi, reasoningEffort: promptApp.reasoningEffort || undefined }
-                );
+                // Find the user message to use as context (exclude the assistant message being retried)
+                const userMessages = updatedThread.messages.filter(msg => msg.message.role === 'user').map(msg => msg.message);
+
+                await newChatThreadManager.generateResponse(generatedThreadId, model, userMessages, {
+                    tools: toolsForApi,
+                    reasoningEffort: promptApp.reasoningEffort || undefined,
+                    retryOfMessageId: messageToRetry?.id,
+                });
             } else {
                 setGenerationError('No model available for AI generation');
                 setIsGenerating(false);
