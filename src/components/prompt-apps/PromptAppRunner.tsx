@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useSafeNavigate } from '@/hooks/useSafeNavigate';
 import { Button } from '@/components/ui/button';
+import { TwemojiIcon } from '@/components/TwemojiIcon';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -58,7 +59,7 @@ function generatePrompt(template: string, values: InputValues, placeholders: Pla
 
 export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunnerProps) {
     const { t } = useI18n();
-    const navigate = useNavigate();
+    const navigate = useSafeNavigate();
     const [inputValues, setInputValues] = useState<InputValues>({});
     const [isGenerating, setIsGenerating] = useState(false);
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -130,9 +131,11 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                 parts: [{ type: 'text', text: result.generatedPrompt }],
             });
 
-            // Close the dialog and navigate to the new thread
+            // Close the dialog and navigate to the new thread if in router context
             onOpenChange(false);
-            navigate(`/chat/${thread.id}`);
+            if (navigate) {
+                navigate(`/chat/${thread.id}`);
+            }
         } catch (error) {
             console.error('Failed to generate:', error);
         } finally {
@@ -151,7 +154,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                 <DialogContent className="max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <span className="text-2xl">{promptApp.icon || '📝'}</span>
+                            <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-2xl" />
                             <span>{promptApp.name}</span>
                             <Button
                                 variant="ghost"

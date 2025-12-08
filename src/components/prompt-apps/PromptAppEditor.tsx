@@ -1,5 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import twemoji from 'twemoji';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -7,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { TwemojiIcon } from '@/components/TwemojiIcon';
 import { useI18n } from '@/hooks';
 import { usePromptApps } from '@/hooks/usePromptApps';
 import { Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
@@ -31,28 +31,6 @@ const PLACEHOLDER_TYPES: { value: PlaceholderType; label: string }[] = [
 ];
 
 const DEFAULT_ICONS = ['📝', '💬', '🔄', '📧', '✨', '🎨', '📊', '🔍', '💡', '🚀', '📚', '🛠️'];
-
-const TWEMOJI_OPTIONS = {
-    className: 'twemoji',
-    folder: 'svg' as const,
-    ext: '.svg',
-};
-
-function TwemojiIcon({ emoji, className }: { emoji: string; className?: string }) {
-    const ref = useRef<HTMLSpanElement>(null);
-
-    useEffect(() => {
-        if (ref.current) {
-            twemoji.parse(ref.current, TWEMOJI_OPTIONS);
-        }
-    }, [emoji]);
-
-    return (
-        <span ref={ref} className={className}>
-            {emoji}
-        </span>
-    );
-}
 
 function createDefaultPlaceholder(): PlaceholderConfig {
     return {

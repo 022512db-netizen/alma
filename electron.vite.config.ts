@@ -75,7 +75,6 @@ export default defineConfig({
                     settings: path.resolve(__dirname, 'settings.html'),
                     gallery: path.resolve(__dirname, 'gallery.html'),
                     lightbox: path.resolve(__dirname, 'lightbox.html'),
-                    'prompt-apps': path.resolve(__dirname, 'prompt-apps.html'),
                 },
             },
         },

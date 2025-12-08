@@ -115,7 +115,6 @@ let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
-let promptAppsWin: BrowserWindow | null = null;
 let apiServer: APIServer;
 let currentQuickChatShortcut: string | null = null;
 let pendingSettingsTab: string | null = null;
@@ -331,65 +330,6 @@ ipcMain.handle('settings-window-get-initial-tab', () => {
 ipcMain.handle('settings-window-close', () => {
     if (settingsWin && !settingsWin.isDestroyed()) {
         settingsWin.close();
-    }
-});
-
-// Prompt Apps window management IPC handlers
-ipcMain.handle('prompt-apps-window-open', () => {
-    if (promptAppsWin && !promptAppsWin.isDestroyed()) {
-        promptAppsWin.focus();
-        return 'focused';
-    }
-
-    promptAppsWin = new BrowserWindow({
-        width: 800,
-        height: 600,
-        minWidth: 500,
-        minHeight: 400,
-        title: 'Prompt Apps',
-        transparent: true,
-        modal: false,
-        resizable: true,
-        autoHideMenuBar: true,
-        titleBarStyle: process.platform === 'darwin' ? 'hidden' : 'default',
-        webPreferences: {
-            preload: path.join(__dirname, '../preload/index.js'),
-            nodeIntegration: false,
-            contextIsolation: true,
-            devTools: !app.isPackaged,
-        },
-    });
-
-    // Hide traffic lights on macOS
-    if (process.platform === 'darwin') {
-        promptAppsWin.setWindowButtonVisibility(false);
-    }
-
-    // Load prompt apps page
-    if (VITE_DEV_SERVER_URL) {
-        promptAppsWin.loadURL(VITE_DEV_SERVER_URL + '/prompt-apps.html');
-    } else {
-        promptAppsWin.loadFile(path.join(RENDERER_DIST, 'prompt-apps.html'));
-    }
-
-    // Apply liquid glass effect after page loads
-    promptAppsWin.webContents.once('did-finish-load', () => {
-        if (promptAppsWin) {
-            applyLiquidGlassEffect(promptAppsWin);
-        }
-    });
-
-    // Clean up reference when window is closed
-    promptAppsWin.on('closed', () => {
-        promptAppsWin = null;
-    });
-
-    return 'opened';
-});
-
-ipcMain.handle('prompt-apps-window-close', () => {
-    if (promptAppsWin && !promptAppsWin.isDestroyed()) {
-        promptAppsWin.close();
     }
 });
 

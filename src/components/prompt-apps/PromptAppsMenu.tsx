@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
+import { TwemojiIcon } from '@/components/TwemojiIcon';
 import { useI18n } from '@/hooks';
 import { usePromptApps } from '@/hooks/usePromptApps';
 import { Settings2 } from 'lucide-react';
@@ -28,7 +29,7 @@ export function PromptAppsMenuItems({ onOpenManager, onRunApp }: PromptAppsMenuI
                     <div className="text-xs font-medium text-muted-foreground px-2 py-1">{t('promptApps.title') || 'Prompt Apps'}</div>
                     {enabledPromptApps.map(app => (
                         <Button key={app.id} variant="ghost" size="sm" className="w-full justify-start gap-2 px-2" onClick={() => onRunApp(app)}>
-                            <span className="text-base">{app.icon || '📝'}</span>
+                            <TwemojiIcon emoji={app.icon || '📝'} className="text-base" />
                             <span className="text-sm truncate">{app.name}</span>
                         </Button>
                     ))}

@@ -12,6 +12,8 @@ import { PostHogPageView } from '@/components/PostHogPageView';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { RevealProvider } from '@/contexts/RevealContext';
 import { useReveal } from '@/contexts/useRevealContext';
+import { PromptAppsProvider } from '@/contexts/PromptAppsContext';
+import { PromptAppsModals } from '@/components/prompt-apps/PromptAppsModals';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
@@ -183,6 +185,9 @@ function AppContent() {
             </HashRouter>
 
             {isOnboardingVisible && <OnboardingOverlay onBeginReveal={handleRevealMain} onComplete={handleOnboardingComplete} />}
+
+            {/* Global modals */}
+            <PromptAppsModals />
         </div>
     );
 }
@@ -193,7 +198,9 @@ function AppWithProviders() {
         <SWRConfig value={swrConfig}>
             <ThemeProvider>
                 <RevealProvider initialRevealed={false}>
-                    <AppContent />
+                    <PromptAppsProvider>
+                        <AppContent />
+                    </PromptAppsProvider>
                 </RevealProvider>
             </ThemeProvider>
         </SWRConfig>

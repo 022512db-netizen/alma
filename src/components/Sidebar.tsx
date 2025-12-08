@@ -4,8 +4,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CircleX, Cog, ImageIcon, MoreHorizontal } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
-import { PromptAppRunner } from '@/components/prompt-apps/PromptAppRunner';
-import type { PromptApp } from '@/types/prompt-app';
+import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -30,12 +29,12 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const location = useLocation();
     const { settings } = useSettings();
     const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
+    const { openManager, openRunner } = usePromptAppsContext();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
     const [startWidth, setStartWidth] = useState(0);
     const [isSettingsClicked, setIsSettingsClicked] = useState(false);
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
-    const [runningPromptApp, setRunningPromptApp] = useState<PromptApp | null>(null);
     const sidebarRef = useRef<HTMLDivElement>(null);
     const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
     const [removedThreadIds, setRemovedThreadIds] = useState<Set<string>>(new Set());
@@ -351,13 +350,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             <PromptAppsMenuItems
                                 onOpenManager={() => {
                                     setIsMoreMenuOpen(false);
-                                    if (window.promptAppsWindow) {
-                                        window.promptAppsWindow.open().catch(console.error);
-                                    }
+                                    openManager();
                                 }}
                                 onRunApp={app => {
-                                    setRunningPromptApp(app);
                                     setIsMoreMenuOpen(false);
+                                    openRunner(app);
                                 }}
                             />
                             <div className="h-px bg-border my-1" />
@@ -405,9 +402,6 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                     onMouseDown={handleMouseDown}
                 />
             )}
-
-            {/* Prompt App Runner - rendered outside Popover */}
-            {runningPromptApp && <PromptAppRunner open={!!runningPromptApp} onOpenChange={() => setRunningPromptApp(null)} promptApp={runningPromptApp} />}
         </div>
     );
 }

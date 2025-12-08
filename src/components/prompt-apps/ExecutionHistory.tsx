@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useSafeNavigate } from '@/hooks/useSafeNavigate';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -17,13 +17,15 @@ interface ExecutionHistoryProps {
 
 export function ExecutionHistory({ open, onOpenChange, promptApp, onRerun }: ExecutionHistoryProps) {
     const { t } = useI18n();
-    const navigate = useNavigate();
+    const navigate = useSafeNavigate();
     const { executions, isLoading, deleteExecution } = usePromptAppExecutions(promptApp?.id);
 
     const handleOpenThread = useCallback(
         (threadId: string) => {
             onOpenChange(false);
-            navigate(`/chat/${threadId}`);
+            if (navigate) {
+                navigate(`/chat/${threadId}`);
+            }
         },
         [navigate, onOpenChange]
     );

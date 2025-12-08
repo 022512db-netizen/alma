@@ -3,6 +3,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { TwemojiIcon } from '@/components/TwemojiIcon';
 import { useI18n } from '@/hooks';
 import { usePromptApps } from '@/hooks/usePromptApps';
 import { Plus, Pencil, Trash2, History, GripVertical } from 'lucide-react';
@@ -92,19 +93,21 @@ export function PromptAppsManager({ open, onOpenChange }: PromptAppsManagerProps
                         ) : (
                             <div className="space-y-2">
                                 {sortedApps.map(app => (
-                                    <Card key={app.id} className="p-3 flex items-center gap-3 group hover:bg-muted/50 transition-colors">
+                                    <Card key={app.id} className="!flex-row !gap-3 !py-3 px-3 items-center group hover:bg-muted/50 transition-colors">
                                         <div className="cursor-grab text-muted-foreground/50 hover:text-muted-foreground">
                                             <GripVertical size={16} />
                                         </div>
 
-                                        <div className="text-2xl w-8 h-8 flex items-center justify-center">{app.icon || '📝'}</div>
+                                        <div className="text-2xl w-8 h-8 flex items-center justify-center shrink-0">
+                                            <TwemojiIcon emoji={app.icon || '📝'} />
+                                        </div>
 
                                         <div className="flex-1 min-w-0">
                                             <div className="font-medium truncate">{app.name}</div>
                                             {app.description && <div className="text-sm text-muted-foreground truncate">{app.description}</div>}
                                         </div>
 
-                                        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
