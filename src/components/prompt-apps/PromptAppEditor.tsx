@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { TwemojiIcon } from '@/components/TwemojiIcon';
-import { useI18n, useModels } from '@/hooks';
+import { useI18n, useModels, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { usePromptApps } from '@/hooks/usePromptApps';
 import { Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react';
 import type { PromptApp, PlaceholderConfig, PlaceholderType, CreatePromptAppInput, UpdatePromptAppInput } from '@/types/prompt-app';
@@ -63,6 +63,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     const { t } = useI18n();
     const { models } = useModels();
     const { createPromptApp, updatePromptApp } = usePromptApps();
+    const { track } = useAnalytics();
     const isEditing = !!promptApp;
 
     const [name, setName] = useState('');
@@ -203,7 +204,13 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     tools: selectedModel && selectedModelSupportsTools ? selectedTools : undefined,
                     reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : undefined,
                 };
-                await createPromptApp(createData);
+                const created = await createPromptApp(createData);
+
+                // Track prompt app created
+                track(AnalyticsEvents.PROMPT_APP_CREATED, {
+                    promptAppId: created.id,
+                    promptAppName: created.name,
+                });
             }
             onOpenChange(false);
         } catch (error) {
@@ -229,6 +236,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
         createPromptApp,
         updatePromptApp,
         onOpenChange,
+        track,
     ]);
 
     const isValid = useMemo(() => {

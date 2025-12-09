@@ -6,7 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useI18n, useSettings } from '@/hooks';
+import { useI18n, useSettings, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { promptAppsApiClient } from '@/services/promptAppsApiClient';
 import { newChatThreadManager } from '@/lib/newChatThreads';
 import { History, Sparkles, Upload, X, ImageIcon, Copy, Check, ExternalLink, RefreshCw, StopCircle, Save } from 'lucide-react';
@@ -180,6 +180,7 @@ type ImageContextMenuState = {
 export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerContentProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
+    const { track } = useAnalytics();
 
     const [inputValues, setInputValues] = useState<InputValues>({});
     const [imageFiles, setImageFiles] = useState<File[]>([]);
@@ -205,14 +206,20 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
 
     const hasResult = resultMessage || generationError;
 
-    // Initialize form values
+    // Initialize form values and track runner opened
     useEffect(() => {
         const initialValues: InputValues = {};
         for (const placeholder of promptApp.placeholders) {
             initialValues[placeholder.name] = getDefaultValue(placeholder);
         }
         setInputValues(initialValues);
-    }, [promptApp]);
+
+        // Track prompt app runner opened
+        track(AnalyticsEvents.PROMPT_APP_RUNNER_OPENED, {
+            promptAppId: promptApp.id,
+            promptAppName: promptApp.name,
+        });
+    }, [promptApp, track]);
 
     // Listen for generation events
     useEffect(() => {
@@ -362,6 +369,12 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     const handleGenerate = useCallback(async () => {
         if (!isValid) return;
 
+        // Track generate button clicked
+        track(AnalyticsEvents.PROMPT_APP_GENERATE_CLICKED, {
+            promptAppId: promptApp.id,
+            promptAppName: promptApp.name,
+        });
+
         setIsGenerating(true);
         setGenerationError(null);
         setResultMessage(null);
@@ -419,7 +432,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             setGenerationError(error instanceof Error ? error.message : 'Generation failed');
             setIsGenerating(false);
         }
-    }, [isValid, inputValues, imageFiles, promptApp, settings]);
+    }, [isValid, inputValues, imageFiles, promptApp, settings, track]);
 
     const handleStop = useCallback(async () => {
         if (!generatedThreadId) return;

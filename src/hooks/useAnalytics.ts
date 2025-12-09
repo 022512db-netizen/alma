@@ -23,6 +23,11 @@ export const AnalyticsEvents = {
     MEMORY_ADDED: 'memory_added',
     MEMORY_EMBEDDING_REBUILD_CLICKED: 'memory_embedding_rebuild_clicked',
     MEMORY_CARD_VIEWED: 'memory_card_viewed',
+
+    // Prompt App events
+    PROMPT_APP_RUNNER_OPENED: 'prompt_app_runner_opened',
+    PROMPT_APP_CREATED: 'prompt_app_created',
+    PROMPT_APP_GENERATE_CLICKED: 'prompt_app_generate_clicked',
 } as const;
 
 export type AnalyticsEvent = (typeof AnalyticsEvents)[keyof typeof AnalyticsEvents];
