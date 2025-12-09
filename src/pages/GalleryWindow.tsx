@@ -126,14 +126,14 @@ const LazyImage = ({
     );
 };
 
-// Masonry layout using CSS columns (significantly less JS work than manual layout)
+// Responsive grid that preserves chronological DOM order (newest first in row-major order)
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
     return (
-        <div className="columns-2 sm:columns-3 md:columns-4 lg:columns-5 xl:columns-6 gap-3 p-4 [column-fill:_balance]">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 p-4">
             {images.map((image, index) => (
                 <div
                     key={image.id}
-                    className="mb-3 break-inside-avoid relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
+                    className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
                     onClick={() => onImageClick(index)}
                 >
                     <LazyImage imageId={image.id} baseURL={baseURL} alt={image.filename || 'Gallery image'} className="w-full h-auto block" />
