@@ -363,6 +363,19 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
 }
 
 /**
+ * Get capabilities for a model for API response (async)
+ * Same as getModelCapabilities but always sets functionCalling to true
+ * because we have middleware that enables tool support for all models
+ */
+export async function getModelCapabilitiesForApi(modelId: string, providerType?: string): Promise<ModelCapabilities> {
+    const capabilities = await getModelCapabilities(modelId, providerType);
+    return {
+        ...capabilities,
+        functionCalling: true, // All models support tools via middleware
+    };
+}
+
+/**
  * Check if a model supports image output generation
  */
 export async function supportsImageOutput(modelId: string, providerType?: string): Promise<boolean> {

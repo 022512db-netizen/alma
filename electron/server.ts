@@ -35,7 +35,7 @@ import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
 import {
-    getModelCapabilities,
+    getModelCapabilitiesForApi,
     supportsImageOutput,
     supportsReasoning,
     supportsFunctionCalling,
@@ -447,7 +447,7 @@ export class APIServer {
                         providerType: provider.type,
                         id: model.id,
                         name: model.name,
-                        capabilities: await getModelCapabilities(model.id, provider.type),
+                        capabilities: await getModelCapabilitiesForApi(model.id, provider.type),
                     }));
                 })
             );
@@ -487,7 +487,7 @@ export class APIServer {
                     dbModels.map(async m => ({
                         id: m.id,
                         name: m.name,
-                        capabilities: m.capabilities || (await getModelCapabilities(m.id, provider.type)),
+                        capabilities: m.capabilities || (await getModelCapabilitiesForApi(m.id, provider.type)),
                     }))
                 );
 
@@ -527,7 +527,7 @@ export class APIServer {
                                 modelIds.map(async (id: string) => ({
                                     id,
                                     name: id,
-                                    capabilities: await getModelCapabilities(id, 'openai'),
+                                    capabilities: await getModelCapabilitiesForApi(id, 'openai'),
                                 }))
                             );
                         } else {
@@ -555,7 +555,7 @@ export class APIServer {
                             fallbackModels.map(async id => ({
                                 id,
                                 name: id,
-                                capabilities: await getModelCapabilities(id, 'openai'),
+                                capabilities: await getModelCapabilitiesForApi(id, 'openai'),
                             }))
                         );
                     }
@@ -580,7 +580,7 @@ export class APIServer {
                                 modelIds.map(async (id: string) => ({
                                     id,
                                     name: id,
-                                    capabilities: await getModelCapabilities(id, 'anthropic'),
+                                    capabilities: await getModelCapabilitiesForApi(id, 'anthropic'),
                                 }))
                             );
                         } else {
@@ -626,7 +626,7 @@ export class APIServer {
                             fallbackModels.map(async id => ({
                                 id,
                                 name: id,
-                                capabilities: await getModelCapabilities(id, 'anthropic'),
+                                capabilities: await getModelCapabilitiesForApi(id, 'anthropic'),
                             }))
                         );
                     }
@@ -648,7 +648,7 @@ export class APIServer {
                             modelsWithCapabilities = await Promise.all(
                                 (data.models || []).map(async (model: GoogleModel) => {
                                     const id = model.name.replace('models/', '');
-                                    const baseCapabilities = await getModelCapabilities(id, 'google');
+                                    const baseCapabilities = await getModelCapabilitiesForApi(id, 'google');
                                     // Enhance capabilities from Google API response if available
                                     const apiCapabilities: Partial<ModelCapabilities> = {};
                                     if (model.supportedGenerationMethods) {
@@ -688,7 +688,7 @@ export class APIServer {
                             fallbackModels.map(async id => ({
                                 id,
                                 name: id,
-                                capabilities: await getModelCapabilities(id, 'google'),
+                                capabilities: await getModelCapabilitiesForApi(id, 'google'),
                             }))
                         );
                     }
@@ -719,7 +719,7 @@ export class APIServer {
                             }
                             modelsWithCapabilities = await Promise.all(
                                 (data.data || []).map(async (model: OpenRouterModel) => {
-                                    const baseCapabilities = await getModelCapabilities(model.id, 'openrouter');
+                                    const baseCapabilities = await getModelCapabilitiesForApi(model.id, 'openrouter');
                                     // Enhance with OpenRouter API data
                                     const apiCapabilities: Partial<ModelCapabilities> = {};
                                     if (model.context_length) {
@@ -750,7 +750,7 @@ export class APIServer {
                             fallbackModels.map(async id => ({
                                 id,
                                 name: id,
-                                capabilities: await getModelCapabilities(id, 'openrouter'),
+                                capabilities: await getModelCapabilitiesForApi(id, 'openrouter'),
                             }))
                         );
                     }
@@ -773,7 +773,7 @@ export class APIServer {
                                 modelIds.map(async (id: string) => ({
                                     id,
                                     name: id,
-                                    capabilities: await getModelCapabilities(id, 'deepseek'),
+                                    capabilities: await getModelCapabilitiesForApi(id, 'deepseek'),
                                 }))
                             );
                         } else {
@@ -787,7 +787,7 @@ export class APIServer {
                             fallbackModels.map(async id => ({
                                 id,
                                 name: id,
-                                capabilities: await getModelCapabilities(id, 'deepseek'),
+                                capabilities: await getModelCapabilitiesForApi(id, 'deepseek'),
                             }))
                         );
                     }
@@ -812,7 +812,7 @@ export class APIServer {
                                 modelIds.map(async (id: string) => ({
                                     id,
                                     name: id,
-                                    capabilities: await getModelCapabilities(id, 'custom'),
+                                    capabilities: await getModelCapabilitiesForApi(id, 'custom'),
                                 }))
                             );
                         } else {
