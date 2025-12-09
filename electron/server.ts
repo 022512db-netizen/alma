@@ -31,7 +31,14 @@ import { createServer } from 'http';
 import net from 'net';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import type { StoredProviderModel } from './database-schema';
-import { memoryService, type EmbeddingProvider, formatMemoriesForContext, MEMORY_SUMMARIZATION_PROMPT, type ParsedMemory } from './memory-service';
+import {
+    memoryService,
+    type EmbeddingProvider,
+    formatMemoriesForContext,
+    MEMORY_SUMMARIZATION_PROMPT,
+    TEMPORARY_MEMORY_CLEANUP_PROMPT,
+    type ParsedMemory,
+} from './memory-service';
 import type { MemoryMetadata, MemoryDurability } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
@@ -2388,6 +2395,9 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
                     console.error('[Memory] Error storing memory:', error);
                 }
             }
+
+            // Cleanup outdated temporary memories based on conversation context
+            await this.cleanupTemporaryMemories(conversationText, aiModel, embeddingProvider, deletedMemories);
         } catch (error) {
             console.error('[Memory] Error summarizing and storing memories:', error);
         }
@@ -2395,6 +2405,104 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
         const totalDuration = ((performance.now() - startTime) / 1000).toFixed(2);
         console.log(`[ToolModel] Memory extraction completed in ${totalDuration}s - created: ${createdMemories.length}, deleted: ${deletedMemories.length}`);
         return { created: createdMemories, deleted: deletedMemories };
+    }
+
+    // Cleanup outdated temporary memories based on conversation context
+    private async cleanupTemporaryMemories(
+        conversationText: string,
+        aiModel: LanguageModel,
+        embeddingProvider: EmbeddingProvider,
+        deletedMemories: Array<{ id: string; content: string }>
+    ): Promise<void> {
+        try {
+            // Generate embedding for the conversation to find related temporary memories
+            const conversationEmbedding = await memoryService.generateEmbedding(conversationText, embeddingProvider);
+
+            // Search for memories related to the current conversation
+            const relatedMemories = await memoryService.searchMemories(conversationEmbedding, {
+                limit: 20,
+                threshold: 0.3, // Lower threshold to catch potentially related memories
+            });
+
+            // Filter to only temporary memories
+            const relatedTemporaryMemories = relatedMemories.filter(m => {
+                const meta = m.metadata as MemoryMetadata;
+                return meta.durability === 'temporary';
+            });
+
+            if (relatedTemporaryMemories.length === 0) {
+                console.log('[Memory] No related temporary memories to cleanup');
+                return;
+            }
+
+            console.log(`[Memory] Found ${relatedTemporaryMemories.length} related temporary memories for cleanup check`);
+
+            // Format temporary memories for LLM analysis (include id for deletion)
+            const formatToLocalTime = (isoString: string): string => {
+                const date = new Date(isoString);
+                return date.toLocaleString();
+            };
+
+            const memoryList = relatedTemporaryMemories
+                .map(m => `- id: "${m.id}", created: "${formatToLocalTime(m.createdAt)}", content: "${m.content}"`)
+                .join('\n');
+
+            const currentTime = new Date().toLocaleString();
+            const cleanupPrompt = `Current date and time: ${currentTime}
+
+Current conversation context:
+${conversationText}
+
+Temporary memories related to this conversation:
+${memoryList}`;
+
+            console.log('[Memory] Requesting LLM to analyze temporary memories for cleanup');
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    { role: 'system', content: TEMPORARY_MEMORY_CLEANUP_PROMPT },
+                    { role: 'user', content: cleanupPrompt },
+                ],
+            });
+
+            console.log(`[Memory] Cleanup LLM response: ${result.text}`);
+
+            // Parse the response - expecting a JSON array of memory IDs
+            const arrayMatch = result.text.match(/\[[\s\S]*?\]/);
+            if (!arrayMatch) {
+                console.log('[Memory] No valid array in cleanup response, skipping cleanup');
+                return;
+            }
+
+            try {
+                const idsToDelete = JSON.parse(arrayMatch[0]) as string[];
+                if (!Array.isArray(idsToDelete) || idsToDelete.length === 0) {
+                    console.log('[Memory] No temporary memories to delete');
+                    return;
+                }
+
+                console.log(`[Memory] LLM selected IDs to delete: ${idsToDelete.join(', ')}`);
+
+                // Delete the selected temporary memories
+                for (const id of idsToDelete) {
+                    const memory = relatedTemporaryMemories.find(m => m.id === id);
+                    if (!memory) {
+                        console.log(`[Memory] Memory ID ${id} not found in candidates, skipping`);
+                        continue;
+                    }
+
+                    const success = memoryService.deleteMemory(id);
+                    if (success) {
+                        deletedMemories.push({ id: memory.id, content: memory.content });
+                        console.log(`[Memory] Deleted outdated temporary memory: "${memory.content.substring(0, 50)}..."`);
+                    }
+                }
+            } catch (parseError) {
+                console.error('[Memory] Failed to parse cleanup response:', parseError);
+            }
+        } catch (error) {
+            console.error('[Memory] Error during temporary memory cleanup:', error);
+        }
     }
 
     // WebSocket-based chat generation
