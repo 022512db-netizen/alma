@@ -62,55 +62,24 @@ const LazyImage = ({
     onClick?: (event: React.MouseEvent<HTMLImageElement>) => void;
     onLoad?: (event: React.SyntheticEvent<HTMLImageElement>) => void;
 }) => {
-    const [isInView, setIsInView] = useState(false);
     const [isLoaded, setIsLoaded] = useState(false);
     const [imageUrl, setImageUrl] = useState<string | null>(initialUrl ?? null);
     const containerRef = useRef<HTMLDivElement>(null);
 
-    // Intersection Observer for lazy loading
+    // Fetch URL immediately if not provided (masonic already virtualizes)
     useEffect(() => {
-        const container = containerRef.current;
-        if (!container) return;
-
-        const observer = new IntersectionObserver(
-            entries => {
-                entries.forEach(entry => {
-                    if (entry.isIntersecting) {
-                        setIsInView(true);
-                        observer.unobserve(container);
-                    }
-                });
-            },
-            {
-                rootMargin: '200px',
-                threshold: 0,
-            }
-        );
-
-        observer.observe(container);
-
-        return () => {
-            observer.disconnect();
-        };
-    }, []);
-
-    // Prefer server-provided URL; otherwise fetch when in view
-    useEffect(() => {
-        if (imageUrl || initialUrl) return;
-        if (!isInView) return;
+        if (imageUrl) return;
 
         let cancelled = false;
-
         fetchImageUrl(baseURL, imageId).then(url => {
             if (!cancelled && url) {
                 setImageUrl(url);
             }
         });
-
         return () => {
             cancelled = true;
         };
-    }, [isInView, baseURL, imageId, imageUrl, initialUrl]);
+    }, [baseURL, imageId, imageUrl]);
 
     const handleLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
         setIsLoaded(true);
