@@ -130,6 +130,7 @@ const LazyImage = ({
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
     const ROW_HEIGHT = 8; // px
     const GAP = 12; // px (matches Tailwind gap-3)
+    const DEFAULT_SPAN = 24; // fallback height (~192px) before image loads
     const containerRef = useRef<HTMLDivElement>(null);
     const ratiosRef = useRef<Map<string, number>>(new Map());
     const [columnCount, setColumnCount] = useState(5);
@@ -195,7 +196,7 @@ function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]
                     key={image.id}
                     className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
                     onClick={() => onImageClick(index)}
-                    style={{ gridRowEnd: `span ${rowSpans.get(image.id) ?? 40}` }}
+                    style={{ gridRowEnd: `span ${rowSpans.get(image.id) ?? DEFAULT_SPAN}` }}
                 >
                     <LazyImage
                         imageId={image.id}
