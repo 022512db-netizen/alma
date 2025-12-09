@@ -378,7 +378,8 @@ export function NewProvidersSettings() {
 
     const handleBaseURLChange = async (providerId: string, baseURL: string) => {
         try {
-            await apiClient.updateProvider(providerId, { baseURL: baseURL || undefined });
+            // Use null instead of undefined to ensure empty string is sent to backend
+            await apiClient.updateProvider(providerId, { baseURL: baseURL || null });
             // Refresh models after base URL change
             await loadProviderModels(providerId);
         } catch (error) {

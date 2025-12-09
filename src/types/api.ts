@@ -35,7 +35,7 @@ export interface ProviderConfig {
     name: string;
     type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom';
     apiKey: string;
-    baseURL?: string;
+    baseURL?: string | null;
     models: ProviderModel[];
     enabled: boolean;
     createdAt: string;

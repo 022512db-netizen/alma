@@ -374,10 +374,26 @@ export class APIServer {
             const { id } = req.params;
             const updates = req.body;
 
+            // Check if baseURL is changing - if so, we need to clear the models cache
+            const oldProvider = databaseService.getProviderById(id);
+            const baseURLChanging = oldProvider && 'baseURL' in updates && oldProvider.baseURL !== updates.baseURL;
+
             const updatedProvider = databaseService.updateProvider(id, updates);
 
             if (!updatedProvider) {
                 return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            // Clear models cache if baseURL changed
+            if (baseURLChanging) {
+                // Clear memory cache entries for this provider
+                for (const key of this.providerModelsCache.keys()) {
+                    if (key.startsWith(`${id}:`)) {
+                        this.providerModelsCache.delete(key);
+                    }
+                }
+                // Clear database cache for this provider
+                databaseService.deleteProviderModelsCacheByProviderId(id);
             }
 
             // Broadcast provider update to all connected clients
@@ -521,7 +537,8 @@ export class APIServer {
                 }
                 case 'anthropic': {
                     try {
-                        const response = await networkFetch('https://api.anthropic.com/v1/models', {
+                        const anthropicBaseURL = provider.baseURL || 'https://api.anthropic.com';
+                        const response = await networkFetch(`${anthropicBaseURL}/v1/models`, {
                             headers: {
                                 'x-api-key': provider.apiKey,
                                 'anthropic-version': '2023-06-01',
@@ -575,7 +592,8 @@ export class APIServer {
                 }
                 case 'google': {
                     try {
-                        const response = await networkFetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${provider.apiKey}`);
+                        const googleBaseURL = provider.baseURL || 'https://generativelanguage.googleapis.com';
+                        const response = await networkFetch(`${googleBaseURL}/v1beta/models?key=${provider.apiKey}`);
                         if (response.ok) {
                             const data = await response.json();
                             // Google API returns more detailed model info
@@ -620,7 +638,8 @@ export class APIServer {
                 }
                 case 'openrouter': {
                     try {
-                        const response = await networkFetch('https://openrouter.ai/api/v1/models', {
+                        const openrouterBaseURL = provider.baseURL || 'https://openrouter.ai/api/v1';
+                        const response = await networkFetch(`${openrouterBaseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
                                 'Content-Type': 'application/json',
@@ -831,6 +850,7 @@ export class APIServer {
             case 'google': {
                 const google = createGoogleGenerativeAI({
                     apiKey: provider.apiKey,
+                    baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
                 return google(modelId);
