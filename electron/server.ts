@@ -22,7 +22,7 @@ import {
     wrapLanguageModel,
     LanguageModel,
 } from 'ai';
-import { gemmaToolMiddleware } from '@ai-sdk-tool/parser';
+import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import net from 'net';
@@ -968,7 +968,7 @@ export class APIServer {
                 console.log(`[Server] Model ${modelId} doesn't support function calling natively, wrapping with tool middleware`);
                 model = wrapLanguageModel({
                     model,
-                    middleware: gemmaToolMiddleware,
+                    middleware: hermesToolMiddleware,
                 });
             }
         }
