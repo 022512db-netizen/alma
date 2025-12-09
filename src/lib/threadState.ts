@@ -6,7 +6,7 @@ export interface ThreadState {
     input: string;
     isLoading: boolean;
     attachedFiles: AttachmentDraft[];
-    selectedTools: ToolSelectionMode;
+    selectedTools: ToolSelectionMode | undefined; // undefined means user hasn't set tools yet
     reasoningEffort: ReasoningEffort;
 }
 
@@ -23,7 +23,7 @@ export function setThreadLoadingState(threadId: string, isLoading: boolean): voi
             input: '',
             isLoading,
             attachedFiles: [],
-            selectedTools: [],
+            selectedTools: undefined, // undefined means user hasn't set tools yet
             reasoningEffort: 'medium',
         });
     }

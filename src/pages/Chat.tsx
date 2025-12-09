@@ -226,7 +226,7 @@ export function Chat({
                 input: '',
                 isLoading: false,
                 attachedFiles: [],
-                selectedTools: [],
+                selectedTools: undefined, // undefined means user hasn't set tools yet, allowing auto-enable
                 reasoningEffort: 'medium',
             });
         }
