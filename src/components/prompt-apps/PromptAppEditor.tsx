@@ -383,7 +383,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     </div>
                 </div>
 
-                <DialogFooter className="flex-shrink-0">
+                <DialogFooter className="flex-shrink-0 pt-4">
                     <Button variant="outline" onClick={() => onOpenChange(false)}>
                         {t('common.cancel') || 'Cancel'}
                     </Button>
