@@ -54,7 +54,6 @@ interface GalleryImageRecord {
     partIndex: number;
     mediaType: string;
     filename?: string | null;
-    url?: string | null;
     createdAt: string;
     width?: number | null;
     height?: number | null;
@@ -692,7 +691,7 @@ export class DatabaseService {
         const deleteStmt = this.sqlite.prepare('DELETE FROM gallery_images WHERE message_id = ?');
         const insertStmt = this.sqlite.prepare(`
             INSERT OR REPLACE INTO gallery_images (id, message_id, thread_id, thread_title, part_index, media_type, filename, url, width, height, aspect_ratio, file_path, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
         `);
 
         const tx = this.sqlite.transaction(() => {
@@ -788,7 +787,6 @@ export class DatabaseService {
             partIndex: row.part_index,
             mediaType: row.media_type,
             filename: row.filename,
-            url: row.url,
             width: row.width,
             height: row.height,
             aspectRatio: row.aspect_ratio,
@@ -814,7 +812,6 @@ export class DatabaseService {
             partIndex: row.part_index,
             mediaType: row.media_type,
             filename: row.filename,
-            url: row.url,
             width: row.width,
             height: row.height,
             aspectRatio: row.aspect_ratio,

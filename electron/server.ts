@@ -3483,7 +3483,9 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
             const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
             const { images, total } = databaseService.getGalleryImagesCached(limit !== undefined ? { limit, offset } : undefined);
-            const imagesWithLocal = images.map(img => (img.filePath && fs.existsSync(img.filePath) ? { ...img, url: `file://${img.filePath}` } : img));
+            const imagesWithLocal = images.map(img =>
+                img.filePath && fs.existsSync(img.filePath) ? { ...img, url: `file://${img.filePath}` } : { ...img, url: undefined }
+            );
 
             if (limit !== undefined) {
                 const hasMore = total > offset + images.length;
@@ -3508,9 +3510,6 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
             if (cached) {
                 if (cached.filePath && fs.existsSync(cached.filePath)) {
                     return res.json({ url: `file://${cached.filePath}` });
-                }
-                if (cached.url) {
-                    return res.json({ url: cached.url });
                 }
             }
 
