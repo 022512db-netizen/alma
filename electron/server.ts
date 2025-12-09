@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import express from 'express';
 import fs from 'fs';
+import path from 'path';
+import { app } from 'electron';
 import cors from 'cors';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -116,10 +118,13 @@ export class APIServer {
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    private galleryCacheDir: string;
 
     constructor(port: number = 23001) {
         this.port = port;
         this.app = express();
+        const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+        this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
         this.setupMiddleware();
         this.setupRoutes();
     }
@@ -223,6 +228,9 @@ export class APIServer {
         // Increase payload size limit for image uploads (50MB)
         this.app.use(express.json({ limit: '50mb' }));
         this.app.use(express.urlencoded({ limit: '50mb', extended: true }));
+        // Serve persisted gallery binaries
+        fs.mkdirSync(this.galleryCacheDir, { recursive: true });
+        this.app.use('/api/gallery/cache', express.static(this.galleryCacheDir));
         this.app.use((req, _res, next) => {
             console.log(`${new Date().toISOString()} ${req.method} ${req.path}`);
             next();
@@ -3483,9 +3491,9 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
             const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
             const { images, total } = databaseService.getGalleryImagesCached(limit !== undefined ? { limit, offset } : undefined);
-            const imagesWithLocal = images.map(img =>
-                img.filePath && fs.existsSync(img.filePath) ? { ...img, url: `file://${img.filePath}` } : { ...img, url: undefined }
-            );
+            const toStaticUrl = (filePath?: string | null) =>
+                filePath && fs.existsSync(filePath) ? `${req.protocol}://${req.get('host')}/api/gallery/cache/${path.basename(filePath)}` : undefined;
+            const imagesWithLocal = images.map(img => ({ ...img, url: toStaticUrl(img.filePath) }));
 
             if (limit !== undefined) {
                 const hasMore = total > offset + images.length;
@@ -3509,7 +3517,8 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
             const cached = databaseService.getGalleryImageByIdCached(id);
             if (cached) {
                 if (cached.filePath && fs.existsSync(cached.filePath)) {
-                    return res.json({ url: `file://${cached.filePath}` });
+                    const staticUrl = `${req.protocol}://${req.get('host')}/api/gallery/cache/${path.basename(cached.filePath)}`;
+                    return res.json({ url: staticUrl });
                 }
             }
 
