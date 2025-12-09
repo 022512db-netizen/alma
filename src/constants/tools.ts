@@ -1,11 +1,9 @@
-export type ToolGroupId = 'workspace' | 'shell' | 'web' | 'planning' | 'system';
+export type ToolGroupId = 'workspace' | 'shell' | 'web' | 'planning';
 
 export type ToolDefinition = {
     labelKey: string;
     descriptionKey: string;
     group: ToolGroupId;
-    /** Platform restriction - tool only available on this platform (e.g., 'darwin' for macOS) */
-    platformOnly?: string;
 };
 
 export const TOOL_DEFINITIONS = {
@@ -94,12 +92,6 @@ export const TOOL_DEFINITIONS = {
         descriptionKey: 'chat.tools.items.WebSearch.description',
         group: 'web',
     },
-    AppleScript: {
-        labelKey: 'chat.tools.items.AppleScript.label',
-        descriptionKey: 'chat.tools.items.AppleScript.description',
-        group: 'system',
-        platformOnly: 'darwin',
-    },
 } as const satisfies Record<string, ToolDefinition>;
 
 export type ToolKey = keyof typeof TOOL_DEFINITIONS;
@@ -119,51 +111,21 @@ const GROUP_LABEL_KEYS: Record<ToolGroupId, string> = {
     shell: 'chat.tools.groups.shell',
     web: 'chat.tools.groups.web',
     planning: 'chat.tools.groups.planning',
-    system: 'chat.tools.groups.system',
 };
 
-const GROUP_ORDER: ToolGroupId[] = ['web', 'workspace', 'shell', 'system', 'planning'];
+const GROUP_ORDER: ToolGroupId[] = ['web', 'workspace', 'shell', 'planning'];
 
-/**
- * Get tool groups filtered by platform
- */
-export function getToolGroups(platform?: string): ToolGroup[] {
-    return GROUP_ORDER.map(groupId => ({
-        id: groupId,
-        labelKey: GROUP_LABEL_KEYS[groupId],
-        tools: (Object.entries(TOOL_DEFINITIONS) as Array<[ToolKey, ToolDefinition]>)
-            .filter(([, definition]) => {
-                if (definition.group !== groupId) return false;
-                // Filter by platform if specified
-                if (definition.platformOnly && platform && definition.platformOnly !== platform) {
-                    return false;
-                }
-                return true;
-            })
-            .map(([key, definition]) => ({
-                key,
-                labelKey: definition.labelKey,
-                descriptionKey: definition.descriptionKey,
-            })),
-    })).filter(group => group.tools.length > 0); // Remove empty groups
-}
-
-// Default tool groups (includes all tools, platform filtering happens at runtime)
-export const TOOL_GROUPS: ToolGroup[] = getToolGroups();
-
-/**
- * Get all tool keys filtered by platform
- */
-export function getAllToolKeys(platform?: string): ToolKey[] {
-    return (Object.entries(TOOL_DEFINITIONS) as Array<[ToolKey, ToolDefinition]>)
-        .filter(([, definition]) => {
-            if (definition.platformOnly && platform && definition.platformOnly !== platform) {
-                return false;
-            }
-            return true;
-        })
-        .map(([key]) => key);
-}
+export const TOOL_GROUPS: ToolGroup[] = GROUP_ORDER.map(groupId => ({
+    id: groupId,
+    labelKey: GROUP_LABEL_KEYS[groupId],
+    tools: (Object.entries(TOOL_DEFINITIONS) as Array<[ToolKey, ToolDefinition]>)
+        .filter(([, definition]) => definition.group === groupId)
+        .map(([key, definition]) => ({
+            key,
+            labelKey: definition.labelKey,
+            descriptionKey: definition.descriptionKey,
+        })),
+}));
 
 export const ALL_TOOL_KEYS = Object.keys(TOOL_DEFINITIONS) as ToolKey[];
 

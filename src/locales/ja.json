@@ -135,8 +135,7 @@
                 "workspace": "ワークスペースとファイル",
                 "shell": "シェルとプロセス",
                 "web": "ウェブと検索",
-                "planning": "計画と指示",
-                "system": "システム (macOS)"
+                "planning": "計画と指示"
             },
             "items": {
                 "Task": {
@@ -206,10 +205,6 @@
                 "WebSearch": {
                     "label": "ウェブ検索",
                     "description": "最新情報をウェブで検索します。"
-                },
-                "AppleScript": {
-                    "label": "AppleScript",
-                    "description": "AppleScript を実行して macOS アプリやシステム機能を操作します。"
                 }
             }
         },

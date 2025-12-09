@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useEffect } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
     CheckSquareIcon,
     SquareMinusIcon,
@@ -8,7 +8,6 @@ import {
     TerminalIcon,
     GlobeIcon,
     ListTodoIcon,
-    AppleIcon,
     type LucideIcon,
 } from 'lucide-react';
 
@@ -16,7 +15,7 @@ import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { getToolGroups, getAllToolKeys, sortToolKeys, AUTO_TOOL_SELECTION, type ToolKey, type ToolSelectionMode, type ToolGroupId } from '@/constants/tools';
+import { TOOL_GROUPS, ALL_TOOL_KEYS, sortToolKeys, AUTO_TOOL_SELECTION, type ToolKey, type ToolSelectionMode, type ToolGroupId } from '@/constants/tools';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 
@@ -26,7 +25,6 @@ const GROUP_ICON_MAP: Record<ToolGroupId, LucideIcon> = {
     shell: TerminalIcon,
     web: GlobeIcon,
     planning: ListTodoIcon,
-    system: AppleIcon,
 };
 
 type ToolSelectorActionProps = {
@@ -37,20 +35,6 @@ type ToolSelectorActionProps = {
 
 export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSelectorActionProps) {
     const { t } = useI18n();
-    const [platform, setPlatform] = useState<string | undefined>(undefined);
-
-    useEffect(() => {
-        const initializePlatform = async () => {
-            if (window.platform) {
-                const platformName = await window.platform.get();
-                setPlatform(platformName);
-            }
-        };
-        initializePlatform();
-    }, []);
-
-    const toolGroups = useMemo(() => getToolGroups(platform), [platform]);
-    const allToolKeys = useMemo(() => getAllToolKeys(platform), [platform]);
 
     const isAutoMode = selectedTools === AUTO_TOOL_SELECTION;
     const toolsArray = useMemo(() => (isAutoMode ? [] : selectedTools), [isAutoMode, selectedTools]);
@@ -76,8 +60,8 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
     );
 
     const handleSelectAll = useCallback(() => {
-        onChange([...allToolKeys]);
-    }, [onChange, allToolKeys]);
+        onChange([...ALL_TOOL_KEYS]);
+    }, [onChange]);
 
     const handleClearAll = useCallback(() => {
         if (!isAutoMode && toolsArray.length === 0) return;
@@ -168,7 +152,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                 </div>
                 <div className="max-h-64 overflow-y-auto pr-2">
                     <div className="py-2">
-                        {toolGroups.map(group => {
+                        {TOOL_GROUPS.map(group => {
                             const groupKeys = group.tools.map(tool => tool.key);
                             const groupAllSelected = !isAutoMode && groupKeys.every(key => toolsArray.includes(key));
                             const groupHasSelection = !isAutoMode && groupKeys.some(key => toolsArray.includes(key));

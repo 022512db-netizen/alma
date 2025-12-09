@@ -2483,9 +2483,27 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             // Build Alma identity system prompt
             const now = new Date();
             const currentDate = now.toISOString().split('T')[0]; // YYYY-MM-DD format
+            const platform = process.platform;
+            const platformInfo =
+                platform === 'darwin'
+                    ? `macOS (you can use osascript via Bash to interact with system features like Calendar, Reminders, Mail, Notifications, and other apps).
+
+IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for Reminders, Calendar, etc.), use the current date as a base and modify it. Do NOT use string date parsing like 'date "2025-12-09 16:00:00"' as it's unreliable. Instead use:
+  set targetDate to current date
+  set year of targetDate to 2025
+  set month of targetDate to 12
+  set day of targetDate to 9
+  set hours of targetDate to 16
+  set minutes of targetDate to 0
+  set seconds of targetDate to 0`
+                    : platform === 'win32'
+                      ? 'Windows'
+                      : 'Linux';
             const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
 
-IMPORTANT - Today's date is ${currentDate}. This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.`;
+IMPORTANT - Today's date is ${currentDate}. This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.
+
+SYSTEM INFO - You are running on ${platformInfo}.`;
 
             // Build combined system prompt with memory context
             let systemPrompt = almaSystemPrompt;
