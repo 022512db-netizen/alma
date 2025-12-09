@@ -129,7 +129,7 @@ const LazyImage = ({
 // Masonry layout using CSS columns (significantly less JS work than manual layout)
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
     return (
-        <div className="columns-1 sm:columns-2 md:columns-3 xl:columns-4 2xl:columns-5 gap-3 p-4 [column-fill:_balance]">
+        <div className="columns-2 sm:columns-3 md:columns-4 lg:columns-5 xl:columns-6 gap-3 p-4 [column-fill:_balance]">
             {images.map((image, index) => (
                 <div
                     key={image.id}
