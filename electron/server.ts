@@ -19,7 +19,10 @@ import {
     stepCountIs,
     isToolUIPart,
     LanguageModelUsage,
+    wrapLanguageModel,
+    LanguageModel,
 } from 'ai';
+import { gemmaToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import net from 'net';
@@ -31,7 +34,14 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache } from './network';
-import { getModelCapabilities, supportsImageOutput, supportsReasoning, initializeCapabilitiesCache, type ModelCapabilities } from './model-capabilities';
+import {
+    getModelCapabilities,
+    supportsImageOutput,
+    supportsReasoning,
+    supportsFunctionCalling,
+    initializeCapabilitiesCache,
+    type ModelCapabilities,
+} from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress } from './tool-analysis';
@@ -884,7 +894,9 @@ export class APIServer {
         }
     }
 
-    private getAIModel(provider: Provider, modelId: string, options?: { parallelToolCalls?: boolean }) {
+    private async getAIModel(provider: Provider, modelId: string, options?: { parallelToolCalls?: boolean; withTools?: boolean }): Promise<LanguageModel> {
+        let model: LanguageModel;
+
         switch (provider.type) {
             case 'openai': {
                 const openai = createOpenAI({
@@ -892,7 +904,8 @@ export class APIServer {
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
-                return openai(modelId);
+                model = openai(modelId);
+                break;
             }
             case 'anthropic': {
                 const anthropic = createAnthropic({
@@ -900,7 +913,8 @@ export class APIServer {
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
-                return anthropic(modelId);
+                model = anthropic(modelId);
+                break;
             }
             case 'google': {
                 const google = createGoogleGenerativeAI({
@@ -908,7 +922,8 @@ export class APIServer {
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
-                return google(modelId);
+                model = google(modelId);
+                break;
             }
             case 'openrouter': {
                 const openrouter = createOpenRouter({
@@ -916,9 +931,10 @@ export class APIServer {
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
-                return openrouter(modelId, {
+                model = openrouter(modelId, {
                     parallelToolCalls: options?.parallelToolCalls,
                 });
+                break;
             }
             case 'deepseek': {
                 const deepseek = createDeepSeek({
@@ -926,7 +942,8 @@ export class APIServer {
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
                 });
-                return deepseek(modelId);
+                model = deepseek(modelId);
+                break;
             }
             case 'custom': {
                 // For custom providers, assume OpenAI-compatible API
@@ -936,11 +953,27 @@ export class APIServer {
                     baseURL: provider.baseURL!,
                     fetch: networkFetch,
                 });
-                return openai(modelId);
+                model = openai(modelId);
+                break;
             }
             default:
                 throw new Error(`Unsupported provider type: ${provider.type}`);
         }
+
+        // If tools are being used but model doesn't support function calling natively,
+        // wrap it with tool call middleware to enable tool support
+        if (options?.withTools) {
+            const hasFunctionCalling = await supportsFunctionCalling(modelId, provider.type);
+            if (!hasFunctionCalling) {
+                console.log(`[Server] Model ${modelId} doesn't support function calling natively, wrapping with tool middleware`);
+                model = wrapLanguageModel({
+                    model,
+                    middleware: gemmaToolMiddleware,
+                });
+            }
+        }
+
+        return model;
     }
 
     // Provider-agnostic improvement for text files: if a model message contains a file
@@ -1032,8 +1065,10 @@ export class APIServer {
             }
 
             // Get AI model instance
-            const aiModel = this.getAIModel(provider, modelId);
             const selectedTools = this.resolveToolSelection(requestedToolKeys);
+            const aiModel = await this.getAIModel(provider, modelId, {
+                withTools: !!selectedTools && Object.keys(selectedTools).length > 0,
+            });
 
             if (stream) {
                 // Set headers for SSE
@@ -1834,7 +1869,7 @@ export class APIServer {
                 return userMessage;
             }
 
-            const aiModel = this.getAIModel(provider, modelId);
+            const aiModel = await this.getAIModel(provider, modelId);
 
             const result = await generateText({
                 model: aiModel,
@@ -1979,7 +2014,7 @@ English only. Match the storage format. No quotes around output.`,
                 })
                 .join('\n\n');
 
-            const aiModel = this.getAIModel(provider, modelId);
+            const aiModel = await this.getAIModel(provider, modelId);
 
             const result = await generateText({
                 model: aiModel,
@@ -2106,7 +2141,7 @@ Do NOT include any explanation, just output the title directly.`,
                 .join('\n\n');
 
             // Use tool model to extract memories
-            const aiModel = this.getAIModel(provider, modelId);
+            const aiModel = await this.getAIModel(provider, modelId);
 
             const result = await generateText({
                 model: aiModel,
@@ -2587,8 +2622,10 @@ IMPORTANT - Today's date is ${currentDate}. This is the current date and you mus
             // Anthropic requires thinking blocks to remain unchanged in follow-up requests,
             // but the AI SDK's agentic loop modifies them when handling parallel tool results.
             const disableParallelToolCalls = provider.type === 'openrouter' && reasoningEnabled && selectedTools && Object.keys(selectedTools).length > 0;
-            const aiModel = this.getAIModel(provider, modelId, {
+            const hasTools = !!selectedTools && Object.keys(selectedTools).length > 0;
+            const aiModel = await this.getAIModel(provider, modelId, {
                 parallelToolCalls: disableParallelToolCalls ? false : undefined,
+                withTools: hasTools,
             });
 
             // Stream the response with abort controller
