@@ -471,11 +471,18 @@ export function NewProvidersSettings() {
 
     const handleModelToggle = async (providerId: string, modelId: string, enabled: boolean) => {
         // Update local state immediately for responsive UI
-        let updatedModels: { id: string; name: string }[] = [];
+        let updatedModels: ProviderModel[] = [];
         setProviders(prev =>
             prev.map(p => {
                 if (p.id === providerId) {
-                    updatedModels = enabled ? [...p.models, { id: modelId, name: modelId }] : p.models.filter(m => m.id !== modelId);
+                    if (enabled) {
+                        // Get model info from availableModels to preserve display name
+                        const modelInfo = p.availableModels.find(m => m.id === modelId);
+                        const modelName = modelInfo?.name || modelId;
+                        updatedModels = [...p.models, { id: modelId, name: modelName }];
+                    } else {
+                        updatedModels = p.models.filter(m => m.id !== modelId);
+                    }
                     return { ...p, models: updatedModels };
                 }
                 return p;
@@ -491,8 +498,15 @@ export function NewProvidersSettings() {
             setProviders(prev =>
                 prev.map(p => {
                     if (p.id === providerId) {
-                        const revertedModels = enabled ? p.models.filter(m => m.id !== modelId) : [...p.models, { id: modelId, name: modelId }];
-                        return { ...p, models: revertedModels };
+                        if (enabled) {
+                            // Revert: remove the model we just added
+                            return { ...p, models: p.models.filter(m => m.id !== modelId) };
+                        } else {
+                            // Revert: add back the model we just removed
+                            const modelInfo = p.availableModels.find(m => m.id === modelId);
+                            const modelName = modelInfo?.name || modelId;
+                            return { ...p, models: [...p.models, { id: modelId, name: modelName }] };
+                        }
                     }
                     return p;
                 })
