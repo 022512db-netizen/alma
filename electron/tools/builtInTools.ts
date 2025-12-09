@@ -15,9 +15,11 @@ import { enterPlanModeTool } from './enterPlanMode';
 import { exitPlanModeTool } from './exitPlanMode';
 import { skillTool } from './skill';
 import { slashCommandTool } from './slashCommand';
+import { appleScriptTool, isMacOS } from './appleScript';
 import { WORKSPACE_ROOT } from './utils';
 
-export const builtInTools = {
+// Base tools available on all platforms
+const baseTools = {
     Task: taskTool,
     Bash: bashTool,
     Glob: globTool,
@@ -35,7 +37,15 @@ export const builtInTools = {
     ExitPlanMode: exitPlanModeTool,
     Skill: skillTool,
     SlashCommand: slashCommandTool,
-} as const;
+};
+
+// macOS-specific tools
+const macOSTools = {
+    AppleScript: appleScriptTool,
+};
+
+// Export all tools - macOS tools only included on macOS
+export const builtInTools = isMacOS() ? { ...baseTools, ...macOSTools } : baseTools;
 
 export type BuiltInToolSet = typeof builtInTools;
 export { WORKSPACE_ROOT };
