@@ -59,6 +59,59 @@ function extractFileParts(parts: UIMessage['parts']): FileUIPart[] {
     return parts.filter((p): p is FileUIPart => p.type === 'file');
 }
 
+// Extract unique file parts, skipping the first image after reasoning if there are multiple images
+function extractUniqueFileParts(parts: UIMessage['parts']): FileUIPart[] {
+    const result: FileUIPart[] = [];
+    const seen = new Set<string>();
+
+    // Find reasoning index and count images after it
+    let reasoningIndex = -1;
+    for (let i = 0; i < parts.length; i++) {
+        if (parts[i].type === 'reasoning') {
+            reasoningIndex = i;
+            break;
+        }
+    }
+
+    // Count images after reasoning
+    let imagesAfterReasoning = 0;
+    if (reasoningIndex !== -1) {
+        for (let i = reasoningIndex + 1; i < parts.length; i++) {
+            const part = parts[i];
+            if (part.type === 'file' && part.mediaType?.startsWith('image/')) {
+                imagesAfterReasoning++;
+            }
+        }
+    }
+
+    // Only skip first image after reasoning if there are multiple images
+    const shouldSkipFirstImageAfterReasoning = imagesAfterReasoning > 1;
+    let skippedFirstImage = false;
+
+    for (const part of parts) {
+        if (part.type === 'file') {
+            const isImage = part.mediaType?.startsWith('image/');
+
+            // Skip the first image after reasoning only if there are multiple images
+            if (isImage && shouldSkipFirstImageAfterReasoning && !skippedFirstImage && reasoningIndex !== -1) {
+                const partIndex = parts.indexOf(part);
+                if (partIndex > reasoningIndex) {
+                    skippedFirstImage = true;
+                    continue;
+                }
+            }
+
+            // Also dedupe by URL
+            if (!seen.has(part.url)) {
+                seen.add(part.url);
+                result.push(part);
+            }
+        }
+    }
+
+    return result;
+}
+
 function dataUrlToBlob(dataUrl: string): Blob | null {
     try {
         const [header, base64Data] = dataUrl.split(',');
@@ -682,9 +735,9 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                                     {extractTextFromParts(resultMessage.message.parts) && (
                                         <Response className="text-sm">{extractTextFromParts(resultMessage.message.parts)}</Response>
                                     )}
-                                    {extractFileParts(resultMessage.message.parts).length > 0 && (
+                                    {extractUniqueFileParts(resultMessage.message.parts).length > 0 && (
                                         <div className="flex flex-wrap gap-2 mt-2">
-                                            {extractFileParts(resultMessage.message.parts).map((filePart, index) =>
+                                            {extractUniqueFileParts(resultMessage.message.parts).map((filePart, index) =>
                                                 filePart.mediaType?.startsWith('image/') ? (
                                                     <OptimizedImage
                                                         key={index}
