@@ -10,8 +10,11 @@ import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { networkFetch } from './network';
 
+// Check if running on macOS
+const isMacOS = process.platform === 'darwin';
+
 // Tool definitions for analysis prompt
-const TOOL_DESCRIPTIONS = {
+const BASE_TOOL_DESCRIPTIONS = {
     // Web & Research Tools
     WebFetch: 'Fetch the raw contents of a URL - useful when user mentions URLs or asks to read web pages',
     WebSearch: 'Search the web for information - useful when user asks questions that require up-to-date information or research',
@@ -38,7 +41,19 @@ const TOOL_DESCRIPTIONS = {
     SlashCommand: 'Execute custom slash commands - useful when user types slash commands',
 } as const;
 
-export type AnalyzableToolKey = keyof typeof TOOL_DESCRIPTIONS;
+// macOS-specific tools
+const MACOS_TOOL_DESCRIPTIONS = {
+    AppleScript:
+        'Execute AppleScript on macOS to interact with system features and apps - useful for calendar events, reminders, emails, notifications, controlling apps, and system automation',
+} as const;
+
+// All possible tool keys (union of base and macOS tools)
+type BaseToolKey = keyof typeof BASE_TOOL_DESCRIPTIONS;
+type MacOSToolKey = keyof typeof MACOS_TOOL_DESCRIPTIONS;
+export type AnalyzableToolKey = BaseToolKey | MacOSToolKey;
+
+// Combine tools based on platform
+const TOOL_DESCRIPTIONS: Record<string, string> = isMacOS ? { ...BASE_TOOL_DESCRIPTIONS, ...MACOS_TOOL_DESCRIPTIONS } : { ...BASE_TOOL_DESCRIPTIONS };
 
 export const ALL_ANALYZABLE_TOOL_KEYS = Object.keys(TOOL_DESCRIPTIONS) as AnalyzableToolKey[];
 
@@ -52,6 +67,25 @@ export interface ToolAnalysisProgress {
     message: string;
     selectedTools?: AnalyzableToolKey[];
 }
+
+// AppleScript-specific guidelines and examples (only included on macOS)
+const APPLESCRIPT_GUIDELINES = isMacOS
+    ? `
+8. For macOS system interactions (calendar, reminders, emails, notifications, controlling apps, system settings), include AppleScript`
+    : '';
+
+const APPLESCRIPT_EXAMPLES = isMacOS
+    ? `
+- User asks "Create a reminder for tomorrow at 9am": {"tools": ["AppleScript"], "reasoning": "Creating reminders requires AppleScript on macOS"}
+- User asks "Check my unread emails": {"tools": ["AppleScript"], "reasoning": "Accessing Mail.app requires AppleScript"}
+- User asks "Send an email to John": {"tools": ["AppleScript"], "reasoning": "Sending emails via Mail.app requires AppleScript"}
+- User asks "Add a meeting to my calendar next Monday": {"tools": ["AppleScript"], "reasoning": "Creating calendar events requires AppleScript"}
+- User asks "Show me a notification": {"tools": ["AppleScript"], "reasoning": "System notifications require AppleScript"}
+- User asks "Open Finder and go to Downloads": {"tools": ["AppleScript"], "reasoning": "Controlling Finder requires AppleScript"}
+- User asks "What's my battery level?": {"tools": ["AppleScript"], "reasoning": "Getting system info requires AppleScript"}
+- User asks "Set the volume to 50%": {"tools": ["AppleScript"], "reasoning": "Controlling system volume requires AppleScript"}
+- User asks "Pause my music": {"tools": ["AppleScript"], "reasoning": "Controlling Music.app requires AppleScript"}`
+    : '';
 
 const TOOL_ANALYSIS_PROMPT = `You are a tool selection assistant. Your task is to analyze the user's message and determine which tools would be helpful for the AI assistant to complete the user's request.
 
@@ -71,14 +105,14 @@ Guidelines:
 4. IMPORTANT: For ANY web/internet-related tasks (research, current information, URLs, etc.), you MUST include BOTH WebSearch AND WebFetch together - never just one of them
 5. For command execution, include Bash
 6. For complex multi-step tasks, consider Task and TodoWrite
-7. Be conservative - only include tools that are likely needed
+7. Be conservative - only include tools that are likely needed${APPLESCRIPT_GUIDELINES}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
 - User asks "Read my package.json": {"tools": ["Read"], "reasoning": "File reading required"}
 - User asks "Hello, how are you?": {"tools": [], "reasoning": "Simple conversation, no tools needed"}
 - User asks "Fix the bug in src/app.ts": {"tools": ["Read", "Edit", "Grep"], "reasoning": "Code reading and editing required"}
-- User asks "Summarize this article: https://example.com": {"tools": ["WebSearch", "WebFetch"], "reasoning": "URL provided - both WebSearch and WebFetch are required for web tasks"}`;
+- User asks "Summarize this article: https://example.com": {"tools": ["WebSearch", "WebFetch"], "reasoning": "URL provided - both WebSearch and WebFetch are required for web tasks"}${APPLESCRIPT_EXAMPLES}`;
 
 function getAIModel(provider: Provider, modelId: string) {
     switch (provider.type) {
