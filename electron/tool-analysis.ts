@@ -52,6 +52,11 @@ export interface ToolAnalysisResult {
     reasoning?: string;
 }
 
+export interface ContextMessage {
+    role: 'user' | 'assistant';
+    text: string;
+}
+
 export interface ToolAnalysisProgress {
     stage: 'analyzing' | 'selecting' | 'ready';
     message: string;
@@ -159,7 +164,11 @@ function getAIModel(provider: Provider, modelId: string) {
     }
 }
 
-export async function analyzeToolsForMessage(userMessage: string, onProgress?: (progress: ToolAnalysisProgress) => void): Promise<ToolAnalysisResult> {
+export async function analyzeToolsForMessage(
+    userMessage: string,
+    onProgress?: (progress: ToolAnalysisProgress) => void,
+    contextMessages?: ContextMessage[]
+): Promise<ToolAnalysisResult> {
     // Get the tool model
     const toolModelResult = getEffectiveToolModel();
     if (!toolModelResult.model) {
@@ -189,12 +198,26 @@ export async function analyzeToolsForMessage(userMessage: string, onProgress?: (
     try {
         const aiModel = getAIModel(provider, modelId);
 
+        // Build prompt with context if available
+        let prompt: string;
+        if (contextMessages && contextMessages.length > 0) {
+            const contextStr = contextMessages.map(m => `${m.role}: ${m.text}`).join('\n\n');
+            prompt = `Previous conversation context:
+${contextStr}
+
+Current user message: "${userMessage}"
+
+Analyze the current user message (considering the conversation context) and return the appropriate tools as JSON.`;
+        } else {
+            prompt = `User message: "${userMessage}"
+
+Analyze this message and return the appropriate tools as JSON.`;
+        }
+
         const result = await generateText({
             model: aiModel,
             system: TOOL_ANALYSIS_PROMPT,
-            prompt: `User message: "${userMessage}"
-
-Analyze this message and return the appropriate tools as JSON.`,
+            prompt,
         });
 
         // Report selecting stage

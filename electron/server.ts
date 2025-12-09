@@ -47,7 +47,7 @@ import {
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
-import { analyzeToolsForMessage, type ToolAnalysisProgress } from './tool-analysis';
+import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 
@@ -2440,22 +2440,58 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
             let effectiveToolKeys = opts?.toolKeys;
             if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
                 // Get user message text for analysis
-                const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
+                const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
+                const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
                 const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
 
                 if (userText.trim()) {
+                    // Build context from up to 2 messages before the current user message (1 assistant + 1 user)
+                    const contextMessages: ContextMessage[] = [];
+                    const currentUserIndex = messages.length - 1 - lastUserMessageIndex;
+                    if (currentUserIndex >= 2) {
+                        // Get the previous assistant message and user message
+                        for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
+                            const msg = messages[i];
+                            if (msg.role === 'user' || msg.role === 'assistant') {
+                                const text = this.extractTextFromUIMessage(msg);
+                                if (text.trim()) {
+                                    contextMessages.push({ role: msg.role, text: text.substring(0, 500) });
+                                }
+                            }
+                        }
+                    }
+
                     try {
-                        const analysisResult = await analyzeToolsForMessage(userText, (progress: ToolAnalysisProgress) => {
-                            // Broadcast progress to clients
-                            this.broadcastThreadSync('tool_analysis_progress', {
-                                threadId,
-                                stage: progress.stage,
-                                message: progress.message,
-                                selectedTools: progress.selectedTools,
-                            });
-                        });
-                        effectiveToolKeys = analysisResult.tools;
+                        const analysisResult = await analyzeToolsForMessage(
+                            userText,
+                            (progress: ToolAnalysisProgress) => {
+                                // Broadcast progress to clients
+                                this.broadcastThreadSync('tool_analysis_progress', {
+                                    threadId,
+                                    stage: progress.stage,
+                                    message: progress.message,
+                                    selectedTools: progress.selectedTools,
+                                });
+                            },
+                            contextMessages.length > 0 ? contextMessages : undefined
+                        );
+
+                        // Merge with previously accumulated tools from this thread's messages
+                        const accumulatedTools = new Set<AnalyzableToolKey>(analysisResult.tools);
+                        const threadMessages = databaseService.getMessagesByThreadId(threadId);
+                        for (const msg of threadMessages) {
+                            const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
+                            if (metadata?.autoSelectedTools) {
+                                for (const tool of metadata.autoSelectedTools) {
+                                    if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
+                                        accumulatedTools.add(tool as AnalyzableToolKey);
+                                    }
+                                }
+                            }
+                        }
+                        effectiveToolKeys = Array.from(accumulatedTools);
                         console.log('Auto tool selection result:', analysisResult);
+                        console.log('Accumulated tools for thread:', effectiveToolKeys);
                     } catch (error) {
                         console.error('Auto tool selection failed, using no tools:', error);
                         effectiveToolKeys = [];
