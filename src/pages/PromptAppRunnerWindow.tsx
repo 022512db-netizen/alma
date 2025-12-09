@@ -61,7 +61,7 @@ export function PromptAppRunnerWindow() {
     useEffect(() => {
         if (promptApp) {
             const emoji = promptApp.icon || '📝';
-            document.title = `${emoji} ${promptApp.name}`;
+            document.title = `${emoji} ${promptApp.name} - Alma`;
             setFavicon(getTwemojiUrl(emoji));
         }
     }, [promptApp]);
@@ -97,12 +97,12 @@ export function PromptAppRunnerWindow() {
     }
 
     return (
-        <div className="flex h-screen flex-col bg-background">
+        <div className="flex h-screen flex-col bg-slate-100 dark:bg-background">
             {/* Custom title bar */}
             <div className="flex h-12 items-center justify-between px-4 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-3" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-2xl" />
-                    <h1 className="text-lg font-semibold">{promptApp.name}</h1>
+                    <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-xl" />
+                    <h1 className="text-base">{promptApp.name} - Alma</h1>
                 </div>
                 <Button variant="ghost" size="icon" onClick={handleClose} className="h-8 w-8" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <X size={18} />
