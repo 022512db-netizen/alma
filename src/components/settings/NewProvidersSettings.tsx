@@ -150,9 +150,10 @@ interface VirtualModelsListProps {
     enabledModels: ProviderModel[];
     modelsWithCapabilities: ModelWithCapabilities[];
     onToggle: (modelId: string, enabled: boolean) => void;
+    onDelete?: (modelId: string) => void;
 }
 
-const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModels, modelsWithCapabilities, onToggle }: VirtualModelsListProps) {
+const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModels, modelsWithCapabilities, onToggle, onDelete }: VirtualModelsListProps) {
     const parentRef = useRef<HTMLDivElement>(null);
 
     const virtualizer = useVirtualizer({
@@ -221,7 +222,19 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
                                         </div>
                                     )}
                                 </div>
-                                <Switch checked={isEnabled} onCheckedChange={enabled => onToggle(model.id, enabled)} className="flex-shrink-0" />
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                    {isManual && onDelete && (
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => onDelete(model.id)}
+                                            className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </Button>
+                                    )}
+                                    <Switch checked={isEnabled} onCheckedChange={enabled => onToggle(model.id, enabled)} />
+                                </div>
                             </div>
                         </div>
                     );
@@ -602,6 +615,44 @@ export function NewProvidersSettings() {
         }
     };
 
+    const handleDeleteManualModel = async (providerId: string, modelId: string) => {
+        const provider = providers.find(p => p.id === providerId);
+        if (!provider) return;
+
+        // Only allow deleting manual models
+        const modelToDelete = provider.availableModelsWithCapabilities.find(m => m.id === modelId);
+        if (!modelToDelete?.isManual) return;
+
+        // Remove model from availableModels
+        const updatedAvailableModels = provider.availableModels.filter(m => m.id !== modelId);
+
+        // Also remove from enabled models if it was enabled
+        const updatedEnabledModels = provider.models.filter(m => m.id !== modelId);
+
+        try {
+            await apiClient.updateProvider(providerId, {
+                availableModels: updatedAvailableModels,
+                models: updatedEnabledModels,
+            });
+
+            // Update local state
+            setProviders(prev =>
+                prev.map(p =>
+                    p.id === providerId
+                        ? {
+                              ...p,
+                              availableModels: updatedAvailableModels,
+                              availableModelsWithCapabilities: p.availableModelsWithCapabilities.filter(m => m.id !== modelId),
+                              models: updatedEnabledModels,
+                          }
+                        : p
+                )
+            );
+        } catch (error) {
+            console.error('Failed to delete model:', error);
+        }
+    };
+
     const getProviderStatusMeta = (provider?: ProviderWithModels) => {
         if (!provider) {
             return { label: 'Not configured', dotClass: 'bg-gray-300 dark:bg-gray-600' };
@@ -825,6 +876,7 @@ export function NewProvidersSettings() {
                                                                             enabledModels={provider.models}
                                                                             modelsWithCapabilities={provider.availableModelsWithCapabilities}
                                                                             onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                                            onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
                                                                         />
                                                                     </TooltipProvider>
                                                                 </div>
@@ -1033,6 +1085,7 @@ export function NewProvidersSettings() {
                                                                         enabledModels={provider.models}
                                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities}
                                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                                        onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
                                                                     />
                                                                 </TooltipProvider>
                                                             </div>
