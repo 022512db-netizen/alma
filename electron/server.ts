@@ -425,14 +425,27 @@ export class APIServer {
 
             const models = await Promise.all(
                 providersWithModels.flatMap(provider => {
-                    return provider.models.map(async model => ({
-                        providerId: provider.id,
-                        providerName: provider.name,
-                        providerType: provider.type,
-                        id: model.id,
-                        name: model.name,
-                        capabilities: await getModelCapabilitiesForApi(model.id, provider.type),
-                    }));
+                    // Build a map of model id to display name from availableModels
+                    const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+                    const modelNameMap = new Map<string, string>();
+                    for (const m of availableModels) {
+                        if (m.name && m.name !== m.id) {
+                            modelNameMap.set(m.id, m.name);
+                        }
+                    }
+
+                    return provider.models.map(async model => {
+                        // Prefer display name from availableModels, then from model itself, fallback to id
+                        const displayName = modelNameMap.get(model.id) || (model.name !== model.id ? model.name : model.id);
+                        return {
+                            providerId: provider.id,
+                            providerName: provider.name,
+                            providerType: provider.type,
+                            id: model.id,
+                            name: displayName,
+                            capabilities: await getModelCapabilitiesForApi(model.id, provider.type),
+                        };
+                    });
                 })
             );
 
