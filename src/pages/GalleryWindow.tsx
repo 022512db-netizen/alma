@@ -138,11 +138,12 @@ const LazyImage = ({
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
     const renderCard = useCallback(
         ({ data, index }: { data: GalleryImage; index: number }) => {
-            const ratio = data.aspectRatio || (data.height && data.width ? data.height / data.width : 1);
+            const ratioValue = data.aspectRatio || (data.width && data.height ? data.width / data.height : 1);
+            const aspectRatioStyle = data.width && data.height ? `${data.width} / ${data.height}` : `${ratioValue || 1}`;
             return (
                 <div
                     className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
-                    style={{ aspectRatio: `${ratio || 1}` }}
+                    style={{ aspectRatio: aspectRatioStyle }}
                     onClick={() => onImageClick(index)}
                 >
                     <LazyImage
