@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, DebouncedInput } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -632,9 +632,9 @@ export function NewProvidersSettings() {
                                                     predefinedProvider.type === 'google') && (
                                                     <div>
                                                         <label className="block text-sm font-medium mb-2">Base URL (Optional)</label>
-                                                        <Input
+                                                        <DebouncedInput
                                                             value={provider.baseURL || ''}
-                                                            onChange={e => handleBaseURLChange(provider.id, e.target.value)}
+                                                            onChange={value => handleBaseURLChange(provider.id, value)}
                                                             placeholder={
                                                                 predefinedProvider.type === 'openai'
                                                                     ? 'https://api.openai.com/v1'
@@ -799,9 +799,9 @@ export function NewProvidersSettings() {
 
                                         <div>
                                             <label className="block text-sm font-medium mb-2">Base URL</label>
-                                            <Input
+                                            <DebouncedInput
                                                 value={provider.baseURL || ''}
-                                                onChange={e => handleBaseURLChange(provider.id, e.target.value)}
+                                                onChange={value => handleBaseURLChange(provider.id, value)}
                                                 placeholder="https://api.example.com/v1"
                                             />
                                         </div>
