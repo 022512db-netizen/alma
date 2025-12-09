@@ -99,7 +99,7 @@ export function PromptAppRunnerWindow() {
     return (
         <div className="flex h-screen flex-col bg-background">
             {/* Custom title bar */}
-            <div className="flex h-12 items-center justify-between border-b px-4 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+            <div className="flex h-12 items-center justify-between px-4 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-3" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-2xl" />
                     <h1 className="text-lg font-semibold">{promptApp.name}</h1>

@@ -609,7 +609,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                                 <div key={placeholder.id} className="space-y-2">
                                     <Label className="flex items-center gap-1">
                                         {placeholder.label || placeholder.name}
-                                        {placeholder.required && <span className="text-destructive">*</span>}
+                                        {placeholder.required && <span className="text-muted-foreground">*</span>}
                                     </Label>
                                     <ImageUploader files={imageFiles} onChange={setImageFiles} t={t} />
                                 </div>
@@ -716,7 +716,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 </div>
 
                 {/* Footer */}
-                <div className="flex items-center justify-between gap-2 p-4 border-t shrink-0">
+                <div className="flex items-center justify-between gap-2 p-4 shrink-0">
                     <Button variant="ghost" size="sm" onClick={() => setIsHistoryOpen(true)} title={t('promptApps.history.title') || 'History'}>
                         <History size={16} />
                     </Button>
@@ -913,7 +913,7 @@ function PlaceholderInput({ placeholder, value, onChange, t }: PlaceholderInputP
         <div className="space-y-2">
             <Label className="flex items-center gap-1">
                 {label}
-                {isRequired && <span className="text-destructive">*</span>}
+                {isRequired && <span className="text-muted-foreground">*</span>}
             </Label>
 
             {placeholder.type === 'text' && (
