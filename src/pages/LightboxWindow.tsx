@@ -15,41 +15,32 @@ interface GalleryImage {
     url?: string; // Direct URL - if provided, skip API fetch
 }
 
-// Cache for loaded image data URLs (from API)
-const imageUrlCache = new Map<string, string>();
+const PAGE_SIZE = 30;
 
 // Fetch image URL by id
 async function fetchImageUrl(baseURL: string, imageId: string): Promise<string | null> {
-    const cached = imageUrlCache.get(imageId);
-    if (cached) return cached;
-
     try {
         const response = await fetch(`${baseURL}/api/gallery/images/${imageId}`);
         if (!response.ok) return null;
         const data = await response.json();
-        if (data.url) {
-            imageUrlCache.set(imageId, data.url);
-            return data.url;
-        }
-        return null;
+        return data.url ?? null;
     } catch {
         return null;
     }
-}
-
-// Preload an image
-async function preloadImage(baseURL: string, imageId: string): Promise<void> {
-    await fetchImageUrl(baseURL, imageId);
 }
 
 export function LightboxWindow() {
     const { t } = useI18n();
     const [images, setImages] = useState<GalleryImage[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
+    const [totalCount, setTotalCount] = useState(0);
+    const [hasMore, setHasMore] = useState(false);
     const [imageUrl, setImageUrl] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
+    const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [copySuccess, setCopySuccess] = useState(false);
     const [baseURL, setBaseURL] = useState<string>('');
+    const isLoadingMoreRef = useRef(false);
 
     // Current image metadata from array
     const imageMetadata = images[currentIndex] || null;
@@ -88,12 +79,18 @@ export function LightboxWindow() {
         const unsubscribe = window.lightboxWindow.onUpdate(params => {
             setImages(params.images);
             setCurrentIndex(params.currentIndex);
+            if (typeof params.totalCount === 'number') {
+                setTotalCount(params.totalCount);
+            }
+            if (typeof params.hasMore === 'boolean') {
+                setHasMore(params.hasMore);
+            }
         });
 
         return unsubscribe;
     }, []);
 
-    // Update current image when index changes - instant if cached or has direct URL
+    // Update current image when index changes
     useEffect(() => {
         if (images.length === 0) return;
 
@@ -111,45 +108,50 @@ export function LightboxWindow() {
         if (!baseURL) return;
 
         const currentImageId = currentImage.id;
+        setIsLoading(true);
 
-        // Check cache - show instantly if available
-        const cachedUrl = imageUrlCache.get(currentImageId);
+        fetchImageUrl(baseURL, currentImageId).then(url => {
+            if (url && images[currentIndex]?.id === currentImageId) {
+                setImageUrl(url);
+                setIsLoading(false);
+            }
+        });
+    }, [baseURL, images, currentIndex]);
 
-        if (cachedUrl) {
-            // Have cached URL - show immediately
-            setImageUrl(cachedUrl);
-            setIsLoading(false);
-        } else {
-            // No cache - need to fetch from API
-            setIsLoading(true);
+    // Load more images from API
+    const loadMoreImages = useCallback(async () => {
+        if (!baseURL || !hasMore || isLoadingMoreRef.current) return;
+        isLoadingMoreRef.current = true;
+        setIsLoadingMore(true);
 
-            fetchImageUrl(baseURL, currentImageId).then(url => {
-                if (url && images[currentIndex]?.id === currentImageId) {
-                    setImageUrl(url);
-                    setIsLoading(false);
+        try {
+            const response = await fetch(`${baseURL}/api/gallery/images?limit=${PAGE_SIZE}&offset=${images.length}`);
+            if (!response.ok) return;
+
+            const data = await response.json();
+            if (data.images && data.images.length > 0) {
+                setImages(prev => [...prev, ...data.images]);
+                setHasMore(data.hasMore ?? false);
+                if (typeof data.total === 'number') {
+                    setTotalCount(data.total);
                 }
-            });
+            } else {
+                setHasMore(false);
+            }
+        } catch (err) {
+            console.error('Failed to load more images:', err);
+        } finally {
+            setIsLoadingMore(false);
+            isLoadingMoreRef.current = false;
         }
-    }, [baseURL, images, currentIndex]);
+    }, [baseURL, hasMore, images.length]);
 
-    // Preload adjacent images
+    // Load more when approaching the end of the list
     useEffect(() => {
-        if (images.length <= 1) return;
-
-        const prevIndex = currentIndex === 0 ? images.length - 1 : currentIndex - 1;
-        const nextIndex = currentIndex === images.length - 1 ? 0 : currentIndex + 1;
-
-        const prevImage = images[prevIndex];
-        const nextImage = images[nextIndex];
-
-        // Preload in background (skip if image has direct URL - already available)
-        if (baseURL && prevImage && !prevImage.url && !imageUrlCache.has(prevImage.id)) {
-            preloadImage(baseURL, prevImage.id);
+        if (hasMore && currentIndex >= images.length - 5) {
+            loadMoreImages();
         }
-        if (baseURL && nextImage && !nextImage.url && !imageUrlCache.has(nextImage.id)) {
-            preloadImage(baseURL, nextImage.id);
-        }
-    }, [baseURL, images, currentIndex]);
+    }, [currentIndex, images.length, hasMore, loadMoreImages]);
 
     const handleClose = useCallback(() => {
         if (window.lightboxWindow?.close) {
@@ -164,8 +166,14 @@ export function LightboxWindow() {
     }, [images.length]);
 
     const handleNext = useCallback(() => {
-        setCurrentIndex(prev => (prev === images.length - 1 ? 0 : prev + 1));
-    }, [images.length]);
+        setCurrentIndex(prev => {
+            // If at the last image and there are more to load, don't wrap around
+            if (prev === images.length - 1) {
+                return hasMore ? prev : 0;
+            }
+            return prev + 1;
+        });
+    }, [images.length, hasMore]);
 
     // Zoom handlers
     const handleWheel = useCallback((e: React.WheelEvent) => {
@@ -371,7 +379,10 @@ export function LightboxWindow() {
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 bg-black/50" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <span className="text-white/70 text-sm">{images.length > 0 ? `${currentIndex + 1} / ${images.length}` : '-'}</span>
+                    <span className="text-white/70 text-sm">
+                        {images.length > 0 ? `${currentIndex + 1} / ${totalCount || images.length}` : '-'}
+                        {isLoadingMore && ' ...'}
+                    </span>
                     {imageMetadata?.threadTitle && (
                         <button className="text-white/70 hover:text-white text-sm flex items-center gap-1 transition-colors" onClick={handleNavigateToThread}>
                             <ExternalLink className="w-3.5 h-3.5" />

@@ -108,12 +108,19 @@ interface GalleryImageMeta {
     url?: string; // Direct URL - if provided, skip API fetch
 }
 
+interface LightboxParams {
+    images: GalleryImageMeta[];
+    currentIndex: number;
+    totalCount?: number;
+    hasMore?: boolean;
+}
+
 // Expose lightbox window API
 contextBridge.exposeInMainWorld('lightboxWindow', {
-    open: (params: { images: GalleryImageMeta[]; currentIndex: number }) => ipcRenderer.invoke('lightbox-window-open', params),
+    open: (params: LightboxParams) => ipcRenderer.invoke('lightbox-window-open', params),
     close: () => ipcRenderer.invoke('lightbox-window-close'),
     navigateToThread: (threadId: string) => ipcRenderer.invoke('lightbox-navigate-to-thread', threadId),
-    onUpdate: (callback: (params: { images: GalleryImageMeta[]; currentIndex: number }) => void) => {
+    onUpdate: (callback: (params: LightboxParams) => void) => {
         ipcRenderer.on('lightbox-update', (_, params) => callback(params));
         return () => ipcRenderer.removeAllListeners('lightbox-update');
     },

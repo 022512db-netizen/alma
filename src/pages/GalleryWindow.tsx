@@ -21,6 +21,7 @@ interface GalleryImage {
 }
 
 const PAGE_SIZE = 30;
+const HEADER_HEIGHT = 73; // px - header with padding and border
 
 // Lazy loading image component - masonic handles virtualization
 const LazyImage = ({
@@ -37,11 +38,20 @@ const LazyImage = ({
     className?: string;
 }) => {
     const [isLoaded, setIsLoaded] = useState(false);
+    const [hasError, setHasError] = useState(false);
     const [imageUrl, setImageUrl] = useState<string | null>(initialUrl ?? null);
 
-    // Fetch URL if not provided initially
+    // Sync with initialUrl prop changes
     useEffect(() => {
-        if (imageUrl) return;
+        if (initialUrl) {
+            setImageUrl(initialUrl);
+            setHasError(false);
+        }
+    }, [initialUrl]);
+
+    // Fetch URL if not provided
+    useEffect(() => {
+        if (imageUrl || initialUrl) return;
 
         let cancelled = false;
         const fetchUrl = async () => {
@@ -61,25 +71,21 @@ const LazyImage = ({
         return () => {
             cancelled = true;
         };
-    }, [baseURL, imageId, imageUrl]);
+    }, [baseURL, imageId, imageUrl, initialUrl]);
 
-    // Update imageUrl if initialUrl prop changes (e.g., from cache)
-    useEffect(() => {
-        if (initialUrl && !imageUrl) {
-            setImageUrl(initialUrl);
-        }
-    }, [initialUrl, imageUrl]);
+    const showPlaceholder = !imageUrl || !isLoaded || hasError;
 
     return (
         <div className="relative">
-            {(!imageUrl || !isLoaded) && <div className="w-full aspect-square bg-muted/50 animate-pulse rounded-lg" />}
-            {imageUrl && (
+            {showPlaceholder && <div className="w-full aspect-square bg-muted/50 animate-pulse rounded-lg" />}
+            {imageUrl && !hasError && (
                 <img
                     src={imageUrl}
                     alt={alt}
                     loading="lazy"
                     className={`${className} ${!isLoaded ? 'absolute inset-0 opacity-0' : ''}`}
                     onLoad={() => setIsLoaded(true)}
+                    onError={() => setHasError(true)}
                 />
             )}
         </div>
@@ -159,6 +165,7 @@ function MasonryGrid({
 export function GalleryWindow() {
     const { t } = useI18n();
     const [images, setImages] = useState<GalleryImage[]>([]);
+    const [totalCount, setTotalCount] = useState<number>(0);
     const [isLoading, setIsLoading] = useState(true);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -194,10 +201,14 @@ export function GalleryWindow() {
                     setImages(data.images);
                 }
                 setHasMore(data.hasMore);
+                if (typeof data.total === 'number') {
+                    setTotalCount(data.total);
+                }
             } else if (Array.isArray(data)) {
                 // Legacy response format (all images at once)
                 setImages(data);
                 setHasMore(false);
+                setTotalCount(data.length);
             }
         } catch (err) {
             console.error('Error fetching gallery images:', err);
@@ -239,10 +250,10 @@ export function GalleryWindow() {
     const handleImageClick = useCallback(
         (index: number) => {
             if (window.lightboxWindow) {
-                window.lightboxWindow.open({ images, currentIndex: index }).catch(console.error);
+                window.lightboxWindow.open({ images, currentIndex: index, totalCount, hasMore }).catch(console.error);
             }
         },
-        [images]
+        [images, totalCount, hasMore]
     );
 
     const handleCloseWindow = useCallback(() => {
@@ -263,7 +274,7 @@ export function GalleryWindow() {
                 <div className="flex items-center gap-3">
                     <ImageIcon className="w-5 h-5 text-muted-foreground" />
                     <h1 className="text-lg font-semibold">{t('gallery.title')}</h1>
-                    {!isLoading && images.length > 0 && <span className="text-sm text-muted-foreground">({images.length})</span>}
+                    {!isLoading && totalCount > 0 && <span className="text-sm text-muted-foreground">({totalCount})</span>}
                 </div>
                 <Button
                     variant="ghost"
@@ -279,20 +290,20 @@ export function GalleryWindow() {
             {/* Content */}
             <div>
                 {isLoading ? (
-                    <div className="flex items-center justify-center h-[calc(100vh-73px)]">
+                    <div className="flex items-center justify-center" style={{ height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
                         <div className="text-center">
                             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
                             <p className="text-muted-foreground">{t('common.loading')}</p>
                         </div>
                     </div>
                 ) : error ? (
-                    <div className="flex items-center justify-center h-[calc(100vh-73px)]">
+                    <div className="flex items-center justify-center" style={{ height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
                         <div className="text-center text-destructive">
                             <p>{error}</p>
                         </div>
                     </div>
                 ) : images.length === 0 ? (
-                    <div className="flex items-center justify-center h-[calc(100vh-73px)]">
+                    <div className="flex items-center justify-center" style={{ height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
                         <div className="text-center text-muted-foreground">
                             <ImageIcon className="w-12 h-12 mx-auto mb-4 opacity-50" />
                             <p>{t('gallery.empty')}</p>

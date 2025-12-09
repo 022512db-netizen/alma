@@ -76,6 +76,8 @@ interface Window {
                 url?: string;
             }>;
             currentIndex: number;
+            totalCount?: number;
+            hasMore?: boolean;
         }) => Promise<string>;
         close: () => Promise<void>;
         navigateToThread: (threadId: string) => Promise<string>;
@@ -93,6 +95,8 @@ interface Window {
                     url?: string;
                 }>;
                 currentIndex: number;
+                totalCount?: number;
+                hasMore?: boolean;
             }) => void
         ) => () => void;
     };
