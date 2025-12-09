@@ -143,15 +143,28 @@ function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]
     const recomputeSpans = useCallback(() => {
         if (!containerRef.current) return;
         const width = containerRef.current.clientWidth;
-        const colWidth = (width - GAP * (columnCount - 1)) / columnCount;
+        const styles = getComputedStyle(containerRef.current);
+        const paddingX = parseFloat(styles.paddingLeft || '0') + parseFloat(styles.paddingRight || '0');
+        const available = width - paddingX;
+        const colWidth = (available - GAP * (columnCount - 1)) / columnCount;
+        const fallbackSpan = DEFAULT_SPAN;
+
         const next = new Map<string, number>();
         ratiosRef.current.forEach((ratio, id) => {
             const height = colWidth * ratio;
             const span = Math.max(1, Math.ceil(height / ROW_HEIGHT));
             next.set(id, span);
         });
+
+        // Ensure every image has a span even if ratio missing
+        images.forEach(img => {
+            if (!next.has(img.id)) {
+                next.set(img.id, fallbackSpan);
+            }
+        });
+
         setRowSpans(next);
-    }, [columnCount, GAP]);
+    }, [columnCount, GAP, images]);
 
     // Seed ratios from server-provided dimensions to avoid layout jumps
     useEffect(() => {
