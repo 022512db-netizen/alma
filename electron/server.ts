@@ -2526,7 +2526,9 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
 
             // Build Alma identity system prompt
             const now = new Date();
-            const currentDate = now.toISOString().split('T')[0]; // YYYY-MM-DD format
+            // Use local timezone date instead of UTC
+            const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; // YYYY-MM-DD format in local timezone
+            const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone; // e.g., "America/New_York", "Asia/Shanghai"
             const platform = process.platform;
             const platformInfo =
                 platform === 'darwin'
@@ -2545,7 +2547,7 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
                       : 'Linux';
             const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
 
-IMPORTANT - Today's date is ${currentDate}. This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.
+IMPORTANT - Today's date is ${currentDate} (user's timezone: ${userTimezone}). This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.
 
 SYSTEM INFO - You are running on ${platformInfo}.`;
 
