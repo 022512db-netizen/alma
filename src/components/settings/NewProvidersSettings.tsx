@@ -192,7 +192,7 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
                             }}
                         >
                             <div className="flex items-center gap-3 px-3 py-2 h-full border-b hover:bg-muted/50">
-                                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                <div className="flex flex-col gap-1 min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
                                         <span className="text-sm font-mono truncate">{model.id}</span>
                                         {isManual && (
