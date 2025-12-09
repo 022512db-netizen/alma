@@ -777,9 +777,9 @@ export function NewProvidersSettings() {
                                                                     {provider.isLoadingModels ? (
                                                                         <Loader2 className="h-4 w-4 animate-spin" />
                                                                     ) : (
-                                                                        <RefreshCw className="h-4 w-4" />
+                                                                        <Download className="h-4 w-4" />
                                                                     )}
-                                                                    Refresh
+                                                                    Fetch
                                                                 </Button>
                                                             </div>
 
