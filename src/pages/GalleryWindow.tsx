@@ -126,17 +126,84 @@ const LazyImage = ({
     );
 };
 
-// Responsive grid that preserves chronological DOM order (newest first in row-major order)
+// Masonry-style grid that preserves DOM order (newest first row-wise) using dynamic row spans
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
+    const ROW_HEIGHT = 8; // px
+    const GAP = 12; // px (matches Tailwind gap-3)
+    const containerRef = useRef<HTMLDivElement>(null);
+    const ratiosRef = useRef<Map<string, number>>(new Map());
+    const [columnCount, setColumnCount] = useState(5);
+    const [rowSpans, setRowSpans] = useState<Map<string, number>>(new Map());
+
+    const recomputeSpans = useCallback(() => {
+        if (!containerRef.current) return;
+        const width = containerRef.current.clientWidth;
+        const colWidth = (width - GAP * (columnCount - 1)) / columnCount;
+        const next = new Map<string, number>();
+        ratiosRef.current.forEach((ratio, id) => {
+            const height = colWidth * ratio;
+            const span = Math.max(1, Math.ceil(height / ROW_HEIGHT));
+            next.set(id, span);
+        });
+        setRowSpans(next);
+    }, [columnCount, GAP]);
+
+    // Update columns based on container width
+    useEffect(() => {
+        const updateColumns = () => {
+            if (!containerRef.current) return;
+            const width = containerRef.current.offsetWidth;
+            let cols = 2;
+            if (width >= 640) cols = 3;
+            if (width >= 880) cols = 4;
+            if (width >= 1120) cols = 5;
+            if (width >= 1360) cols = 6;
+            setColumnCount(cols);
+        };
+        updateColumns();
+        window.addEventListener('resize', updateColumns);
+        return () => window.removeEventListener('resize', updateColumns);
+    }, []);
+
+    // Recompute spans when column count changes
+    useEffect(() => {
+        recomputeSpans();
+    }, [columnCount, recomputeSpans]);
+
+    const handleImageLoad = useCallback(
+        (id: string, event: React.SyntheticEvent<HTMLImageElement>) => {
+            const img = event.currentTarget;
+            const ratio = img.naturalHeight / img.naturalWidth || 1;
+            ratiosRef.current.set(id, ratio);
+            recomputeSpans();
+        },
+        [recomputeSpans]
+    );
+
     return (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 p-4">
+        <div
+            ref={containerRef}
+            className="grid p-4"
+            style={{
+                gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
+                gridAutoRows: `${ROW_HEIGHT}px`,
+                gap: `${GAP}px`,
+            }}
+        >
             {images.map((image, index) => (
                 <div
                     key={image.id}
                     className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
                     onClick={() => onImageClick(index)}
+                    style={{ gridRowEnd: `span ${rowSpans.get(image.id) ?? 40}` }}
                 >
-                    <LazyImage imageId={image.id} baseURL={baseURL} alt={image.filename || 'Gallery image'} className="w-full h-auto block" />
+                    <LazyImage
+                        imageId={image.id}
+                        baseURL={baseURL}
+                        alt={image.filename || 'Gallery image'}
+                        className="w-full h-auto block"
+                        onLoad={e => handleImageLoad(image.id, e)}
+                    />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
                     <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
                         {image.threadTitle}
