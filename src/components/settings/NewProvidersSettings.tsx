@@ -159,12 +159,12 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
     const virtualizer = useVirtualizer({
         count: models.length,
         getScrollElement: () => parentRef.current,
-        estimateSize: () => 52, // Estimated row height
+        estimateSize: () => 36,
         overscan: 5,
     });
 
     return (
-        <div ref={parentRef} className="max-h-60 overflow-y-auto">
+        <div ref={parentRef} className="max-h-64 overflow-y-auto border rounded-md">
             <div
                 style={{
                     height: `${virtualizer.getTotalSize()}px`,
@@ -190,39 +190,27 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
                                 height: `${virtualRow.size}px`,
                                 transform: `translateY(${virtualRow.start}px)`,
                             }}
-                            className="pr-2"
                         >
-                            <div className="flex items-center justify-between gap-2 p-2 border rounded h-full">
-                                <div className="flex flex-col gap-1 min-w-0 flex-1">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-sm font-mono truncate">{model.id}</span>
-                                        {isManual && (
-                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 shrink-0">
-                                                Manual
-                                            </Badge>
-                                        )}
-                                    </div>
-                                    {badges.length > 0 && (
-                                        <div className="flex flex-wrap gap-1">
-                                            {badges.map(badge => (
-                                                <Tooltip key={badge.key}>
-                                                    <TooltipTrigger asChild>
-                                                        <span
-                                                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
-                                                        >
-                                                            {badge.icon}
-                                                            {badge.label}
-                                                        </span>
-                                                    </TooltipTrigger>
-                                                    <TooltipContent side="top">
-                                                        <p>{badge.tooltip}</p>
-                                                    </TooltipContent>
-                                                </Tooltip>
-                                            ))}
-                                        </div>
+                            <div className="flex items-center gap-3 px-3 h-full border-b last:border-b-0 hover:bg-muted/50">
+                                <span className="text-sm font-mono truncate min-w-0 flex-1">{model.id}</span>
+                                <div className="flex items-center gap-1.5 flex-shrink-0">
+                                    {badges.map(badge => (
+                                        <Tooltip key={badge.key}>
+                                            <TooltipTrigger asChild>
+                                                <span className="text-muted-foreground/70 hover:text-muted-foreground">{badge.icon}</span>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top">
+                                                <p>{badge.tooltip}</p>
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    ))}
+                                    {isManual && (
+                                        <Badge variant="outline" className="text-[10px] px-1 py-0 h-4">
+                                            Manual
+                                        </Badge>
                                     )}
                                 </div>
-                                <div className="flex items-center gap-2 flex-shrink-0">
+                                <div className="flex items-center gap-1 flex-shrink-0">
                                     {isManual && onDelete && (
                                         <Button
                                             variant="ghost"
