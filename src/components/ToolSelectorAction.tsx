@@ -1,13 +1,33 @@
 import { useCallback, useMemo, useState, useEffect } from 'react';
-import { CheckSquareIcon, SquareMinusIcon, WrenchIcon, SparklesIcon } from 'lucide-react';
+import {
+    CheckSquareIcon,
+    SquareMinusIcon,
+    WrenchIcon,
+    SparklesIcon,
+    FolderOpenIcon,
+    TerminalIcon,
+    GlobeIcon,
+    ListTodoIcon,
+    AppleIcon,
+    type LucideIcon,
+} from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { getToolGroups, getAllToolKeys, sortToolKeys, AUTO_TOOL_SELECTION, type ToolKey, type ToolSelectionMode } from '@/constants/tools';
+import { getToolGroups, getAllToolKeys, sortToolKeys, AUTO_TOOL_SELECTION, type ToolKey, type ToolSelectionMode, type ToolGroupId } from '@/constants/tools';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
+
+/** Map group IDs to their corresponding icons */
+const GROUP_ICON_MAP: Record<ToolGroupId, LucideIcon> = {
+    workspace: FolderOpenIcon,
+    shell: TerminalIcon,
+    web: GlobeIcon,
+    planning: ListTodoIcon,
+    system: AppleIcon,
+};
 
 type ToolSelectorActionProps = {
     selectedTools: ToolSelectionMode;
@@ -162,10 +182,15 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                 handleSelectGroup(groupKeys);
                             };
 
+                            const GroupIcon = GROUP_ICON_MAP[group.id];
+
                             return (
                                 <div key={group.id} className="px-4 py-2">
                                     <div className="flex items-center justify-between gap-2">
-                                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(group.labelKey)}</p>
+                                        <div className="flex items-center gap-1.5">
+                                            <GroupIcon className="size-3.5 text-muted-foreground" />
+                                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(group.labelKey)}</p>
+                                        </div>
                                         <Button
                                             size="icon"
                                             variant="ghost"
