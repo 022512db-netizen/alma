@@ -2439,16 +2439,20 @@ Be strict - only mark as duplicate if the information is truly redundant.`;
 
             // Format temporary memories for LLM analysis (include id for deletion)
             const formatToLocalTime = (isoString: string): string => {
-                const date = new Date(isoString);
-                return date.toLocaleString();
+                const d = new Date(isoString);
+                const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                const time = d.toLocaleTimeString();
+                return `${date} ${time}`;
             };
 
             const memoryList = relatedTemporaryMemories
                 .map(m => `- id: "${m.id}", created: "${formatToLocalTime(m.createdAt)}", content: "${m.content}"`)
                 .join('\n');
 
-            const currentTime = new Date().toLocaleString();
-            const cleanupPrompt = `Current date and time: ${currentTime}
+            const now = new Date();
+            const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            const currentTime = now.toLocaleTimeString();
+            const cleanupPrompt = `Current date and time: ${currentDate} ${currentTime}
 
 Current conversation context:
 ${conversationText}

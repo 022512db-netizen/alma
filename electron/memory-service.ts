@@ -689,10 +689,12 @@ export class MemoryService {
     }
 }
 
-// Format ISO date string to user's local timezone
+// Format ISO date string to user's local timezone (YYYY-MM-DD HH:MM:SS format)
 function formatToLocalTime(isoString: string): string {
-    const date = new Date(isoString);
-    return date.toLocaleString();
+    const d = new Date(isoString);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const time = d.toLocaleTimeString();
+    return `${date} ${time}`;
 }
 
 // Format memories for injection into chat context
