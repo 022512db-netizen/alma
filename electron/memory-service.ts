@@ -689,6 +689,12 @@ export class MemoryService {
     }
 }
 
+// Format ISO date string to user's local timezone
+function formatToLocalTime(isoString: string): string {
+    const date = new Date(isoString);
+    return date.toLocaleString();
+}
+
 // Format memories for injection into chat context
 export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
     if (memories.length === 0) return '';
@@ -696,8 +702,8 @@ export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
     const memoryTexts = memories.map((m, i) => {
         const meta = m.metadata as MemoryMetadata;
         const tags = meta.tags?.length ? ` [${meta.tags.join(', ')}]` : '';
-        // For temporary memories, include creation time so LLM knows how recent the info is
-        const durabilityTag = meta.durability === 'temporary' ? ` (temporary, created: ${m.createdAt})` : '';
+        // For temporary memories, include creation time in local timezone so LLM knows how recent the info is
+        const durabilityTag = meta.durability === 'temporary' ? ` (temporary, created: ${formatToLocalTime(m.createdAt)})` : '';
         return `${i + 1}. ${m.content}${tags}${durabilityTag}`;
     });
 
