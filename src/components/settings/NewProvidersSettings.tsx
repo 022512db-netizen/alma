@@ -159,7 +159,7 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
     const virtualizer = useVirtualizer({
         count: models.length,
         getScrollElement: () => parentRef.current,
-        estimateSize: () => 36,
+        estimateSize: () => 48,
         overscan: 5,
     });
 
@@ -191,23 +191,42 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
                                 transform: `translateY(${virtualRow.start}px)`,
                             }}
                         >
-                            <div className="flex items-center gap-3 px-3 h-full border-b last:border-b-0 hover:bg-muted/50">
-                                <span className="text-sm font-mono truncate min-w-0 flex-1">{model.id}</span>
-                                <div className="flex items-center gap-1.5 flex-shrink-0">
-                                    {badges.map(badge => (
-                                        <Tooltip key={badge.key}>
-                                            <TooltipTrigger asChild>
-                                                <span className="text-muted-foreground/70 hover:text-muted-foreground">{badge.icon}</span>
-                                            </TooltipTrigger>
-                                            <TooltipContent side="top">
-                                                <p>{badge.tooltip}</p>
-                                            </TooltipContent>
-                                        </Tooltip>
-                                    ))}
-                                    {isManual && (
-                                        <Badge variant="outline" className="text-[10px] px-1 py-0 h-4">
-                                            Manual
-                                        </Badge>
+                            <div className="flex items-center gap-3 px-3 py-2 h-full border-b hover:bg-muted/50">
+                                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-sm font-mono truncate">{model.id}</span>
+                                        {isManual && (
+                                            <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 shrink-0">
+                                                Manual
+                                            </Badge>
+                                        )}
+                                    </div>
+                                    {badges.length > 0 && (
+                                        <div className="flex items-center gap-1.5">
+                                            {badges.map(badge =>
+                                                badge.key === 'context' ? (
+                                                    <Tooltip key={badge.key}>
+                                                        <TooltipTrigger asChild>
+                                                            <span className="text-[10px] text-muted-foreground/70 hover:text-muted-foreground">
+                                                                {badge.label}
+                                                            </span>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent side="top">
+                                                            <p>{badge.tooltip}</p>
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                ) : (
+                                                    <Tooltip key={badge.key}>
+                                                        <TooltipTrigger asChild>
+                                                            <span className="text-muted-foreground/70 hover:text-muted-foreground">{badge.icon}</span>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent side="top">
+                                                            <p>{badge.tooltip}</p>
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                )
+                                            )}
+                                        </div>
                                     )}
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
