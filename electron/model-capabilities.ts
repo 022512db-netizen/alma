@@ -301,6 +301,17 @@ const DEFAULT_CAPABILITIES: ModelCapabilities = {
     streaming: true,
 };
 
+/** Hardcoded capability overrides for specific models (pattern -> partial capabilities) */
+const HARDCODED_CAPABILITY_OVERRIDES: Array<{ pattern: RegExp; overrides: Partial<ModelCapabilities> }> = [
+    {
+        // chatgpt-4o-latest does not actually support function calling despite API reporting it does
+        pattern: /^chatgpt-4o-latest$/i,
+        overrides: {
+            functionCalling: false,
+        },
+    },
+];
+
 /** Hardcoded capabilities for specific models (pattern -> capabilities) */
 const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabilities }> = [
     {
@@ -315,6 +326,18 @@ const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabi
 ];
 
 /**
+ * Apply hardcoded capability overrides to a capabilities object
+ */
+function applyCapabilityOverrides(modelId: string, capabilities: ModelCapabilities): ModelCapabilities {
+    for (const { pattern, overrides } of HARDCODED_CAPABILITY_OVERRIDES) {
+        if (pattern.test(modelId)) {
+            return { ...capabilities, ...overrides };
+        }
+    }
+    return capabilities;
+}
+
+/**
  * Get capabilities for a model (async)
  * Ensures cache is loaded, then looks up capabilities
  */
@@ -322,7 +345,7 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     // Check hardcoded capabilities first (regex matching)
     for (const { pattern, capabilities } of HARDCODED_CAPABILITIES) {
         if (pattern.test(modelId)) {
-            return capabilities;
+            return applyCapabilityOverrides(modelId, capabilities);
         }
     }
 
@@ -332,11 +355,11 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     // Look up from cache
     const cachedCaps = getCachedCapabilities(modelId, providerType);
     if (cachedCaps) {
-        return cachedCaps;
+        return applyCapabilityOverrides(modelId, cachedCaps);
     }
 
-    // Return default for unknown models
-    return DEFAULT_CAPABILITIES;
+    // Return default for unknown models (also apply overrides in case default needs modification)
+    return applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES);
 }
 
 /**
