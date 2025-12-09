@@ -140,19 +140,6 @@ function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]
     const [columnCount, setColumnCount] = useState(5);
     const [rowSpans, setRowSpans] = useState<Map<string, number>>(new Map());
 
-    // Seed ratios from server-provided dimensions to avoid layout jumps
-    useEffect(() => {
-        const next = new Map<string, number>(ratiosRef.current);
-        images.forEach(img => {
-            const ratio = img.aspectRatio || (img.height && img.width ? img.height / img.width : null);
-            if (ratio) {
-                next.set(img.id, ratio);
-            }
-        });
-        ratiosRef.current = next;
-        recomputeSpans();
-    }, [images, recomputeSpans]);
-
     const recomputeSpans = useCallback(() => {
         if (!containerRef.current) return;
         const width = containerRef.current.clientWidth;
@@ -165,6 +152,19 @@ function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]
         });
         setRowSpans(next);
     }, [columnCount, GAP]);
+
+    // Seed ratios from server-provided dimensions to avoid layout jumps
+    useEffect(() => {
+        const next = new Map<string, number>(ratiosRef.current);
+        images.forEach(img => {
+            const ratio = img.aspectRatio || (img.height && img.width ? img.height / img.width : null);
+            if (ratio) {
+                next.set(img.id, ratio);
+            }
+        });
+        ratiosRef.current = next;
+        recomputeSpans();
+    }, [images, recomputeSpans]);
 
     // Update columns based on container width
     useEffect(() => {
