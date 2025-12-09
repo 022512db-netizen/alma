@@ -108,15 +108,18 @@ function MasonryGrid({
     images,
     baseURL,
     onImageClick,
-    scrollContainerRef,
-    masonryContainerRef,
+    onLoadMore,
+    hasMore,
 }: {
     images: GalleryImage[];
     baseURL: string;
     onImageClick: (index: number) => void;
-    scrollContainerRef: React.RefObject<HTMLDivElement>;
-    masonryContainerRef: React.RefObject<HTMLDivElement>;
+    onLoadMore: () => void;
+    hasMore: boolean;
 }) {
+    const onLoadMoreRef = useRef(onLoadMore);
+    onLoadMoreRef.current = onLoadMore;
+
     const renderCard = useCallback(
         ({ data, index }: { data: GalleryImage; index: number }) => {
             const ratioValue = data.aspectRatio || (data.width && data.height ? data.width / data.height : 1);
@@ -144,19 +147,20 @@ function MasonryGrid({
         [baseURL, onImageClick]
     );
 
+    // Trigger load more when rendering items near the end
+    const handleRender = useCallback(
+        (_startIndex: number, stopIndex: number, items: GalleryImage[]) => {
+            // Load more when we're within 10 items of the end
+            if (hasMore && stopIndex >= items.length - 10) {
+                onLoadMoreRef.current();
+            }
+        },
+        [hasMore]
+    );
+
     return (
-        <div className="p-4" ref={masonryContainerRef}>
-            <Masonry
-                items={images}
-                itemKey={item => item.id}
-                columnGutter={12}
-                overscanBy={3}
-                render={renderCard}
-                columnWidth={220}
-                minColumnWidth={180}
-                scrollContainerRef={scrollContainerRef}
-                containerRef={masonryContainerRef}
-            />
+        <div className="p-4">
+            <Masonry items={images} itemKey={item => item.id} columnGutter={12} overscanBy={5} render={renderCard} columnWidth={220} onRender={handleRender} />
         </div>
     );
 }
@@ -169,9 +173,6 @@ export function GalleryWindow() {
     const [error, setError] = useState<string | null>(null);
     const [baseURL, setBaseURL] = useState<string>('');
     const [hasMore, setHasMore] = useState(true);
-    const loadMoreRef = useRef<HTMLDivElement>(null);
-    const scrollContainerRef = useRef<HTMLDivElement>(null);
-    const masonryContainerRef = useRef<HTMLDivElement>(null);
     const isLoadingRef = useRef(false);
 
     // Fetch images with pagination
@@ -243,24 +244,6 @@ export function GalleryWindow() {
         }
     }, [baseURL, hasMore, images.length, fetchImages]);
 
-    // Intersection observer for infinite scroll
-    useEffect(() => {
-        const target = loadMoreRef.current;
-        if (!target) return;
-
-        const observer = new IntersectionObserver(
-            entries => {
-                if (entries[0].isIntersecting && hasMore && !isLoading && !isLoadingMore) {
-                    loadMore();
-                }
-            },
-            { rootMargin: '200px', threshold: 0 }
-        );
-
-        observer.observe(target);
-        return () => observer.disconnect();
-    }, [hasMore, isLoading, isLoadingMore, loadMore]);
-
     // Handle image click - open lightbox in new window
     const handleImageClick = useCallback(
         (index: number) => {
@@ -280,9 +263,12 @@ export function GalleryWindow() {
     }, []);
 
     return (
-        <div className="gallery-shell h-screen bg-slate-100 dark:bg-background flex flex-col relative rounded-[26px] overflow-hidden">
-            {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+        <div className="gallery-shell min-h-screen bg-slate-100 dark:bg-background relative rounded-[26px]">
+            {/* Header - sticky at top */}
+            <div
+                className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
+                style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+            >
                 <div className="flex items-center gap-3">
                     <ImageIcon className="w-5 h-5 text-muted-foreground" />
                     <h1 className="text-lg font-semibold">{t('gallery.title')}</h1>
@@ -300,22 +286,22 @@ export function GalleryWindow() {
             </div>
 
             {/* Content */}
-            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
+            <div>
                 {isLoading ? (
-                    <div className="flex items-center justify-center h-full">
+                    <div className="flex items-center justify-center h-[calc(100vh-73px)]">
                         <div className="text-center">
                             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
                             <p className="text-muted-foreground">{t('common.loading')}</p>
                         </div>
                     </div>
                 ) : error ? (
-                    <div className="flex items-center justify-center h-full">
+                    <div className="flex items-center justify-center h-[calc(100vh-73px)]">
                         <div className="text-center text-destructive">
                             <p>{error}</p>
                         </div>
                     </div>
                 ) : images.length === 0 ? (
-                    <div className="flex items-center justify-center h-full">
+                    <div className="flex items-center justify-center h-[calc(100vh-73px)]">
                         <div className="text-center text-muted-foreground">
                             <ImageIcon className="w-12 h-12 mx-auto mb-4 opacity-50" />
                             <p>{t('gallery.empty')}</p>
@@ -323,25 +309,14 @@ export function GalleryWindow() {
                     </div>
                 ) : (
                     <>
-                        <MasonryGrid
-                            images={images}
-                            baseURL={baseURL}
-                            onImageClick={handleImageClick}
-                            scrollContainerRef={scrollContainerRef}
-                            masonryContainerRef={masonryContainerRef}
-                        />
-                        {/* Infinite scroll trigger and loading indicator */}
-                        {hasMore && (
-                            <div ref={loadMoreRef} className="flex items-center justify-center py-6">
-                                {isLoadingMore ? (
-                                    <div className="flex items-center gap-2 text-muted-foreground">
-                                        <Loader2 className="w-5 h-5 animate-spin" />
-                                        <span className="text-sm">{t('common.loading')}</span>
-                                    </div>
-                                ) : (
-                                    /* Spacer for intersection observer */
-                                    <div className="h-8" />
-                                )}
+                        <MasonryGrid images={images} baseURL={baseURL} onImageClick={handleImageClick} onLoadMore={loadMore} hasMore={hasMore} />
+                        {/* Loading indicator */}
+                        {isLoadingMore && (
+                            <div className="flex items-center justify-center py-6">
+                                <div className="flex items-center gap-2 text-muted-foreground">
+                                    <Loader2 className="w-5 h-5 animate-spin" />
+                                    <span className="text-sm">{t('common.loading')}</span>
+                                </div>
                             </div>
                         )}
                     </>
