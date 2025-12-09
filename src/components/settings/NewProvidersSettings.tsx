@@ -18,6 +18,7 @@ interface ProviderWithModels extends ProviderConfig {
     availableModelsWithCapabilities: ModelWithCapabilities[];
     isLoadingModels: boolean;
     modelsError?: string;
+    modelsErrorDetails?: string;
 }
 
 // Helper function to get capability badges for a model
@@ -173,12 +174,14 @@ export function NewProvidersSettings() {
                               availableModelsWithCapabilities: modelsWithCapabilities,
                               isLoadingModels: false,
                               modelsError: undefined,
+                              modelsErrorDetails: undefined,
                           }
                         : p
                 )
             );
         } catch (error) {
             console.error('Failed to load models:', error);
+            const errorWithDetails = error as Error & { details?: string };
             setProviders(prev =>
                 prev.map(p =>
                     p.id === providerId
@@ -186,6 +189,7 @@ export function NewProvidersSettings() {
                               ...p,
                               isLoadingModels: false,
                               modelsError: error instanceof Error ? error.message : 'Failed to load models',
+                              modelsErrorDetails: errorWithDetails.details,
                           }
                         : p
                 )
@@ -232,7 +236,7 @@ export function NewProvidersSettings() {
         const predefinedProvider = PREDEFINED_PROVIDERS.find(p => p.id === activeTab);
         if (predefinedProvider) {
             const provider = providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
-            if (provider && provider.apiKey && provider.enabled && !provider.isLoadingModels) {
+            if (provider && provider.apiKey && provider.enabled && !provider.isLoadingModels && !provider.modelsError) {
                 // Only refresh if we don't have models or if the models might be stale
                 if (provider.availableModels.length === 0) {
                     loadProviderModels(provider.id);
@@ -243,7 +247,7 @@ export function NewProvidersSettings() {
 
         // Check custom providers
         const customProvider = providers.find(p => p.id === activeTab && p.type === 'custom');
-        if (customProvider && customProvider.apiKey && customProvider.enabled && !customProvider.isLoadingModels) {
+        if (customProvider && customProvider.apiKey && customProvider.enabled && !customProvider.isLoadingModels && !customProvider.modelsError) {
             // Only refresh if we don't have models
             if (customProvider.availableModels.length === 0) {
                 loadProviderModels(customProvider.id);
@@ -690,7 +694,16 @@ export function NewProvidersSettings() {
                                                             </div>
                                                         )}
 
-                                                        {provider.modelsError && <div className="text-red-600 text-sm py-4">Error: {provider.modelsError}</div>}
+                                                        {provider.modelsError && (
+                                                            <div className="text-red-600 text-sm py-4">
+                                                                <div>Error: {provider.modelsError}</div>
+                                                                {provider.modelsErrorDetails && (
+                                                                    <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
+                                                                        {provider.modelsErrorDetails}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )}
 
                                                         {!provider.isLoadingModels && provider.availableModels.length > 0 && (
                                                             <div className="space-y-2 max-h-60 overflow-y-auto">
@@ -763,8 +776,8 @@ export function NewProvidersSettings() {
                     {sortedCustomProviders.map(provider => (
                         <TabsContent key={provider.id} value={provider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                             <Card className="flex h-full w-full flex-col overflow-hidden p-6">
-                                <div className="flex items-start justify-between">
-                                    <div>
+                                <div className="flex items-start justify-between gap-4">
+                                    <div className="min-w-0 flex-1">
                                         <h3 className="flex items-center gap-2 text-lg font-medium">
                                             {provider.name}
                                             <Badge variant="secondary" className="text-[10px] uppercase">
@@ -772,9 +785,11 @@ export function NewProvidersSettings() {
                                             </Badge>
                                             <Badge variant={provider.enabled ? 'default' : 'secondary'}>{provider.enabled ? 'Active' : 'Inactive'}</Badge>
                                         </h3>
-                                        <p className="mt-1 text-sm text-gray-600">{provider.baseURL}</p>
+                                        <p className="mt-1 text-sm text-gray-600 truncate" title={provider.baseURL}>
+                                            {provider.baseURL}
+                                        </p>
                                     </div>
-                                    <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 flex-shrink-0">
                                         <Button
                                             variant="outline"
                                             size="sm"
@@ -857,7 +872,16 @@ export function NewProvidersSettings() {
                                                     </div>
                                                 )}
 
-                                                {provider.modelsError && <div className="text-red-600 text-sm py-4">Error: {provider.modelsError}</div>}
+                                                {provider.modelsError && (
+                                                    <div className="text-red-600 text-sm py-4">
+                                                        <div>Error: {provider.modelsError}</div>
+                                                        {provider.modelsErrorDetails && (
+                                                            <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
+                                                                {provider.modelsErrorDetails}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
 
                                                 {!provider.isLoadingModels && provider.availableModels.length > 0 && (
                                                     <div className="space-y-2 max-h-60 overflow-y-auto">

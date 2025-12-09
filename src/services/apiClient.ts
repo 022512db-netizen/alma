@@ -29,8 +29,13 @@ class APIClient {
         });
 
         if (!response.ok) {
-            const error = await response.json().catch(() => ({ error: 'Network error' }));
-            throw new Error(error.error || `HTTP ${response.status}`);
+            const errorData = await response.json().catch(() => ({ error: 'Network error' }));
+            const errorMessage = errorData.error || `HTTP ${response.status}`;
+            const error = new Error(errorMessage) as Error & { details?: string };
+            if (errorData.details) {
+                error.details = errorData.details;
+            }
+            throw error;
         }
 
         // Handle empty response body (like HTTP 204 No Content)
