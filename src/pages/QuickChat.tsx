@@ -799,7 +799,7 @@ export function QuickChat() {
                                         Array.isArray(models) && models.length > 0
                                             ? models.map(model => ({
                                                   value: `${model.providerId}:${model.id}`,
-                                                  label: model.name,
+                                                  label: model.name && model.name !== model.id ? model.name : model.id,
                                                   providerName: model.providerName,
                                                   providerType: model.providerType,
                                               }))
