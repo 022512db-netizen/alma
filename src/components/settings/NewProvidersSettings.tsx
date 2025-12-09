@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
+import { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef, memo } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input, DebouncedInput } from '@/components/ui/input';
@@ -9,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
-import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink } from 'lucide-react';
+import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink, Plus, Download } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
 
@@ -19,6 +20,7 @@ interface ProviderWithModels extends ProviderConfig {
     isLoadingModels: boolean;
     modelsError?: string;
     modelsErrorDetails?: string;
+    manualModels: Set<string>; // Track manually added models
 }
 
 // Helper function to get capability badges for a model
@@ -143,6 +145,94 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
 };
 
+// Virtualized models list component for better performance
+interface VirtualModelsListProps {
+    models: string[];
+    enabledModels: ProviderModel[];
+    modelsWithCapabilities: ModelWithCapabilities[];
+    manualModels?: Set<string>;
+    onToggle: (modelId: string, enabled: boolean) => void;
+}
+
+const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModels, modelsWithCapabilities, manualModels, onToggle }: VirtualModelsListProps) {
+    const parentRef = useRef<HTMLDivElement>(null);
+
+    const virtualizer = useVirtualizer({
+        count: models.length,
+        getScrollElement: () => parentRef.current,
+        estimateSize: () => 52, // Estimated row height
+        overscan: 5,
+    });
+
+    return (
+        <div ref={parentRef} className="max-h-60 overflow-y-auto">
+            <div
+                style={{
+                    height: `${virtualizer.getTotalSize()}px`,
+                    width: '100%',
+                    position: 'relative',
+                }}
+            >
+                {virtualizer.getVirtualItems().map(virtualRow => {
+                    const model = models[virtualRow.index];
+                    const isEnabled = enabledModels.some(m => m.id === model);
+                    const isManual = manualModels?.has(model);
+                    const modelWithCaps = modelsWithCapabilities.find(m => m.id === model);
+                    const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
+
+                    return (
+                        <div
+                            key={model}
+                            style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                width: '100%',
+                                height: `${virtualRow.size}px`,
+                                transform: `translateY(${virtualRow.start}px)`,
+                            }}
+                            className="pr-2"
+                        >
+                            <div className="flex items-center justify-between gap-2 p-2 border rounded h-full">
+                                <div className="flex flex-col gap-1 min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-sm font-mono truncate">{model}</span>
+                                        {isManual && (
+                                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 shrink-0">
+                                                Manual
+                                            </Badge>
+                                        )}
+                                    </div>
+                                    {badges.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                            {badges.map(badge => (
+                                                <Tooltip key={badge.key}>
+                                                    <TooltipTrigger asChild>
+                                                        <span
+                                                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
+                                                        >
+                                                            {badge.icon}
+                                                            {badge.label}
+                                                        </span>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent side="top">
+                                                        <p>{badge.tooltip}</p>
+                                                    </TooltipContent>
+                                                </Tooltip>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                                <Switch checked={isEnabled} onCheckedChange={enabled => onToggle(model, enabled)} className="flex-shrink-0" />
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+});
+
 export function NewProvidersSettings() {
     const { t } = useI18n();
     const { track } = useAnalytics();
@@ -162,22 +252,30 @@ export function NewProvidersSettings() {
 
         try {
             const response = await apiClient.getProviderModels(providerId);
-            const availableModels = response.data;
-            const modelsWithCapabilities = response.models || availableModels.map(id => ({ id, name: id, capabilities: {} }));
+            const fetchedModels = response.data;
+            const modelsWithCapabilities = response.models || fetchedModels.map(id => ({ id, name: id, capabilities: {} }));
 
             setProviders(prev =>
-                prev.map(p =>
-                    p.id === providerId
-                        ? {
-                              ...p,
-                              availableModels,
-                              availableModelsWithCapabilities: modelsWithCapabilities,
-                              isLoadingModels: false,
-                              modelsError: undefined,
-                              modelsErrorDetails: undefined,
-                          }
-                        : p
-                )
+                prev.map(p => {
+                    if (p.id !== providerId) return p;
+
+                    // Merge fetched models with manual models
+                    const manualModelsArray = Array.from(p.manualModels);
+                    const mergedModels = [...new Set([...fetchedModels, ...manualModelsArray])];
+                    const mergedModelsWithCapabilities = [
+                        ...modelsWithCapabilities,
+                        ...manualModelsArray.filter(m => !fetchedModels.includes(m)).map(id => ({ id, name: id, capabilities: {} })),
+                    ];
+
+                    return {
+                        ...p,
+                        availableModels: mergedModels,
+                        availableModelsWithCapabilities: mergedModelsWithCapabilities,
+                        isLoadingModels: false,
+                        modelsError: undefined,
+                        modelsErrorDetails: undefined,
+                    };
+                })
             );
         } catch (error) {
             console.error('Failed to load models:', error);
@@ -212,6 +310,7 @@ export function NewProvidersSettings() {
                     availableModels: transformed?.availableModels || [],
                     availableModelsWithCapabilities: transformed?.availableModelsWithCapabilities || [],
                     isLoadingModels: false,
+                    manualModels: transformed?.manualModels || new Set<string>(),
                 };
             });
             return transformedProviders;
@@ -230,12 +329,18 @@ export function NewProvidersSettings() {
         setSearchQuery('');
     }, [activeTab]);
 
+    // Use ref to access latest providers without triggering useEffect
+    const providersRef = useRef(providers);
+    providersRef.current = providers;
+
     // Auto-refresh models when switching to a provider tab
     useEffect(() => {
+        const currentProviders = providersRef.current;
+
         // Check predefined providers first
         const predefinedProvider = PREDEFINED_PROVIDERS.find(p => p.id === activeTab);
         if (predefinedProvider) {
-            const provider = providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
+            const provider = currentProviders.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
             if (provider && provider.apiKey && provider.enabled && !provider.isLoadingModels && !provider.modelsError) {
                 // Only refresh if we don't have models or if the models might be stale
                 if (provider.availableModels.length === 0) {
@@ -246,14 +351,14 @@ export function NewProvidersSettings() {
         }
 
         // Check custom providers
-        const customProvider = providers.find(p => p.id === activeTab && p.type === 'custom');
+        const customProvider = currentProviders.find(p => p.id === activeTab && p.type === 'custom');
         if (customProvider && customProvider.apiKey && customProvider.enabled && !customProvider.isLoadingModels && !customProvider.modelsError) {
             // Only refresh if we don't have models
             if (customProvider.availableModels.length === 0) {
                 loadProviderModels(customProvider.id);
             }
         }
-    }, [activeTab, providers, loadProviderModels]);
+    }, [activeTab, loadProviderModels]);
 
     const getProviderForPredefined = useCallback(
         (predefinedProvider: (typeof PREDEFINED_PROVIDERS)[number]) => {
@@ -299,12 +404,10 @@ export function NewProvidersSettings() {
         const normalizedProviderSearch = deferredProviderSearchQuery.trim().toLowerCase();
         const filteredPredefinedProviders = sortedPredefinedProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            if (provider.id === activeTab) return true;
             return provider.name.toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredCustomProviders = sortedCustomProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
-            if (provider.id === activeTab) return true;
             return provider.name.toLowerCase().includes(normalizedProviderSearch);
         });
 
@@ -341,7 +444,7 @@ export function NewProvidersSettings() {
 
             return a.label.localeCompare(b.label);
         });
-    }, [deferredProviderSearchQuery, sortedPredefinedProviders, sortedCustomProviders, activeTab, getProviderForPredefined]);
+    }, [deferredProviderSearchQuery, sortedPredefinedProviders, sortedCustomProviders, getProviderForPredefined]);
 
     const handleProviderToggle = async (providerId: string, enabled: boolean) => {
         try {
@@ -505,6 +608,54 @@ export function NewProvidersSettings() {
     );
 
     const [showApiKey, setShowApiKey] = useState<Record<string, boolean>>({});
+    const [manualModelInput, setManualModelInput] = useState<Record<string, string>>({});
+
+    const handleAddManualModel = async (providerId: string) => {
+        const modelId = manualModelInput[providerId]?.trim();
+        if (!modelId) return;
+
+        const provider = providers.find(p => p.id === providerId);
+        if (!provider) return;
+
+        // Check if model already exists in enabled models
+        if (provider.models.some(m => m.id === modelId)) {
+            setManualModelInput(prev => ({ ...prev, [providerId]: '' }));
+            return;
+        }
+
+        // Add to available models and manual models tracking
+        setProviders(prev =>
+            prev.map(p => {
+                if (p.id !== providerId) return p;
+
+                const newManualModels = new Set(p.manualModels);
+                newManualModels.add(modelId);
+
+                const newAvailableModels = p.availableModels.includes(modelId) ? p.availableModels : [...p.availableModels, modelId];
+
+                const newModelsWithCapabilities = p.availableModelsWithCapabilities.some(m => m.id === modelId)
+                    ? p.availableModelsWithCapabilities
+                    : [...p.availableModelsWithCapabilities, { id: modelId, name: modelId, capabilities: {} }];
+
+                return {
+                    ...p,
+                    availableModels: newAvailableModels,
+                    availableModelsWithCapabilities: newModelsWithCapabilities,
+                    manualModels: newManualModels,
+                };
+            })
+        );
+
+        // Enable the model
+        const updatedModels = [...provider.models, { id: modelId, name: modelId }];
+        try {
+            await apiClient.updateProviderModels(providerId, updatedModels);
+            setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, models: updatedModels } : p)));
+            setManualModelInput(prev => ({ ...prev, [providerId]: '' }));
+        } catch (error) {
+            console.error('Failed to add model:', error);
+        }
+    };
 
     const getProviderStatusMeta = (provider?: ProviderWithModels) => {
         if (!provider) {
@@ -572,34 +723,240 @@ export function NewProvidersSettings() {
 
                     {sortedPredefinedProviders.map(predefinedProvider => {
                         const provider = getProviderForPredefined(predefinedProvider);
+                        const isActive = activeTab === predefinedProvider.id;
 
                         return (
                             <TabsContent
                                 key={predefinedProvider.id}
                                 value={predefinedProvider.id}
                                 className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                forceMount={isActive ? true : undefined}
                             >
-                                <Card className="flex h-full w-full flex-col overflow-hidden p-6">
-                                    <div className="flex items-start justify-between">
-                                        <div>
-                                            <h3 className="flex items-center gap-2 text-lg font-medium">
-                                                {predefinedProvider.name}
-                                                <Badge variant={provider?.enabled ? 'default' : 'secondary'}>{provider?.enabled ? 'Active' : 'Inactive'}</Badge>
-                                            </h3>
-                                            <p className="mt-1 text-sm text-gray-600">{predefinedProvider.description}</p>
+                                {isActive && (
+                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                        <div className="flex items-start justify-between">
+                                            <div>
+                                                <h3 className="flex items-center gap-2 text-lg font-medium">
+                                                    {predefinedProvider.name}
+                                                    <Badge variant={provider?.enabled ? 'default' : 'secondary'}>
+                                                        {provider?.enabled ? 'Active' : 'Inactive'}
+                                                    </Badge>
+                                                </h3>
+                                                <p className="mt-1 text-sm text-gray-600">{predefinedProvider.description}</p>
+                                            </div>
+                                            <div className="flex items-center gap-2 pt-1">
+                                                {!provider ? (
+                                                    <Button onClick={() => createPredefinedProvider(predefinedProvider)}>Enable Provider</Button>
+                                                ) : (
+                                                    <Switch
+                                                        checked={provider.enabled}
+                                                        onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)}
+                                                    />
+                                                )}
+                                            </div>
                                         </div>
-                                        <div className="flex items-center gap-2 pt-1">
-                                            {!provider ? (
-                                                <Button onClick={() => createPredefinedProvider(predefinedProvider)}>Enable Provider</Button>
-                                            ) : (
-                                                <Switch checked={provider.enabled} onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)} />
-                                            )}
-                                        </div>
-                                    </div>
 
-                                    {provider && (
-                                        <div className="flex-1 min-h-0 overflow-hidden">
+                                        {provider && (
+                                            <div className="flex-1 min-h-0 overflow-hidden">
+                                                <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
+                                                    <div>
+                                                        <label className="block text-sm font-medium mb-2">API Key</label>
+                                                        <div className="flex items-center gap-2">
+                                                            <Input
+                                                                type={showApiKey[provider.id] ? 'text' : 'password'}
+                                                                value={provider.apiKey}
+                                                                onChange={e => handleApiKeyChange(provider.id, e.target.value)}
+                                                                placeholder="Enter your API key"
+                                                                className="flex-1"
+                                                            />
+                                                            <Button variant="outline" size="sm" onClick={() => toggleApiKeyVisibility(provider.id)}>
+                                                                {showApiKey[provider.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                                            </Button>
+                                                        </div>
+                                                        {PROVIDER_API_KEY_LINKS[predefinedProvider.id] && (
+                                                            <p className="text-xs text-muted-foreground mt-1.5">
+                                                                Get your API key from{' '}
+                                                                <a
+                                                                    href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
+                                                                    onClick={e => {
+                                                                        e.preventDefault();
+                                                                        window.systemFile?.openExternal(PROVIDER_API_KEY_LINKS[predefinedProvider.id].url);
+                                                                    }}
+                                                                    className="text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                                                >
+                                                                    {PROVIDER_API_KEY_LINKS[predefinedProvider.id].label}
+                                                                    <ExternalLink className="h-3 w-3" />
+                                                                </a>
+                                                            </p>
+                                                        )}
+                                                    </div>
+
+                                                    {(predefinedProvider.type === 'openai' ||
+                                                        predefinedProvider.type === 'anthropic' ||
+                                                        predefinedProvider.type === 'google') && (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">Base URL (Optional)</label>
+                                                            <DebouncedInput
+                                                                value={provider.baseURL || ''}
+                                                                onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                placeholder={
+                                                                    predefinedProvider.type === 'openai'
+                                                                        ? 'https://api.openai.com/v1'
+                                                                        : predefinedProvider.type === 'anthropic'
+                                                                          ? 'https://api.anthropic.com'
+                                                                          : 'https://generativelanguage.googleapis.com'
+                                                                }
+                                                            />
+                                                            <p className="text-xs text-gray-500 mt-1">
+                                                                Leave empty to use the default{' '}
+                                                                {predefinedProvider.type === 'openai'
+                                                                    ? 'OpenAI'
+                                                                    : predefinedProvider.type === 'anthropic'
+                                                                      ? 'Anthropic'
+                                                                      : 'Google Gemini'}{' '}
+                                                                API endpoint
+                                                            </p>
+                                                        </div>
+                                                    )}
+
+                                                    {provider.apiKey && (
+                                                        <div>
+                                                            <div className="flex items-center justify-between mb-3">
+                                                                <label className="block text-sm font-medium">Models</label>
+                                                                <Button
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    onClick={() => loadProviderModels(provider.id)}
+                                                                    disabled={provider.isLoadingModels}
+                                                                >
+                                                                    <RefreshCw className={`h-4 w-4 ${provider.isLoadingModels ? 'animate-spin' : ''}`} />
+                                                                    Refresh
+                                                                </Button>
+                                                            </div>
+
+                                                            <div className="mb-3">
+                                                                <div className="relative">
+                                                                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                                                                    <Input
+                                                                        placeholder="Search models..."
+                                                                        value={searchQuery}
+                                                                        onChange={e => setSearchQuery(e.target.value)}
+                                                                        className="pl-10"
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            {provider.isLoadingModels && (
+                                                                <div className="flex items-center justify-center py-8">
+                                                                    <RefreshCw className="h-6 w-6 animate-spin text-gray-400" />
+                                                                    <span className="ml-2 text-gray-600">Loading models...</span>
+                                                                </div>
+                                                            )}
+
+                                                            {provider.modelsError && (
+                                                                <div className="text-red-600 text-sm py-4">
+                                                                    <div>Error: {provider.modelsError}</div>
+                                                                    {provider.modelsErrorDetails && (
+                                                                        <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
+                                                                            {provider.modelsErrorDetails}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            )}
+
+                                                            {!provider.isLoadingModels && provider.availableModels.length > 0 && (
+                                                                <div className="space-y-2">
+                                                                    <p className="text-xs text-gray-500">
+                                                                        Showing {filteredModels(provider.availableModels, provider.models).length} of{' '}
+                                                                        {provider.availableModels.length} models (enabled models shown first)
+                                                                    </p>
+                                                                    <TooltipProvider>
+                                                                        <VirtualModelsList
+                                                                            models={filteredModels(provider.availableModels, provider.models)}
+                                                                            enabledModels={provider.models}
+                                                                            modelsWithCapabilities={provider.availableModelsWithCapabilities}
+                                                                            onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                                        />
+                                                                    </TooltipProvider>
+                                                                </div>
+                                                            )}
+
+                                                            {!provider.isLoadingModels && provider.availableModels.length === 0 && !provider.modelsError && (
+                                                                <div className="text-center py-8 text-gray-500">
+                                                                    <p>No models available</p>
+                                                                    <p className="text-xs mt-1">Please check your API key and try refreshing</p>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </Card>
+                                )}
+                            </TabsContent>
+                        );
+                    })}
+
+                    {sortedCustomProviders.map(provider => {
+                        const isActive = activeTab === provider.id;
+                        return (
+                            <TabsContent
+                                key={provider.id}
+                                value={provider.id}
+                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                forceMount={isActive ? true : undefined}
+                            >
+                                {isActive && (
+                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div className="min-w-0 flex-1">
+                                                <h3 className="flex items-center gap-2 text-lg font-medium">
+                                                    {provider.name}
+                                                    <Badge variant="secondary" className="text-[10px] uppercase">
+                                                        Custom
+                                                    </Badge>
+                                                    <Badge variant={provider.enabled ? 'default' : 'secondary'}>
+                                                        {provider.enabled ? 'Active' : 'Inactive'}
+                                                    </Badge>
+                                                </h3>
+                                                <p className="mt-1 text-sm text-gray-600 truncate" title={provider.baseURL || undefined}>
+                                                    {provider.baseURL}
+                                                </p>
+                                            </div>
+                                            <div className="flex items-center gap-2 flex-shrink-0">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => deleteProvider(provider.id)}
+                                                    className="text-red-600 hover:text-red-700"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                                <Switch checked={provider.enabled} onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)} />
+                                            </div>
+                                        </div>
+
+                                        <div className="flex-1 min-h-0 overflow-hidden mt-6">
                                             <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">Provider Name</label>
+                                                    <Input
+                                                        value={provider.name}
+                                                        onChange={e => handleProviderNameChange(provider.id, e.target.value)}
+                                                        placeholder="Provider name"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                    <DebouncedInput
+                                                        value={provider.baseURL || ''}
+                                                        onChange={value => handleBaseURLChange(provider.id, value)}
+                                                        placeholder="https://api.example.com/v1"
+                                                    />
+                                                </div>
+
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">API Key</label>
                                                     <div className="flex items-center gap-2">
@@ -614,51 +971,7 @@ export function NewProvidersSettings() {
                                                             {showApiKey[provider.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                                         </Button>
                                                     </div>
-                                                    {PROVIDER_API_KEY_LINKS[predefinedProvider.id] && (
-                                                        <p className="text-xs text-muted-foreground mt-1.5">
-                                                            Get your API key from{' '}
-                                                            <a
-                                                                href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
-                                                                onClick={e => {
-                                                                    e.preventDefault();
-                                                                    window.systemFile?.openExternal(PROVIDER_API_KEY_LINKS[predefinedProvider.id].url);
-                                                                }}
-                                                                className="text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-                                                            >
-                                                                {PROVIDER_API_KEY_LINKS[predefinedProvider.id].label}
-                                                                <ExternalLink className="h-3 w-3" />
-                                                            </a>
-                                                        </p>
-                                                    )}
                                                 </div>
-
-                                                {(predefinedProvider.type === 'openai' ||
-                                                    predefinedProvider.type === 'anthropic' ||
-                                                    predefinedProvider.type === 'google') && (
-                                                    <div>
-                                                        <label className="block text-sm font-medium mb-2">Base URL (Optional)</label>
-                                                        <DebouncedInput
-                                                            value={provider.baseURL || ''}
-                                                            onChange={value => handleBaseURLChange(provider.id, value)}
-                                                            placeholder={
-                                                                predefinedProvider.type === 'openai'
-                                                                    ? 'https://api.openai.com/v1'
-                                                                    : predefinedProvider.type === 'anthropic'
-                                                                      ? 'https://api.anthropic.com'
-                                                                      : 'https://generativelanguage.googleapis.com'
-                                                            }
-                                                        />
-                                                        <p className="text-xs text-gray-500 mt-1">
-                                                            Leave empty to use the default{' '}
-                                                            {predefinedProvider.type === 'openai'
-                                                                ? 'OpenAI'
-                                                                : predefinedProvider.type === 'anthropic'
-                                                                  ? 'Anthropic'
-                                                                  : 'Google Gemini'}{' '}
-                                                            API endpoint
-                                                        </p>
-                                                    </div>
-                                                )}
 
                                                 {provider.apiKey && (
                                                     <div>
@@ -670,27 +983,56 @@ export function NewProvidersSettings() {
                                                                 onClick={() => loadProviderModels(provider.id)}
                                                                 disabled={provider.isLoadingModels}
                                                             >
-                                                                <RefreshCw className={`h-4 w-4 ${provider.isLoadingModels ? 'animate-spin' : ''}`} />
-                                                                Refresh
+                                                                <Download className={`h-4 w-4 ${provider.isLoadingModels ? 'animate-spin' : ''}`} />
+                                                                Fetch
                                                             </Button>
                                                         </div>
 
+                                                        {/* Manual model input */}
                                                         <div className="mb-3">
-                                                            <div className="relative">
-                                                                <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                                                            <div className="flex gap-2">
                                                                 <Input
-                                                                    placeholder="Search models..."
-                                                                    value={searchQuery}
-                                                                    onChange={e => setSearchQuery(e.target.value)}
-                                                                    className="pl-10"
+                                                                    placeholder="Enter model ID (e.g., gpt-4o)"
+                                                                    value={manualModelInput[provider.id] || ''}
+                                                                    onChange={e => setManualModelInput(prev => ({ ...prev, [provider.id]: e.target.value }))}
+                                                                    onKeyDown={e => {
+                                                                        if (e.key === 'Enter') {
+                                                                            handleAddManualModel(provider.id);
+                                                                        }
+                                                                    }}
+                                                                    className="flex-1"
                                                                 />
+                                                                <Button
+                                                                    variant="outline"
+                                                                    size="sm"
+                                                                    onClick={() => handleAddManualModel(provider.id)}
+                                                                    disabled={!manualModelInput[provider.id]?.trim()}
+                                                                >
+                                                                    <Plus className="h-4 w-4" />
+                                                                    Add
+                                                                </Button>
                                                             </div>
+                                                            <p className="text-xs text-gray-500 mt-1">Add models manually or use Fetch to load from API</p>
                                                         </div>
+
+                                                        {provider.availableModels.length > 0 && (
+                                                            <div className="mb-3">
+                                                                <div className="relative">
+                                                                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                                                                    <Input
+                                                                        placeholder="Search models..."
+                                                                        value={searchQuery}
+                                                                        onChange={e => setSearchQuery(e.target.value)}
+                                                                        className="pl-10"
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                        )}
 
                                                         {provider.isLoadingModels && (
                                                             <div className="flex items-center justify-center py-8">
                                                                 <RefreshCw className="h-6 w-6 animate-spin text-gray-400" />
-                                                                <span className="ml-2 text-gray-600">Loading models...</span>
+                                                                <span className="ml-2 text-gray-600">Fetching models...</span>
                                                             </div>
                                                         )}
 
@@ -706,243 +1048,31 @@ export function NewProvidersSettings() {
                                                         )}
 
                                                         {!provider.isLoadingModels && provider.availableModels.length > 0 && (
-                                                            <div className="space-y-2 max-h-60 overflow-y-auto">
+                                                            <div className="space-y-2">
                                                                 <p className="text-xs text-gray-500">
                                                                     Showing {filteredModels(provider.availableModels, provider.models).length} of{' '}
                                                                     {provider.availableModels.length} models (enabled models shown first)
                                                                 </p>
                                                                 <TooltipProvider>
-                                                                    {filteredModels(provider.availableModels, provider.models).map(model => {
-                                                                        const isEnabled = provider.models.some(m => m.id === model);
-                                                                        const modelWithCaps = provider.availableModelsWithCapabilities?.find(
-                                                                            m => m.id === model
-                                                                        );
-                                                                        const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
-                                                                        return (
-                                                                            <div
-                                                                                key={model}
-                                                                                className="flex items-center justify-between gap-2 p-2 border rounded"
-                                                                            >
-                                                                                <div className="flex flex-col gap-1.5 min-w-0 flex-1">
-                                                                                    <span className="text-sm font-mono truncate">{model}</span>
-                                                                                    {badges.length > 0 && (
-                                                                                        <div className="flex flex-wrap gap-1">
-                                                                                            {badges.map(badge => (
-                                                                                                <Tooltip key={badge.key}>
-                                                                                                    <TooltipTrigger asChild>
-                                                                                                        <span
-                                                                                                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
-                                                                                                        >
-                                                                                                            {badge.icon}
-                                                                                                            {badge.label}
-                                                                                                        </span>
-                                                                                                    </TooltipTrigger>
-                                                                                                    <TooltipContent side="top">
-                                                                                                        <p>{badge.tooltip}</p>
-                                                                                                    </TooltipContent>
-                                                                                                </Tooltip>
-                                                                                            ))}
-                                                                                        </div>
-                                                                                    )}
-                                                                                </div>
-                                                                                <Switch
-                                                                                    checked={isEnabled}
-                                                                                    onCheckedChange={enabled => handleModelToggle(provider.id, model, enabled)}
-                                                                                    className="flex-shrink-0"
-                                                                                />
-                                                                            </div>
-                                                                        );
-                                                                    })}
+                                                                    <VirtualModelsList
+                                                                        models={filteredModels(provider.availableModels, provider.models)}
+                                                                        enabledModels={provider.models}
+                                                                        modelsWithCapabilities={provider.availableModelsWithCapabilities}
+                                                                        manualModels={provider.manualModels}
+                                                                        onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                                    />
                                                                 </TooltipProvider>
                                                             </div>
                                                         )}
-
-                                                        {!provider.isLoadingModels && provider.availableModels.length === 0 && !provider.modelsError && (
-                                                            <div className="text-center py-8 text-gray-500">
-                                                                <p>No models available</p>
-                                                                <p className="text-xs mt-1">Please check your API key and try refreshing</p>
-                                                            </div>
-                                                        )}
                                                     </div>
                                                 )}
                                             </div>
                                         </div>
-                                    )}
-                                </Card>
+                                    </Card>
+                                )}
                             </TabsContent>
                         );
                     })}
-
-                    {sortedCustomProviders.map(provider => (
-                        <TabsContent key={provider.id} value={provider.id} className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                            <Card className="flex h-full w-full flex-col overflow-hidden p-6">
-                                <div className="flex items-start justify-between gap-4">
-                                    <div className="min-w-0 flex-1">
-                                        <h3 className="flex items-center gap-2 text-lg font-medium">
-                                            {provider.name}
-                                            <Badge variant="secondary" className="text-[10px] uppercase">
-                                                Custom
-                                            </Badge>
-                                            <Badge variant={provider.enabled ? 'default' : 'secondary'}>{provider.enabled ? 'Active' : 'Inactive'}</Badge>
-                                        </h3>
-                                        <p className="mt-1 text-sm text-gray-600 truncate" title={provider.baseURL}>
-                                            {provider.baseURL}
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-2 flex-shrink-0">
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => deleteProvider(provider.id)}
-                                            className="text-red-600 hover:text-red-700"
-                                        >
-                                            <Trash2 className="h-4 w-4" />
-                                        </Button>
-                                        <Switch checked={provider.enabled} onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)} />
-                                    </div>
-                                </div>
-
-                                <div className="flex-1 min-h-0 overflow-hidden mt-6">
-                                    <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
-                                        <div>
-                                            <label className="block text-sm font-medium mb-2">Provider Name</label>
-                                            <Input
-                                                value={provider.name}
-                                                onChange={e => handleProviderNameChange(provider.id, e.target.value)}
-                                                placeholder="Provider name"
-                                            />
-                                        </div>
-
-                                        <div>
-                                            <label className="block text-sm font-medium mb-2">Base URL</label>
-                                            <DebouncedInput
-                                                value={provider.baseURL || ''}
-                                                onChange={value => handleBaseURLChange(provider.id, value)}
-                                                placeholder="https://api.example.com/v1"
-                                            />
-                                        </div>
-
-                                        <div>
-                                            <label className="block text-sm font-medium mb-2">API Key</label>
-                                            <div className="flex items-center gap-2">
-                                                <Input
-                                                    type={showApiKey[provider.id] ? 'text' : 'password'}
-                                                    value={provider.apiKey}
-                                                    onChange={e => handleApiKeyChange(provider.id, e.target.value)}
-                                                    placeholder="Enter your API key"
-                                                    className="flex-1"
-                                                />
-                                                <Button variant="outline" size="sm" onClick={() => toggleApiKeyVisibility(provider.id)}>
-                                                    {showApiKey[provider.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                                </Button>
-                                            </div>
-                                        </div>
-
-                                        {provider.apiKey && (
-                                            <div>
-                                                <div className="flex items-center justify-between mb-3">
-                                                    <label className="block text-sm font-medium">Models</label>
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        onClick={() => loadProviderModels(provider.id)}
-                                                        disabled={provider.isLoadingModels}
-                                                    >
-                                                        <RefreshCw className={`h-4 w-4 ${provider.isLoadingModels ? 'animate-spin' : ''}`} />
-                                                        Refresh
-                                                    </Button>
-                                                </div>
-
-                                                <div className="mb-3">
-                                                    <div className="relative">
-                                                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-                                                        <Input
-                                                            placeholder="Search models..."
-                                                            value={searchQuery}
-                                                            onChange={e => setSearchQuery(e.target.value)}
-                                                            className="pl-10"
-                                                        />
-                                                    </div>
-                                                </div>
-
-                                                {provider.isLoadingModels && (
-                                                    <div className="flex items-center justify-center py-8">
-                                                        <RefreshCw className="h-6 w-6 animate-spin text-gray-400" />
-                                                        <span className="ml-2 text-gray-600">Loading models...</span>
-                                                    </div>
-                                                )}
-
-                                                {provider.modelsError && (
-                                                    <div className="text-red-600 text-sm py-4">
-                                                        <div>Error: {provider.modelsError}</div>
-                                                        {provider.modelsErrorDetails && (
-                                                            <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
-                                                                {provider.modelsErrorDetails}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )}
-
-                                                {!provider.isLoadingModels && provider.availableModels.length > 0 && (
-                                                    <div className="space-y-2 max-h-60 overflow-y-auto">
-                                                        <p className="text-xs text-gray-500">
-                                                            Showing {filteredModels(provider.availableModels, provider.models).length} of{' '}
-                                                            {provider.availableModels.length} models (enabled models shown first)
-                                                        </p>
-                                                        <TooltipProvider>
-                                                            {filteredModels(provider.availableModels, provider.models).map(model => {
-                                                                const isEnabled = provider.models.some(m => m.id === model);
-                                                                const modelWithCaps = provider.availableModelsWithCapabilities?.find(m => m.id === model);
-                                                                const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
-                                                                return (
-                                                                    <div key={model} className="flex items-center justify-between gap-2 p-2 border rounded">
-                                                                        <div className="flex flex-col gap-1.5 min-w-0 flex-1">
-                                                                            <span className="text-sm font-mono truncate">{model}</span>
-                                                                            {badges.length > 0 && (
-                                                                                <div className="flex flex-wrap gap-1">
-                                                                                    {badges.map(badge => (
-                                                                                        <Tooltip key={badge.key}>
-                                                                                            <TooltipTrigger asChild>
-                                                                                                <span
-                                                                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${badge.color}`}
-                                                                                                >
-                                                                                                    {badge.icon}
-                                                                                                    {badge.label}
-                                                                                                </span>
-                                                                                            </TooltipTrigger>
-                                                                                            <TooltipContent side="top">
-                                                                                                <p>{badge.tooltip}</p>
-                                                                                            </TooltipContent>
-                                                                                        </Tooltip>
-                                                                                    ))}
-                                                                                </div>
-                                                                            )}
-                                                                        </div>
-                                                                        <Switch
-                                                                            checked={isEnabled}
-                                                                            onCheckedChange={enabled => handleModelToggle(provider.id, model, enabled)}
-                                                                            className="flex-shrink-0"
-                                                                        />
-                                                                    </div>
-                                                                );
-                                                            })}
-                                                        </TooltipProvider>
-                                                    </div>
-                                                )}
-
-                                                {!provider.isLoadingModels && provider.availableModels.length === 0 && !provider.modelsError && (
-                                                    <div className="text-center py-8 text-gray-500">
-                                                        <p>No models available</p>
-                                                        <p className="text-xs mt-1">Please check your API key and try refreshing</p>
-                                                    </div>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            </Card>
-                        </TabsContent>
-                    ))}
                 </Tabs>
             </div>
 
