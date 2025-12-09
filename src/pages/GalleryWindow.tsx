@@ -104,7 +104,19 @@ const LazyImage = ({
 };
 
 // Masonry layout using masonic (virtualized, responsive)
-function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
+function MasonryGrid({
+    images,
+    baseURL,
+    onImageClick,
+    scrollContainerRef,
+    masonryContainerRef,
+}: {
+    images: GalleryImage[];
+    baseURL: string;
+    onImageClick: (index: number) => void;
+    scrollContainerRef: React.RefObject<HTMLDivElement>;
+    masonryContainerRef: React.RefObject<HTMLDivElement>;
+}) {
     const renderCard = useCallback(
         ({ data, index }: { data: GalleryImage; index: number }) => {
             const ratioValue = data.aspectRatio || (data.width && data.height ? data.width / data.height : 1);
@@ -133,8 +145,18 @@ function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]
     );
 
     return (
-        <div className="p-4">
-            <Masonry items={images} columnGutter={12} overscanBy={2} render={renderCard} columnWidth={220} minColumnWidth={180} />
+        <div className="p-4" ref={masonryContainerRef}>
+            <Masonry
+                items={images}
+                itemKey={item => item.id}
+                columnGutter={12}
+                overscanBy={3}
+                render={renderCard}
+                columnWidth={220}
+                minColumnWidth={180}
+                scrollContainerRef={scrollContainerRef}
+                containerRef={masonryContainerRef}
+            />
         </div>
     );
 }
@@ -148,6 +170,8 @@ export function GalleryWindow() {
     const [baseURL, setBaseURL] = useState<string>('');
     const [hasMore, setHasMore] = useState(true);
     const loadMoreRef = useRef<HTMLDivElement>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const masonryContainerRef = useRef<HTMLDivElement>(null);
     const isLoadingRef = useRef(false);
 
     // Fetch images with pagination
@@ -276,7 +300,7 @@ export function GalleryWindow() {
             </div>
 
             {/* Content */}
-            <div className="flex-1 overflow-y-auto">
+            <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
                 {isLoading ? (
                     <div className="flex items-center justify-center h-full">
                         <div className="text-center">
@@ -299,7 +323,13 @@ export function GalleryWindow() {
                     </div>
                 ) : (
                     <>
-                        <MasonryGrid images={images} baseURL={baseURL} onImageClick={handleImageClick} />
+                        <MasonryGrid
+                            images={images}
+                            baseURL={baseURL}
+                            onImageClick={handleImageClick}
+                            scrollContainerRef={scrollContainerRef}
+                            masonryContainerRef={masonryContainerRef}
+                        />
                         {/* Infinite scroll trigger and loading indicator */}
                         {hasMore && (
                             <div ref={loadMoreRef} className="flex items-center justify-center py-6">
