@@ -310,7 +310,7 @@ export function NewProvidersSettings() {
                 const defaultModelsWithCapabilities = storedAvailableModels.map(m => ({
                     id: m.id,
                     name: m.name || m.id,
-                    capabilities: {},
+                    capabilities: m.capabilities || {},
                     isManual: m.isManual,
                 }));
 
