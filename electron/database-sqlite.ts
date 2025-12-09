@@ -280,36 +280,28 @@ export class DatabaseService {
             const hasHeight = columns.some(col => col.name === 'height');
             const hasAspectRatio = columns.some(col => col.name === 'aspect_ratio');
             const hasFilePath = columns.some(col => col.name === 'file_path');
-            const hasUrl = columns.some(col => col.name === 'url');
 
             let needsRebuild = false;
 
-            if (hasUrl) {
-                console.log('gallery_images has deprecated url column; recreating table');
-                this.sqlite.exec('DROP TABLE IF EXISTS gallery_images');
-                this.sqlite.exec(createGalleryImagesTable);
+            if (!hasThreadTitle) {
+                this.sqlite.exec("ALTER TABLE gallery_images ADD COLUMN thread_title TEXT NOT NULL DEFAULT ''");
                 needsRebuild = true;
-            } else {
-                if (!hasThreadTitle) {
-                    this.sqlite.exec("ALTER TABLE gallery_images ADD COLUMN thread_title TEXT NOT NULL DEFAULT ''");
-                    needsRebuild = true;
-                }
-                if (!hasWidth) {
-                    this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN width INTEGER');
-                    needsRebuild = true;
-                }
-                if (!hasHeight) {
-                    this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN height INTEGER');
-                    needsRebuild = true;
-                }
-                if (!hasAspectRatio) {
-                    this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN aspect_ratio REAL');
-                    needsRebuild = true;
-                }
-                if (!hasFilePath) {
-                    this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN file_path TEXT');
-                    needsRebuild = true;
-                }
+            }
+            if (!hasWidth) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN width INTEGER');
+                needsRebuild = true;
+            }
+            if (!hasHeight) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN height INTEGER');
+                needsRebuild = true;
+            }
+            if (!hasAspectRatio) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN aspect_ratio REAL');
+                needsRebuild = true;
+            }
+            if (!hasFilePath) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN file_path TEXT');
+                needsRebuild = true;
             }
 
             if (needsRebuild) {
