@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -125,24 +125,39 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
         }
     }, [open, promptApp]);
 
-    // Auto-sync placeholders from template
+    // Auto-sync placeholders from template (debounced to avoid creating temporary placeholders while typing)
+    const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
-        const templateNames = parseTemplatePlaceholders(promptTemplate);
+        // Clear any pending timer
+        if (debounceTimerRef.current) {
+            clearTimeout(debounceTimerRef.current);
+        }
 
-        setPlaceholders(prev => {
-            const existingNames = new Set(prev.map(p => p.name).filter(Boolean));
+        // Debounce placeholder creation by 500ms
+        debounceTimerRef.current = setTimeout(() => {
+            const templateNames = parseTemplatePlaceholders(promptTemplate);
 
-            // Find names in template that don't have a placeholder config
-            const newNames = templateNames.filter(name => !existingNames.has(name));
+            setPlaceholders(prev => {
+                const existingNames = new Set(prev.map(p => p.name).filter(Boolean));
 
-            if (newNames.length > 0) {
-                // Add new placeholders for names found in template
-                const newPlaceholders = newNames.map(name => createDefaultPlaceholder(name));
-                return [...prev, ...newPlaceholders];
+                // Find names in template that don't have a placeholder config
+                const newNames = templateNames.filter(name => !existingNames.has(name));
+
+                if (newNames.length > 0) {
+                    // Add new placeholders for names found in template
+                    const newPlaceholders = newNames.map(name => createDefaultPlaceholder(name));
+                    return [...prev, ...newPlaceholders];
+                }
+
+                return prev;
+            });
+        }, 500);
+
+        return () => {
+            if (debounceTimerRef.current) {
+                clearTimeout(debounceTimerRef.current);
             }
-
-            return prev;
-        });
+        };
     }, [promptTemplate]);
 
     const handleAddPlaceholder = useCallback(() => {
