@@ -500,8 +500,9 @@ export class APIServer {
 
             switch (provider.type) {
                 case 'openai': {
+                    const baseURL = provider.baseURL || 'https://api.openai.com/v1';
+                    const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const baseURL = provider.baseURL || 'https://api.openai.com/v1';
                         const response = await networkFetch(`${baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
@@ -520,10 +521,25 @@ export class APIServer {
                                 }))
                             );
                         } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            // If using custom base URL, return error instead of fallback
+                            if (isCustomBaseURL) {
+                                return res.status(response.status).json({
+                                    error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                                    details: errorText,
+                                });
+                            }
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching OpenAI models:', error);
+                        // If using custom base URL, return error instead of fallback
+                        if (isCustomBaseURL) {
+                            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                            return res.status(500).json({
+                                error: `Failed to connect to provider: ${errorMessage}`,
+                            });
+                        }
                         const fallbackModels = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
                         modelsWithCapabilities = await Promise.all(
                             fallbackModels.map(async id => ({
@@ -536,8 +552,9 @@ export class APIServer {
                     break;
                 }
                 case 'anthropic': {
+                    const anthropicBaseURL = provider.baseURL || 'https://api.anthropic.com';
+                    const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const anthropicBaseURL = provider.baseURL || 'https://api.anthropic.com';
                         const response = await networkFetch(`${anthropicBaseURL}/v1/models`, {
                             headers: {
                                 'x-api-key': provider.apiKey,
@@ -557,10 +574,25 @@ export class APIServer {
                                 }))
                             );
                         } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            // If using custom base URL, return error instead of fallback
+                            if (isCustomBaseURL) {
+                                return res.status(response.status).json({
+                                    error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                                    details: errorText,
+                                });
+                            }
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching Anthropic models:', error);
+                        // If using custom base URL, return error instead of fallback
+                        if (isCustomBaseURL) {
+                            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                            return res.status(500).json({
+                                error: `Failed to connect to provider: ${errorMessage}`,
+                            });
+                        }
                         // Fallback to known models if API call fails
                         const fallbackModels = [
                             // Claude 4 models (latest generation)
@@ -591,8 +623,9 @@ export class APIServer {
                     break;
                 }
                 case 'google': {
+                    const googleBaseURL = provider.baseURL || 'https://generativelanguage.googleapis.com';
+                    const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const googleBaseURL = provider.baseURL || 'https://generativelanguage.googleapis.com';
                         const response = await networkFetch(`${googleBaseURL}/v1beta/models?key=${provider.apiKey}`);
                         if (response.ok) {
                             const data = await response.json();
@@ -621,10 +654,25 @@ export class APIServer {
                                 })
                             );
                         } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            // If using custom base URL, return error instead of fallback
+                            if (isCustomBaseURL) {
+                                return res.status(response.status).json({
+                                    error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                                    details: errorText,
+                                });
+                            }
                             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
                         }
                     } catch (error) {
                         console.error('Error fetching Google models:', error);
+                        // If using custom base URL, return error instead of fallback
+                        if (isCustomBaseURL) {
+                            const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                            return res.status(500).json({
+                                error: `Failed to connect to provider: ${errorMessage}`,
+                            });
+                        }
                         const fallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'];
                         modelsWithCapabilities = await Promise.all(
                             fallbackModels.map(async id => ({
@@ -736,10 +784,10 @@ export class APIServer {
                     break;
                 }
                 case 'custom': {
+                    if (!provider.baseURL) {
+                        return res.status(400).json({ error: 'Base URL is required for custom providers' });
+                    }
                     try {
-                        if (!provider.baseURL) {
-                            throw new Error('Base URL is required for custom providers');
-                        }
                         const response = await networkFetch(`${provider.baseURL}/models`, {
                             headers: {
                                 Authorization: `Bearer ${provider.apiKey}`,
@@ -758,11 +806,18 @@ export class APIServer {
                                 }))
                             );
                         } else {
-                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                            const errorText = await response.text().catch(() => response.statusText);
+                            return res.status(response.status).json({
+                                error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                                details: errorText,
+                            });
                         }
                     } catch (error) {
                         console.error('Error fetching custom provider models:', error);
-                        modelsWithCapabilities = [];
+                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                        return res.status(500).json({
+                            error: `Failed to connect to provider: ${errorMessage}`,
+                        });
                     }
                     break;
                 }
