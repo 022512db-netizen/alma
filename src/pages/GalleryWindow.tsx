@@ -37,7 +37,6 @@ const LazyImage = ({
     alt: string;
     className?: string;
 }) => {
-    const [isLoaded, setIsLoaded] = useState(false);
     const [hasError, setHasError] = useState(false);
     const [imageUrl, setImageUrl] = useState<string | null>(initialUrl ?? null);
 
@@ -73,21 +72,13 @@ const LazyImage = ({
         };
     }, [baseURL, imageId, imageUrl, initialUrl]);
 
-    const showPlaceholder = !imageUrl || !isLoaded || hasError;
+    // Show placeholder only when we don't have a URL yet, or there's an error
+    const showPlaceholder = !imageUrl || hasError;
 
     return (
         <div className="relative">
             {showPlaceholder && <div className="w-full aspect-square bg-muted/50 animate-pulse rounded-lg" />}
-            {imageUrl && !hasError && (
-                <img
-                    src={imageUrl}
-                    alt={alt}
-                    loading="lazy"
-                    className={`${className} ${!isLoaded ? 'absolute inset-0 opacity-0' : ''}`}
-                    onLoad={() => setIsLoaded(true)}
-                    onError={() => setHasError(true)}
-                />
-            )}
+            {imageUrl && !hasError && <img src={imageUrl} alt={alt} loading="lazy" className={className} onError={() => setHasError(true)} />}
         </div>
     );
 };
@@ -104,33 +95,7 @@ function getAspectRatio(data: GalleryImage): string {
 }
 
 // Masonry layout using masonic (virtualized, responsive)
-function MasonryGrid({
-    images,
-    baseURL,
-    onImageClick,
-    onLoadMore,
-    hasMore,
-}: {
-    images: GalleryImage[];
-    baseURL: string;
-    onImageClick: (index: number) => void;
-    onLoadMore: () => void;
-    hasMore: boolean;
-}) {
-    const onLoadMoreRef = useRef(onLoadMore);
-    const hasMoreRef = useRef(hasMore);
-    const isFirstRender = useRef(true);
-
-    onLoadMoreRef.current = onLoadMore;
-    hasMoreRef.current = hasMore;
-
-    // Reset first render flag when images change significantly (new fetch)
-    useEffect(() => {
-        if (images.length === PAGE_SIZE) {
-            isFirstRender.current = true;
-        }
-    }, [images.length]);
-
+function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
     const renderCard = useCallback(
         ({ data, index }: { data: GalleryImage; index: number }) => {
             return (
@@ -156,22 +121,9 @@ function MasonryGrid({
         [baseURL, onImageClick]
     );
 
-    // Trigger load more when rendering items near the end
-    const handleRender = useCallback((_startIndex: number, stopIndex: number, items: GalleryImage[]) => {
-        // Skip the first render to avoid immediate load more trigger
-        if (isFirstRender.current) {
-            isFirstRender.current = false;
-            return;
-        }
-        // Load more when we're within 10 items of the end
-        if (hasMoreRef.current && stopIndex >= items.length - 10) {
-            onLoadMoreRef.current();
-        }
-    }, []);
-
     return (
         <div className="p-4">
-            <Masonry items={images} itemKey={item => item.id} columnGutter={12} overscanBy={5} render={renderCard} columnWidth={220} onRender={handleRender} />
+            <Masonry items={images} itemKey={item => item.id} columnGutter={12} overscanBy={5} render={renderCard} columnWidth={220} />
         </div>
     );
 }
@@ -260,6 +212,25 @@ export function GalleryWindow() {
         }
     }, [baseURL, hasMore, images.length, fetchImages]);
 
+    // Window scroll listener for infinite loading
+    useEffect(() => {
+        if (isLoading || !hasMore) return;
+
+        const handleScroll = () => {
+            // Check if scrolled near bottom (within 300px)
+            const scrollTop = window.scrollY;
+            const windowHeight = window.innerHeight;
+            const documentHeight = document.documentElement.scrollHeight;
+
+            if (documentHeight - scrollTop - windowHeight < 300) {
+                loadMore();
+            }
+        };
+
+        window.addEventListener('scroll', handleScroll, { passive: true });
+        return () => window.removeEventListener('scroll', handleScroll);
+    }, [isLoading, hasMore, loadMore]);
+
     // Handle image click - open lightbox in new window
     const handleImageClick = useCallback(
         (index: number) => {
@@ -325,7 +296,7 @@ export function GalleryWindow() {
                     </div>
                 ) : (
                     <>
-                        <MasonryGrid images={images} baseURL={baseURL} onImageClick={handleImageClick} onLoadMore={loadMore} hasMore={hasMore} />
+                        <MasonryGrid images={images} baseURL={baseURL} onImageClick={handleImageClick} />
                         {/* Loading indicator */}
                         {isLoadingMore && (
                             <div className="flex items-center justify-center py-6">
