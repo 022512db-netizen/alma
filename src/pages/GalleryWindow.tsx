@@ -92,6 +92,17 @@ const LazyImage = ({
     );
 };
 
+// Calculate aspect ratio with fallback to 1 (square) for invalid values
+function getAspectRatio(data: GalleryImage): string {
+    if (data.width && data.height && data.width > 0 && data.height > 0) {
+        return `${data.width} / ${data.height}`;
+    }
+    if (data.aspectRatio && data.aspectRatio > 0 && Number.isFinite(data.aspectRatio)) {
+        return String(data.aspectRatio);
+    }
+    return '1'; // Default to square
+}
+
 // Masonry layout using masonic (virtualized, responsive)
 function MasonryGrid({
     images,
@@ -107,24 +118,25 @@ function MasonryGrid({
     hasMore: boolean;
 }) {
     const onLoadMoreRef = useRef(onLoadMore);
+    const hasMoreRef = useRef(hasMore);
+    const isFirstRender = useRef(true);
+
     onLoadMoreRef.current = onLoadMore;
+    hasMoreRef.current = hasMore;
+
+    // Reset first render flag when images change significantly (new fetch)
+    useEffect(() => {
+        if (images.length === PAGE_SIZE) {
+            isFirstRender.current = true;
+        }
+    }, [images.length]);
 
     const renderCard = useCallback(
         ({ data, index }: { data: GalleryImage; index: number }) => {
-            // Calculate aspect ratio with fallback to 1 (square) for invalid values
-            const getAspectRatio = (): string => {
-                if (data.width && data.height && data.width > 0 && data.height > 0) {
-                    return `${data.width} / ${data.height}`;
-                }
-                if (data.aspectRatio && data.aspectRatio > 0 && Number.isFinite(data.aspectRatio)) {
-                    return String(data.aspectRatio);
-                }
-                return '1'; // Default to square
-            };
             return (
                 <div
                     className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
-                    style={{ aspectRatio: getAspectRatio() }}
+                    style={{ aspectRatio: getAspectRatio(data) }}
                     onClick={() => onImageClick(index)}
                 >
                     <LazyImage
@@ -145,15 +157,17 @@ function MasonryGrid({
     );
 
     // Trigger load more when rendering items near the end
-    const handleRender = useCallback(
-        (_startIndex: number, stopIndex: number, items: GalleryImage[]) => {
-            // Load more when we're within 10 items of the end
-            if (hasMore && stopIndex >= items.length - 10) {
-                onLoadMoreRef.current();
-            }
-        },
-        [hasMore]
-    );
+    const handleRender = useCallback((_startIndex: number, stopIndex: number, items: GalleryImage[]) => {
+        // Skip the first render to avoid immediate load more trigger
+        if (isFirstRender.current) {
+            isFirstRender.current = false;
+            return;
+        }
+        // Load more when we're within 10 items of the end
+        if (hasMoreRef.current && stopIndex >= items.length - 10) {
+            onLoadMoreRef.current();
+        }
+    }, []);
 
     return (
         <div className="p-4">
