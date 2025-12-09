@@ -745,7 +745,6 @@ export class DatabaseService {
                         imageIndex,
                         mediaType,
                         filename,
-                        url,
                         meta?.width ?? null,
                         meta?.height ?? null,
                         meta?.aspectRatio ?? null,
