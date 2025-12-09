@@ -135,7 +135,8 @@
                 "workspace": "工作区与文件",
                 "shell": "Shell 与进程",
                 "web": "网络与搜索",
-                "planning": "规划与指令"
+                "planning": "规划与指令",
+                "system": "系统 (macOS)"
             },
             "items": {
                 "Task": {
@@ -205,6 +206,10 @@
                 "WebSearch": {
                     "label": "网络搜索",
                     "description": "在网上搜索最新信息。"
+                },
+                "AppleScript": {
+                    "label": "AppleScript",
+                    "description": "运行 AppleScript 控制 macOS 应用和系统功能。"
                 }
             }
         },

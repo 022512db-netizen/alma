@@ -135,7 +135,8 @@
                 "workspace": "Workspace & files",
                 "shell": "Shell & processes",
                 "web": "Web & research",
-                "planning": "Planning & delegation"
+                "planning": "Planning & delegation",
+                "system": "System (macOS)"
             },
             "items": {
                 "Task": {
@@ -205,6 +206,10 @@
                 "WebSearch": {
                     "label": "Web search",
                     "description": "Search the web for fresh information."
+                },
+                "AppleScript": {
+                    "label": "AppleScript",
+                    "description": "Run AppleScript to control macOS apps and system features."
                 }
             }
         },
