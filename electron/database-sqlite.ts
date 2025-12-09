@@ -992,8 +992,10 @@ export class DatabaseService {
 
         if (message) {
             this.db.update(chatMessages).set({ message: uiMesssage }).where(eq(chatMessages.id, messageId)).run();
-            message.message = uiMesssage;
-            return [message, true];
+            const updated = { ...message, message: uiMesssage };
+            // Keep gallery cache in sync for updated assistant messages (e.g., image arrives late in stream)
+            this.syncGalleryImagesForMessage(updated);
+            return [updated, true];
         }
 
         const newMessage: NewChatMessage = {
