@@ -1010,6 +1010,7 @@ export function Chat({
                                     models?.map(model => ({
                                         value: `${model.providerId}:${model.id}`,
                                         label: model.name && model.name !== model.id ? model.name : model.id,
+                                        modelId: model.id,
                                         providerName: model.providerName,
                                         providerType: model.providerType,
                                         capabilities: model.capabilities,

@@ -531,6 +531,7 @@ export type { ProviderType };
 export type ModelOption = {
     value: string;
     label: string;
+    modelId?: string;
     providerName?: string;
     providerType?: ProviderType;
     capabilities?: ModelCapabilities;
@@ -716,24 +717,27 @@ export const PromptInputModelCombobox = ({
                                             className="gap-2 items-start"
                                         >
                                             <CheckIcon className={cn('h-4 w-4 shrink-0 mt-0.5', value === model.value ? 'opacity-100' : 'opacity-0')} />
-                                            <div className="flex flex-col gap-0.5 min-w-0">
+                                            <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                                                 <span className="truncate">{model.label}</span>
-                                                {capabilityIcons.length > 0 && (
+                                                <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
                                                     <TooltipProvider delayDuration={200}>
-                                                        <div className="flex items-center gap-2 text-muted-foreground/80 scale-[0.75] origin-left">
-                                                            {capabilityIcons.map(({ key, icon, tooltip }) => (
-                                                                <Tooltip key={key}>
-                                                                    <TooltipTrigger asChild>
-                                                                        <span className="inline-flex items-center justify-center">{icon}</span>
-                                                                    </TooltipTrigger>
-                                                                    <TooltipContent side="bottom" className="text-xs">
-                                                                        {tooltip}
-                                                                    </TooltipContent>
-                                                                </Tooltip>
-                                                            ))}
-                                                        </div>
+                                                        {capabilityIcons.map(({ key, icon, tooltip }) => (
+                                                            <Tooltip key={key}>
+                                                                <TooltipTrigger asChild>
+                                                                    <span className="inline-flex items-center justify-center">{icon}</span>
+                                                                </TooltipTrigger>
+                                                                <TooltipContent side="bottom" className="text-xs">
+                                                                    {tooltip}
+                                                                </TooltipContent>
+                                                            </Tooltip>
+                                                        ))}
                                                     </TooltipProvider>
-                                                )}
+                                                    {model.modelId && (
+                                                        <span className="ml-auto text-muted-foreground/50 font-mono text-[10px] scale-[1.33]">
+                                                            {model.modelId}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
                                         </CommandItem>
                                     );
