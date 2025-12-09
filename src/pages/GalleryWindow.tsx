@@ -48,6 +48,7 @@ async function fetchImageUrl(baseURL: string, imageId: string): Promise<string |
 const LazyImage = ({
     imageId,
     baseURL,
+    initialUrl,
     alt,
     className,
     onClick,
@@ -55,6 +56,7 @@ const LazyImage = ({
 }: {
     imageId: string;
     baseURL: string;
+    initialUrl?: string | null;
     alt: string;
     className?: string;
     onClick?: (event: React.MouseEvent<HTMLImageElement>) => void;
@@ -62,7 +64,7 @@ const LazyImage = ({
 }) => {
     const [isInView, setIsInView] = useState(false);
     const [isLoaded, setIsLoaded] = useState(false);
-    const [imageUrl, setImageUrl] = useState<string | null>(null);
+    const [imageUrl, setImageUrl] = useState<string | null>(initialUrl ?? null);
     const containerRef = useRef<HTMLDivElement>(null);
 
     // Intersection Observer for lazy loading
@@ -92,8 +94,9 @@ const LazyImage = ({
         };
     }, []);
 
-    // Fetch image URL when in view
+    // Prefer server-provided URL; otherwise fetch when in view
     useEffect(() => {
+        if (imageUrl || initialUrl) return;
         if (!isInView) return;
 
         let cancelled = false;
@@ -107,7 +110,7 @@ const LazyImage = ({
         return () => {
             cancelled = true;
         };
-    }, [isInView, baseURL, imageId]);
+    }, [isInView, baseURL, imageId, imageUrl, initialUrl]);
 
     const handleLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
         setIsLoaded(true);
@@ -142,7 +145,13 @@ function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]
                     style={{ aspectRatio: `${ratio || 1}` }}
                     onClick={() => onImageClick(index)}
                 >
-                    <LazyImage imageId={data.id} baseURL={baseURL} alt={data.filename || 'Gallery image'} className="w-full h-full object-cover block" />
+                    <LazyImage
+                        imageId={data.id}
+                        baseURL={baseURL}
+                        initialUrl={data.url}
+                        alt={data.filename || 'Gallery image'}
+                        className="w-full h-full object-cover block"
+                    />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
                     <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
                         {data.threadTitle}
