@@ -679,6 +679,9 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                     )}
                 </div>
 
+                {/* Spacer when no result */}
+                {!(isGenerating || hasResult) && <div className="flex-1" />}
+
                 {/* Result area */}
                 {(isGenerating || hasResult) && (
                     <div className="flex-1 flex flex-col min-h-0 px-4">
