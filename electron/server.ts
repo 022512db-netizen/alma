@@ -3481,65 +3481,14 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
             const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
             const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
-            // Get messages with pagination
-            const { messages, total: totalMessages } = databaseService.getAssistantMessagesWithImages(
-                limit !== undefined ? { limit: limit * 2, offset: 0 } : undefined // Fetch more messages since we extract multiple images per message
-            );
+            const { images, total } = databaseService.getGalleryImagesCached(limit !== undefined ? { limit, offset } : undefined);
 
-            const allImages: Array<{
-                id: string;
-                mediaType: string;
-                filename?: string;
-                threadId: string;
-                threadTitle: string;
-                messageId: string;
-                partIndex: number;
-                createdAt: string;
-            }> = [];
-
-            for (const msg of messages) {
-                const parts = msg.message.parts;
-                if (!parts) continue;
-
-                let partIndex = 0;
-                for (const part of parts) {
-                    if (
-                        typeof part === 'object' &&
-                        part !== null &&
-                        'type' in part &&
-                        part.type === 'file' &&
-                        'mediaType' in part &&
-                        typeof part.mediaType === 'string' &&
-                        part.mediaType.includes('image')
-                    ) {
-                        allImages.push({
-                            id: `${msg.id}-${partIndex}`,
-                            mediaType: part.mediaType,
-                            filename: 'filename' in part && typeof part.filename === 'string' ? part.filename : undefined,
-                            threadId: msg.threadId,
-                            threadTitle: msg.threadTitle,
-                            messageId: msg.id,
-                            partIndex,
-                            createdAt: msg.createdAt,
-                        });
-                        partIndex++;
-                    }
-                }
-            }
-
-            // Apply pagination to images
             if (limit !== undefined) {
-                const paginatedImages = allImages.slice(offset, offset + limit);
-                // Estimate total (may not be exact due to multiple images per message)
-                const hasMore = allImages.length > offset + limit || totalMessages > messages.length;
-                res.json({
-                    images: paginatedImages,
-                    total: hasMore ? -1 : allImages.length, // -1 indicates unknown total, client should keep loading
-                    hasMore,
-                });
+                const hasMore = total > offset + images.length;
+                res.json({ images, total, hasMore });
             } else {
-                // Legacy response format for backward compatibility
-                res.json(allImages);
+                // Legacy response format for backward compatibility (no pagination requested)
+                res.json(images);
             }
         } catch (error) {
             console.error('Error getting gallery images:', error);
@@ -3551,6 +3500,13 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
     private getGalleryImageById(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
+
+            // Try fast cache first
+            const cached = databaseService.getGalleryImageByIdCached(id);
+            if (cached?.url) {
+                return res.json({ url: cached.url });
+            }
+
             // id format: messageId-partIndex
             const lastDash = id.lastIndexOf('-');
             if (lastDash === -1) {

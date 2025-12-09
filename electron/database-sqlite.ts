@@ -44,6 +44,18 @@ import { memoryService } from './memory-service';
 const _require = createRequire(import.meta.url);
 const DatabaseConstructor = _require('better-sqlite3');
 
+interface GalleryImageRecord {
+    id: string;
+    messageId: string;
+    threadId: string;
+    threadTitle: string;
+    partIndex: number;
+    mediaType: string;
+    filename?: string | null;
+    url?: string | null;
+    createdAt: string;
+}
+
 // Re-export types for backward compatibility
 export type { ChatThread, ChatMessage, ChatThreadWithMessages, Provider, PromptApp, PromptAppExecution, PlaceholderConfig };
 
@@ -72,10 +84,12 @@ export class DatabaseService {
         try {
             console.log('Connecting to SQLite database at:', this.dbPath);
             const sqlite = new DatabaseConstructor(this.dbPath);
+            sqlite.pragma('foreign_keys = ON');
             this.sqlite = sqlite;
             this.db = drizzle(sqlite);
             console.log('Connected to SQLite database at:', this.dbPath);
             this.createTables();
+            this.ensureGalleryCacheReady();
 
             // Initialize memory service with the same SQLite connection
             // Don't let memory service failure block the main database
@@ -202,6 +216,23 @@ export class DatabaseService {
             )
         `;
 
+        // Derived cache table for gallery images (assistant image parts).
+        // Safe to rebuild at any time; no user-authored data is stored here.
+        const createGalleryImagesTable = `
+            CREATE TABLE IF NOT EXISTS gallery_images (
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                thread_title TEXT NOT NULL,
+                part_index INTEGER NOT NULL,
+                media_type TEXT NOT NULL,
+                filename TEXT,
+                url TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
+            )
+        `;
+
         // Base indexes that don't depend on migrations
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
@@ -218,6 +249,8 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_prompt_app_executions_prompt_app_id ON prompt_app_executions(prompt_app_id)',
             'CREATE INDEX IF NOT EXISTS idx_prompt_app_executions_thread_id ON prompt_app_executions(thread_id)',
             'CREATE INDEX IF NOT EXISTS idx_prompt_app_executions_created_at ON prompt_app_executions(created_at)',
+            'CREATE INDEX IF NOT EXISTS idx_gallery_created_at ON gallery_images(created_at DESC)',
+            'CREATE INDEX IF NOT EXISTS idx_gallery_message_id ON gallery_images(message_id)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -228,7 +261,20 @@ export class DatabaseService {
         this.sqlite.exec(createProviderModelsCacheTable);
         this.sqlite.exec(createPromptAppsTable);
         this.sqlite.exec(createPromptAppExecutionsTable);
+        this.sqlite.exec(createGalleryImagesTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
+
+        // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)
+        try {
+            const columns = this.sqlite.prepare("PRAGMA table_info('gallery_images')").all() as { name: string }[];
+            const hasThreadTitle = columns.some(col => col.name === 'thread_title');
+            if (!hasThreadTitle) {
+                this.sqlite.exec("ALTER TABLE gallery_images ADD COLUMN thread_title TEXT NOT NULL DEFAULT ''");
+                this.rebuildGalleryImagesCache();
+            }
+        } catch (e) {
+            console.error('Error migrating gallery_images.thread_title:', e);
+        }
 
         // Best-effort lightweight migrations for existing DBs
         try {
@@ -548,6 +594,174 @@ export class DatabaseService {
         }
     }
 
+    /**
+     * Derived gallery cache rebuild. Safe to run repeatedly; deletes and repopulates from assistant messages.
+     */
+    private rebuildGalleryImagesCache(): void {
+        if (!this.sqlite || !this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        console.log('Rebuilding gallery_images cache...');
+        const deleteStmt = this.sqlite.prepare('DELETE FROM gallery_images');
+
+        const results = this.db
+            .select({
+                id: chatMessages.id,
+                threadId: chatMessages.threadId,
+                message: chatMessages.message,
+                createdAt: chatMessages.createdAt,
+                threadTitle: chatThreads.title,
+            })
+            .from(chatMessages)
+            .innerJoin(chatThreads, eq(chatMessages.threadId, chatThreads.id))
+            .orderBy(desc(chatMessages.createdAt))
+            .all();
+
+        const tx = this.sqlite.transaction(() => {
+            deleteStmt.run();
+            for (const msg of results) {
+                this.syncGalleryImagesForMessage(msg);
+            }
+        });
+
+        tx();
+        console.log('Finished rebuilding gallery_images cache');
+    }
+
+    /**
+     * Ensure gallery cache table exists and is populated at least once.
+     */
+    private ensureGalleryCacheReady(): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        const row = this.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'gallery_images'").get();
+        if (!row) return;
+        const countRow = this.sqlite.prepare('SELECT COUNT(1) AS count FROM gallery_images').get() as { count?: number } | undefined;
+        if (!countRow || !countRow.count) {
+            this.rebuildGalleryImagesCache();
+        }
+    }
+
+    /**
+     * Sync derived gallery rows for a single message (idempotent).
+     */
+    private syncGalleryImagesForMessage(message: { id: string; threadId: string; message: UIMessage; createdAt: string }): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const deleteStmt = this.sqlite.prepare('DELETE FROM gallery_images WHERE message_id = ?');
+        const insertStmt = this.sqlite.prepare(`
+            INSERT OR REPLACE INTO gallery_images (id, message_id, thread_id, thread_title, part_index, media_type, filename, url, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+
+        const tx = this.sqlite.transaction(() => {
+            deleteStmt.run(message.id);
+
+            if (message.message.role !== 'assistant') {
+                return;
+            }
+
+            // Thread title is needed for overlay; fetch once per sync
+            const threadTitleRow = (message as any).threadTitle
+                ? { title: (message as any).threadTitle as string }
+                : (this.sqlite!.prepare('SELECT title FROM chat_threads WHERE id = ?').get(message.threadId) as { title?: string } | undefined);
+            const threadTitle = threadTitleRow?.title || '';
+
+            const parts = message.message.parts;
+            if (!Array.isArray(parts)) {
+                return;
+            }
+
+            let imageIndex = 0;
+            for (const part of parts) {
+                if (
+                    part &&
+                    typeof part === 'object' &&
+                    'type' in part &&
+                    (part as { type?: string }).type === 'file' &&
+                    'mediaType' in part &&
+                    typeof (part as { mediaType?: string }).mediaType === 'string' &&
+                    (part as { mediaType: string }).mediaType.includes('image')
+                ) {
+                    const mediaType = (part as { mediaType: string }).mediaType;
+                    const filename =
+                        'filename' in part && typeof (part as { filename?: unknown }).filename === 'string' ? (part as { filename?: string }).filename! : null;
+                    const url = 'url' in part && typeof (part as { url?: unknown }).url === 'string' ? (part as { url?: string }).url! : null;
+                    const id = `${message.id}-${imageIndex}`;
+                    insertStmt.run(id, message.id, message.threadId, threadTitle, imageIndex, mediaType, filename, url, message.createdAt);
+                    imageIndex++;
+                }
+            }
+        });
+
+        tx();
+    }
+
+    private removeGalleryImagesForMessage(messageId: string): void {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.sqlite.prepare('DELETE FROM gallery_images WHERE message_id = ?').run(messageId);
+    }
+
+    getGalleryImagesCached(options?: { limit?: number; offset?: number }): { images: GalleryImageRecord[]; total: number } {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        this.ensureGalleryCacheReady();
+
+        const limit = options?.limit;
+        const offset = options?.offset ?? 0;
+
+        let rows: any[];
+        if (typeof limit === 'number') {
+            rows = this.sqlite.prepare('SELECT * FROM gallery_images ORDER BY datetime(created_at) DESC LIMIT ? OFFSET ?').all(limit, offset) as any[];
+        } else {
+            rows = this.sqlite.prepare('SELECT * FROM gallery_images ORDER BY datetime(created_at) DESC').all() as any[];
+        }
+
+        const totalRow = this.sqlite.prepare('SELECT COUNT(1) AS count FROM gallery_images').get() as { count?: number } | undefined;
+
+        const images: GalleryImageRecord[] = rows.map(row => ({
+            id: row.id,
+            messageId: row.message_id,
+            threadId: row.thread_id,
+            threadTitle: row.thread_title,
+            partIndex: row.part_index,
+            mediaType: row.media_type,
+            filename: row.filename,
+            url: row.url,
+            createdAt: row.created_at,
+        }));
+
+        return { images, total: totalRow?.count ?? 0 };
+    }
+
+    getGalleryImageByIdCached(id: string): GalleryImageRecord | undefined {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+        this.ensureGalleryCacheReady();
+        const row = this.sqlite.prepare('SELECT * FROM gallery_images WHERE id = ?').get(id) as any;
+        if (!row) return undefined;
+        return {
+            id: row.id,
+            messageId: row.message_id,
+            threadId: row.thread_id,
+            threadTitle: row.thread_title,
+            partIndex: row.part_index,
+            mediaType: row.media_type,
+            filename: row.filename,
+            url: row.url,
+            createdAt: row.created_at,
+        };
+    }
+
     // Chat Threads CRUD
     getAllThreads(): ChatThread[] {
         if (!this.db) {
@@ -800,6 +1014,9 @@ export class DatabaseService {
         // Update thread's updated_at timestamp
         this.db.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, threadId)).run();
 
+        // Keep gallery cache in sync (only assistant images will be stored)
+        this.syncGalleryImagesForMessage(result);
+
         // Append to active path if requested (used for normal sends and retries)
         if (options?.appendToActivePath) {
             const thread = this.getThreadById(threadId)!;
@@ -874,6 +1091,9 @@ export class DatabaseService {
             return undefined;
         }
 
+        // Refresh gallery cache for this message (idempotent)
+        this.syncGalleryImagesForMessage(result);
+
         return result;
     }
 
@@ -893,6 +1113,9 @@ export class DatabaseService {
         const result = this.db.delete(chatMessages).where(eq(chatMessages.id, messageId)).run();
 
         if (result.changes > 0) {
+            // Clean derived gallery cache (cascade should handle, but keep deterministic)
+            this.removeGalleryImagesForMessage(messageId);
+
             // Update thread's updated_at timestamp
             this.db.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, message.threadId)).run();
             return true;

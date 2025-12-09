@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { X, ImageIcon, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
@@ -116,6 +116,7 @@ const LazyImage = ({
                 <img
                     src={imageUrl}
                     alt={alt}
+                    loading="lazy"
                     className={`${className} ${!isLoaded ? 'absolute inset-0 opacity-0' : ''}`}
                     onClick={onClick}
                     onLoad={handleLoad}
@@ -125,74 +126,21 @@ const LazyImage = ({
     );
 };
 
-// Masonry layout component
+// Masonry layout using CSS columns (significantly less JS work than manual layout)
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
-    const [columns, setColumns] = useState(4);
-    const [imageHeights, setImageHeights] = useState<Map<string, number>>(new Map());
-    const containerRef = useRef<HTMLDivElement>(null);
-
-    // Update columns based on container width
-    useEffect(() => {
-        const updateColumns = () => {
-            if (!containerRef.current) return;
-            const width = containerRef.current.offsetWidth;
-            if (width < 400) setColumns(1);
-            else if (width < 600) setColumns(2);
-            else if (width < 900) setColumns(3);
-            else if (width < 1200) setColumns(4);
-            else setColumns(5);
-        };
-
-        updateColumns();
-        window.addEventListener('resize', updateColumns);
-        return () => window.removeEventListener('resize', updateColumns);
-    }, []);
-
-    // Handle image load to get natural dimensions
-    const handleImageLoad = useCallback((id: string, event: React.SyntheticEvent<HTMLImageElement>) => {
-        const img = event.currentTarget;
-        const aspectRatio = img.naturalHeight / img.naturalWidth;
-        setImageHeights(prev => new Map(prev).set(id, aspectRatio));
-    }, []);
-
-    // Distribute images into columns for masonry layout
-    const columnImages = useMemo(() => {
-        const cols: Array<{ image: GalleryImage; index: number }[]> = Array.from({ length: columns }, () => []);
-        const colHeights: number[] = Array(columns).fill(0);
-
-        images.forEach((image, index) => {
-            const shortestCol = colHeights.indexOf(Math.min(...colHeights));
-            const aspectRatio = imageHeights.get(image.id) || 1;
-            cols[shortestCol].push({ image, index });
-            colHeights[shortestCol] += aspectRatio;
-        });
-
-        return cols;
-    }, [images, columns, imageHeights]);
-
     return (
-        <div ref={containerRef} className="flex gap-3 p-4">
-            {columnImages.map((col, colIndex) => (
-                <div key={colIndex} className="flex-1 flex flex-col gap-3">
-                    {col.map(({ image, index }) => (
-                        <div
-                            key={image.id}
-                            className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
-                            onClick={() => onImageClick(index)}
-                        >
-                            <LazyImage
-                                imageId={image.id}
-                                baseURL={baseURL}
-                                alt={image.filename || 'Gallery image'}
-                                className="w-full h-auto block"
-                                onLoad={e => handleImageLoad(image.id, e)}
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
-                            <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
-                                {image.threadTitle}
-                            </div>
-                        </div>
-                    ))}
+        <div className="columns-1 sm:columns-2 md:columns-3 xl:columns-4 2xl:columns-5 gap-3 p-4 [column-fill:_balance]">
+            {images.map((image, index) => (
+                <div
+                    key={image.id}
+                    className="mb-3 break-inside-avoid relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
+                    onClick={() => onImageClick(index)}
+                >
+                    <LazyImage imageId={image.id} baseURL={baseURL} alt={image.filename || 'Gallery image'} className="w-full h-auto block" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
+                    <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
+                        {image.threadTitle}
+                    </div>
                 </div>
             ))}
         </div>
