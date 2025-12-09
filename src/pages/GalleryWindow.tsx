@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { MasonryGrid as EGJSMasonryGrid } from '@egjs/react-grid';
 import { X, ImageIcon, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
@@ -130,117 +131,48 @@ const LazyImage = ({
     );
 };
 
-// Masonry-style grid that preserves DOM order (newest first row-wise) using dynamic row spans
+// Masonry layout using @egjs/react-grid (modern, virtualized-ish, no manual math)
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
-    const ROW_HEIGHT = 8; // px
-    const GAP = 12; // px (matches Tailwind gap-3)
-    const DEFAULT_SPAN = 18; // fallback height (~144px) before image metadata is known
-    const containerRef = useRef<HTMLDivElement>(null);
-    const ratiosRef = useRef<Map<string, number>>(new Map());
-    const [columnCount, setColumnCount] = useState(5);
-    const [rowSpans, setRowSpans] = useState<Map<string, number>>(new Map());
-
-    const recomputeSpans = useCallback(() => {
-        if (!containerRef.current) return;
-        const width = containerRef.current.clientWidth;
-        const styles = getComputedStyle(containerRef.current);
-        const paddingX = parseFloat(styles.paddingLeft || '0') + parseFloat(styles.paddingRight || '0');
-        const available = width - paddingX;
-        const colWidth = (available - GAP * (columnCount - 1)) / columnCount;
-        const fallbackSpan = DEFAULT_SPAN;
-
-        const next = new Map<string, number>();
-        ratiosRef.current.forEach((ratio, id) => {
-            const height = colWidth * ratio;
-            const span = Math.max(1, Math.ceil(height / ROW_HEIGHT));
-            next.set(id, span);
-        });
-
-        // Ensure every image has a span even if ratio missing
-        images.forEach(img => {
-            if (!next.has(img.id)) {
-                next.set(img.id, fallbackSpan);
-            }
-        });
-
-        setRowSpans(next);
-    }, [columnCount, GAP, images]);
-
-    // Seed ratios from server-provided dimensions to avoid layout jumps
-    useEffect(() => {
-        const next = new Map<string, number>(ratiosRef.current);
-        images.forEach(img => {
-            const ratio = img.aspectRatio || (img.height && img.width ? img.height / img.width : null);
-            if (ratio) {
-                next.set(img.id, ratio);
-            }
-        });
-        ratiosRef.current = next;
-        recomputeSpans();
-    }, [images, recomputeSpans]);
-
-    // Update columns based on container width
-    useEffect(() => {
-        const updateColumns = () => {
-            if (!containerRef.current) return;
-            const width = containerRef.current.offsetWidth;
-            let cols = 2;
-            if (width >= 640) cols = 3;
-            if (width >= 880) cols = 4;
-            if (width >= 1120) cols = 5;
-            if (width >= 1360) cols = 6;
-            setColumnCount(cols);
-        };
-        updateColumns();
-        window.addEventListener('resize', updateColumns);
-        return () => window.removeEventListener('resize', updateColumns);
-    }, []);
-
-    // Recompute spans when column count changes
-    useEffect(() => {
-        recomputeSpans();
-    }, [columnCount, recomputeSpans]);
-
-    const handleImageLoad = useCallback(
-        (id: string, event: React.SyntheticEvent<HTMLImageElement>) => {
-            const img = event.currentTarget;
-            const ratio = img.naturalHeight / img.naturalWidth || 1;
-            ratiosRef.current.set(id, ratio);
-            recomputeSpans();
-        },
-        [recomputeSpans]
-    );
-
+    const gap = 12;
     return (
-        <div
-            ref={containerRef}
-            className="grid p-4"
-            style={{
-                gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))`,
-                gridAutoRows: `${ROW_HEIGHT}px`,
-                gap: `${GAP}px`,
-            }}
-        >
-            {images.map((image, index) => (
-                <div
-                    key={image.id}
-                    className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
-                    onClick={() => onImageClick(index)}
-                    style={{ gridRowEnd: `span ${rowSpans.get(image.id) ?? DEFAULT_SPAN}` }}
-                >
-                    <LazyImage
-                        imageId={image.id}
-                        baseURL={baseURL}
-                        alt={image.filename || 'Gallery image'}
-                        className="w-full h-auto block"
-                        onLoad={image.aspectRatio || (image.height && image.width) ? undefined : e => handleImageLoad(image.id, e)}
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
-                    <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
-                        {image.threadTitle}
-                    </div>
-                </div>
-            ))}
+        <div className="p-4">
+            <EGJSMasonryGrid
+                gap={gap}
+                defaultDirection="end"
+                align="start"
+                column={6}
+                columns={{
+                    '(max-width:639px)': 2,
+                    '(min-width:640px) and (max-width:879px)': 3,
+                    '(min-width:880px) and (max-width:1119px)': 4,
+                    '(min-width:1120px) and (max-width:1359px)': 5,
+                    '(min-width:1360px)': 6,
+                }}
+                preserveUIOrder
+            >
+                {images.map((image, index) => {
+                    const ratio = image.aspectRatio || (image.height && image.width ? image.height / image.width : 1);
+                    return (
+                        <div
+                            key={image.id}
+                            className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
+                            style={{ aspectRatio: `${ratio}` }}
+                            onClick={() => onImageClick(index)}
+                        >
+                            <LazyImage
+                                imageId={image.id}
+                                baseURL={baseURL}
+                                alt={image.filename || 'Gallery image'}
+                                className="w-full h-full object-cover block"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
+                            <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
+                                {image.threadTitle}
+                            </div>
+                        </div>
+                    );
+                })}
+            </EGJSMasonryGrid>
         </div>
     );
 }
