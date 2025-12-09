@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { MasonryGrid as EGJSMasonryGrid } from '@egjs/react-grid';
+import { Masonry } from 'masonic';
 import { X, ImageIcon, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
@@ -131,48 +131,31 @@ const LazyImage = ({
     );
 };
 
-// Masonry layout using @egjs/react-grid (modern, virtualized-ish, no manual math)
+// Masonry layout using masonic (virtualized, responsive)
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
-    const gap = 12;
+    const renderCard = useCallback(
+        ({ data, index }: { data: GalleryImage; index: number }) => {
+            const ratio = data.aspectRatio || (data.height && data.width ? data.height / data.width : 1);
+            return (
+                <div
+                    className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
+                    style={{ aspectRatio: `${ratio || 1}` }}
+                    onClick={() => onImageClick(index)}
+                >
+                    <LazyImage imageId={data.id} baseURL={baseURL} alt={data.filename || 'Gallery image'} className="w-full h-full object-cover block" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
+                    <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
+                        {data.threadTitle}
+                    </div>
+                </div>
+            );
+        },
+        [baseURL, onImageClick]
+    );
+
     return (
         <div className="p-4">
-            <EGJSMasonryGrid
-                gap={gap}
-                defaultDirection="end"
-                align="start"
-                column={6}
-                columns={{
-                    '(max-width:639px)': 2,
-                    '(min-width:640px) and (max-width:879px)': 3,
-                    '(min-width:880px) and (max-width:1119px)': 4,
-                    '(min-width:1120px) and (max-width:1359px)': 5,
-                    '(min-width:1360px)': 6,
-                }}
-                preserveUIOrder
-            >
-                {images.map((image, index) => {
-                    const ratio = image.aspectRatio || (image.height && image.width ? image.height / image.width : 1);
-                    return (
-                        <div
-                            key={image.id}
-                            className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
-                            style={{ aspectRatio: `${ratio}` }}
-                            onClick={() => onImageClick(index)}
-                        >
-                            <LazyImage
-                                imageId={image.id}
-                                baseURL={baseURL}
-                                alt={image.filename || 'Gallery image'}
-                                className="w-full h-full object-cover block"
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
-                            <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">
-                                {image.threadTitle}
-                            </div>
-                        </div>
-                    );
-                })}
-            </EGJSMasonryGrid>
+            <Masonry items={images} columnGutter={12} overscanBy={2} render={renderCard} columnWidth={220} minColumnWidth={180} />
         </div>
     );
 }
