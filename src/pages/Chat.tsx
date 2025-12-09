@@ -151,6 +151,8 @@ export function Chat({
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
+    const userHasModifiedToolsRef = useRef(false);
+    const prevModelSupportedToolsRef = useRef(false);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
@@ -278,12 +280,15 @@ export function Chat({
                 setLocalIsLoading(serverIsGenerating ?? state.isLoading);
                 setAttachedFiles(state.attachedFiles);
                 setSelectedTools(state.selectedTools ?? []);
+                // If thread has saved tools state, mark as user-modified to prevent auto-switch
+                userHasModifiedToolsRef.current = state.selectedTools !== undefined;
             }
         } else {
             setInput('');
             setLocalIsLoading(false);
             setAttachedFiles([]);
             setSelectedTools([]);
+            userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
         }
     }, [threadId, getThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating]);
@@ -365,6 +370,7 @@ export function Chat({
 
     const handleSelectedToolsChange = useCallback(
         (tools: ToolSelectionMode) => {
+            userHasModifiedToolsRef.current = true;
             if (tools === AUTO_TOOL_SELECTION) {
                 setSelectedTools(AUTO_TOOL_SELECTION);
                 if (threadId) {
@@ -381,12 +387,22 @@ export function Chat({
         [threadId, saveThreadState]
     );
 
-    // Auto-enable auto tool selection when model supports tools
+    // Auto-enable auto tool selection when switching to a model that supports tools
     useEffect(() => {
+        const justGainedToolSupport = selectedModelSupportsTools && !prevModelSupportedToolsRef.current;
+        prevModelSupportedToolsRef.current = selectedModelSupportsTools;
+
+        // Auto-enable if: model supports tools AND (user hasn't modified OR just switched from non-tool model)
+        // AND current selection is empty array
         if (selectedModelSupportsTools && Array.isArray(selectedTools) && selectedTools.length === 0) {
-            handleSelectedToolsChange(AUTO_TOOL_SELECTION);
+            if (!userHasModifiedToolsRef.current || justGainedToolSupport) {
+                setSelectedTools(AUTO_TOOL_SELECTION);
+                if (threadId) {
+                    saveThreadState(threadId, { selectedTools: AUTO_TOOL_SELECTION });
+                }
+            }
         }
-    }, [selectedModelSupportsTools, selectedTools, handleSelectedToolsChange]);
+    }, [selectedModelSupportsTools, selectedTools, threadId, saveThreadState]);
 
     const handleReasoningEffortChange = useCallback(
         (effort: ReasoningEffort) => {
