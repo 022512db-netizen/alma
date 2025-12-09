@@ -22,81 +22,64 @@ interface GalleryImage {
 
 const PAGE_SIZE = 30;
 
-// Cache for loaded image URLs
-const imageUrlCache = new Map<string, string>();
-
-// Fetch image URL by id
-async function fetchImageUrl(baseURL: string, imageId: string): Promise<string | null> {
-    const cached = imageUrlCache.get(imageId);
-    if (cached) return cached;
-
-    try {
-        const response = await fetch(`${baseURL}/api/gallery/images/${imageId}`);
-        if (!response.ok) return null;
-        const data = await response.json();
-        if (data.url) {
-            imageUrlCache.set(imageId, data.url);
-            return data.url;
-        }
-        return null;
-    } catch {
-        return null;
-    }
-}
-
-// Lazy loading image component with Intersection Observer and on-demand URL fetching
+// Lazy loading image component - masonic handles virtualization
 const LazyImage = ({
     imageId,
     baseURL,
     initialUrl,
     alt,
     className,
-    onClick,
-    onLoad,
 }: {
     imageId: string;
     baseURL: string;
     initialUrl?: string | null;
     alt: string;
     className?: string;
-    onClick?: (event: React.MouseEvent<HTMLImageElement>) => void;
-    onLoad?: (event: React.SyntheticEvent<HTMLImageElement>) => void;
 }) => {
     const [isLoaded, setIsLoaded] = useState(false);
     const [imageUrl, setImageUrl] = useState<string | null>(initialUrl ?? null);
-    const containerRef = useRef<HTMLDivElement>(null);
 
-    // Fetch URL immediately if not provided (masonic already virtualizes)
+    // Fetch URL if not provided initially
     useEffect(() => {
         if (imageUrl) return;
 
         let cancelled = false;
-        fetchImageUrl(baseURL, imageId).then(url => {
-            if (!cancelled && url) {
-                setImageUrl(url);
+        const fetchUrl = async () => {
+            try {
+                const response = await fetch(`${baseURL}/api/gallery/images/${imageId}`);
+                if (!response.ok || cancelled) return;
+                const data = await response.json();
+                if (!cancelled && data.url) {
+                    setImageUrl(data.url);
+                }
+            } catch {
+                // Silently fail - image will show placeholder
             }
-        });
+        };
+        fetchUrl();
+
         return () => {
             cancelled = true;
         };
     }, [baseURL, imageId, imageUrl]);
 
-    const handleLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
-        setIsLoaded(true);
-        onLoad?.(event);
-    };
+    // Update imageUrl if initialUrl prop changes (e.g., from cache)
+    useEffect(() => {
+        if (initialUrl && !imageUrl) {
+            setImageUrl(initialUrl);
+        }
+    }, [initialUrl, imageUrl]);
 
     return (
-        <div ref={containerRef} className="relative">
-            {!imageUrl || !isLoaded ? <div className="w-full aspect-square bg-muted/50 animate-pulse rounded-lg" /> : null}
+        <div className="relative">
+            {(!imageUrl || !isLoaded) && <div className="w-full aspect-square bg-muted/50 animate-pulse rounded-lg" />}
             {imageUrl && (
                 <img
                     src={imageUrl}
                     alt={alt}
                     loading="lazy"
                     className={`${className} ${!isLoaded ? 'absolute inset-0 opacity-0' : ''}`}
-                    onClick={onClick}
-                    onLoad={handleLoad}
+                    onLoad={() => setIsLoaded(true)}
                 />
             )}
         </div>
@@ -122,12 +105,20 @@ function MasonryGrid({
 
     const renderCard = useCallback(
         ({ data, index }: { data: GalleryImage; index: number }) => {
-            const ratioValue = data.aspectRatio || (data.width && data.height ? data.width / data.height : 1);
-            const aspectRatioStyle = data.width && data.height ? `${data.width} / ${data.height}` : `${ratioValue || 1}`;
+            // Calculate aspect ratio with fallback to 1 (square) for invalid values
+            const getAspectRatio = (): string => {
+                if (data.width && data.height && data.width > 0 && data.height > 0) {
+                    return `${data.width} / ${data.height}`;
+                }
+                if (data.aspectRatio && data.aspectRatio > 0 && Number.isFinite(data.aspectRatio)) {
+                    return String(data.aspectRatio);
+                }
+                return '1'; // Default to square
+            };
             return (
                 <div
                     className="relative group cursor-pointer rounded-lg overflow-hidden bg-muted/30 hover:ring-2 hover:ring-primary/50 transition-all duration-200"
-                    style={{ aspectRatio: aspectRatioStyle }}
+                    style={{ aspectRatio: getAspectRatio() }}
                     onClick={() => onImageClick(index)}
                 >
                     <LazyImage
