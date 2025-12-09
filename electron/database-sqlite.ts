@@ -690,8 +690,8 @@ export class DatabaseService {
 
         const deleteStmt = this.sqlite.prepare('DELETE FROM gallery_images WHERE message_id = ?');
         const insertStmt = this.sqlite.prepare(`
-            INSERT OR REPLACE INTO gallery_images (id, message_id, thread_id, thread_title, part_index, media_type, filename, url, width, height, aspect_ratio, file_path, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO gallery_images (id, message_id, thread_id, thread_title, part_index, media_type, filename, width, height, aspect_ratio, file_path, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         const tx = this.sqlite.transaction(() => {
