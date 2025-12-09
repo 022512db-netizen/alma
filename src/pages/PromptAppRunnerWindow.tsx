@@ -100,12 +100,19 @@ export function PromptAppRunnerWindow() {
         <div className="flex h-screen flex-col bg-slate-100 dark:bg-background">
             {/* Custom title bar */}
             <div className="flex h-12 items-center justify-between px-4 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
-                <div className="flex items-center gap-3" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-xl" />
-                    <h1 className="text-base">{promptApp.name} - Alma</h1>
+                <div className="flex items-center gap-2.5 select-none">
+                    <TwemojiIcon emoji={promptApp.icon || '📝'} className="text-lg" />
+                    <h1 className="text-sm font-medium tracking-tight text-foreground/80">{promptApp.name}</h1>
+                    <span className="text-xs text-muted-foreground/60 font-light">Alma</span>
                 </div>
-                <Button variant="ghost" size="icon" onClick={handleClose} className="h-8 w-8" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <X size={18} />
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={handleClose}
+                    className="h-7 w-7 text-muted-foreground/60 hover:text-foreground"
+                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                >
+                    <X size={14} />
                 </Button>
             </div>
 
