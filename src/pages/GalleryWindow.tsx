@@ -13,6 +13,10 @@ interface GalleryImage {
     partIndex?: number;
     createdAt?: string;
     url?: string; // Direct URL - if provided, skip API fetch
+    width?: number | null;
+    height?: number | null;
+    aspectRatio?: number | null;
+    filePath?: string | null;
 }
 
 const PAGE_SIZE = 30;
@@ -130,11 +134,24 @@ const LazyImage = ({
 function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]; baseURL: string; onImageClick: (index: number) => void }) {
     const ROW_HEIGHT = 8; // px
     const GAP = 12; // px (matches Tailwind gap-3)
-    const DEFAULT_SPAN = 24; // fallback height (~192px) before image loads
+    const DEFAULT_SPAN = 18; // fallback height (~144px) before image metadata is known
     const containerRef = useRef<HTMLDivElement>(null);
     const ratiosRef = useRef<Map<string, number>>(new Map());
     const [columnCount, setColumnCount] = useState(5);
     const [rowSpans, setRowSpans] = useState<Map<string, number>>(new Map());
+
+    // Seed ratios from server-provided dimensions to avoid layout jumps
+    useEffect(() => {
+        const next = new Map<string, number>(ratiosRef.current);
+        images.forEach(img => {
+            const ratio = img.aspectRatio || (img.height && img.width ? img.height / img.width : null);
+            if (ratio) {
+                next.set(img.id, ratio);
+            }
+        });
+        ratiosRef.current = next;
+        recomputeSpans();
+    }, [images, recomputeSpans]);
 
     const recomputeSpans = useCallback(() => {
         if (!containerRef.current) return;
@@ -203,7 +220,7 @@ function MasonryGrid({ images, baseURL, onImageClick }: { images: GalleryImage[]
                         baseURL={baseURL}
                         alt={image.filename || 'Gallery image'}
                         className="w-full h-auto block"
-                        onLoad={e => handleImageLoad(image.id, e)}
+                        onLoad={image.aspectRatio || (image.height && image.width) ? undefined : e => handleImageLoad(image.id, e)}
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
                     <div className="absolute bottom-0 left-0 right-0 p-2 text-white text-xs opacity-0 group-hover:opacity-100 transition-opacity duration-200 truncate pointer-events-none">

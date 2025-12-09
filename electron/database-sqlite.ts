@@ -2,10 +2,12 @@
 /* eslint-disable no-empty */
 import Database from 'better-sqlite3';
 import path from 'path';
+import fs from 'fs';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq, desc, asc, isNull } from 'drizzle-orm';
+import imageSize from 'image-size';
 import {
     chatThreads,
     chatMessages,
@@ -54,6 +56,10 @@ interface GalleryImageRecord {
     filename?: string | null;
     url?: string | null;
     createdAt: string;
+    width?: number | null;
+    height?: number | null;
+    aspectRatio?: number | null;
+    filePath?: string | null;
 }
 
 // Re-export types for backward compatibility
@@ -228,6 +234,10 @@ export class DatabaseService {
                 media_type TEXT NOT NULL,
                 filename TEXT,
                 url TEXT,
+                width INTEGER,
+                height INTEGER,
+                aspect_ratio REAL,
+                file_path TEXT,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
             )
@@ -268,8 +278,35 @@ export class DatabaseService {
         try {
             const columns = this.sqlite.prepare("PRAGMA table_info('gallery_images')").all() as { name: string }[];
             const hasThreadTitle = columns.some(col => col.name === 'thread_title');
+            const hasWidth = columns.some(col => col.name === 'width');
+            const hasHeight = columns.some(col => col.name === 'height');
+            const hasAspectRatio = columns.some(col => col.name === 'aspect_ratio');
+            const hasFilePath = columns.some(col => col.name === 'file_path');
+
+            let needsRebuild = false;
+
             if (!hasThreadTitle) {
                 this.sqlite.exec("ALTER TABLE gallery_images ADD COLUMN thread_title TEXT NOT NULL DEFAULT ''");
+                needsRebuild = true;
+            }
+            if (!hasWidth) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN width INTEGER');
+                needsRebuild = true;
+            }
+            if (!hasHeight) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN height INTEGER');
+                needsRebuild = true;
+            }
+            if (!hasAspectRatio) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN aspect_ratio REAL');
+                needsRebuild = true;
+            }
+            if (!hasFilePath) {
+                this.sqlite.exec('ALTER TABLE gallery_images ADD COLUMN file_path TEXT');
+                needsRebuild = true;
+            }
+
+            if (needsRebuild) {
                 this.rebuildGalleryImagesCache();
             }
         } catch (e) {
@@ -647,15 +684,15 @@ export class DatabaseService {
     /**
      * Sync derived gallery rows for a single message (idempotent).
      */
-    private syncGalleryImagesForMessage(message: { id: string; threadId: string; message: UIMessage; createdAt: string }): void {
+    private syncGalleryImagesForMessage(message: { id: string; threadId: string; message: UIMessage; createdAt: string; threadTitle?: string }): void {
         if (!this.sqlite) {
             throw new Error('Database not initialized');
         }
 
         const deleteStmt = this.sqlite.prepare('DELETE FROM gallery_images WHERE message_id = ?');
         const insertStmt = this.sqlite.prepare(`
-            INSERT OR REPLACE INTO gallery_images (id, message_id, thread_id, thread_title, part_index, media_type, filename, url, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO gallery_images (id, message_id, thread_id, thread_title, part_index, media_type, filename, url, width, height, aspect_ratio, file_path, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         const tx = this.sqlite.transaction(() => {
@@ -691,8 +728,24 @@ export class DatabaseService {
                     const filename =
                         'filename' in part && typeof (part as { filename?: unknown }).filename === 'string' ? (part as { filename?: string }).filename! : null;
                     const url = 'url' in part && typeof (part as { url?: unknown }).url === 'string' ? (part as { url?: string }).url! : null;
+
+                    const meta = this.computeImageMetadataForPart(`${message.id}-${imageIndex}`, url, mediaType);
                     const id = `${message.id}-${imageIndex}`;
-                    insertStmt.run(id, message.id, message.threadId, threadTitle, imageIndex, mediaType, filename, url, message.createdAt);
+                    insertStmt.run(
+                        id,
+                        message.id,
+                        message.threadId,
+                        threadTitle,
+                        imageIndex,
+                        mediaType,
+                        filename,
+                        url,
+                        meta?.width ?? null,
+                        meta?.height ?? null,
+                        meta?.aspectRatio ?? null,
+                        meta?.filePath ?? null,
+                        message.createdAt
+                    );
                     imageIndex++;
                 }
             }
@@ -736,6 +789,10 @@ export class DatabaseService {
             mediaType: row.media_type,
             filename: row.filename,
             url: row.url,
+            width: row.width,
+            height: row.height,
+            aspectRatio: row.aspect_ratio,
+            filePath: row.file_path,
             createdAt: row.created_at,
         }));
 
@@ -758,8 +815,80 @@ export class DatabaseService {
             mediaType: row.media_type,
             filename: row.filename,
             url: row.url,
+            width: row.width,
+            height: row.height,
+            aspectRatio: row.aspect_ratio,
+            filePath: row.file_path,
             createdAt: row.created_at,
         };
+    }
+
+    /**
+     * Derive image metadata (dimensions, aspect ratio, cached file path) from a message part.
+     * Writes decoded data URLs to disk for reuse and performance.
+     */
+    private computeImageMetadataForPart(
+        cacheId: string,
+        url: string | null,
+        mediaType: string | null
+    ): { width?: number | null; height?: number | null; aspectRatio?: number | null; filePath?: string | null } | null {
+        if (!url || !mediaType) return null;
+
+        // Only handle data URLs for now; http(s) URLs are left untouched
+        if (!url.startsWith('data:')) return null;
+
+        const match = url.match(/^data:(.+?);base64,(.+)$/);
+        if (!match) return null;
+
+        const mime = match[1];
+        const base64 = match[2];
+        let buffer: Buffer;
+        try {
+            buffer = Buffer.from(base64, 'base64');
+        } catch {
+            return null;
+        }
+
+        // Compute dimensions
+        let width: number | undefined;
+        let height: number | undefined;
+        try {
+            const dims = imageSize(buffer);
+            width = dims.width || undefined;
+            height = dims.height || undefined;
+        } catch {
+            // Ignore failures
+        }
+
+        const aspectRatio = width && height ? height / width : undefined;
+
+        // Persist binary to disk for faster future access
+        const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+        const dir = path.join(userDataPath, 'gallery_cache');
+        const ext = this.mimeToExtension(mime);
+        const filePath = path.join(dir, `${cacheId}.${ext}`);
+
+        try {
+            fs.mkdirSync(dir, { recursive: true });
+            if (!fs.existsSync(filePath)) {
+                fs.writeFileSync(filePath, buffer);
+            }
+        } catch (e) {
+            console.error('Failed to persist gallery image binary:', e);
+        }
+
+        return { width: width ?? null, height: height ?? null, aspectRatio: aspectRatio ?? null, filePath };
+    }
+
+    private mimeToExtension(mime: string): string {
+        const map: Record<string, string> = {
+            'image/png': 'png',
+            'image/jpeg': 'jpg',
+            'image/jpg': 'jpg',
+            'image/webp': 'webp',
+            'image/gif': 'gif',
+        };
+        return map[mime.toLowerCase()] || 'bin';
     }
 
     // Chat Threads CRUD

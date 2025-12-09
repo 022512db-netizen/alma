@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import express from 'express';
+import fs from 'fs';
 import cors from 'cors';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
@@ -3482,13 +3483,14 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
             const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : 0;
 
             const { images, total } = databaseService.getGalleryImagesCached(limit !== undefined ? { limit, offset } : undefined);
+            const imagesWithLocal = images.map(img => (img.filePath && fs.existsSync(img.filePath) ? { ...img, url: `file://${img.filePath}` } : img));
 
             if (limit !== undefined) {
                 const hasMore = total > offset + images.length;
-                res.json({ images, total, hasMore });
+                res.json({ images: imagesWithLocal, total, hasMore });
             } else {
                 // Legacy response format for backward compatibility (no pagination requested)
-                res.json(images);
+                res.json(imagesWithLocal);
             }
         } catch (error) {
             console.error('Error getting gallery images:', error);
@@ -3503,8 +3505,13 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
 
             // Try fast cache first
             const cached = databaseService.getGalleryImageByIdCached(id);
-            if (cached?.url) {
-                return res.json({ url: cached.url });
+            if (cached) {
+                if (cached.filePath && fs.existsSync(cached.filePath)) {
+                    return res.json({ url: `file://${cached.filePath}` });
+                }
+                if (cached.url) {
+                    return res.json({ url: cached.url });
+                }
             }
 
             // id format: messageId-partIndex
