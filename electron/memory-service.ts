@@ -696,11 +696,12 @@ export function formatMemoriesForContext(memories: MemoryWithScore[]): string {
     const memoryTexts = memories.map((m, i) => {
         const meta = m.metadata as MemoryMetadata;
         const tags = meta.tags?.length ? ` [${meta.tags.join(', ')}]` : '';
-        const durabilityTag = meta.durability === 'temporary' ? ' (temporary)' : '';
+        // For temporary memories, include creation time so LLM knows how recent the info is
+        const durabilityTag = meta.durability === 'temporary' ? ` (temporary, created: ${m.createdAt})` : '';
         return `${i + 1}. ${m.content}${tags}${durabilityTag}`;
     });
 
-    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution.`;
+    return `## Relevant Memories\nThe following are relevant memories from previous conversations:\n\n${memoryTexts.join('\n')}\n\nUse these memories to provide more personalized and contextual responses. Note: memories marked as "(temporary)" may be outdated - use them with appropriate caution and consider their creation time.`;
 }
 
 // Type for parsed memory operation from LLM response

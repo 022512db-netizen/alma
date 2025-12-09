@@ -79,7 +79,11 @@ const MACOS_OSASCRIPT_EXAMPLES = isMacOS
 - User asks "Open Finder and go to Downloads": {"tools": ["Bash"], "reasoning": "Controlling Finder on macOS requires osascript via Bash"}
 - User asks "What's my battery level?": {"tools": ["Bash"], "reasoning": "Getting system info on macOS requires osascript via Bash"}
 - User asks "Set the volume to 50%": {"tools": ["Bash"], "reasoning": "Controlling system volume on macOS requires osascript via Bash"}
-- User asks "Pause my music": {"tools": ["Bash"], "reasoning": "Controlling Music.app on macOS requires osascript via Bash"}`
+- User asks "Pause my music": {"tools": ["Bash"], "reasoning": "Controlling Music.app on macOS requires osascript via Bash"}
+- User asks "What should I do today?" or "What's on my schedule?": {"tools": ["Bash"], "reasoning": "Checking calendar events and reminders on macOS requires osascript via Bash to query Calendar.app and Reminders.app"}
+- User asks "Do I have any tasks?" or "What do I need to do?": {"tools": ["Bash"], "reasoning": "Querying to-do items and reminders on macOS requires osascript via Bash"}
+- User asks "What meetings do I have this week?": {"tools": ["Bash"], "reasoning": "Querying calendar events on macOS requires osascript via Bash"}
+- User asks "Am I free tomorrow afternoon?": {"tools": ["Bash"], "reasoning": "Checking calendar availability on macOS requires osascript via Bash"}`
     : '';
 
 const TOOL_ANALYSIS_PROMPT = `You are a tool selection assistant. Your task is to analyze the user's message and determine which tools would be helpful for the AI assistant to complete the user's request.
