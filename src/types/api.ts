@@ -22,12 +22,14 @@ export interface ProviderModel {
     id: string;
     name: string;
     capabilities?: ModelCapabilities;
+    isManual?: boolean;
 }
 
 export interface ModelWithCapabilities {
     id: string;
     name: string;
     capabilities: ModelCapabilities;
+    isManual?: boolean;
 }
 
 export interface ProviderConfig {
@@ -37,6 +39,7 @@ export interface ProviderConfig {
     apiKey: string;
     baseURL?: string | null;
     models: ProviderModel[];
+    availableModels?: ProviderModel[]; // All available models (fetched + manual)
     enabled: boolean;
     createdAt: string;
     updatedAt: string;

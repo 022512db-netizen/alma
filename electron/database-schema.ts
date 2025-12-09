@@ -132,13 +132,15 @@ export interface StoredProviderModel {
     id: string;
     name: string;
     capabilities?: StoredModelCapabilities;
+    isManual?: boolean; // true if manually added by user, won't be overwritten by fetch
 }
 
 export const providers = sqliteTable('providers', {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     type: text('type', { enum: ['openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'custom'] }).notNull(),
-    models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(),
+    models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(), // Enabled models
+    availableModels: text('available_models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull().default([]), // All available models (fetched + manual)
     apiKey: text('api_key').notNull(),
     baseURL: text('base_url'),
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),

@@ -274,6 +274,9 @@ export class DatabaseService {
         // Migration: Fix duplicate predefined providers
         // This handles the bug where modifying baseURL caused new providers to be created
         this.migrateDuplicatePredefinedProviders();
+
+        // Migration: Add available_models column and migrate data from provider_models_cache
+        this.migrateProviderAvailableModels();
     }
 
     private migrateProvidersTableForDeepseek(): void {
@@ -423,6 +426,125 @@ export class DatabaseService {
             } catch (err) {
                 console.error(`Error migrating provider ${predefinedId}:`, err);
             }
+        }
+    }
+
+    /**
+     * Migration: Add available_models column to providers table and migrate data from provider_models_cache.
+     *
+     * This migration handles:
+     * 1. Adding the available_models column if it doesn't exist
+     * 2. Migrating cached models from provider_models_cache to providers.available_models
+     * 3. Ensuring enabled models (models column) are included in available_models
+     * 4. Preserving manual model entries by not overwriting them
+     */
+    private migrateProviderAvailableModels(): void {
+        if (!this.sqlite) return;
+
+        try {
+            // Step 1: Add available_models column if it doesn't exist
+            try {
+                this.sqlite.exec("ALTER TABLE providers ADD COLUMN available_models TEXT NOT NULL DEFAULT '[]'");
+                console.log('Added available_models column to providers table');
+            } catch (e) {
+                // Column already exists, which is fine
+            }
+
+            // Step 2: Check if we need to migrate data from provider_models_cache
+            // Only migrate if available_models is empty for any provider
+            const allProviders = this.sqlite.prepare('SELECT * FROM providers').all() as any[];
+
+            for (const provider of allProviders) {
+                try {
+                    // Parse current available_models
+                    let currentAvailableModels: StoredProviderModel[] = [];
+                    try {
+                        currentAvailableModels = JSON.parse(provider.available_models || '[]');
+                    } catch {
+                        currentAvailableModels = [];
+                    }
+
+                    // Parse enabled models
+                    let enabledModels: StoredProviderModel[] = [];
+                    try {
+                        enabledModels = JSON.parse(provider.models || '[]');
+                    } catch {
+                        enabledModels = [];
+                    }
+
+                    // If available_models is already populated, only ensure enabled models are included
+                    if (currentAvailableModels.length > 0) {
+                        // Ensure all enabled models are in available_models
+                        const availableModelIds = new Set(currentAvailableModels.map(m => m.id));
+                        let updated = false;
+
+                        for (const enabledModel of enabledModels) {
+                            if (!availableModelIds.has(enabledModel.id)) {
+                                // Add enabled model to available_models (mark as manual since it was manually enabled)
+                                currentAvailableModels.push({
+                                    id: enabledModel.id,
+                                    name: enabledModel.name || enabledModel.id,
+                                    capabilities: enabledModel.capabilities,
+                                    isManual: true,
+                                });
+                                updated = true;
+                                console.log(`Added missing enabled model ${enabledModel.id} to available_models for provider ${provider.id}`);
+                            }
+                        }
+
+                        if (updated) {
+                            this.sqlite
+                                .prepare('UPDATE providers SET available_models = ? WHERE id = ?')
+                                .run(JSON.stringify(currentAvailableModels), provider.id);
+                        }
+                        continue;
+                    }
+
+                    // Step 3: Try to migrate from provider_models_cache
+                    const cachedModels = this.sqlite
+                        .prepare('SELECT * FROM provider_models_cache WHERE provider_id = ? ORDER BY fetched_at DESC LIMIT 1')
+                        .get(provider.id) as any;
+
+                    let migratedModels: StoredProviderModel[] = [];
+
+                    if (cachedModels) {
+                        try {
+                            migratedModels = JSON.parse(cachedModels.models || '[]');
+                            console.log(`Migrated ${migratedModels.length} models from cache for provider ${provider.id}`);
+                        } catch {
+                            migratedModels = [];
+                        }
+                    }
+
+                    // Step 4: Ensure all enabled models are included in available_models
+                    const migratedModelIds = new Set(migratedModels.map(m => m.id));
+
+                    for (const enabledModel of enabledModels) {
+                        if (!migratedModelIds.has(enabledModel.id)) {
+                            // Add enabled model to available_models (mark as manual since it was manually enabled before migration)
+                            migratedModels.push({
+                                id: enabledModel.id,
+                                name: enabledModel.name || enabledModel.id,
+                                capabilities: enabledModel.capabilities,
+                                isManual: true,
+                            });
+                            console.log(`Added enabled model ${enabledModel.id} as manual model for provider ${provider.id}`);
+                        }
+                    }
+
+                    // Step 5: Save migrated models to available_models column
+                    if (migratedModels.length > 0) {
+                        this.sqlite.prepare('UPDATE providers SET available_models = ? WHERE id = ?').run(JSON.stringify(migratedModels), provider.id);
+                        console.log(`Saved ${migratedModels.length} available models for provider ${provider.id}`);
+                    }
+                } catch (err) {
+                    console.error(`Error migrating available_models for provider ${provider.id}:`, err);
+                }
+            }
+
+            console.log('Provider available_models migration completed');
+        } catch (err) {
+            console.error('Error during provider available_models migration:', err);
         }
     }
 
@@ -921,6 +1043,22 @@ export class DatabaseService {
         this.db.update(providers).set({ models }).where(eq(providers.id, providerId)).run();
 
         provider.models = models;
+        return provider;
+    }
+
+    updateProviderAvailableModels(providerId: string, availableModels: StoredProviderModel[]): Provider | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const provider = this.getProviderById(providerId);
+        if (!provider) {
+            return undefined;
+        }
+
+        this.db.update(providers).set({ availableModels }).where(eq(providers.id, providerId)).run();
+
+        provider.availableModels = availableModels;
         return provider;
     }
 

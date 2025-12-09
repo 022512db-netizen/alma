@@ -77,8 +77,16 @@ class APIClient {
         return this.request<{ data: Array<ModelWithProvider> }>('/api/models');
     }
 
+    // Get stored available models from database
     async getProviderModels(providerId: string): Promise<{ data: string[]; models?: ModelWithCapabilities[] }> {
         return this.request<{ data: string[]; models?: ModelWithCapabilities[] }>(`/api/providers/${providerId}/models`);
+    }
+
+    // Fetch models from provider API and store in database
+    async fetchProviderModels(providerId: string): Promise<{ data: string[]; models?: ModelWithCapabilities[] }> {
+        return this.request<{ data: string[]; models?: ModelWithCapabilities[] }>(`/api/providers/${providerId}/models/fetch`, {
+            method: 'POST',
+        });
     }
 
     async updateProviderModels(providerId: string, models: ProviderModel[]): Promise<ProviderConfig> {

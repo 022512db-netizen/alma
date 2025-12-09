@@ -10,17 +10,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
-import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink, Plus, Download } from 'lucide-react';
+import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink, Plus, Download, Loader2 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
 
-interface ProviderWithModels extends ProviderConfig {
-    availableModels: string[];
+interface ProviderWithModels extends Omit<ProviderConfig, 'availableModels'> {
+    availableModels: ProviderModel[];
     availableModelsWithCapabilities: ModelWithCapabilities[];
     isLoadingModels: boolean;
     modelsError?: string;
     modelsErrorDetails?: string;
-    manualModels: Set<string>; // Track manually added models
 }
 
 // Helper function to get capability badges for a model
@@ -147,14 +146,13 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
 
 // Virtualized models list component for better performance
 interface VirtualModelsListProps {
-    models: string[];
+    models: ProviderModel[];
     enabledModels: ProviderModel[];
     modelsWithCapabilities: ModelWithCapabilities[];
-    manualModels?: Set<string>;
     onToggle: (modelId: string, enabled: boolean) => void;
 }
 
-const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModels, modelsWithCapabilities, manualModels, onToggle }: VirtualModelsListProps) {
+const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModels, modelsWithCapabilities, onToggle }: VirtualModelsListProps) {
     const parentRef = useRef<HTMLDivElement>(null);
 
     const virtualizer = useVirtualizer({
@@ -175,14 +173,14 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
             >
                 {virtualizer.getVirtualItems().map(virtualRow => {
                     const model = models[virtualRow.index];
-                    const isEnabled = enabledModels.some(m => m.id === model);
-                    const isManual = manualModels?.has(model);
-                    const modelWithCaps = modelsWithCapabilities.find(m => m.id === model);
+                    const isEnabled = enabledModels.some(m => m.id === model.id);
+                    const modelWithCaps = modelsWithCapabilities.find(m => m.id === model.id);
+                    const isManual = modelWithCaps?.isManual;
                     const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
 
                     return (
                         <div
-                            key={model}
+                            key={model.id}
                             style={{
                                 position: 'absolute',
                                 top: 0,
@@ -196,7 +194,7 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
                             <div className="flex items-center justify-between gap-2 p-2 border rounded h-full">
                                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
-                                        <span className="text-sm font-mono truncate">{model}</span>
+                                        <span className="text-sm font-mono truncate">{model.id}</span>
                                         {isManual && (
                                             <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 shrink-0">
                                                 Manual
@@ -223,7 +221,7 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
                                         </div>
                                     )}
                                 </div>
-                                <Switch checked={isEnabled} onCheckedChange={enabled => onToggle(model, enabled)} className="flex-shrink-0" />
+                                <Switch checked={isEnabled} onCheckedChange={enabled => onToggle(model.id, enabled)} className="flex-shrink-0" />
                             </div>
                         </div>
                     );
@@ -246,39 +244,31 @@ export function NewProvidersSettings() {
     const deferredProviderSearchQuery = useDeferredValue(providerSearchQuery);
     const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
 
-    // Define loadProviderModels before using it in useEffect
-    const loadProviderModels = useCallback(async (providerId: string) => {
+    // Fetch models from provider API and store in database
+    const fetchProviderModels = useCallback(async (providerId: string) => {
         setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, isLoadingModels: true, modelsError: undefined } : p)));
 
         try {
-            const response = await apiClient.getProviderModels(providerId);
-            const fetchedModels = response.data;
-            const modelsWithCapabilities = response.models || fetchedModels.map(id => ({ id, name: id, capabilities: {} }));
+            const response = await apiClient.fetchProviderModels(providerId);
+            const modelsWithCapabilities: ModelWithCapabilities[] =
+                response.models || response.data.map(id => ({ id, name: id, capabilities: {}, isManual: false }));
 
             setProviders(prev =>
-                prev.map(p => {
-                    if (p.id !== providerId) return p;
-
-                    // Merge fetched models with manual models
-                    const manualModelsArray = Array.from(p.manualModels);
-                    const mergedModels = [...new Set([...fetchedModels, ...manualModelsArray])];
-                    const mergedModelsWithCapabilities = [
-                        ...modelsWithCapabilities,
-                        ...manualModelsArray.filter(m => !fetchedModels.includes(m)).map(id => ({ id, name: id, capabilities: {} })),
-                    ];
-
-                    return {
-                        ...p,
-                        availableModels: mergedModels,
-                        availableModelsWithCapabilities: mergedModelsWithCapabilities,
-                        isLoadingModels: false,
-                        modelsError: undefined,
-                        modelsErrorDetails: undefined,
-                    };
-                })
+                prev.map(p =>
+                    p.id === providerId
+                        ? {
+                              ...p,
+                              availableModels: modelsWithCapabilities.map(m => ({ id: m.id, name: m.name, isManual: m.isManual })),
+                              availableModelsWithCapabilities: modelsWithCapabilities,
+                              isLoadingModels: false,
+                              modelsError: undefined,
+                              modelsErrorDetails: undefined,
+                          }
+                        : p
+                )
             );
         } catch (error) {
-            console.error('Failed to load models:', error);
+            console.error('Failed to fetch models:', error);
             const errorWithDetails = error as Error & { details?: string };
             setProviders(prev =>
                 prev.map(p =>
@@ -286,7 +276,7 @@ export function NewProvidersSettings() {
                         ? {
                               ...p,
                               isLoadingModels: false,
-                              modelsError: error instanceof Error ? error.message : 'Failed to load models',
+                              modelsError: error instanceof Error ? error.message : 'Failed to fetch models',
                               modelsErrorDetails: errorWithDetails.details,
                           }
                         : p
@@ -295,70 +285,40 @@ export function NewProvidersSettings() {
         }
     }, []);
 
-    // Transform raw providers to include model data
+    // Transform raw providers to include model data from database
+    // No auto-loading - user must click Fetch button to load models from provider API
     useEffect(() => {
-        const missingAvailabelModelsProviders: ProviderConfig[] = [];
         setProviders(prevTransformedProviders => {
             const transformedProviders = rawProviders.map(provider => {
                 const transformed = prevTransformedProviders.find(p => p.id === provider.id);
-                if (!transformed) {
-                    missingAvailabelModelsProviders.push(provider);
-                }
+
+                // Initialize from provider.availableModels stored in database
+                const storedAvailableModels = provider.availableModels || [];
+                const defaultModelsWithCapabilities = storedAvailableModels.map(m => ({
+                    id: m.id,
+                    name: m.name || m.id,
+                    capabilities: {},
+                    isManual: m.isManual,
+                }));
+
                 return {
                     ...provider,
                     models: provider.models || [],
-                    availableModels: transformed?.availableModels || [],
-                    availableModelsWithCapabilities: transformed?.availableModelsWithCapabilities || [],
-                    isLoadingModels: false,
-                    manualModels: transformed?.manualModels || new Set<string>(),
+                    availableModels: provider.availableModels || [],
+                    availableModelsWithCapabilities: transformed?.availableModelsWithCapabilities || defaultModelsWithCapabilities,
+                    isLoadingModels: transformed?.isLoadingModels || false,
+                    modelsError: transformed?.modelsError,
+                    modelsErrorDetails: transformed?.modelsErrorDetails,
                 };
             });
             return transformedProviders;
         });
-
-        // Auto-load models for providers that have API keys and are enabled
-        missingAvailabelModelsProviders.forEach(provider => {
-            if (provider.apiKey && provider.enabled) {
-                loadProviderModels(provider.id);
-            }
-        });
-    }, [rawProviders, loadProviderModels]);
+    }, [rawProviders]);
 
     // Reset model search query when switching providers
     useEffect(() => {
         setSearchQuery('');
     }, [activeTab]);
-
-    // Use ref to access latest providers without triggering useEffect
-    const providersRef = useRef(providers);
-    providersRef.current = providers;
-
-    // Auto-refresh models when switching to a provider tab
-    useEffect(() => {
-        const currentProviders = providersRef.current;
-
-        // Check predefined providers first
-        const predefinedProvider = PREDEFINED_PROVIDERS.find(p => p.id === activeTab);
-        if (predefinedProvider) {
-            const provider = currentProviders.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
-            if (provider && provider.apiKey && provider.enabled && !provider.isLoadingModels && !provider.modelsError) {
-                // Only refresh if we don't have models or if the models might be stale
-                if (provider.availableModels.length === 0) {
-                    loadProviderModels(provider.id);
-                }
-            }
-            return;
-        }
-
-        // Check custom providers
-        const customProvider = currentProviders.find(p => p.id === activeTab && p.type === 'custom');
-        if (customProvider && customProvider.apiKey && customProvider.enabled && !customProvider.isLoadingModels && !customProvider.modelsError) {
-            // Only refresh if we don't have models
-            if (customProvider.availableModels.length === 0) {
-                loadProviderModels(customProvider.id);
-            }
-        }
-    }, [activeTab, loadProviderModels]);
 
     const getProviderForPredefined = useCallback(
         (predefinedProvider: (typeof PREDEFINED_PROVIDERS)[number]) => {
@@ -449,13 +409,9 @@ export function NewProvidersSettings() {
     const handleProviderToggle = async (providerId: string, enabled: boolean) => {
         try {
             await apiClient.updateProvider(providerId, { enabled });
-            // Auto-load models when provider is enabled
+            // Track built-in provider activation
             if (enabled) {
                 const provider = providers.find(p => p.id === providerId);
-                if (provider && provider.apiKey) {
-                    await loadProviderModels(providerId);
-                }
-                // Track built-in provider activation
                 if (provider && provider.type !== 'custom') {
                     track(AnalyticsEvents.PROVIDER_BUILTIN_ACTIVATED, {
                         provider_id: providerId,
@@ -471,13 +427,6 @@ export function NewProvidersSettings() {
     const handleApiKeyChange = async (providerId: string, apiKey: string) => {
         try {
             await apiClient.updateProvider(providerId, { apiKey });
-            // Auto-load models after API key change if provider is enabled
-            if (apiKey.trim()) {
-                const provider = providers.find(p => p.id === providerId);
-                if (provider && provider.enabled) {
-                    await loadProviderModels(providerId);
-                }
-            }
         } catch (error) {
             console.error('Failed to update API key:', error);
         }
@@ -487,8 +436,6 @@ export function NewProvidersSettings() {
         try {
             // Use null instead of undefined to ensure empty string is sent to backend
             await apiClient.updateProvider(providerId, { baseURL: baseURL || null });
-            // Refresh models after base URL change
-            await loadProviderModels(providerId);
         } catch (error) {
             console.error('Failed to update base URL:', error);
         }
@@ -591,67 +538,65 @@ export function NewProvidersSettings() {
 
     const deferredSearchQuery = useDeferredValue(searchQuery);
     const filteredModels = useCallback(
-        (availableModels: string[], enabledModels: ProviderModel[]) => {
-            const filtered = availableModels.filter(model => model.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
+        (availableModels: ProviderModel[], enabledModels: ProviderModel[]) => {
+            const filtered = availableModels.filter(model => model.id.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
 
             // Sort models: enabled models first, then disabled models
             return filtered.sort((a, b) => {
-                const aEnabled = enabledModels.some(m => m.id === a);
-                const bEnabled = enabledModels.some(m => m.id === b);
+                const aEnabled = enabledModels.some(m => m.id === a.id);
+                const bEnabled = enabledModels.some(m => m.id === b.id);
 
                 if (aEnabled && !bEnabled) return -1;
                 if (!aEnabled && bEnabled) return 1;
-                return a.localeCompare(b); // Alphabetical order within same group
+                return a.id.localeCompare(b.id); // Alphabetical order within same group
             });
         },
         [deferredSearchQuery]
     );
 
     const [showApiKey, setShowApiKey] = useState<Record<string, boolean>>({});
-    const [manualModelInput, setManualModelInput] = useState<Record<string, string>>({});
+    const [manualModelInput, setManualModelInput] = useState<Record<string, { id: string; name: string }>>({});
 
     const handleAddManualModel = async (providerId: string) => {
-        const modelId = manualModelInput[providerId]?.trim();
+        const input = manualModelInput[providerId];
+        const modelId = input?.id?.trim();
+        const modelName = input?.name?.trim() || modelId;
         if (!modelId) return;
 
         const provider = providers.find(p => p.id === providerId);
         if (!provider) return;
 
-        // Check if model already exists in enabled models
-        if (provider.models.some(m => m.id === modelId)) {
-            setManualModelInput(prev => ({ ...prev, [providerId]: '' }));
+        // Check if model already exists
+        const existingAvailableModels = provider.availableModels || [];
+        if (existingAvailableModels.some(m => m.id === modelId)) {
+            setManualModelInput(prev => ({ ...prev, [providerId]: { id: '', name: '' } }));
             return;
         }
 
-        // Add to available models and manual models tracking
-        setProviders(prev =>
-            prev.map(p => {
-                if (p.id !== providerId) return p;
+        // Add new manual model to availableModels
+        const newModel = { id: modelId, name: modelName, isManual: true };
+        const updatedAvailableModels = [...existingAvailableModels, newModel];
 
-                const newManualModels = new Set(p.manualModels);
-                newManualModels.add(modelId);
-
-                const newAvailableModels = p.availableModels.includes(modelId) ? p.availableModels : [...p.availableModels, modelId];
-
-                const newModelsWithCapabilities = p.availableModelsWithCapabilities.some(m => m.id === modelId)
-                    ? p.availableModelsWithCapabilities
-                    : [...p.availableModelsWithCapabilities, { id: modelId, name: modelId, capabilities: {} }];
-
-                return {
-                    ...p,
-                    availableModels: newAvailableModels,
-                    availableModelsWithCapabilities: newModelsWithCapabilities,
-                    manualModels: newManualModels,
-                };
-            })
-        );
-
-        // Enable the model
-        const updatedModels = [...provider.models, { id: modelId, name: modelId }];
+        // Update provider's availableModels via API
         try {
-            await apiClient.updateProviderModels(providerId, updatedModels);
-            setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, models: updatedModels } : p)));
-            setManualModelInput(prev => ({ ...prev, [providerId]: '' }));
+            await apiClient.updateProvider(providerId, { availableModels: updatedAvailableModels });
+
+            // Update local state
+            setProviders(prev =>
+                prev.map(p =>
+                    p.id === providerId
+                        ? {
+                              ...p,
+                              availableModels: updatedAvailableModels,
+                              availableModelsWithCapabilities: [
+                                  ...p.availableModelsWithCapabilities,
+                                  { id: modelId, name: modelName, capabilities: {}, isManual: true },
+                              ],
+                          }
+                        : p
+                )
+            );
+            setManualModelInput(prev => ({ ...prev, [providerId]: { id: '', name: '' } }));
         } catch (error) {
             console.error('Failed to add model:', error);
         }
@@ -826,10 +771,14 @@ export function NewProvidersSettings() {
                                                                 <Button
                                                                     variant="outline"
                                                                     size="sm"
-                                                                    onClick={() => loadProviderModels(provider.id)}
+                                                                    onClick={() => fetchProviderModels(provider.id)}
                                                                     disabled={provider.isLoadingModels}
                                                                 >
-                                                                    <RefreshCw className={`h-4 w-4 ${provider.isLoadingModels ? 'animate-spin' : ''}`} />
+                                                                    {provider.isLoadingModels ? (
+                                                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                                                    ) : (
+                                                                        <RefreshCw className="h-4 w-4" />
+                                                                    )}
                                                                     Refresh
                                                                 </Button>
                                                             </div>
@@ -980,10 +929,14 @@ export function NewProvidersSettings() {
                                                             <Button
                                                                 variant="outline"
                                                                 size="sm"
-                                                                onClick={() => loadProviderModels(provider.id)}
+                                                                onClick={() => fetchProviderModels(provider.id)}
                                                                 disabled={provider.isLoadingModels}
                                                             >
-                                                                <Download className={`h-4 w-4 ${provider.isLoadingModels ? 'animate-spin' : ''}`} />
+                                                                {provider.isLoadingModels ? (
+                                                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                                                ) : (
+                                                                    <Download className="h-4 w-4" />
+                                                                )}
                                                                 Fetch
                                                             </Button>
                                                         </div>
@@ -992,9 +945,30 @@ export function NewProvidersSettings() {
                                                         <div className="mb-3">
                                                             <div className="flex gap-2">
                                                                 <Input
-                                                                    placeholder="Enter model ID (e.g., gpt-4o)"
-                                                                    value={manualModelInput[provider.id] || ''}
-                                                                    onChange={e => setManualModelInput(prev => ({ ...prev, [provider.id]: e.target.value }))}
+                                                                    placeholder="Model ID (e.g., gpt-4o)"
+                                                                    value={manualModelInput[provider.id]?.id || ''}
+                                                                    onChange={e =>
+                                                                        setManualModelInput(prev => ({
+                                                                            ...prev,
+                                                                            [provider.id]: { ...prev[provider.id], id: e.target.value },
+                                                                        }))
+                                                                    }
+                                                                    onKeyDown={e => {
+                                                                        if (e.key === 'Enter') {
+                                                                            handleAddManualModel(provider.id);
+                                                                        }
+                                                                    }}
+                                                                    className="flex-1"
+                                                                />
+                                                                <Input
+                                                                    placeholder="Display Name (optional)"
+                                                                    value={manualModelInput[provider.id]?.name || ''}
+                                                                    onChange={e =>
+                                                                        setManualModelInput(prev => ({
+                                                                            ...prev,
+                                                                            [provider.id]: { ...prev[provider.id], name: e.target.value },
+                                                                        }))
+                                                                    }
                                                                     onKeyDown={e => {
                                                                         if (e.key === 'Enter') {
                                                                             handleAddManualModel(provider.id);
@@ -1006,7 +980,7 @@ export function NewProvidersSettings() {
                                                                     variant="outline"
                                                                     size="sm"
                                                                     onClick={() => handleAddManualModel(provider.id)}
-                                                                    disabled={!manualModelInput[provider.id]?.trim()}
+                                                                    disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                                 >
                                                                     <Plus className="h-4 w-4" />
                                                                     Add
@@ -1058,7 +1032,6 @@ export function NewProvidersSettings() {
                                                                         models={filteredModels(provider.availableModels, provider.models)}
                                                                         enabledModels={provider.models}
                                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities}
-                                                                        manualModels={provider.manualModels}
                                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
                                                                     />
                                                                 </TooltipProvider>

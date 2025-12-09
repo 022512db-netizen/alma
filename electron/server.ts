@@ -105,15 +105,6 @@ const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): 
     return steps.reduce<LanguageModelUsage | undefined>((acc, step) => mergeUsageMetrics(acc, step.usage), undefined);
 };
 
-// Cache entry for provider models
-interface ProviderModelsCache {
-    models: ModelWithCapabilities[];
-    timestamp: number;
-}
-
-// Cache TTL: 10 minutes
-const PROVIDER_MODELS_CACHE_TTL = 10 * 60 * 1000;
-
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -124,7 +115,6 @@ export class APIServer {
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
-    private providerModelsCache = new Map<string, ProviderModelsCache>();
 
     constructor(port: number = 23001) {
         this.port = port;
@@ -278,6 +268,7 @@ export class APIServer {
         // Models endpoint
         this.app.get('/api/models', this.getModels.bind(this));
         this.app.get('/api/providers/:id/models', this.getProviderModels.bind(this));
+        this.app.post('/api/providers/:id/models/fetch', this.fetchProviderModels.bind(this));
         this.app.put('/api/providers/:id/models', this.updateProviderModels.bind(this));
 
         // Chat completions endpoint
@@ -394,16 +385,9 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            // Clear models cache if baseURL changed
+            // Clear availableModels if baseURL changed (since models will be different)
             if (baseURLChanging) {
-                // Clear memory cache entries for this provider
-                for (const key of this.providerModelsCache.keys()) {
-                    if (key.startsWith(`${id}:`)) {
-                        this.providerModelsCache.delete(key);
-                    }
-                }
-                // Clear database cache for this provider
-                databaseService.deleteProviderModelsCacheByProviderId(id);
+                databaseService.updateProviderAvailableModels(id, []);
             }
 
             // Broadcast provider update to all connected clients
@@ -459,6 +443,7 @@ export class APIServer {
         }
     }
 
+    // Returns only the stored availableModels from database
     private async getProviderModels(req: express.Request, res: express.Response) {
         try {
             const providerId = req.params.id;
@@ -468,42 +453,33 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            // Check memory cache first
-            const cacheKey = `${providerId}:${provider.apiKey}:${provider.baseURL || ''}`;
-            const cached = this.providerModelsCache.get(cacheKey);
-            if (cached && Date.now() - cached.timestamp < PROVIDER_MODELS_CACHE_TTL) {
-                return res.json({
-                    data: cached.models.map(m => m.id),
-                    models: cached.models,
-                });
-            }
+            // Return stored availableModels from database
+            const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+            const modelsWithCapabilities: ModelWithCapabilities[] = availableModels.map(m => ({
+                id: m.id,
+                name: m.name,
+                capabilities: m.capabilities || {},
+                isManual: m.isManual,
+            }));
 
-            // Try loading from database cache if memory cache miss
-            const dbCache = databaseService.getProviderModelsCacheById(cacheKey);
-            if (dbCache) {
-                const dbFetchedAt = new Date(dbCache.fetchedAt).getTime();
-                const dbModels = dbCache.models as StoredProviderModel[];
-                const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
-                    dbModels.map(async m => ({
-                        id: m.id,
-                        name: m.name,
-                        capabilities: m.capabilities || (await getModelCapabilitiesForApi(m.id, provider.type)),
-                    }))
-                );
+            res.json({
+                data: modelsWithCapabilities.map(m => m.id),
+                models: modelsWithCapabilities,
+            });
+        } catch (error) {
+            console.error('Error getting provider models:', error);
+            res.status(500).json({ error: 'Failed to get provider models' });
+        }
+    }
 
-                // Update memory cache
-                this.providerModelsCache.set(cacheKey, {
-                    models: modelsWithCapabilities,
-                    timestamp: dbFetchedAt,
-                });
+    // Fetches models from provider API and stores them in database
+    private async fetchProviderModels(req: express.Request, res: express.Response) {
+        try {
+            const providerId = req.params.id;
+            const provider = databaseService.getProviderById(providerId);
 
-                // If db cache is fresh, return it immediately and refresh in background
-                if (Date.now() - dbFetchedAt < PROVIDER_MODELS_CACHE_TTL) {
-                    return res.json({
-                        data: modelsWithCapabilities.map(m => m.id),
-                        models: modelsWithCapabilities,
-                    });
-                }
+            if (!provider) {
+                return res.status(404).json({ error: 'Provider not found' });
             }
 
             let modelsWithCapabilities: ModelWithCapabilities[] = [];
@@ -835,36 +811,46 @@ export class APIServer {
                     return res.status(400).json({ error: 'Unsupported provider type' });
             }
 
-            const now = Date.now();
-            const fetchedAtIso = new Date(now).toISOString();
+            // Get existing manual models from database (they should not be overwritten)
+            const existingAvailableModels = (provider.availableModels || []) as StoredProviderModel[];
+            const manualModels = existingAvailableModels.filter(m => m.isManual);
 
-            // Store in memory cache
-            this.providerModelsCache.set(cacheKey, {
-                models: modelsWithCapabilities,
-                timestamp: now,
-            });
-
-            // Persist to database for cold start performance
-            try {
-                const modelsForDb: StoredProviderModel[] = modelsWithCapabilities.map(m => ({
+            // Merge fetched models with manual models
+            const fetchedModelIds = new Set(modelsWithCapabilities.map(m => m.id));
+            const modelsToStore: StoredProviderModel[] = [
+                // Fetched models (without isManual flag)
+                ...modelsWithCapabilities.map(m => ({
                     id: m.id,
                     name: m.name,
                     capabilities: m.capabilities,
-                }));
-                databaseService.setProviderModelsCache(cacheKey, providerId, modelsForDb, fetchedAtIso);
-            } catch (dbError) {
-                console.error('Error persisting provider models cache to database:', dbError);
+                })),
+                // Manual models that are not in fetched results
+                ...manualModels.filter(m => !fetchedModelIds.has(m.id)),
+            ];
+
+            // Store in provider's availableModels field
+            const updatedProvider = databaseService.updateProviderAvailableModels(providerId, modelsToStore);
+
+            if (!updatedProvider) {
+                return res.status(500).json({ error: 'Failed to update provider models' });
             }
 
-            // Return both the legacy format (data: string[]) and new format (models: ModelWithCapabilities[])
-            // for backward compatibility
+            // Broadcast provider update
+            this.broadcastProviderSync('provider_updated', updatedProvider);
+
+            // Return the updated models
             res.json({
-                data: modelsWithCapabilities.map(m => m.id),
-                models: modelsWithCapabilities,
+                data: modelsToStore.map(m => m.id),
+                models: modelsToStore.map(m => ({
+                    id: m.id,
+                    name: m.name,
+                    capabilities: m.capabilities || {},
+                    isManual: m.isManual,
+                })),
             });
         } catch (error) {
-            console.error('Error getting provider models:', error);
-            res.status(500).json({ error: 'Failed to get provider models' });
+            console.error('Error fetching provider models:', error);
+            res.status(500).json({ error: 'Failed to fetch provider models' });
         }
     }
 
