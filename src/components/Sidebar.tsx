@@ -48,6 +48,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [startWidth, setStartWidth] = useState(0);
     const [isSettingsClicked, setIsSettingsClicked] = useState(false);
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+    const moreMenuCloseTimerRef = useRef<number | null>(null);
     const sidebarRef = useRef<HTMLDivElement>(null);
     const listParentRef = useRef<HTMLDivElement>(null);
     const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
@@ -537,6 +538,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             // Only allow closing (not opening) via onOpenChange
                             // This handles clicking outside to close
                             if (!open) {
+                                if (moreMenuCloseTimerRef.current) {
+                                    clearTimeout(moreMenuCloseTimerRef.current);
+                                }
                                 setIsMoreMenuOpen(false);
                             }
                         }}
@@ -546,7 +550,13 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                 variant="ghost"
                                 size="sm"
                                 className="p-0 justify-start"
-                                onMouseEnter={() => setIsMoreMenuOpen(true)}
+                                onMouseEnter={() => {
+                                    if (moreMenuCloseTimerRef.current) {
+                                        clearTimeout(moreMenuCloseTimerRef.current);
+                                        moreMenuCloseTimerRef.current = null;
+                                    }
+                                    setIsMoreMenuOpen(true);
+                                }}
                                 onClick={e => {
                                     e.preventDefault();
                                     e.stopPropagation();
@@ -559,7 +569,18 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             side="top"
                             align="start"
                             className="w-auto min-w-[180px] max-w-[220px] p-1 flex flex-col gap-1"
-                            onMouseLeave={() => setIsMoreMenuOpen(false)}
+                            onMouseEnter={() => {
+                                if (moreMenuCloseTimerRef.current) {
+                                    clearTimeout(moreMenuCloseTimerRef.current);
+                                    moreMenuCloseTimerRef.current = null;
+                                }
+                            }}
+                            onMouseLeave={() => {
+                                moreMenuCloseTimerRef.current = window.setTimeout(() => {
+                                    setIsMoreMenuOpen(false);
+                                    moreMenuCloseTimerRef.current = null;
+                                }, 300);
+                            }}
                         >
                             <PromptAppsMenuItems
                                 onOpenManager={() => {
