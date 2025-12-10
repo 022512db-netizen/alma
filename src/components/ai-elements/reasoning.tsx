@@ -8,6 +8,7 @@ import { BrainIcon, ChevronDownIcon, WrenchIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { Response } from './response';
 
 export interface MemoryInfo {
@@ -128,6 +129,7 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
 export const ReasoningTrigger = memo(({ className, children, ...props }: ReasoningTriggerProps) => {
     const { isStreaming, isOpen, duration, autoSelectedTools, memories } = useReasoning();
     const { t } = useTranslation();
+    const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
 
     const showAutoTools = Boolean(autoSelectedTools && autoSelectedTools.length > 0);
     const showMemories = Boolean(memories && memories.length > 0);
@@ -156,7 +158,11 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
                                     {t('chat.memory.retrievedCount', { count: memories.length })}
                                 </span>
                             </TooltipTrigger>
-                            <TooltipContent side="top" className="max-w-sm">
+                            <TooltipContent
+                                side="top"
+                                className="max-w-sm"
+                                collisionPadding={{ left: sidebarCollapsed ? 10 : sidebarWidth + 20, right: 10, top: 10, bottom: 10 }}
+                            >
                                 <div className="text-xs">
                                     <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
                                     <ul className="space-y-1.5">
