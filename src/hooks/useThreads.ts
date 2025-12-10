@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
@@ -35,6 +35,27 @@ export function useThreads(): UseThreadsReturn {
 
     const { data: threads = [], isLoading, error, mutate } = useSWR('threads', fetchThreads);
 
+    // Debounced mutate to prevent rapid re-fetches causing flicker
+    const mutateTimeoutRef = useRef<number | null>(null);
+    const debouncedMutate = useCallback(() => {
+        if (mutateTimeoutRef.current) {
+            clearTimeout(mutateTimeoutRef.current);
+        }
+        mutateTimeoutRef.current = window.setTimeout(() => {
+            mutate();
+            mutateTimeoutRef.current = null;
+        }, 100);
+    }, [mutate]);
+
+    // Cleanup timeout on unmount
+    useEffect(() => {
+        return () => {
+            if (mutateTimeoutRef.current) {
+                clearTimeout(mutateTimeoutRef.current);
+            }
+        };
+    }, []);
+
     const clearTitleGenerated = useCallback((threadId: string) => {
         setTitleGeneratedMap(prev => {
             if (!prev.has(threadId)) return prev;
@@ -60,7 +81,7 @@ export function useThreads(): UseThreadsReturn {
                 message.type === 'thread_deleted' ||
                 message.type === 'thread_generating'
             ) {
-                mutate();
+                debouncedMutate();
             }
 
             // Handle title generation status
@@ -90,7 +111,7 @@ export function useThreads(): UseThreadsReturn {
                     next.set(data.id, data.title);
                     return next;
                 });
-                mutate();
+                debouncedMutate();
             }
 
             if (message.type === 'thread_focus' && (message.data as ChatMessage).threadId) {
@@ -104,7 +125,7 @@ export function useThreads(): UseThreadsReturn {
         });
 
         return unsubscribe;
-    }, [mutate]);
+    }, [debouncedMutate]);
 
     const deleteThread = useCallback(
         async (threadId: string, isActive = false) => {

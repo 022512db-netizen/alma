@@ -454,25 +454,25 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                             onAnimationComplete={() => clearTitleGenerated(thread.id)}
                                                                         />
                                                                     )}
-                                                                    {thread.isGenerating && (
-                                                                        <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse flex-shrink-0" />
-                                                                    )}
                                                                 </div>
                                                             </div>
                                                         )}
                                                     </Button>
-                                                    {!collapsed && (
-                                                        <button
-                                                            className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                                            onClick={e => {
-                                                                e.stopPropagation();
-                                                                void handleThreadDelete(thread, isActive);
-                                                            }}
-                                                            title={t('common.delete')}
-                                                        >
-                                                            <CircleX size={14} />
-                                                        </button>
-                                                    )}
+                                                    {!collapsed &&
+                                                        (thread.isGenerating ? (
+                                                            <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
+                                                        ) : (
+                                                            <button
+                                                                className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                onClick={e => {
+                                                                    e.stopPropagation();
+                                                                    void handleThreadDelete(thread, isActive);
+                                                                }}
+                                                                title={t('common.delete')}
+                                                            >
+                                                                <CircleX size={14} />
+                                                            </button>
+                                                        ))}
                                                 </div>
                                             </ContextMenuTrigger>
                                             <ContextMenuContent className="w-48">
