@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { BRAND_TITLE, BRAND_SUBTITLE } from '@/constants/branding';
 
@@ -237,21 +236,21 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
 
                 <div className="pointer-events-none absolute inset-x-0 top-1/2 flex justify-center">
                     <div className="mt-32 flex min-h-[64px] w-full items-center justify-center">
-                        <Button
-                            size="lg"
+                        <button
+                            type="button"
                             className={cn(
-                                'min-w-[240px] bg-white/90 text-black shadow-2xl hover:bg-white focus-visible:ring-white/30',
+                                'rounded-full border border-white/40 bg-white/10 px-8 py-2.5 text-sm font-medium tracking-wide text-white backdrop-blur-sm transition-all duration-300 hover:bg-white/20 hover:border-white/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30',
                                 buttonVisible ? 'pointer-events-auto opacity-100' : 'pointer-events-none !opacity-0',
                                 isExiting && 'backdrop-blur-none'
                             )}
                             style={{
-                                transition: `opacity ${BUTTON_FADE_DURATION}ms ease-out, visibility ${BUTTON_FADE_DURATION}ms ease-out`,
+                                transition: `opacity ${BUTTON_FADE_DURATION}ms ease-out, visibility ${BUTTON_FADE_DURATION}ms ease-out, background-color 300ms, border-color 300ms`,
                             }}
                             onClick={handleStart}
                             disabled={!buttonVisible}
                         >
                             Start Now
-                        </Button>
+                        </button>
                     </div>
                 </div>
             </div>
@@ -259,11 +258,10 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
             <button
                 type="button"
                 onClick={handleToggleAudio}
-                className="absolute top-6 right-6 z-30 inline-flex items-center gap-2 rounded-full border border-white/40 bg-black/40 px-3 py-1 text-xs font-medium uppercase tracking-wide text-white opacity-90 transition hover:bg-white/10"
+                className="absolute top-6 right-6 z-30 inline-flex items-center justify-center rounded-full border border-white/40 bg-black/40 p-1.5 text-white opacity-90 transition hover:bg-white/10"
                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
                 {audioMuted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
-                {audioMuted ? 'Unmute' : 'Mute'}
             </button>
         </div>
     );
