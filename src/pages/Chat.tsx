@@ -540,7 +540,7 @@ export function Chat({
     }, [retryingMessageId, currentThread]);
 
     const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
     };
 
     // Monitor messages container height changes (for Markdown rendering completion)
