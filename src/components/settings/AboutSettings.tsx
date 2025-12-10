@@ -1,7 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { MessageSquare } from 'lucide-react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
+import { MessageSquare, Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useI18n } from '@/hooks';
 import type { AppInfo, AppSettings, AutoUpdateStatus, AutoUpdateStatusPayload } from '@/types';
 
@@ -29,6 +39,9 @@ export function AboutSettings(props: AboutSettingsProps) {
     const [status, setStatus] = useState<AutoUpdateStatusPayload>({ status: 'idle' });
     const [lastChecked, setLastChecked] = useState<Date | null>(null);
     const [isChecking, setIsChecking] = useState(false);
+    const [isDownloading, setIsDownloading] = useState(false);
+    const [downloadError, setDownloadError] = useState<string | null>(null);
+    const [showRestartConfirm, setShowRestartConfirm] = useState(false);
 
     useEffect(() => {
         let unsubscribe: (() => void) | undefined;
@@ -37,6 +50,21 @@ export function AboutSettings(props: AboutSettingsProps) {
             setStatus(payload);
             if (TIMESTAMP_STATUSES.includes(payload.status)) {
                 setLastChecked(new Date());
+            }
+            // Handle download states
+            if (payload.status === 'downloading') {
+                setIsDownloading(true);
+                setDownloadError(null);
+            } else if (payload.status === 'update-downloaded') {
+                setIsDownloading(false);
+                setShowRestartConfirm(true);
+            } else if (payload.status === 'error') {
+                setIsDownloading(prev => {
+                    if (prev) {
+                        setDownloadError(payload.detail || t('updater.downloadFailed'));
+                    }
+                    return false;
+                });
             }
         };
 
@@ -107,6 +135,37 @@ export function AboutSettings(props: AboutSettingsProps) {
         }
     };
 
+    const handleDownloadUpdate = useCallback(async () => {
+        if (!window.almaApp) return;
+
+        setIsDownloading(true);
+        setDownloadError(null);
+
+        try {
+            const result = await window.almaApp.downloadUpdate();
+            if (!result.success) {
+                setDownloadError(result.error || t('updater.downloadFailed'));
+                setIsDownloading(false);
+            }
+        } catch (error) {
+            setDownloadError(error instanceof Error ? error.message : t('updater.downloadFailed'));
+            setIsDownloading(false);
+        }
+    }, [t]);
+
+    const handleRestart = useCallback(() => {
+        if (window.almaApp) {
+            window.almaApp.quitAndInstall();
+        }
+    }, []);
+
+    const handleRestartLater = useCallback(() => {
+        setShowRestartConfirm(false);
+    }, []);
+
+    const isUpdateAvailable = status.status === 'update-available';
+    const isDownloaded = status.status === 'update-downloaded';
+
     return (
         <div className="space-y-6">
             <Card>
@@ -122,7 +181,7 @@ export function AboutSettings(props: AboutSettingsProps) {
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.statusLabel')}</p>
                         <p className="text-base font-medium">{statusMessage}</p>
-                        {status.status === 'downloading' && status.percent !== undefined && (
+                        {(status.status === 'downloading' || isDownloading) && status.percent !== undefined && (
                             <div className="mt-2 space-y-1">
                                 <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
                                     <div
@@ -140,6 +199,7 @@ export function AboutSettings(props: AboutSettingsProps) {
                                 </p>
                             </div>
                         )}
+                        {downloadError && <p className="mt-2 text-sm text-destructive">{downloadError}</p>}
                     </div>
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.lastChecked')}</p>
@@ -148,9 +208,38 @@ export function AboutSettings(props: AboutSettingsProps) {
                 </CardContent>
                 <CardFooter className="justify-between">
                     <div className="text-sm text-muted-foreground">{!supportsAutoUpdate && <span>{t('settings.about.unsupportedHint')}</span>}</div>
-                    <Button onClick={handleCheckUpdates} disabled={!supportsAutoUpdate || isChecking}>
-                        {isChecking ? t('settings.about.checking') : t('settings.about.checkUpdates')}
-                    </Button>
+                    <div className="flex gap-2">
+                        {/* Download button - shown when update is available and not downloading */}
+                        {isUpdateAvailable && !isDownloading && !isDownloaded && (
+                            <Button onClick={handleDownloadUpdate} className="gap-1.5">
+                                <Download className="h-4 w-4" />
+                                {t('updater.downloadNow')}
+                            </Button>
+                        )}
+                        {/* Downloading button - shown during download */}
+                        {isDownloading && (
+                            <Button disabled className="gap-1.5">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                {t('updater.downloading')}
+                            </Button>
+                        )}
+                        {/* Restart button - shown when update is downloaded */}
+                        {isDownloaded && <Button onClick={() => setShowRestartConfirm(true)}>{t('updater.restartNow')}</Button>}
+                        {/* Retry button - shown when download failed */}
+                        {downloadError && !isDownloading && (
+                            <Button variant="outline" onClick={handleDownloadUpdate}>
+                                {t('updater.retry')}
+                            </Button>
+                        )}
+                        {/* Check for updates button - always visible */}
+                        <Button
+                            variant={isUpdateAvailable || isDownloaded ? 'outline' : 'default'}
+                            onClick={handleCheckUpdates}
+                            disabled={!supportsAutoUpdate || isChecking || isDownloading}
+                        >
+                            {isChecking ? t('settings.about.checking') : t('settings.about.checkUpdates')}
+                        </Button>
+                    </div>
                 </CardFooter>
             </Card>
 
@@ -168,6 +257,20 @@ export function AboutSettings(props: AboutSettingsProps) {
                     </Button>
                 </CardFooter>
             </Card>
+
+            {/* Restart Confirmation Dialog */}
+            <AlertDialog open={showRestartConfirm} onOpenChange={setShowRestartConfirm}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('updater.restartConfirm.title')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('updater.restartConfirm.description')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel onClick={handleRestartLater}>{t('updater.restartConfirm.later')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleRestart}>{t('updater.restartConfirm.restart')}</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }
