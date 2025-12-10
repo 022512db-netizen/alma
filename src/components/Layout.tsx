@@ -109,6 +109,10 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                     { revalidate: false }
                 );
                 navigate(`/chat/${emptyThread.id}`);
+                // Trigger highlight animation after navigation completes and new components mount
+                setTimeout(() => {
+                    chatThreadManager.focusThread(emptyThread.id);
+                }, 100);
             }
         } catch (error) {
             console.error(t('errors.failedToCreateThread'), error);

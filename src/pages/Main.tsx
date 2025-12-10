@@ -28,6 +28,10 @@ export function Main() {
                     { revalidate: false }
                 );
                 navigate(`/chat/${emptyThread.id}`);
+                // Trigger highlight animation after navigation completes and new components mount
+                setTimeout(() => {
+                    chatThreadManager.focusThread(emptyThread.id);
+                }, 100);
             }
         } catch (error) {
             console.error('Failed to create thread:', error);

@@ -346,6 +346,15 @@ class NewChatThreadManager {
         });
     }
 
+    // Public method to trigger thread focus highlight animation
+    focusThread(threadId: string): void {
+        this.notifyListeners({
+            type: 'thread_focus',
+            data: { threadId },
+            timestamp: new Date().toISOString(),
+        });
+    }
+
     private buildBranchTitle(sourceThread: ChatThreadWithMessages, anchorMessage: ChatMessage): string {
         const sanitizedThreadTitle = sourceThread.title && sourceThread.title !== 'New Chat' ? sourceThread.title : '';
         const snippet = this.extractTextFromMessage(anchorMessage) || this.extractTextFromMessage(sourceThread.messages[0]);
