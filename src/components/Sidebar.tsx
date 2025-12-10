@@ -8,6 +8,7 @@ import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
@@ -36,6 +37,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [isSettingsClicked, setIsSettingsClicked] = useState(false);
     const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
     const sidebarRef = useRef<HTMLDivElement>(null);
+    const listParentRef = useRef<HTMLDivElement>(null);
     const [deletingThreadIds, setDeletingThreadIds] = useState<Set<string>>(new Set());
     const [removedThreadIds, setRemovedThreadIds] = useState<Set<string>>(new Set());
     const deletionSnapshotsRef = useRef<Map<string, { thread: ChatThread; index: number; wasActive: boolean }>>(new Map());
@@ -247,6 +249,14 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         return nextThreads;
     }, [threads, removedThreadIds, deletingThreadIds]);
 
+    const rowVirtualizer = useVirtualizer({
+        count: renderedThreads.length,
+        getScrollElement: () => listParentRef.current,
+        estimateSize: () => 64,
+        overscan: 8,
+        measureElement: element => element?.getBoundingClientRect().height ?? 0,
+    });
+
     const sidebarStyle = { width: actualWidth };
 
     return (
@@ -273,61 +283,80 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
             <div className="flex-1 p-2 relative z-10 overflow-hidden">
                 {/* Chat history list */}
-                <div className="space-y-1 overflow-y-auto max-h-full">
-                    {renderedThreads.map(thread => {
-                        const isDeleting = deletingThreadIds.has(thread.id);
-                        // When deleting, preserve the active state from the snapshot to avoid style changes during animation
-                        const snapshot = deletionSnapshotsRef.current.get(thread.id);
-                        const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
-                        const isHighlighted = highlightedThread === thread.id;
-                        return (
-                            <div
-                                key={thread.id}
-                                className={cn('group relative fleeting', isHighlighted && 'highlight', isDeleting && 'message-smoke-out pointer-events-none')}
-                            >
-                                <Button
-                                    variant={isActive ? 'secondary' : 'ghost'}
-                                    className={cn(
-                                        'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
-                                        collapsed && 'justify-center px-2 pr-2',
-                                        !isActive && 'text-sidebar-foreground/80'
-                                    )}
-                                    onClick={() => navigate(`/chat/${thread.id}`)}
-                                >
-                                    {!collapsed && (
-                                        <div className="flex-1 text-left min-w-0 pr-4">
-                                            <div className={cn('truncate text-sm font-medium transition-all duration-200')}>
-                                                <ThreadTitle
-                                                    title={thread.title}
-                                                    isGenerating={generatingTitleThreadIds.has(thread.id)}
-                                                    newTitle={titleGeneratedMap.get(thread.id)}
-                                                    onAnimationComplete={() => clearTitleGenerated(thread.id)}
-                                                />
-                                            </div>
-                                            <div className="truncate text-xs text-muted-foreground">{thread.isGenerating ? t('common.loading') : ''}</div>
-                                        </div>
-                                    )}
-                                </Button>
-                                {!collapsed && (
-                                    <button
-                                        className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                        onClick={e => {
-                                            e.stopPropagation();
-                                            void handleThreadDelete(thread, isActive);
-                                        }}
-                                        title={t('common.delete')}
-                                    >
-                                        <CircleX size={14} />
-                                    </button>
-                                )}
+                <div ref={listParentRef} className="overflow-y-auto max-h-full">
+                    {renderedThreads.length === 0 ? (
+                        !collapsed && (
+                            <div className="text-center text-muted-foreground text-sm py-8">
+                                <p>{t('chat.clearHistory')}</p>
+                                <p className="text-xs mt-1">{t('chat.newChat')}</p>
                             </div>
-                        );
-                    })}
+                        )
+                    ) : (
+                        <div style={{ height: rowVirtualizer.getTotalSize(), width: '100%', position: 'relative' }}>
+                            {rowVirtualizer.getVirtualItems().map(virtualRow => {
+                                const thread = renderedThreads[virtualRow.index];
+                                const isDeleting = deletingThreadIds.has(thread.id);
+                                // When deleting, preserve the active state from the snapshot to avoid style changes during animation
+                                const snapshot = deletionSnapshotsRef.current.get(thread.id);
+                                const isActive = isDeleting && snapshot ? snapshot.wasActive : location.pathname === `/chat/${thread.id}`;
+                                const isHighlighted = highlightedThread === thread.id;
 
-                    {threads.length === 0 && !collapsed && (
-                        <div className="text-center text-muted-foreground text-sm py-8">
-                            <p>{t('chat.clearHistory')}</p>
-                            <p className="text-xs mt-1">{t('chat.newChat')}</p>
+                                return (
+                                    <div
+                                        key={thread.id}
+                                        data-index={virtualRow.index}
+                                        ref={rowVirtualizer.measureElement}
+                                        className="absolute left-0 top-0 w-full pb-1"
+                                        style={{ transform: `translateY(${virtualRow.start}px)` }}
+                                    >
+                                        <div
+                                            className={cn(
+                                                'group relative fleeting',
+                                                isHighlighted && 'highlight',
+                                                isDeleting && 'message-smoke-out pointer-events-none'
+                                            )}
+                                        >
+                                            <Button
+                                                variant={isActive ? 'secondary' : 'ghost'}
+                                                className={cn(
+                                                    'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
+                                                    collapsed && 'justify-center px-2 pr-2',
+                                                    !isActive && 'text-sidebar-foreground/80'
+                                                )}
+                                                onClick={() => navigate(`/chat/${thread.id}`)}
+                                            >
+                                                {!collapsed && (
+                                                    <div className="flex-1 text-left min-w-0 pr-4">
+                                                        <div className={cn('truncate text-sm font-medium transition-all duration-200')}>
+                                                            <ThreadTitle
+                                                                title={thread.title}
+                                                                isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                                newTitle={titleGeneratedMap.get(thread.id)}
+                                                                onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                            />
+                                                        </div>
+                                                        <div className="truncate text-xs text-muted-foreground">
+                                                            {thread.isGenerating ? t('common.loading') : ''}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </Button>
+                                            {!collapsed && (
+                                                <button
+                                                    className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                                    onClick={e => {
+                                                        e.stopPropagation();
+                                                        void handleThreadDelete(thread, isActive);
+                                                    }}
+                                                    title={t('common.delete')}
+                                                >
+                                                    <CircleX size={14} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     )}
                 </div>
