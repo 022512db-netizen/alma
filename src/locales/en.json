@@ -502,7 +502,12 @@
             "retryAttemptsDesc": "Number of automatic retries when requests fail (0-10)",
             "customUserAgent": "Custom User-Agent (Optional)",
             "customUserAgentPlaceholder": "Leave empty to use default",
-            "customUserAgentDesc": "Custom User-Agent identifier for HTTP requests"
+            "customUserAgentDesc": "Custom User-Agent identifier for HTTP requests",
+            "testProxy": "Test Proxy",
+            "testingProxy": "Testing...",
+            "testProxySuccess": "Proxy OK · {{latency}} ms {{ip}}",
+            "testProxyFailed": "Proxy failed: {{message}}",
+            "testProxyUnknownError": "Unknown proxy test error"
         },
         "data": {
             "title": "Data",

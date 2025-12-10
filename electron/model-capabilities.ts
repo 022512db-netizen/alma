@@ -9,6 +9,7 @@
  */
 
 import { databaseService } from './database-sqlite';
+import { networkFetch } from './network';
 import { StoredModelCapabilities } from './database-schema';
 
 export interface ModelCapabilities {
@@ -108,7 +109,8 @@ async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Respons
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-        const response = await fetch(url, { signal: controller.signal });
+        // Use networkFetch so proxy settings (and custom user agent) apply here too
+        const response = await networkFetch(url, { signal: controller.signal });
         return response;
     } finally {
         clearTimeout(timeoutId);

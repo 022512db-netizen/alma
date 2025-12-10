@@ -502,7 +502,12 @@
             "retryAttemptsDesc": "请求失败时自动重试的次数（0-10）",
             "customUserAgent": "自定义 User-Agent（可选）",
             "customUserAgentPlaceholder": "留空使用默认值",
-            "customUserAgentDesc": "HTTP 请求的自定义 User-Agent 标识符"
+            "customUserAgentDesc": "HTTP 请求的自定义 User-Agent 标识符",
+            "testProxy": "测试代理",
+            "testingProxy": "正在测试...",
+            "testProxySuccess": "代理正常 · {{latency}} ms {{ip}}",
+            "testProxyFailed": "代理测试失败：{{message}}",
+            "testProxyUnknownError": "代理测试出现未知错误"
         },
         "data": {
             "title": "数据",

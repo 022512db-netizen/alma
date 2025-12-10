@@ -43,7 +43,7 @@ import type { MemoryMetadata, MemoryDurability } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
-import { networkFetch, invalidateNetworkSettingsCache } from './network';
+import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings } from './network';
 import {
     getModelCapabilitiesForApi,
     supportsImageOutput,
@@ -271,6 +271,7 @@ export class APIServer {
         this.app.get('/api/settings', this.getSettings.bind(this));
         this.app.put('/api/settings', this.updateSettings.bind(this));
         this.app.post('/api/settings/reset', this.resetSettings.bind(this));
+        this.app.post('/api/settings/test-proxy', this.testProxy.bind(this));
 
         // Tool model routes
         this.app.get('/api/tool-model', this.getToolModel.bind(this));
@@ -1484,6 +1485,18 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting settings:', error);
             res.status(500).json({ error: 'Failed to get settings' });
+        }
+    }
+
+    private async testProxy(req: express.Request, res: express.Response) {
+        try {
+            const { proxy, url, timeoutMs } = req.body ?? {};
+            const normalizedProxy = normalizeProxySettings(proxy);
+            const result = await testProxyConnection(normalizedProxy, url, timeoutMs);
+            res.json(result);
+        } catch (error) {
+            console.error('Error testing proxy:', error);
+            res.status(500).json({ ok: false, error: 'Failed to test proxy' });
         }
     }
 

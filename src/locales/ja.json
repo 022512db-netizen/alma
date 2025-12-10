@@ -497,7 +497,12 @@
             "retryAttemptsDesc": "リクエスト失敗時の自動リトライ回数（0-10）",
             "customUserAgent": "カスタムUser-Agent（オプション）",
             "customUserAgentPlaceholder": "空白の場合はデフォルトを使用",
-            "customUserAgentDesc": "HTTPリクエストのカスタムUser-Agent識別子"
+            "customUserAgentDesc": "HTTPリクエストのカスタムUser-Agent識別子",
+            "testProxy": "プロキシをテスト",
+            "testingProxy": "テスト中...",
+            "testProxySuccess": "プロキシ正常 · {{latency}} ms {{ip}}",
+            "testProxyFailed": "プロキシテスト失敗: {{message}}",
+            "testProxyUnknownError": "プロキシテストで不明なエラーが発生しました"
         },
         "data": {
             "title": "データ",

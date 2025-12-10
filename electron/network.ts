@@ -42,7 +42,7 @@ let lastLoadedAt = 0;
 let cachedProxyDispatcher: Dispatcher | undefined;
 let cachedDispatcherKey: string | undefined;
 
-function normalizeProxySettings(proxy: unknown): ProxySettings {
+export function normalizeProxySettings(proxy: unknown): ProxySettings {
     if (!proxy || typeof proxy !== 'object') {
         return { ...defaultNetworkSettings.proxy };
     }
@@ -184,6 +184,10 @@ function createSocksProxyDispatcher(proxy: ProxySettings): Dispatcher {
     });
 }
 
+function createProxyDispatcher(proxy: ProxySettings): Dispatcher {
+    return proxy.type === 'socks5' ? createSocksProxyDispatcher(proxy) : createHttpProxyDispatcher(proxy);
+}
+
 function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     const proxy = settings.proxy;
     if (!proxy.enabled || !proxy.host || !proxy.port) {
@@ -198,7 +202,7 @@ function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     disposeCachedDispatcher();
 
     cachedDispatcherKey = key;
-    cachedProxyDispatcher = proxy.type === 'socks5' ? createSocksProxyDispatcher(proxy) : createHttpProxyDispatcher(proxy);
+    cachedProxyDispatcher = createProxyDispatcher(proxy);
     return cachedProxyDispatcher;
 }
 
@@ -314,3 +318,81 @@ export const networkFetch: typeof fetch = async (input, init = {}) => {
 
     throw lastError instanceof Error ? lastError : new Error('Network request failed');
 };
+
+export interface ProxyTestResult {
+    ok: boolean;
+    status?: number;
+    latencyMs?: number;
+    ip?: string;
+    countryCode?: string;
+    countryFlag?: string;
+    error?: string;
+}
+
+const DEFAULT_PROXY_TEST_URL = 'https://icanhazip.com';
+
+export async function testProxyConnection(proxy: ProxySettings, testUrl: string = DEFAULT_PROXY_TEST_URL, timeoutMs = 8_000): Promise<ProxyTestResult> {
+    const normalized = normalizeProxySettings(proxy);
+    if (!normalized.enabled) {
+        return { ok: false, error: 'Proxy disabled' };
+    }
+    if (!normalized.host || !normalized.port) {
+        return { ok: false, error: 'Proxy host/port required' };
+    }
+
+    const dispatcher = createProxyDispatcher(normalized);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(new Error('Proxy test timeout')), timeoutMs);
+    const started = Date.now();
+
+    try {
+        const response = await baseFetch(testUrl, {
+            dispatcher,
+            signal: controller.signal,
+        } as InternalRequestInit);
+
+        const latencyMs = Date.now() - started;
+        if (response.ok) {
+            let ip: string | undefined;
+            try {
+                ip = (await response.text()).trim();
+            } catch {
+                ip = undefined;
+            }
+            let countryCode: string | undefined;
+            if (ip) {
+                try {
+                    const countryRes = await baseFetch(`https://api.country.is/${encodeURIComponent(ip)}`, {
+                        dispatcher,
+                        signal: controller.signal,
+                    } as InternalRequestInit);
+                    if (countryRes.ok) {
+                        const json = (await countryRes.json()) as { country?: string };
+                        countryCode = json.country;
+                    }
+                } catch {
+                    // ignore country lookup errors
+                }
+            }
+            const countryFlag =
+                countryCode && countryCode.length === 2
+                    ? String.fromCodePoint(
+                          ...countryCode
+                              .toUpperCase()
+                              .split('')
+                              .map(c => 0x1f1e6 - 65 + c.charCodeAt(0))
+                      )
+                    : undefined;
+            return { ok: true, status: response.status, latencyMs, ip, countryCode, countryFlag };
+        }
+        return { ok: false, status: response.status, latencyMs, error: `HTTP ${response.status}` };
+    } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+        clearTimeout(timeoutId);
+        // Ensure we don't leak sockets
+        if (typeof dispatcher.close === 'function') {
+            await dispatcher.close().catch(() => undefined);
+        }
+    }
+}

@@ -1,5 +1,15 @@
 import { AppSettings } from '@/types';
 
+export interface ProxyTestResult {
+    ok: boolean;
+    status?: number;
+    latencyMs?: number;
+    ip?: string;
+    countryCode?: string;
+    countryFlag?: string;
+    error?: string;
+}
+
 // Default settings - defined here to avoid circular dependency
 const defaultSettings: AppSettings = {
     general: {
@@ -131,6 +141,21 @@ export class SettingsAPIService {
             // Return default settings on error
             return this.migrateFromLocalStorage({ ...defaultSettings });
         }
+    }
+
+    async testProxy(proxy: AppSettings['network']['proxy']): Promise<ProxyTestResult> {
+        await this.ensureInitialized();
+        const response = await fetch(`${this.baseURL}/api/settings/test-proxy`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ proxy }),
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        return (await response.json()) as ProxyTestResult;
     }
 
     // Save settings to backend

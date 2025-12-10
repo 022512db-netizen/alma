@@ -2,8 +2,12 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
+import { useState } from 'react';
+import { settingsApiService, type ProxyTestResult } from '@/services/settingsApiService';
+import { TwemojiIcon } from '@/components/TwemojiIcon';
 
 interface NetworkSettingsProps {
     settings: AppSettings;
@@ -12,6 +16,9 @@ interface NetworkSettingsProps {
 
 export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
     const { t } = useI18n();
+    const [testingProxy, setTestingProxy] = useState(false);
+    const [proxyTestResult, setProxyTestResult] = useState<ProxyTestResult | null>(null);
+
     const handleNetworkUpdate = (field: keyof AppSettings['network'], value: boolean | string | number | object) => {
         onUpdate({
             network: {
@@ -22,6 +29,9 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
     };
 
     const handleProxyUpdate = (field: keyof AppSettings['network']['proxy'], value: boolean | string | number | undefined) => {
+        if (field === 'enabled' && value === false) {
+            setProxyTestResult(null);
+        }
         onUpdate({
             network: {
                 ...settings.network,
@@ -31,6 +41,22 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                 },
             },
         });
+    };
+
+    const handleTestProxy = async () => {
+        setTestingProxy(true);
+        setProxyTestResult(null);
+        try {
+            const result = await settingsApiService.testProxy(settings.network.proxy);
+            setProxyTestResult(result);
+        } catch (error) {
+            setProxyTestResult({
+                ok: false,
+                error: error instanceof Error ? error.message : t('settings.network.testProxyUnknownError'),
+            });
+        } finally {
+            setTestingProxy(false);
+        }
     };
 
     return (
@@ -101,6 +127,34 @@ export function NetworkSettings({ settings, onUpdate }: NetworkSettingsProps) {
                                         placeholder={t('settings.network.password')}
                                     />
                                 </div>
+                            </div>
+
+                            <div className="flex items-center gap-3">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={handleTestProxy}
+                                    disabled={testingProxy || !settings.network.proxy.host || !settings.network.proxy.port}
+                                >
+                                    {testingProxy ? t('settings.network.testingProxy') : t('settings.network.testProxy')}
+                                </Button>
+                                {proxyTestResult && (
+                                    <span className={`text-sm ${proxyTestResult.ok ? 'text-green-600' : 'text-red-600'}`}>
+                                        {proxyTestResult.ok ? (
+                                            <>
+                                                {t('settings.network.testProxySuccess', {
+                                                    latency: proxyTestResult.latencyMs ?? '-',
+                                                    ip: proxyTestResult.ip ?? '',
+                                                })}{' '}
+                                                {proxyTestResult.countryFlag && <TwemojiIcon emoji={proxyTestResult.countryFlag} className="h-4 w-4" />}
+                                            </>
+                                        ) : (
+                                            t('settings.network.testProxyFailed', {
+                                                message: proxyTestResult.error ?? t('settings.network.testProxyUnknownError'),
+                                            })
+                                        )}
+                                    </span>
+                                )}
                             </div>
                         </div>
                     )}
