@@ -1278,9 +1278,9 @@ export class APIServer {
     private updateThread(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const updates = req.body;
+            const { skipUpdatedAt, ...updates } = req.body;
 
-            const thread = databaseService.updateThread(id, updates);
+            const thread = databaseService.updateThread(id, updates, { skipUpdatedAt });
             if (!thread) {
                 return res.status(404).json({ error: 'Thread not found' });
             }

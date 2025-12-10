@@ -156,9 +156,9 @@ class NewChatThreadManager {
         }
     }
 
-    async updateThreadTitle(id: string, title: string): Promise<ChatThread | undefined> {
+    async updateThreadTitle(id: string, title: string, options?: { skipUpdatedAt?: boolean }): Promise<ChatThread | undefined> {
         try {
-            const thread = await chatApiClient.updateThread(id, { title });
+            const thread = await chatApiClient.updateThread(id, { title, skipUpdatedAt: options?.skipUpdatedAt });
             return thread;
         } catch (error) {
             console.error('Failed to update thread title:', error);
@@ -166,7 +166,7 @@ class NewChatThreadManager {
         }
     }
 
-    async updateThread(id: string, updates: Partial<Omit<ChatThread, 'id' | 'created_at'>>): Promise<ChatThread | undefined> {
+    async updateThread(id: string, updates: Partial<Omit<ChatThread, 'id' | 'created_at'>> & { skipUpdatedAt?: boolean }): Promise<ChatThread | undefined> {
         try {
             const thread = await chatApiClient.updateThread(id, updates);
             return thread;

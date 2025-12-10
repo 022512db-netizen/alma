@@ -998,16 +998,18 @@ export class DatabaseService {
         return result;
     }
 
-    updateThread(id: string, updates: Partial<Omit<ChatThread, 'id' | 'createdAt'>>): ChatThread | undefined {
+    updateThread(id: string, updates: Partial<Omit<ChatThread, 'id' | 'createdAt'>>, options?: { skipUpdatedAt?: boolean }): ChatThread | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
 
-        const now = new Date().toISOString();
         const updateData: Partial<NewChatThread> = {
             ...updates,
-            updatedAt: now,
         };
+
+        if (!options?.skipUpdatedAt) {
+            updateData.updatedAt = new Date().toISOString();
+        }
 
         const result = this.db.update(chatThreads).set(updateData).where(eq(chatThreads.id, id)).returning().get();
 

@@ -14,8 +14,6 @@ import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 
 interface SidebarProps {
     className?: string;
@@ -33,8 +31,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const navigate = useNavigate();
     const location = useLocation();
     const { settings } = useSettings();
-    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, triggerTitleAnimation, mutate } =
-        useThreads();
+    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, mutate } = useThreads();
     const { openManager, openRunner } = usePromptAppsContext();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
@@ -49,23 +46,26 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const deletionTimersRef = useRef<Record<string, number>>({});
     const previousThreadsRef = useRef<ChatThread[]>([]);
 
-    // Rename dialog state
-    const [renameDialogOpen, setRenameDialogOpen] = useState(false);
-    const [threadToRename, setThreadToRename] = useState<ChatThread | null>(null);
-    const [newTitle, setNewTitle] = useState('');
+    // Inline rename state
+    const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
+    const [editingTitle, setEditingTitle] = useState('');
     const renameInputRef = useRef<HTMLInputElement>(null);
+    const isRenameFocusedRef = useRef(false);
 
-    // Focus input when rename dialog opens
+    // Focus input when inline editing starts
     useEffect(() => {
-        if (renameDialogOpen) {
-            // Delay focus to ensure dialog is rendered and context menu focus restore is done
+        if (editingThreadId) {
+            // Delay focus to ensure input is rendered and context menu is fully closed
             const timer = setTimeout(() => {
                 renameInputRef.current?.focus();
                 renameInputRef.current?.select();
+                isRenameFocusedRef.current = true;
             }, 100);
             return () => clearTimeout(timer);
+        } else {
+            isRenameFocusedRef.current = false;
         }
-    }, [renameDialogOpen]);
+    }, [editingThreadId]);
 
     // Use settings width if not provided
     const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;
@@ -248,39 +248,38 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         [cancelThreadDeletion, deleteThread, markThreadDeleting, navigate, t, threads]
     );
 
-    // Handle rename
+    // Handle inline rename
     const handleRenameClick = useCallback((thread: ChatThread) => {
-        setThreadToRename(thread);
-        setNewTitle(thread.title);
-        // Delay opening dialog to let context menu fully close and restore focus
+        setEditingTitle(thread.title);
+        // Delay to let context menu fully close and focus settle
         setTimeout(() => {
-            setRenameDialogOpen(true);
+            setEditingThreadId(thread.id);
         }, 150);
     }, []);
 
     const handleRenameSubmit = useCallback(async () => {
-        if (!threadToRename || !newTitle.trim()) return;
+        if (!editingThreadId || !editingTitle.trim()) {
+            setEditingThreadId(null);
+            setEditingTitle('');
+            return;
+        }
 
-        const trimmedTitle = newTitle.trim();
-        const oldTitle = threadToRename.title;
-        const threadId = threadToRename.id;
+        const trimmedTitle = editingTitle.trim();
 
         try {
-            await chatThreadManager.updateThreadTitle(threadId, trimmedTitle);
-            setRenameDialogOpen(false);
-            setThreadToRename(null);
-            setNewTitle('');
-
-            // Trigger typewriter animation if title changed
-            if (trimmedTitle !== oldTitle) {
-                triggerTitleAnimation(threadId, trimmedTitle);
-            }
-
+            await chatThreadManager.updateThreadTitle(editingThreadId, trimmedTitle, { skipUpdatedAt: true });
+            setEditingThreadId(null);
+            setEditingTitle('');
             mutate();
         } catch (error) {
             console.error('Failed to rename thread:', error);
         }
-    }, [threadToRename, newTitle, mutate, triggerTitleAnimation]);
+    }, [editingThreadId, editingTitle, mutate]);
+
+    const handleRenameCancel = useCallback(() => {
+        setEditingThreadId(null);
+        setEditingTitle('');
+    }, []);
 
     // Handle favorite toggle
     const handleFavoriteToggle = useCallback(
@@ -288,6 +287,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             try {
                 await chatThreadManager.updateThread(thread.id, {
                     isFavorited: !thread.isFavorited,
+                    skipUpdatedAt: true,
                 });
                 mutate();
             } catch (error) {
@@ -397,7 +397,12 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                             collapsed && 'justify-center px-2 pr-2',
                                                             !isActive && 'text-sidebar-foreground/80'
                                                         )}
-                                                        onClick={() => navigate(`/chat/${thread.id}`)}
+                                                        onClick={() => {
+                                                            // Don't navigate if we're editing this thread
+                                                            if (editingThreadId !== thread.id) {
+                                                                navigate(`/chat/${thread.id}`);
+                                                            }
+                                                        }}
                                                     >
                                                         {!collapsed && (
                                                             <div className="flex-1 text-left min-w-0 pr-4">
@@ -409,12 +414,42 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                     {thread.isFavorited && (
                                                                         <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                     )}
-                                                                    <ThreadTitle
-                                                                        title={thread.title}
-                                                                        isGenerating={generatingTitleThreadIds.has(thread.id)}
-                                                                        newTitle={titleGeneratedMap.get(thread.id)}
-                                                                        onAnimationComplete={() => clearTitleGenerated(thread.id)}
-                                                                    />
+                                                                    {editingThreadId === thread.id ? (
+                                                                        <input
+                                                                            ref={renameInputRef}
+                                                                            type="text"
+                                                                            value={editingTitle}
+                                                                            onChange={e => setEditingTitle(e.target.value)}
+                                                                            onKeyDown={e => {
+                                                                                e.stopPropagation();
+                                                                                if (e.key === 'Enter') {
+                                                                                    e.preventDefault();
+                                                                                    void handleRenameSubmit();
+                                                                                } else if (e.key === 'Escape') {
+                                                                                    e.preventDefault();
+                                                                                    handleRenameCancel();
+                                                                                }
+                                                                            }}
+                                                                            onBlur={() => {
+                                                                                // Delay blur handling to avoid race conditions
+                                                                                setTimeout(() => {
+                                                                                    if (isRenameFocusedRef.current) {
+                                                                                        void handleRenameSubmit();
+                                                                                    }
+                                                                                }, 100);
+                                                                            }}
+                                                                            onClick={e => e.stopPropagation()}
+                                                                            onMouseDown={e => e.stopPropagation()}
+                                                                            className="w-full bg-transparent border-none outline-none text-sm font-medium p-0 m-0 focus:ring-0"
+                                                                        />
+                                                                    ) : (
+                                                                        <ThreadTitle
+                                                                            title={thread.title}
+                                                                            isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                                            newTitle={titleGeneratedMap.get(thread.id)}
+                                                                            onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                                        />
+                                                                    )}
                                                                 </div>
                                                                 <div className="truncate text-xs text-muted-foreground">
                                                                     {thread.isGenerating ? t('common.loading') : ''}
@@ -532,37 +567,6 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                     onMouseDown={handleMouseDown}
                 />
             )}
-
-            {/* Rename Dialog */}
-            <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
-                <DialogContent className="sm:max-w-[360px]">
-                    <DialogHeader>
-                        <DialogTitle>{t('sidebar.renameDialog.title')}</DialogTitle>
-                    </DialogHeader>
-                    <div className="px-5">
-                        <Input
-                            ref={renameInputRef}
-                            value={newTitle}
-                            onChange={e => setNewTitle(e.target.value)}
-                            placeholder={t('sidebar.renameDialog.placeholder')}
-                            className="h-10"
-                            onKeyDown={e => {
-                                if (e.key === 'Enter') {
-                                    void handleRenameSubmit();
-                                }
-                            }}
-                        />
-                    </div>
-                    <DialogFooter>
-                        <Button variant="ghost" size="sm" onClick={() => setRenameDialogOpen(false)}>
-                            {t('sidebar.renameDialog.cancel')}
-                        </Button>
-                        <Button size="sm" onClick={() => void handleRenameSubmit()} disabled={!newTitle.trim()}>
-                            {t('sidebar.renameDialog.save')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
         </div>
     );
 }

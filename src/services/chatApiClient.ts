@@ -101,7 +101,7 @@ class ChatAPIClient {
         });
     }
 
-    async updateThread(id: string, updates: Partial<Omit<ChatThread, 'id' | 'created_at'>>): Promise<ChatThread> {
+    async updateThread(id: string, updates: Partial<Omit<ChatThread, 'id' | 'created_at'>> & { skipUpdatedAt?: boolean }): Promise<ChatThread> {
         return this.request<ChatThread>(`/api/threads/${id}`, {
             method: 'PUT',
             body: JSON.stringify(updates),
