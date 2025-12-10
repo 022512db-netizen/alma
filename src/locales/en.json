@@ -689,6 +689,10 @@
             "placeholder": "Enter new title",
             "cancel": "Cancel",
             "save": "Save"
+        },
+        "deleteConfirm": {
+            "title": "Delete Thread",
+            "description": "Are you sure you want to delete this thread? This action cannot be undone."
         }
     },
     "windowControls": {

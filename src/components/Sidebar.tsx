@@ -14,6 +14,16 @@ import type { ChatThread } from '@/lib/newChatThreads';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface SidebarProps {
     className?: string;
@@ -53,6 +63,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [editingTitle, setEditingTitle] = useState('');
     const renameInputRef = useRef<HTMLInputElement>(null);
     const isRenameFocusedRef = useRef(false);
+
+    // Delete confirmation state
+    const [deleteConfirmThread, setDeleteConfirmThread] = useState<{ thread: ChatThread; isActive: boolean } | null>(null);
 
     // Focus input when inline editing starts
     useEffect(() => {
@@ -293,6 +306,14 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         setEditingTitle('');
     }, []);
 
+    // Handle delete confirmation
+    const handleDeleteConfirm = useCallback(() => {
+        if (deleteConfirmThread) {
+            handleThreadDelete(deleteConfirmThread.thread, deleteConfirmThread.isActive);
+            setDeleteConfirmThread(null);
+        }
+    }, [deleteConfirmThread, handleThreadDelete]);
+
     // Handle favorite toggle
     const handleFavoriteToggle = useCallback(
         async (thread: ChatThread) => {
@@ -471,7 +492,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                 className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
                                                                 onClick={e => {
                                                                     e.stopPropagation();
-                                                                    void handleThreadDelete(thread, isActive);
+                                                                    setDeleteConfirmThread({ thread, isActive });
                                                                 }}
                                                                 title={t('common.delete')}
                                                             >
@@ -491,7 +512,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                 </ContextMenuItem>
                                                 <ContextMenuSeparator />
                                                 <ContextMenuItem
-                                                    onClick={() => handleThreadDelete(thread, isActive)}
+                                                    onClick={() => setDeleteConfirmThread({ thread, isActive })}
                                                     className="gap-2 text-destructive focus:text-destructive"
                                                 >
                                                     <Trash2 size={14} />
@@ -576,6 +597,21 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                     onMouseDown={handleMouseDown}
                 />
             )}
+
+            <AlertDialog open={!!deleteConfirmThread} onOpenChange={open => !open && setDeleteConfirmThread(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('sidebar.deleteConfirm.title')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('sidebar.deleteConfirm.description')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleDeleteConfirm} className="bg-destructive/10 text-destructive hover:bg-destructive/20">
+                            {t('common.delete')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

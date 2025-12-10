@@ -689,6 +689,10 @@
             "placeholder": "输入新标题",
             "cancel": "取消",
             "save": "保存"
+        },
+        "deleteConfirm": {
+            "title": "删除对话",
+            "description": "确定要删除此对话吗？此操作无法撤销。"
         }
     },
     "windowControls": {

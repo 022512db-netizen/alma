@@ -684,6 +684,10 @@
             "placeholder": "新しいタイトルを入力",
             "cancel": "キャンセル",
             "save": "保存"
+        },
+        "deleteConfirm": {
+            "title": "会話を削除",
+            "description": "この会話を削除してもよろしいですか？この操作は元に戻せません。"
         }
     },
     "windowControls": {
