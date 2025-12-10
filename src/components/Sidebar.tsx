@@ -53,6 +53,19 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [renameDialogOpen, setRenameDialogOpen] = useState(false);
     const [threadToRename, setThreadToRename] = useState<ChatThread | null>(null);
     const [newTitle, setNewTitle] = useState('');
+    const renameInputRef = useRef<HTMLInputElement>(null);
+
+    // Focus input when rename dialog opens
+    useEffect(() => {
+        if (renameDialogOpen) {
+            // Delay focus to ensure dialog is rendered and context menu focus restore is done
+            const timer = setTimeout(() => {
+                renameInputRef.current?.focus();
+                renameInputRef.current?.select();
+            }, 100);
+            return () => clearTimeout(timer);
+        }
+    }, [renameDialogOpen]);
 
     // Use settings width if not provided
     const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;
@@ -239,7 +252,10 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const handleRenameClick = useCallback((thread: ChatThread) => {
         setThreadToRename(thread);
         setNewTitle(thread.title);
-        setRenameDialogOpen(true);
+        // Delay opening dialog to let context menu fully close and restore focus
+        setTimeout(() => {
+            setRenameDialogOpen(true);
+        }, 150);
     }, []);
 
     const handleRenameSubmit = useCallback(async () => {
@@ -525,6 +541,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                     </DialogHeader>
                     <div className="px-6 pb-2">
                         <Input
+                            ref={renameInputRef}
                             value={newTitle}
                             onChange={e => setNewTitle(e.target.value)}
                             placeholder={t('sidebar.renameDialog.placeholder')}
@@ -533,7 +550,6 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                     void handleRenameSubmit();
                                 }
                             }}
-                            autoFocus
                         />
                     </div>
                     <DialogFooter>

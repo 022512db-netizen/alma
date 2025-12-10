@@ -55,6 +55,7 @@ export function DialogTrigger({ children }: { children: React.ReactNode }) {
 
 export function DialogContent({ className, children }: DialogContentProps) {
     const { open, onOpenChange } = React.useContext(DialogContext);
+    const dialogRef = React.useRef<HTMLDivElement>(null);
 
     React.useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
@@ -83,11 +84,16 @@ export function DialogContent({ className, children }: DialogContentProps) {
 
             {/* Dialog */}
             <div
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                tabIndex={-1}
                 className={cn(
                     'relative z-10 w-full max-w-lg mx-4 rounded-lg shadow-lg backdrop-blur-xl',
                     'bg-white/95 text-gray-900 border border-gray-200',
                     'dark:bg-neutral-900/90 dark:text-gray-50 dark:border-white/10',
                     'max-h-[90vh] overflow-y-auto',
+                    'outline-none',
                     className
                 )}
             >
