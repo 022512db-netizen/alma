@@ -64,33 +64,33 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
             {isMac && (
                 <div className="flex-1 flex items-center justify-center gap-4">
                     {chatThreadInfo ? (
-                        <div className="text-center flex items-center gap-2">
-                            {chatThreadInfo.isIncognito && (
-                                <TooltipProvider>
-                                    <Tooltip>
-                                        <TooltipTrigger asChild>
-                                            <div className="flex items-center justify-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                                                <EyeOff size={14} className="text-primary" />
-                                            </div>
-                                        </TooltipTrigger>
-                                        <TooltipContent>
-                                            <p>{t('chat.incognito.enabled')}</p>
-                                        </TooltipContent>
-                                    </Tooltip>
-                                </TooltipProvider>
-                            )}
-                            <div>
-                                <h1
-                                    className={cn(
-                                        'text-sm font-medium text-foreground truncate max-w-[200px] transition-all duration-500 ease-out',
-                                        sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
-                                    )}
-                                >
-                                    {chatThreadInfo.title}
-                                </h1>
-                                <div className="text-xs text-muted-foreground">
+                        <div className="text-center">
+                            <h1
+                                className={cn(
+                                    'text-sm font-medium text-foreground truncate max-w-[200px] transition-all duration-500 ease-out',
+                                    sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
+                                )}
+                            >
+                                {chatThreadInfo.title}
+                            </h1>
+                            <div className="text-xs text-muted-foreground flex items-center justify-center gap-1.5">
+                                {chatThreadInfo.isIncognito && (
+                                    <TooltipProvider>
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <div className="flex items-center justify-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                                                    <EyeOff size={12} className="text-primary" />
+                                                </div>
+                                            </TooltipTrigger>
+                                            <TooltipContent>
+                                                <p>{t('chat.incognito.enabled')}</p>
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    </TooltipProvider>
+                                )}
+                                <span>
                                     {chatThreadInfo.messageCount} {t('chat.messages')}
-                                </div>
+                                </span>
                             </div>
                         </div>
                     ) : (
@@ -111,33 +111,36 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                 <>
                     <div className="flex items-center justify-center gap-4 flex-1 min-w-0">
                         {chatThreadInfo ? (
-                            <div className="min-w-0 flex items-center gap-2">
-                                {chatThreadInfo.isIncognito && (
-                                    <TooltipProvider>
-                                        <Tooltip>
-                                            <TooltipTrigger asChild>
-                                                <div className="flex items-center justify-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                                                    <EyeOff size={14} className="text-primary" />
-                                                </div>
-                                            </TooltipTrigger>
-                                            <TooltipContent>
-                                                <p>{t('chat.incognito.enabled')}</p>
-                                            </TooltipContent>
-                                        </Tooltip>
-                                    </TooltipProvider>
-                                )}
-                                <div>
-                                    <h1
-                                        className={cn(
-                                            'text-sm font-medium text-foreground truncate transition-all duration-500 ease-out',
-                                            sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
-                                        )}
-                                    >
-                                        {chatThreadInfo.title}
-                                    </h1>
-                                    <div className="text-xs text-muted-foreground">
+                            <div className="min-w-0">
+                                <h1
+                                    className={cn(
+                                        'text-sm font-medium text-foreground truncate transition-all duration-500 ease-out',
+                                        sidebarCollapsed ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-1 pointer-events-none h-0'
+                                    )}
+                                >
+                                    {chatThreadInfo.title}
+                                </h1>
+                                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                                    {chatThreadInfo.isIncognito && (
+                                        <TooltipProvider>
+                                            <Tooltip>
+                                                <TooltipTrigger asChild>
+                                                    <div
+                                                        className="flex items-center justify-center"
+                                                        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                                                    >
+                                                        <EyeOff size={12} className="text-primary" />
+                                                    </div>
+                                                </TooltipTrigger>
+                                                <TooltipContent>
+                                                    <p>{t('chat.incognito.enabled')}</p>
+                                                </TooltipContent>
+                                            </Tooltip>
+                                        </TooltipProvider>
+                                    )}
+                                    <span>
                                         {chatThreadInfo.messageCount} {t('chat.messages')}
-                                    </div>
+                                    </span>
                                 </div>
                             </div>
                         ) : (
