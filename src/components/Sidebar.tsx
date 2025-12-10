@@ -535,16 +535,17 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
             {/* Rename Dialog */}
             <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
-                <DialogContent className="sm:max-w-[400px]">
+                <DialogContent className="sm:max-w-[360px]">
                     <DialogHeader>
                         <DialogTitle>{t('sidebar.renameDialog.title')}</DialogTitle>
                     </DialogHeader>
-                    <div className="px-6 pb-2">
+                    <div className="px-5">
                         <Input
                             ref={renameInputRef}
                             value={newTitle}
                             onChange={e => setNewTitle(e.target.value)}
                             placeholder={t('sidebar.renameDialog.placeholder')}
+                            className="h-10"
                             onKeyDown={e => {
                                 if (e.key === 'Enter') {
                                     void handleRenameSubmit();
@@ -553,10 +554,10 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         />
                     </div>
                     <DialogFooter>
-                        <Button variant="outline" onClick={() => setRenameDialogOpen(false)}>
+                        <Button variant="ghost" size="sm" onClick={() => setRenameDialogOpen(false)}>
                             {t('sidebar.renameDialog.cancel')}
                         </Button>
-                        <Button onClick={() => void handleRenameSubmit()} disabled={!newTitle.trim()}>
+                        <Button size="sm" onClick={() => void handleRenameSubmit()} disabled={!newTitle.trim()}>
                             {t('sidebar.renameDialog.save')}
                         </Button>
                     </DialogFooter>

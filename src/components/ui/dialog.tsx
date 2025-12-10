@@ -80,7 +80,7 @@ export function DialogContent({ className, children }: DialogContentProps) {
     const dialogContent = (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
             {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
+            <div className="absolute inset-0 bg-black/30 backdrop-blur-[3px]" onClick={() => onOpenChange(false)} />
 
             {/* Dialog */}
             <div
@@ -89,9 +89,9 @@ export function DialogContent({ className, children }: DialogContentProps) {
                 aria-modal="true"
                 tabIndex={-1}
                 className={cn(
-                    'relative z-10 w-full max-w-lg mx-4 rounded-lg shadow-lg backdrop-blur-xl',
-                    'bg-white/95 text-gray-900 border border-gray-200',
-                    'dark:bg-neutral-900/90 dark:text-gray-50 dark:border-white/10',
+                    'relative z-10 w-full max-w-md mx-4 rounded-xl shadow-2xl',
+                    'bg-white text-gray-800 border border-gray-200/60',
+                    'dark:bg-neutral-800 dark:text-gray-100 dark:border-neutral-700/50 dark:shadow-black/30',
                     'max-h-[90vh] overflow-y-auto',
                     'outline-none',
                     className
@@ -108,17 +108,17 @@ export function DialogContent({ className, children }: DialogContentProps) {
 }
 
 export function DialogHeader({ className, children }: DialogHeaderProps) {
-    return <div className={cn('flex flex-col space-y-1.5 p-6 pb-4', className)}>{children}</div>;
+    return <div className={cn('flex flex-col space-y-1.5 px-5 pt-5 pb-3', className)}>{children}</div>;
 }
 
 export function DialogTitle({ className, children }: DialogTitleProps) {
-    return <h3 className={cn('text-lg font-semibold leading-none tracking-tight', className)}>{children}</h3>;
+    return <h3 className={cn('text-base font-medium leading-none tracking-tight text-gray-700 dark:text-gray-200', className)}>{children}</h3>;
 }
 
 export function DialogDescription({ className, children }: DialogDescriptionProps) {
-    return <p className={cn('text-sm text-gray-600', className)}>{children}</p>;
+    return <p className={cn('text-sm text-gray-500 dark:text-gray-400', className)}>{children}</p>;
 }
 
 export function DialogFooter({ className, children }: DialogFooterProps) {
-    return <div className={cn('flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2 p-6 pt-0', className)}>{children}</div>;
+    return <div className={cn('flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2 px-5 pb-5 pt-3', className)}>{children}</div>;
 }
