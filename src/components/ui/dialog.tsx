@@ -56,6 +56,27 @@ export function DialogTrigger({ children }: { children: React.ReactNode }) {
 export function DialogContent({ className, children }: DialogContentProps) {
     const { open, onOpenChange } = React.useContext(DialogContext);
     const dialogRef = React.useRef<HTMLDivElement>(null);
+    const [isVisible, setIsVisible] = React.useState(false);
+    const [isAnimating, setIsAnimating] = React.useState(false);
+
+    React.useEffect(() => {
+        if (open) {
+            setIsVisible(true);
+            // Use double requestAnimationFrame to ensure browser renders initial state first
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    setIsAnimating(true);
+                });
+            });
+        } else if (isVisible) {
+            // Trigger exit animation
+            setIsAnimating(false);
+            const timer = setTimeout(() => {
+                setIsVisible(false);
+            }, 200); // Match animation duration
+            return () => clearTimeout(timer);
+        }
+    }, [open, isVisible]);
 
     React.useEffect(() => {
         const handleEscape = (e: KeyboardEvent) => {
@@ -75,12 +96,15 @@ export function DialogContent({ className, children }: DialogContentProps) {
         };
     }, [open, onOpenChange]);
 
-    if (!open) return null;
+    if (!isVisible) return null;
 
     const dialogContent = (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
             {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/30 backdrop-blur-[3px]" onClick={() => onOpenChange(false)} />
+            <div
+                className={cn('absolute inset-0 bg-black/30 backdrop-blur-[3px] transition-opacity duration-200', isAnimating ? 'opacity-100' : 'opacity-0')}
+                onClick={() => onOpenChange(false)}
+            />
 
             {/* Dialog */}
             <div
@@ -94,6 +118,8 @@ export function DialogContent({ className, children }: DialogContentProps) {
                     'dark:bg-neutral-800 dark:text-gray-100 dark:border-neutral-700/50 dark:shadow-black/30',
                     'max-h-[90vh] overflow-y-auto',
                     'outline-none',
+                    'transition-all duration-200',
+                    isAnimating ? 'opacity-100 scale-100' : 'opacity-0 scale-95',
                     className
                 )}
             >
