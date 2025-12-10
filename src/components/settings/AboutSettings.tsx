@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
+import { Trans } from 'react-i18next';
 import { MessageSquare, Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -171,7 +172,23 @@ export function AboutSettings(props: AboutSettingsProps) {
             <Card>
                 <CardHeader>
                     <CardTitle>{t('settings.about.title')}</CardTitle>
-                    <CardDescription>{t('settings.about.description')}</CardDescription>
+                    <CardDescription>
+                        <Trans
+                            i18nKey="settings.about.description"
+                            components={{
+                                author: (
+                                    <a
+                                        href="#"
+                                        onClick={e => {
+                                            e.preventDefault();
+                                            window.systemFile?.openExternal('https://x.com/yetone');
+                                        }}
+                                        className="underline hover:text-foreground cursor-pointer"
+                                    />
+                                ),
+                            }}
+                        />
+                    </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-4">
                     <div>

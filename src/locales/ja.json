@@ -313,7 +313,7 @@
         "systemDebug": "デバッグ",
         "about": {
             "title": "バージョン情報",
-            "description": "Alma は yetone が手掛ける洗練された AI プロバイダー統合デスクトップです。",
+            "description": "Alma は <author>yetone</author> が手掛ける洗練された AI プロバイダー統合デスクトップです。",
             "version": "現在のバージョン",
             "statusLabel": "アップデートの状態",
             "checkUpdates": "アップデートを確認",
