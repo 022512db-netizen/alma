@@ -28,6 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
+import { useSidebarContext } from '@/contexts/useSidebarContext';
 import type { ToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
@@ -363,6 +364,7 @@ function ChatMessageContent({
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
     const { t } = useI18n();
+    const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
 
     // Use streaming values when available (during generation), otherwise fall back to persisted metadata
     const autoSelectedTools = isStreaming && streamingAutoSelectedTools ? streamingAutoSelectedTools : message.metadata.autoSelectedTools;
@@ -642,7 +644,11 @@ function ChatMessageContent({
                                             {t('chat.memory.retrievedCount', { count: displayMemories.length })}
                                         </span>
                                     </TooltipTrigger>
-                                    <TooltipContent side="top" className="max-w-sm">
+                                    <TooltipContent
+                                        side="top"
+                                        className="max-w-sm"
+                                        collisionPadding={{ left: sidebarCollapsed ? 10 : sidebarWidth + 20, right: 10, top: 10, bottom: 10 }}
+                                    >
                                         <div className="text-xs">
                                             <p className="font-medium mb-1">{t('chat.memory.retrievedMemories')}</p>
                                             <ul className="space-y-1.5">
