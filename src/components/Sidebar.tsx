@@ -268,11 +268,15 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
         try {
             await chatThreadManager.updateThreadTitle(editingThreadId, trimmedTitle, { skipUpdatedAt: true });
+            // Wait for mutate to complete before clearing edit state
+            // so the new title is displayed immediately
+            await mutate();
             setEditingThreadId(null);
             setEditingTitle('');
-            mutate();
         } catch (error) {
             console.error('Failed to rename thread:', error);
+            setEditingThreadId(null);
+            setEditingTitle('');
         }
     }, [editingThreadId, editingTitle, mutate]);
 
