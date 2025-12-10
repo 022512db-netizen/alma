@@ -212,6 +212,11 @@
             "retrieving": "メモリを取得中...",
             "retrievedCount": "{{count}} 件のメモリ",
             "retrievedMemories": "取得したメモリ"
+        },
+        "incognito": {
+            "button": "シークレットモード",
+            "enabled": "シークレットモードがON - このチャットのメモリ機能は無効です",
+            "disabled": "シークレットモードがOFF - クリックしてメモリ機能を無効にします"
         }
     },
     "reasoning": {
@@ -677,6 +682,8 @@
             "rename": "名前を変更",
             "favorite": "お気に入りに追加",
             "unfavorite": "お気に入りから削除",
+            "incognito": "シークレットモードを有効化",
+            "disableIncognito": "シークレットモードを無効化",
             "delete": "削除"
         },
         "renameDialog": {

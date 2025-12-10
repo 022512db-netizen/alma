@@ -212,6 +212,11 @@
             "retrieving": "正在检索记忆...",
             "retrievedCount": "{{count}} 条记忆",
             "retrievedMemories": "检索到的记忆"
+        },
+        "incognito": {
+            "button": "隐身模式",
+            "enabled": "隐身模式已开启 - 此对话的记忆功能已禁用",
+            "disabled": "隐身模式已关闭 - 点击禁用记忆功能"
         }
     },
     "reasoning": {
@@ -682,6 +687,8 @@
             "rename": "重命名",
             "favorite": "添加到收藏",
             "unfavorite": "取消收藏",
+            "incognito": "开启隐身模式",
+            "disableIncognito": "关闭隐身模式",
             "delete": "删除"
         },
         "renameDialog": {

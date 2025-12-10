@@ -100,6 +100,7 @@ export interface ChatThread {
     promptAppId?: string | null;
     isGenerating: boolean;
     isFavorited?: boolean;
+    isIncognito?: boolean;
     reasoningEffort?: ReasoningEffort;
     createdAt: string;
     updatedAt: string;

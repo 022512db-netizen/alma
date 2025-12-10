@@ -24,6 +24,7 @@ interface ChatThreadInfo {
     selectedModel?: string;
     models: Array<ModelWithProvider>;
     isLoading: boolean;
+    isIncognito?: boolean;
     onModelChange?: (modelId: string) => void;
     onRefreshModels?: () => void;
 }

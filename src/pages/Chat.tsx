@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
+import { IncognitoAction } from '@/components/IncognitoAction';
 import type { ToolSelectionMode } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
@@ -414,6 +415,15 @@ export function Chat({
             }
         },
         [threadId, saveThreadState]
+    );
+
+    const handleIncognitoChange = useCallback(
+        async (value: boolean) => {
+            if (threadId) {
+                await chatThreadManager.updateThread(threadId, { isIncognito: value });
+            }
+        },
+        [threadId]
     );
 
     // Handle loading state changes and save to thread state
@@ -1001,6 +1011,7 @@ export function Chat({
                             {selectedModelSupportsReasoning && (
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
+                            <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
                             <PromptInputModelCombobox
                                 value={selectedModel}
                                 onValueChange={value => {

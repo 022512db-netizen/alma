@@ -1953,9 +1953,16 @@ English only. Match the storage format. No quotes around output.`,
     // Returns both the formatted context and the used memory info for tracking
     private async retrieveMemoriesForContext(
         userMessage: string,
-        _threadId: string,
+        threadId: string,
         onProgress?: (progress: { stage: 'retrieving' | 'ready'; message: string; retrievedMemories?: Array<{ id: string; content: string }> }) => void
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
+        // Check if thread is in incognito mode - skip memory retrieval
+        const thread = databaseService.getThreadById(threadId);
+        if (thread?.isIncognito) {
+            console.log(`[Memory] Skipping memory retrieval - thread ${threadId} is in incognito mode`);
+            return { context: '', usedMemories: [] };
+        }
+
         const memorySettings = this.getMemorySettings();
         if (!memorySettings.enabled || !memorySettings.autoRetrieve) {
             return { context: '', usedMemories: [] };
@@ -2098,6 +2105,14 @@ Do NOT include any explanation, just output the title directly.`,
     ): Promise<{ created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> }> {
         const startTime = performance.now();
         const emptyResult = { created: [], deleted: [] };
+
+        // Check if thread is in incognito mode - skip memory extraction/storage
+        const thread = databaseService.getThreadById(threadId);
+        if (thread?.isIncognito) {
+            console.log(`[Memory] Skipping memory extraction - thread ${threadId} is in incognito mode`);
+            return emptyResult;
+        }
+
         const memorySettings = this.getMemorySettings();
         console.log(`[Memory] Settings - enabled: ${memorySettings.enabled}, autoSummarize: ${memorySettings.autoSummarize}`);
         if (!memorySettings.enabled || !memorySettings.autoSummarize) {

@@ -384,6 +384,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
               selectedModel,
               models,
               isLoading,
+              isIncognito: currentThread.isIncognito,
               onModelChange: handleModelChange,
               onRefreshModels: loadModels,
           }

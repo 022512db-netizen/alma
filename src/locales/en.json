@@ -212,6 +212,11 @@
             "retrieving": "Retrieving memories...",
             "retrievedCount": "{{count}} memories",
             "retrievedMemories": "Retrieved Memories"
+        },
+        "incognito": {
+            "button": "Incognito Mode",
+            "enabled": "Incognito mode is ON - Memory features are disabled for this chat",
+            "disabled": "Incognito mode is OFF - Click to disable memory features"
         }
     },
     "reasoning": {
@@ -682,6 +687,8 @@
             "rename": "Rename",
             "favorite": "Add to Favorites",
             "unfavorite": "Remove from Favorites",
+            "incognito": "Enable Incognito",
+            "disableIncognito": "Disable Incognito",
             "delete": "Delete"
         },
         "renameDialog": {

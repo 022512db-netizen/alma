@@ -85,6 +85,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     promptAppId: text('prompt_app_id').references(() => promptApps.id, { onDelete: 'set null' }),
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
     isFavorited: integer('is_favorited', { mode: 'boolean' }).default(false),
+    isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     metadata: text('metadata', { mode: 'json' }).$type<any>().notNull(),

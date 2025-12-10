@@ -346,6 +346,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN is_favorited INTEGER DEFAULT 0');
         } catch {}
+        // Migration: Add is_incognito column to chat_threads
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN is_incognito INTEGER DEFAULT 0');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {
