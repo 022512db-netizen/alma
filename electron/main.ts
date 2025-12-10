@@ -665,20 +665,20 @@ interface GalleryImageMeta {
 }
 
 // Store pending lightbox data to send after window loads
-let pendingLightboxData: { images: GalleryImageMeta[]; currentIndex: number } | null = null;
+let pendingLightboxData: { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean } | null = null;
 
-ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[]; currentIndex: number }) => {
-    const { images, currentIndex } = params;
+ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean }) => {
+    const { images, currentIndex, totalCount, hasMore } = params;
 
     if (lightboxWin && !lightboxWin.isDestroyed()) {
         // Update existing window with new params
-        lightboxWin.webContents.send('lightbox-update', { images, currentIndex });
+        lightboxWin.webContents.send('lightbox-update', { images, currentIndex, totalCount, hasMore });
         lightboxWin.focus();
         return 'focused';
     }
 
     // Store data to send after window loads
-    pendingLightboxData = { images, currentIndex };
+    pendingLightboxData = { images, currentIndex, totalCount, hasMore };
 
     lightboxWin = new BrowserWindow({
         width: 1000,

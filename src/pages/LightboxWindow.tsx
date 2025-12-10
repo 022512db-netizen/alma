@@ -41,6 +41,8 @@ export function LightboxWindow() {
     const [copySuccess, setCopySuccess] = useState(false);
     const [baseURL, setBaseURL] = useState<string>('');
     const isLoadingMoreRef = useRef(false);
+    const pendingAdvanceRef = useRef(false); // Track if user wants to advance after load more
+    const prevImagesLengthRef = useRef(0); // Track previous images length to detect new images
 
     // Current image metadata from array
     const imageMetadata = images[currentIndex] || null;
@@ -153,6 +155,16 @@ export function LightboxWindow() {
         }
     }, [currentIndex, images.length, hasMore, loadMoreImages]);
 
+    // Advance to next image when new images are loaded and user was waiting
+    useEffect(() => {
+        if (pendingAdvanceRef.current && images.length > prevImagesLengthRef.current) {
+            // New images have been loaded, advance to the next one
+            pendingAdvanceRef.current = false;
+            setCurrentIndex(prevImagesLengthRef.current); // Go to first of the newly loaded images
+        }
+        prevImagesLengthRef.current = images.length;
+    }, [images.length]);
+
     const handleClose = useCallback(() => {
         if (window.lightboxWindow?.close) {
             window.lightboxWindow.close();
@@ -167,13 +179,20 @@ export function LightboxWindow() {
 
     const handleNext = useCallback(() => {
         setCurrentIndex(prev => {
-            // If at the last image and there are more to load, don't wrap around
+            // If at the last image
             if (prev === images.length - 1) {
-                return hasMore ? prev : 0;
+                if (hasMore) {
+                    // Mark that user wants to advance after load more completes
+                    pendingAdvanceRef.current = true;
+                    // Trigger load more - the useEffect will advance when new images arrive
+                    loadMoreImages();
+                    return prev; // Stay at current index while loading
+                }
+                return 0; // Wrap around if no more images
             }
             return prev + 1;
         });
-    }, [images.length, hasMore]);
+    }, [images.length, hasMore, loadMoreImages]);
 
     // Zoom handlers
     const handleWheel = useCallback((e: React.WheelEvent) => {
