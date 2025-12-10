@@ -667,8 +667,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             onClick={() => setIsUpdaterOpen(true)}
                             className={cn(
                                 'flex items-center gap-1.5 px-2 py-1 rounded-md text-xs',
-                                'bg-foreground/5 hover:bg-foreground/10',
-                                'text-muted-foreground hover:text-foreground',
+                                'bg-primary/15 hover:bg-primary/25',
+                                'text-primary hover:text-primary',
                                 'transition-colors duration-150'
                             )}
                             title={t('updater.updateAvailable')}
