@@ -412,7 +412,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                             <div className="flex-1 text-left min-w-0 pr-4">
                                                                 <div
                                                                     className={cn(
-                                                                        'truncate text-sm font-medium transition-all duration-200 flex items-center gap-1'
+                                                                        'truncate text-sm font-medium transition-all duration-200 flex items-center gap-1.5'
                                                                     )}
                                                                 >
                                                                     {thread.isFavorited && (
@@ -454,9 +454,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                             onAnimationComplete={() => clearTitleGenerated(thread.id)}
                                                                         />
                                                                     )}
-                                                                </div>
-                                                                <div className="truncate text-xs text-muted-foreground">
-                                                                    {thread.isGenerating ? t('common.loading') : ''}
+                                                                    {thread.isGenerating && (
+                                                                        <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse flex-shrink-0" />
+                                                                    )}
                                                                 </div>
                                                             </div>
                                                         )}
