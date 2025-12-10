@@ -391,7 +391,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                     )}
                                                                 >
                                                                     {thread.isFavorited && (
-                                                                        <Star size={12} className="text-yellow-500 fill-yellow-500 flex-shrink-0" />
+                                                                        <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                     )}
                                                                     <ThreadTitle
                                                                         title={thread.title}
@@ -426,7 +426,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                     {t('sidebar.contextMenu.rename')}
                                                 </ContextMenuItem>
                                                 <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
-                                                    <Star size={14} className={thread.isFavorited ? 'text-yellow-500 fill-yellow-500' : ''} />
+                                                    <Star size={14} className={thread.isFavorited ? 'text-amber-500/50 fill-amber-500/50' : ''} />
                                                     {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
                                                 </ContextMenuItem>
                                                 <ContextMenuSeparator />
