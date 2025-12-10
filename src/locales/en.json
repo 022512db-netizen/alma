@@ -287,6 +287,7 @@
         "responseSettings": "Response Settings",
         "historySettings": "History Settings",
         "soundEffects": "Sound Effects",
+        "soundEffectsCredit": "Inspired by <author>Ryo Lu</author>'s <project>ryOS</project>, thanks!",
         "preview": "Preview",
         "enableStreamingResponse": "Enable Streaming Response",
         "enableMarkdownRendering": "Enable Markdown Rendering",

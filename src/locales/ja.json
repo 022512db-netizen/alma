@@ -282,6 +282,7 @@
         "responseSettings": "応答設定",
         "historySettings": "履歴設定",
         "soundEffects": "サウンドエフェクト",
+        "soundEffectsCredit": "<author>Ryo Lu</author> の <project>ryOS</project> にインスパイアされました。感謝します！",
         "preview": "プレビュー",
         "enableStreamingResponse": "ストリーミング応答を有効化",
         "enableMarkdownRendering": "Markdownレンダリングを有効化",

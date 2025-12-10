@@ -287,6 +287,7 @@
         "responseSettings": "响应设置",
         "historySettings": "历史设置",
         "soundEffects": "音效",
+        "soundEffectsCredit": "此功能借鉴自 <author>Ryo Lu</author> 的 <project>ryOS</project>，十分感谢。",
         "preview": "试听",
         "enableStreamingResponse": "启用流式响应",
         "enableMarkdownRendering": "启用 Markdown 渲染",

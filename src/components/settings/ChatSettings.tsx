@@ -1,3 +1,4 @@
+import { Trans } from 'react-i18next';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
@@ -113,7 +114,36 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
             {/* Sound Effects Settings */}
             <Card className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.soundEffects')}</h3>
+                <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg font-medium">{t('settings.soundEffects')}</h3>
+                    <p className="text-xs text-muted-foreground">
+                        <Trans
+                            i18nKey="settings.soundEffectsCredit"
+                            components={{
+                                author: (
+                                    <a
+                                        href="#"
+                                        onClick={e => {
+                                            e.preventDefault();
+                                            window.systemFile?.openExternal('https://x.com/ryolu_');
+                                        }}
+                                        className="underline hover:text-foreground cursor-pointer"
+                                    />
+                                ),
+                                project: (
+                                    <a
+                                        href="#"
+                                        onClick={e => {
+                                            e.preventDefault();
+                                            window.systemFile?.openExternal('https://github.com/ryokun6/ryos');
+                                        }}
+                                        className="underline hover:text-foreground cursor-pointer"
+                                    />
+                                ),
+                            }}
+                        />
+                    </p>
+                </div>
                 <div className="space-y-6">
                     <label className="flex items-center gap-3">
                         <Checkbox checked={settings.chat.soundEffects.enabled} onCheckedChange={checked => handleSoundConfigUpdate({ enabled: !!checked })} />
