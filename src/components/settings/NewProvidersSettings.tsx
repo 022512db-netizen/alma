@@ -818,7 +818,7 @@ export function NewProvidersSettings() {
                                                                         ? 'https://api.openai.com/v1'
                                                                         : predefinedProvider.type === 'anthropic'
                                                                           ? 'https://api.anthropic.com'
-                                                                          : 'https://generativelanguage.googleapis.com'
+                                                                          : 'https://generativelanguage.googleapis.com/v1beta'
                                                                 }
                                                             />
                                                             <p className="text-xs text-gray-500 mt-1">

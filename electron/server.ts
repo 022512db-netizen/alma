@@ -639,10 +639,10 @@ export class APIServer {
                     break;
                 }
                 case 'google': {
-                    const googleBaseURL = provider.baseURL || 'https://generativelanguage.googleapis.com';
+                    const googleBaseURL = provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta';
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${googleBaseURL}/v1beta/models?key=${provider.apiKey}`);
+                        const response = await networkFetch(`${googleBaseURL}/models?key=${provider.apiKey}`);
                         if (response.ok) {
                             const data = await response.json();
                             // Google API returns more detailed model info

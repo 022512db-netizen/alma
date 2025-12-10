@@ -400,7 +400,8 @@ export class MemoryService {
     // Generate embedding using Google Gemini API
     private async generateGoogleEmbedding(text: string, provider: EmbeddingProvider): Promise<number[]> {
         const model = provider.model || 'text-embedding-004';
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent?key=${provider.apiKey}`;
+        const baseURL = provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta';
+        const url = `${baseURL}/models/${model}:embedContent?key=${provider.apiKey}`;
 
         const response = await networkFetch(url, {
             method: 'POST',

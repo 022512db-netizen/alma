@@ -134,6 +134,7 @@ function getAIModel(provider: Provider, modelId: string) {
         case 'google': {
             const google = createGoogleGenerativeAI({
                 apiKey: provider.apiKey,
+                baseURL: provider.baseURL || undefined,
                 fetch: networkFetch,
             });
             return google(modelId);
