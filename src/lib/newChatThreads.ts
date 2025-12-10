@@ -42,7 +42,13 @@ class NewChatThreadManager {
     async getThreads(): Promise<ChatThread[]> {
         try {
             const threads = await chatApiClient.getAllThreads();
-            const sortedThreads = threads.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+            // Sort by updatedAt descending, with id as secondary key for stable sorting
+            const sortedThreads = threads.sort((a, b) => {
+                const timeDiff = new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+                if (timeDiff !== 0) return timeDiff;
+                // Use id as secondary sort key for stability when timestamps are equal
+                return a.id.localeCompare(b.id);
+            });
 
             // Move any empty chat to the top, but don't create or delete here
             // For performance, we'll just check title for now in getThreads

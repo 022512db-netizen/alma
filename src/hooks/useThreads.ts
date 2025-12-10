@@ -39,6 +39,7 @@ export function useThreads(): UseThreadsReturn {
     const locallyDeletingThreadsRef = useRef<Set<string>>(new Set());
 
     // Debounced mutate to prevent rapid re-fetches causing flicker
+    // Using 300ms debounce to batch multiple rapid updates
     const mutateTimeoutRef = useRef<number | null>(null);
     const debouncedMutate = useCallback(() => {
         if (mutateTimeoutRef.current) {
@@ -47,7 +48,7 @@ export function useThreads(): UseThreadsReturn {
         mutateTimeoutRef.current = window.setTimeout(() => {
             mutate();
             mutateTimeoutRef.current = null;
-        }, 100);
+        }, 300);
     }, [mutate]);
 
     // Cleanup timeout on unmount
@@ -89,8 +90,21 @@ export function useThreads(): UseThreadsReturn {
                 return;
             }
 
-            if (message.type === 'thread_created' || message.type === 'thread_updated' || message.type === 'thread_generating') {
+            if (message.type === 'thread_created' || message.type === 'thread_updated') {
                 debouncedMutate();
+            }
+
+            // Handle thread_generating with optimistic update instead of full refetch
+            // This prevents sidebar flicker when AI starts/stops generating
+            if (message.type === 'thread_generating') {
+                const data = message.data as { id: string; isGenerating: boolean };
+                mutate(
+                    (currentThreads: ChatThread[] | undefined) => {
+                        if (!currentThreads) return currentThreads;
+                        return currentThreads.map(t => (t.id === data.id ? { ...t, isGenerating: data.isGenerating } : t));
+                    },
+                    { revalidate: false }
+                );
             }
 
             // Handle title generation status
@@ -134,7 +148,7 @@ export function useThreads(): UseThreadsReturn {
         });
 
         return unsubscribe;
-    }, [debouncedMutate]);
+    }, [debouncedMutate, mutate]);
 
     const deleteThread = useCallback(
         async (threadId: string, isActive = false) => {

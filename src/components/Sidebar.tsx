@@ -395,7 +395,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         getScrollElement: () => listParentRef.current,
         estimateSize: () => 64,
         overscan: 8,
-        measureElement: element => element?.getBoundingClientRect().height ?? 0,
+        // Use thread id as stable key to prevent unnecessary re-renders
+        getItemKey: index => renderedThreads[index]?.id ?? index,
     });
 
     const sidebarStyle = { width: actualWidth };
