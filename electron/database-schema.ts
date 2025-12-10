@@ -71,6 +71,7 @@ export const promptApps = sqliteTable('prompt_apps', {
     tools: text('tools', { mode: 'json' }).$type<string[] | '__auto__'>(), // Tool selection: array of tool keys or '__auto__'
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>(),
     expectsImageResult: integer('expects_image_result', { mode: 'boolean' }).notNull().default(false),
+    isIncognito: integer('is_incognito', { mode: 'boolean' }).notNull().default(false), // Incognito mode for threads created by this app
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: text('created_at').notNull(),

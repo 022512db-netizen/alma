@@ -776,6 +776,8 @@
             "enabled": "有効",
             "expectsImageResult": "画像結果を期待",
             "expectsImageResultHint": "結果に画像がない場合、最大10回まで自動リトライ",
+            "incognito": "シークレットモード",
+            "incognitoHint": "このアプリで作成されたスレッドのメモリ機能を無効にします",
             "modelConfig": "モデル設定",
             "model": "モデル",
             "selectModel": "モデルを選択",

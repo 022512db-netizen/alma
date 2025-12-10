@@ -338,6 +338,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN expects_image_result INTEGER NOT NULL DEFAULT 0');
         } catch {}
+        // Migration: Add is_incognito column to prompt_apps
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN is_incognito INTEGER NOT NULL DEFAULT 0');
+        } catch {}
         // Migration: Add tools column to chat_threads
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN tools TEXT');
@@ -1788,6 +1792,10 @@ export class DatabaseService {
         promptTemplate: string;
         placeholders?: PlaceholderConfig[];
         model?: string;
+        tools?: string[] | '__auto__';
+        reasoningEffort?: ReasoningEffort;
+        expectsImageResult?: boolean;
+        isIncognito?: boolean;
         enabled?: boolean;
     }): PromptApp {
         if (!this.db) {
@@ -1809,6 +1817,10 @@ export class DatabaseService {
             promptTemplate: data.promptTemplate,
             placeholders: data.placeholders || [],
             model: data.model || null,
+            tools: data.tools || null,
+            reasoningEffort: data.reasoningEffort || null,
+            expectsImageResult: data.expectsImageResult ?? false,
+            isIncognito: data.isIncognito ?? false,
             enabled: data.enabled ?? true,
             sortOrder,
             createdAt: now,
@@ -1937,6 +1949,7 @@ export class DatabaseService {
             model?: string;
             tools?: string[] | '__auto__' | null;
             reasoningEffort?: ReasoningEffort | null;
+            isIncognito?: boolean;
         }
     ): ChatThread {
         if (!this.db) {
@@ -1952,6 +1965,7 @@ export class DatabaseService {
             model: options?.model || null,
             tools: options?.tools || null,
             reasoningEffort: options?.reasoningEffort || 'medium',
+            isIncognito: options?.isIncognito || false,
             promptAppId,
             isGenerating: false,
             metadata: {},

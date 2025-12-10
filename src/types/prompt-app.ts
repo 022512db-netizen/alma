@@ -29,6 +29,7 @@ export interface PromptApp {
     tools?: ToolSelectionMode | null;
     reasoningEffort?: ReasoningEffort | null;
     expectsImageResult?: boolean;
+    isIncognito?: boolean;
     enabled: boolean;
     sortOrder: number;
     createdAt: string;
@@ -55,6 +56,7 @@ export interface CreatePromptAppInput {
     tools?: ToolSelectionMode;
     reasoningEffort?: ReasoningEffort;
     expectsImageResult?: boolean;
+    isIncognito?: boolean;
     enabled?: boolean;
 }
 
@@ -68,6 +70,7 @@ export interface UpdatePromptAppInput {
     tools?: ToolSelectionMode | null;
     reasoningEffort?: ReasoningEffort | null;
     expectsImageResult?: boolean;
+    isIncognito?: boolean;
     enabled?: boolean;
     sortOrder?: number;
 }

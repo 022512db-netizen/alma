@@ -781,6 +781,8 @@
             "enabled": "Enabled",
             "expectsImageResult": "Expects Image Result",
             "expectsImageResultHint": "Auto-retry up to 10 times if result contains no image",
+            "incognito": "Incognito Mode",
+            "incognitoHint": "Disable memory features for threads created by this app",
             "modelConfig": "Model Configuration",
             "model": "Model",
             "selectModel": "Select a model",

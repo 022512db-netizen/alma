@@ -3786,7 +3786,7 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
 
     private async createPromptApp(req: express.Request, res: express.Response) {
         try {
-            const { name, description, icon, promptTemplate, placeholders, model, enabled } = req.body;
+            const { name, description, icon, promptTemplate, placeholders, model, tools, reasoningEffort, expectsImageResult, isIncognito, enabled } = req.body;
 
             if (!name || !promptTemplate) {
                 return res.status(400).json({ error: 'Missing required fields: name and promptTemplate' });
@@ -3799,6 +3799,10 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
                 promptTemplate,
                 placeholders,
                 model,
+                tools,
+                reasoningEffort,
+                expectsImageResult,
+                isIncognito,
                 enabled,
             });
 
@@ -3904,6 +3908,7 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
                 model: app.model || undefined,
                 tools: app.tools || undefined,
                 reasoningEffort: app.reasoningEffort || undefined,
+                isIncognito: app.isIncognito || undefined,
             });
 
             // Create execution record

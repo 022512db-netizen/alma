@@ -781,6 +781,8 @@
             "enabled": "启用",
             "expectsImageResult": "期望图片结果",
             "expectsImageResultHint": "如果结果不含图片，自动重试最多10次",
+            "incognito": "隐身模式",
+            "incognitoHint": "禁用此应用创建的对话的记忆功能",
             "modelConfig": "模型配置",
             "model": "模型",
             "selectModel": "选择模型",
