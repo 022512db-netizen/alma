@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import {
@@ -13,7 +13,7 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useI18n } from '@/hooks';
-import { Download, RefreshCw, Sparkles, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { Download, CheckCircle2, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
 import type { AutoUpdateStatusPayload, UpdateInfoPayload } from '@/types';
 
 interface UpdaterDialogProps {
@@ -150,102 +150,106 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
     return (
         <>
             <Dialog open={open && !showRestartConfirm} onOpenChange={onOpenChange}>
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <div className="flex items-center gap-3">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-violet-500/20 to-indigo-500/20 dark:from-violet-500/30 dark:to-indigo-500/30">
-                                <Sparkles className="h-5 w-5 text-violet-600 dark:text-violet-400" />
-                            </div>
-                            <div>
-                                <DialogTitle className="text-lg">{t('updater.title')}</DialogTitle>
-                                <DialogDescription>{t('updater.description')}</DialogDescription>
-                            </div>
-                        </div>
-                    </DialogHeader>
-
-                    <div className="space-y-4 py-2">
-                        {/* Version Info */}
-                        <div className="flex items-center justify-between rounded-lg bg-muted/50 px-4 py-3">
-                            <div className="space-y-1">
-                                <p className="text-xs text-muted-foreground">{t('updater.currentVersion')}</p>
-                                <p className="font-mono text-sm font-medium">{currentVersion || '—'}</p>
-                            </div>
-                            <div className="flex items-center gap-2 text-muted-foreground">
-                                <RefreshCw className="h-4 w-4" />
-                            </div>
-                            <div className="space-y-1 text-right">
-                                <p className="text-xs text-muted-foreground">{t('updater.latestVersion')}</p>
-                                <p className="font-mono text-sm font-medium text-violet-600 dark:text-violet-400">{newVersion || '—'}</p>
-                            </div>
-                        </div>
-
-                        {/* Changelog */}
-                        {releaseNotes && (
-                            <div className="space-y-2">
-                                <p className="text-sm font-medium text-muted-foreground">{t('updater.changelog')}</p>
-                                <div className="max-h-32 overflow-y-auto rounded-lg border border-border/50 bg-muted/30 p-3">
-                                    <p className="whitespace-pre-wrap text-sm text-foreground/80">{releaseNotes}</p>
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Download Progress */}
-                        {isDownloading && status?.status === 'downloading' && (
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between text-sm">
-                                    <span className="text-muted-foreground">{t('updater.downloading')}</span>
-                                    <span className="font-mono text-xs text-muted-foreground">
-                                        {status.transferred && status.total
-                                            ? `${formatBytes(status.transferred)} / ${formatBytes(status.total)}`
-                                            : `${downloadPercent.toFixed(0)}%`}
-                                    </span>
-                                </div>
-                                <Progress value={downloadPercent} className="h-2" />
-                            </div>
-                        )}
-
-                        {/* Downloaded State */}
-                        {isDownloaded && (
-                            <div className="flex items-center gap-2 rounded-lg bg-green-500/10 px-4 py-3 text-green-600 dark:text-green-400">
-                                <CheckCircle2 className="h-5 w-5" />
-                                <span className="text-sm font-medium">{t('updater.downloadComplete')}</span>
-                            </div>
-                        )}
-
-                        {/* Error State */}
-                        {downloadError && (
-                            <div className="flex items-center gap-2 rounded-lg bg-destructive/10 px-4 py-3 text-destructive">
-                                <AlertCircle className="h-5 w-5" />
-                                <span className="text-sm">{downloadError}</span>
-                            </div>
-                        )}
+                <DialogContent className="max-w-sm p-0 gap-0 overflow-hidden">
+                    {/* Header */}
+                    <div className="px-5 pt-5 pb-4">
+                        <h2 className="text-base font-semibold text-foreground">{t('updater.title')}</h2>
+                        <p className="text-sm text-muted-foreground mt-0.5">{t('updater.description')}</p>
                     </div>
 
-                    <DialogFooter>
-                        <Button variant="ghost" onClick={() => onOpenChange(false)}>
+                    {/* Version Info */}
+                    <div className="px-5 pb-4">
+                        <div className="flex items-center gap-3">
+                            <span className="font-mono text-sm text-muted-foreground">{currentVersion || '—'}</span>
+                            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50" />
+                            <span className="font-mono text-sm font-medium text-foreground">{newVersion || '—'}</span>
+                        </div>
+                    </div>
+
+                    {/* Changelog */}
+                    {releaseNotes && (
+                        <div className="px-5 pb-4">
+                            <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">{t('updater.changelog')}</div>
+                            <div className="max-h-40 overflow-y-auto text-sm text-foreground/80 leading-relaxed">
+                                {releaseNotes.split('\n').map((line, i) => {
+                                    const trimmed = line.trim();
+                                    if (!trimmed) return null;
+                                    if (trimmed.startsWith('##')) {
+                                        return null; // Skip markdown headers
+                                    }
+                                    if (trimmed.startsWith('-')) {
+                                        return (
+                                            <div key={i} className="flex gap-2 py-0.5">
+                                                <span className="text-muted-foreground/60">•</span>
+                                                <span>{trimmed.slice(1).trim()}</span>
+                                            </div>
+                                        );
+                                    }
+                                    return (
+                                        <p key={i} className="py-0.5">
+                                            {trimmed}
+                                        </p>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Download Progress */}
+                    {isDownloading && status?.status === 'downloading' && (
+                        <div className="px-5 pb-4">
+                            <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
+                                <span>{t('updater.downloading')}</span>
+                                <span className="font-mono">
+                                    {status.transferred && status.total
+                                        ? `${formatBytes(status.transferred)} / ${formatBytes(status.total)}`
+                                        : `${downloadPercent.toFixed(0)}%`}
+                                </span>
+                            </div>
+                            <Progress value={downloadPercent} className="h-1.5" />
+                        </div>
+                    )}
+
+                    {/* Downloaded State */}
+                    {isDownloaded && (
+                        <div className="mx-5 mb-4 flex items-center gap-2 rounded-md bg-emerald-500/10 px-3 py-2.5 text-emerald-600 dark:text-emerald-400">
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span className="text-sm">{t('updater.downloadComplete')}</span>
+                        </div>
+                    )}
+
+                    {/* Error State */}
+                    {downloadError && (
+                        <div className="mx-5 mb-4 flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2.5 text-destructive">
+                            <AlertCircle className="h-4 w-4" />
+                            <span className="text-sm">{downloadError}</span>
+                        </div>
+                    )}
+
+                    {/* Footer */}
+                    <DialogFooter className="px-5 py-4 bg-muted/30 border-t border-border/50">
+                        <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                             {t('common.cancel')}
                         </Button>
                         {isUpdateAvailable && !isDownloading && !isDownloaded && (
-                            <Button onClick={handleDownload} className="gap-2">
-                                <Download className="h-4 w-4" />
+                            <Button size="sm" onClick={handleDownload} className="gap-1.5">
+                                <Download className="h-3.5 w-3.5" />
                                 {t('updater.downloadNow')}
                             </Button>
                         )}
                         {isDownloading && (
-                            <Button disabled className="gap-2">
-                                <Loader2 className="h-4 w-4 animate-spin" />
+                            <Button size="sm" disabled className="gap-1.5">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                 {t('updater.downloading')}
                             </Button>
                         )}
                         {isDownloaded && (
-                            <Button onClick={() => setShowRestartConfirm(true)} className="gap-2">
-                                <RefreshCw className="h-4 w-4" />
+                            <Button size="sm" onClick={() => setShowRestartConfirm(true)}>
                                 {t('updater.restartNow')}
                             </Button>
                         )}
                         {downloadError && (
-                            <Button onClick={handleDownload} variant="outline" className="gap-2">
-                                <RefreshCw className="h-4 w-4" />
+                            <Button size="sm" variant="outline" onClick={handleDownload}>
                                 {t('updater.retry')}
                             </Button>
                         )}

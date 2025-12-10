@@ -665,17 +665,14 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         <button
                             onClick={() => setIsUpdaterOpen(true)}
                             className={cn(
-                                'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium',
-                                'bg-gradient-to-r from-violet-500/20 to-indigo-500/20 hover:from-violet-500/30 hover:to-indigo-500/30',
-                                'dark:from-violet-500/30 dark:to-indigo-500/30 dark:hover:from-violet-500/40 dark:hover:to-indigo-500/40',
-                                'text-violet-700 dark:text-violet-300',
-                                'border border-violet-500/20 dark:border-violet-500/30',
-                                'transition-all duration-200 hover:scale-105',
-                                'animate-in fade-in slide-in-from-right-2 duration-300'
+                                'flex items-center gap-1.5 px-2 py-1 rounded-md text-xs',
+                                'bg-foreground/5 hover:bg-foreground/10',
+                                'text-muted-foreground hover:text-foreground',
+                                'transition-colors duration-150'
                             )}
                             title={t('updater.updateAvailable')}
                         >
-                            <ArrowUpCircle size={14} className="animate-pulse" />
+                            <ArrowUpCircle size={12} />
                             <span>{t('updater.badge')}</span>
                         </button>
                     )}
