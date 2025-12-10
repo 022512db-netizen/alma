@@ -13,6 +13,8 @@ const BUTTON_FADE_DURATION = 15_000;
 const BUTTON_DELAY_AFTER_SUBTITLE = 2_000;
 const EXIT_DURATION = 2_500;
 const AUDIO_FADE_DURATION = 3_000;
+const MUTE_BUTTON_DELAY = 2_000;
+const MUTE_BUTTON_FADE_DURATION = 1_500;
 
 interface OnboardingOverlayProps {
     onBeginReveal?: () => void;
@@ -24,6 +26,7 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
     const [subtitleVisible, setSubtitleVisible] = useState(false);
     const [buttonVisible, setButtonVisible] = useState(false);
     const [audioMuted, setAudioMuted] = useState(false);
+    const [muteButtonVisible, setMuteButtonVisible] = useState(false);
     const [isExiting, setIsExiting] = useState(false);
     const videoRef = useRef<HTMLVideoElement>(null);
     const audioRef = useRef<HTMLAudioElement>(null);
@@ -31,9 +34,11 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
 
     useEffect(() => {
         const titleTimer = window.setTimeout(() => setTitleVisible(true), TITLE_DELAY);
+        const muteButtonTimer = window.setTimeout(() => setMuteButtonVisible(true), MUTE_BUTTON_DELAY);
 
         return () => {
             window.clearTimeout(titleTimer);
+            window.clearTimeout(muteButtonTimer);
         };
     }, []);
 
@@ -258,8 +263,16 @@ export function OnboardingOverlay({ onBeginReveal, onComplete }: OnboardingOverl
             <button
                 type="button"
                 onClick={handleToggleAudio}
-                className="absolute top-6 right-6 z-30 inline-flex items-center justify-center rounded-full border border-white/40 bg-black/40 p-1.5 text-white opacity-90 transition hover:bg-white/10"
-                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                className={cn(
+                    'absolute top-6 right-6 z-30 inline-flex items-center justify-center rounded-full border border-white/40 bg-black/40 p-1.5 text-white transition hover:bg-white/10',
+                    muteButtonVisible ? 'opacity-90' : 'opacity-0'
+                )}
+                style={
+                    {
+                        WebkitAppRegion: 'no-drag',
+                        transitionDuration: `${MUTE_BUTTON_FADE_DURATION}ms`,
+                    } as React.CSSProperties
+                }
             >
                 {audioMuted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
             </button>
