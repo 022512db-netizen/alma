@@ -531,9 +531,27 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
             {!collapsed && (
                 <div className="p-2 flex items-center">
-                    <Popover open={isMoreMenuOpen} onOpenChange={setIsMoreMenuOpen}>
+                    <Popover
+                        open={isMoreMenuOpen}
+                        onOpenChange={open => {
+                            // Only allow closing (not opening) via onOpenChange
+                            // This handles clicking outside to close
+                            if (!open) {
+                                setIsMoreMenuOpen(false);
+                            }
+                        }}
+                    >
                         <PopoverTrigger asChild>
-                            <Button variant="ghost" size="sm" className="p-0 justify-start" onMouseEnter={() => setIsMoreMenuOpen(true)}>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="p-0 justify-start"
+                                onMouseEnter={() => setIsMoreMenuOpen(true)}
+                                onClick={e => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                }}
+                            >
                                 <MoreHorizontal size={14} />
                             </Button>
                         </PopoverTrigger>
