@@ -729,6 +729,27 @@
             "muted": "音声なしで続ける"
         }
     },
+    "updater": {
+        "title": "ソフトウェアアップデート",
+        "description": "新しいバージョンが利用可能です",
+        "badge": "更新",
+        "updateAvailable": "アップデートがあります",
+        "currentVersion": "現在のバージョン",
+        "latestVersion": "最新バージョン",
+        "changelog": "変更点",
+        "downloading": "ダウンロード中...",
+        "downloadNow": "今すぐダウンロード",
+        "downloadComplete": "ダウンロード完了！インストール準備ができました。",
+        "downloadFailed": "ダウンロードに失敗しました。もう一度お試しください。",
+        "retry": "再試行",
+        "restartNow": "今すぐ再起動",
+        "restartConfirm": {
+            "title": "再起動してアップデートを適用しますか？",
+            "description": "アップデートがダウンロードされました。アプリケーションを今すぐ再起動してアップデートを適用しますか？",
+            "restart": "今すぐ再起動",
+            "later": "後で"
+        }
+    },
     "promptApps": {
         "title": "プロンプトアプリ",
         "create": "新規作成",

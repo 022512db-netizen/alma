@@ -103,6 +103,9 @@ interface Window {
     almaApp: {
         getInfo: () => Promise<import('../src/types/auto-update').AppInfo>;
         checkForUpdates: () => Promise<import('../src/types/auto-update').ManualUpdateResult>;
+        getUpdateInfo: () => Promise<import('../src/types/auto-update').UpdateInfoPayload | null>;
+        downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
+        quitAndInstall: () => Promise<void>;
         onAutoUpdateStatus: (callback: (payload: import('../src/types/auto-update').AutoUpdateStatusPayload) => void) => () => void;
         setAutoStart: (enabled: boolean) => Promise<boolean>;
         getAutoStart: () => Promise<boolean>;

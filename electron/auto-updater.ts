@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { existsSync } from 'fs';
 import { join } from 'path';
-import type { AppUpdater } from 'electron-updater';
+import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
 
 // In dev mode, use the dev-app-update.yml config file
@@ -48,6 +48,7 @@ function getAutoUpdater(): AppUpdater {
 let autoUpdaterInitialized = false;
 let manualCheckInProgress = false;
 let lastStatus: AutoUpdateStatusPayload | null = null;
+let lastUpdateInfo: UpdateInfo | null = null;
 
 function getInitialStatus(): AutoUpdateStatusPayload {
     if (lastStatus === null) {
@@ -73,6 +74,7 @@ function registerAutoUpdaterListeners() {
 
     updater.on('update-available', info => {
         AUTO_UPDATE_LOGGER.info(`Update available: ${info.version}`);
+        lastUpdateInfo = info;
         broadcastStatus({
             status: 'update-available',
             version: info.version,
@@ -98,27 +100,13 @@ function registerAutoUpdaterListeners() {
 
     updater.on('update-downloaded', info => {
         AUTO_UPDATE_LOGGER.info(`Update downloaded: ${info.version}`);
+        lastUpdateInfo = info;
         broadcastStatus({
             status: 'update-downloaded',
             version: info.version,
             triggeredByUser: manualCheckInProgress,
         });
-
-        // Show dialog to prompt user to restart
-        dialog
-            .showMessageBox({
-                type: 'info',
-                title: 'Update Ready',
-                message: 'A new version has been downloaded. Restart the application to apply the update.',
-                buttons: ['Restart Now', 'Later'],
-                defaultId: 0,
-                cancelId: 1,
-            })
-            .then(({ response }) => {
-                if (response === 0) {
-                    updater.quitAndInstall(false, true);
-                }
-            });
+        // Note: We no longer show a dialog here - the frontend handles the restart confirmation
     });
 
     updater.on('error', error => {
@@ -167,7 +155,8 @@ export function initializeAutoUpdater() {
     const updater = getAutoUpdater();
 
     // Configure auto-updater
-    updater.autoDownload = true;
+    // Disable auto-download - user will trigger download manually via UpdaterDialog
+    updater.autoDownload = false;
     updater.autoInstallOnAppQuit = true;
 
     registerAutoUpdaterListeners();
@@ -249,4 +238,52 @@ export async function checkForUpdatesManually(): Promise<ManualUpdateResult> {
 
 export function quitAndInstall() {
     getAutoUpdater().quitAndInstall(false, true);
+}
+
+export interface UpdateInfoPayload {
+    version: string;
+    releaseNotes: string | null;
+    releaseDate: string;
+}
+
+export function getUpdateInfo(): UpdateInfoPayload | null {
+    if (!lastUpdateInfo) {
+        return null;
+    }
+
+    let releaseNotes: string | null = null;
+    if (lastUpdateInfo.releaseNotes) {
+        if (typeof lastUpdateInfo.releaseNotes === 'string') {
+            releaseNotes = lastUpdateInfo.releaseNotes;
+        } else if (Array.isArray(lastUpdateInfo.releaseNotes)) {
+            // Handle array of release notes (for multi-version updates)
+            releaseNotes = lastUpdateInfo.releaseNotes.map(note => (typeof note === 'string' ? note : note.note)).join('\n\n');
+        }
+    }
+
+    return {
+        version: lastUpdateInfo.version,
+        releaseNotes,
+        releaseDate: lastUpdateInfo.releaseDate,
+    };
+}
+
+export async function downloadUpdate(): Promise<{ success: boolean; error?: string }> {
+    if (!isAutoUpdateSupported()) {
+        return { success: false, error: UNSUPPORTED_MESSAGE };
+    }
+
+    if (!autoUpdaterInitialized) {
+        return { success: false, error: 'Auto updater is not initialized yet.' };
+    }
+
+    try {
+        const updater = getAutoUpdater();
+        await updater.downloadUpdate();
+        return { success: true };
+    } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        AUTO_UPDATE_LOGGER.error(`Failed to download update: ${message}`);
+        return { success: false, error: message };
+    }
 }

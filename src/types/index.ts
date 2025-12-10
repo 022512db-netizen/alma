@@ -140,4 +140,4 @@ export type {
 } from './chat';
 
 // Re-export auto-update types
-export type { AutoUpdateStatus, AutoUpdateStatusPayload, ManualUpdateResult, AppInfo } from './auto-update';
+export type { AutoUpdateStatus, AutoUpdateStatusPayload, ManualUpdateResult, AppInfo, UpdateInfoPayload } from './auto-update';

@@ -2,12 +2,14 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
+import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { UpdaterDialog } from '@/components/UpdaterDialog';
+import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
@@ -67,6 +69,38 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
     // Delete confirmation state
     const [deleteConfirmThread, setDeleteConfirmThread] = useState<{ thread: ChatThread; isActive: boolean } | null>(null);
+
+    // Auto-update state
+    const [updateStatus, setUpdateStatus] = useState<AutoUpdateStatusPayload | null>(null);
+    const [isUpdaterOpen, setIsUpdaterOpen] = useState(false);
+
+    // Listen for auto-update status
+    useEffect(() => {
+        let unsubscribe: (() => void) | undefined;
+
+        const bootstrap = async () => {
+            if (!window.almaApp) return;
+            try {
+                const info = await window.almaApp.getInfo();
+                if (info.autoUpdateSupported) {
+                    setUpdateStatus(info.autoUpdateStatus);
+                }
+                unsubscribe = window.almaApp.onAutoUpdateStatus?.(payload => {
+                    setUpdateStatus(payload);
+                });
+            } catch (error) {
+                console.error('Failed to initialize auto-update listener:', error);
+            }
+        };
+
+        bootstrap();
+
+        return () => {
+            unsubscribe?.();
+        };
+    }, []);
+
+    const hasUpdate = updateStatus?.status === 'update-available' || updateStatus?.status === 'update-downloaded';
 
     // Focus input when inline editing starts
     useEffect(() => {
@@ -531,7 +565,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             </div>
 
             {!collapsed && (
-                <div className="p-2 flex items-center">
+                <div className="p-2 flex items-center justify-between">
                     <Popover
                         open={isMoreMenuOpen}
                         onOpenChange={open => {
@@ -625,6 +659,26 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             </Button>
                         </PopoverContent>
                     </Popover>
+
+                    {/* Update Badge */}
+                    {hasUpdate && (
+                        <button
+                            onClick={() => setIsUpdaterOpen(true)}
+                            className={cn(
+                                'flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium',
+                                'bg-gradient-to-r from-violet-500/20 to-indigo-500/20 hover:from-violet-500/30 hover:to-indigo-500/30',
+                                'dark:from-violet-500/30 dark:to-indigo-500/30 dark:hover:from-violet-500/40 dark:hover:to-indigo-500/40',
+                                'text-violet-700 dark:text-violet-300',
+                                'border border-violet-500/20 dark:border-violet-500/30',
+                                'transition-all duration-200 hover:scale-105',
+                                'animate-in fade-in slide-in-from-right-2 duration-300'
+                            )}
+                            title={t('updater.updateAvailable')}
+                        >
+                            <ArrowUpCircle size={14} className="animate-pulse" />
+                            <span>{t('updater.badge')}</span>
+                        </button>
+                    )}
                 </div>
             )}
 
@@ -637,6 +691,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                     onMouseDown={handleMouseDown}
                 />
             )}
+
+            {/* Updater Dialog */}
+            <UpdaterDialog open={isUpdaterOpen} onOpenChange={setIsUpdaterOpen} />
 
             <AlertDialog open={!!deleteConfirmThread} onOpenChange={open => !open && setDeleteConfirmThread(null)}>
                 <AlertDialogContent>

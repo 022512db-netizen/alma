@@ -31,3 +31,9 @@ export interface AppInfo {
     autoUpdateSupported: boolean;
     autoUpdateStatus: AutoUpdateStatusPayload;
 }
+
+export interface UpdateInfoPayload {
+    version: string;
+    releaseNotes: string | null;
+    releaseDate: string;
+}

@@ -734,6 +734,27 @@
             "muted": "Continue Silently"
         }
     },
+    "updater": {
+        "title": "Software Update",
+        "description": "A new version is available",
+        "badge": "Update",
+        "updateAvailable": "Update available",
+        "currentVersion": "Current Version",
+        "latestVersion": "Latest Version",
+        "changelog": "What's New",
+        "downloading": "Downloading...",
+        "downloadNow": "Download Now",
+        "downloadComplete": "Download complete! Ready to install.",
+        "downloadFailed": "Download failed. Please try again.",
+        "retry": "Retry",
+        "restartNow": "Restart Now",
+        "restartConfirm": {
+            "title": "Restart to Apply Update?",
+            "description": "The update has been downloaded. Would you like to restart the application now to apply the update?",
+            "restart": "Restart Now",
+            "later": "Later"
+        }
+    },
     "promptApps": {
         "title": "Prompt Apps",
         "create": "New App",

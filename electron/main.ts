@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { APIServer } from './server';
-import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo } from './auto-updater';
+import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 
@@ -257,6 +257,18 @@ ipcMain.handle('app-get-info', () => {
 
 ipcMain.handle('app-check-for-updates', async () => {
     return checkForUpdatesManually();
+});
+
+ipcMain.handle('app-get-update-info', () => {
+    return getUpdateInfo();
+});
+
+ipcMain.handle('app-download-update', async () => {
+    return downloadUpdate();
+});
+
+ipcMain.handle('app-quit-and-install', () => {
+    quitAndInstall();
 });
 
 // Settings window management IPC handlers
