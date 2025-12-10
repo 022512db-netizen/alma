@@ -623,6 +623,7 @@ function ChatMessageContent({
             <Message from={message.message.role}>
                 <MessageContent
                     className={animateUserEntry ? 'message-user-entry' : undefined}
+                    isStreaming={isStreaming}
                     style={{
                         backgroundColor: message.message.role === 'assistant' ? 'transparent' : undefined,
                     }}

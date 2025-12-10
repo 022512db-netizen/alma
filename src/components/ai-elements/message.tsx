@@ -20,7 +20,9 @@ export const Message = ({ className, from, ...props }: MessageProps) => (
     />
 );
 
-export type MessageContentProps = HTMLAttributes<HTMLDivElement>;
+export type MessageContentProps = HTMLAttributes<HTMLDivElement> & {
+    isStreaming?: boolean;
+};
 
 const TWEMOJI_OPTIONS = {
     className: 'twemoji',
@@ -28,16 +30,31 @@ const TWEMOJI_OPTIONS = {
     ext: '.svg',
 };
 
-const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>) => {
+const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>, isStreaming: boolean) => {
     useEffect(() => {
         if (typeof window === 'undefined') return;
         const target = containerRef.current;
         if (!target) return;
 
+        // During streaming, skip twemoji parsing entirely to avoid DOM conflicts
+        // We'll parse once streaming is complete
+        if (isStreaming) {
+            return;
+        }
+
         const parseEmojis = () => {
             if (!containerRef.current) return;
             twemoji.parse(containerRef.current, TWEMOJI_OPTIONS);
         };
+
+        // Parse emojis once when streaming ends or on initial mount
+        parseEmojis();
+
+        // Only observe for mutations when NOT streaming
+        // This prevents DOM conflicts during React reconciliation
+        if (typeof MutationObserver === 'undefined') {
+            return;
+        }
 
         let rafId: number | null = null;
         const scheduleParse = () => {
@@ -50,16 +67,6 @@ const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>) => {
             });
         };
 
-        scheduleParse();
-
-        if (typeof MutationObserver === 'undefined') {
-            return () => {
-                if (rafId !== null) {
-                    cancelAnimationFrame(rafId);
-                }
-            };
-        }
-
         const observer = new MutationObserver(scheduleParse);
         observer.observe(target, { childList: true, subtree: true, characterData: true });
 
@@ -69,12 +76,12 @@ const useTwemojiRenderer = (containerRef: RefObject<HTMLElement>) => {
                 cancelAnimationFrame(rafId);
             }
         };
-    }, [containerRef]);
+    }, [containerRef, isStreaming]);
 };
 
-export const MessageContent = ({ children, className, ...props }: MessageContentProps) => {
+export const MessageContent = ({ children, className, isStreaming = false, ...props }: MessageContentProps) => {
     const contentRef = useRef<HTMLDivElement>(null);
-    useTwemojiRenderer(contentRef);
+    useTwemojiRenderer(contentRef, isStreaming);
 
     return (
         <div
