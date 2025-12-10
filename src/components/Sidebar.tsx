@@ -331,7 +331,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     );
 
     const renderedThreads = useMemo(() => {
-        const filtered = threads.filter(thread => !removedThreadIds.has(thread.id));
+        // Filter out removed threads and threads that completed Web Animation deletion
+        const filtered = threads.filter(thread => !removedThreadIds.has(thread.id) && !animationCompletedIdsRef.current.has(thread.id));
         if (deletingThreadIds.size === 0) {
             return filtered;
         }

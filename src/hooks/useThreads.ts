@@ -141,6 +141,16 @@ export function useThreads(): UseThreadsReturn {
             // Mark as locally deleting to skip mutate on thread_deleted message
             locallyDeletingThreadsRef.current.add(threadId);
 
+            // Optimistically remove the thread from local data immediately
+            // This ensures the thread won't reappear when Sidebar remounts after navigation
+            await mutate(
+                (currentThreads: ChatThread[] | undefined) => {
+                    if (!currentThreads) return currentThreads;
+                    return currentThreads.filter(t => t.id !== threadId);
+                },
+                { revalidate: false }
+            );
+
             const success = await chatThreadManager.deleteThread(threadId);
             if (success && isActive) {
                 navigate('/');
