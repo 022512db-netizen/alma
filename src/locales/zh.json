@@ -710,6 +710,14 @@
         "empty": "暂无图片",
         "openGallery": "打开图库"
     },
+    "onboarding": {
+        "audioCheck": {
+            "title": "准备好开始体验了吗？",
+            "description": "这段体验包含背景音乐和视觉效果。您是否在一个可以外放声音的环境中，或者已经戴好耳机了？",
+            "withSound": "播放声音",
+            "muted": "静音继续"
+        }
+    },
     "promptApps": {
         "title": "提示词应用",
         "create": "新建应用",

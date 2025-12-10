@@ -710,6 +710,14 @@
         "empty": "No images yet",
         "openGallery": "Open Gallery"
     },
+    "onboarding": {
+        "audioCheck": {
+            "title": "Ready to Experience?",
+            "description": "This experience includes ambient music and visuals. Are you in an environment where you can play sound, or do you have headphones on?",
+            "withSound": "Play with Sound",
+            "muted": "Continue Silently"
+        }
+    },
     "promptApps": {
         "title": "Prompt Apps",
         "create": "New App",
