@@ -123,7 +123,11 @@ export function ThreadTitle({ title, isGenerating, newTitle, onAnimationComplete
 
             return () => clearTimeout(timer);
         }
-    }, [newTitle, phase, thinkingStartTime, startTypewriterAnimation]);
+        // Also handle direct animation trigger when idle (e.g., manual rename)
+        if (newTitle && phase === 'idle' && newTitle !== displayText) {
+            startTypewriterAnimation();
+        }
+    }, [newTitle, phase, thinkingStartTime, startTypewriterAnimation, displayText]);
 
     // If generation stops without a new title, return to idle
     useEffect(() => {

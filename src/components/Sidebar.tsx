@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon, MoreHorizontal } from 'lucide-react';
+import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2 } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -11,7 +11,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import type { ChatThread } from '@/lib/newChatThreads';
+import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { ThreadTitle } from './ThreadTitle';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 
 interface SidebarProps {
     className?: string;
@@ -29,7 +33,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const navigate = useNavigate();
     const location = useLocation();
     const { settings } = useSettings();
-    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated } = useThreads();
+    const { threads, highlightedThread, deleteThread, generatingTitleThreadIds, titleGeneratedMap, clearTitleGenerated, triggerTitleAnimation, mutate } =
+        useThreads();
     const { openManager, openRunner } = usePromptAppsContext();
     const [isResizing, setIsResizing] = useState(false);
     const [startX, setStartX] = useState(0);
@@ -43,6 +48,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const deletionSnapshotsRef = useRef<Map<string, { thread: ChatThread; index: number; wasActive: boolean }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
     const previousThreadsRef = useRef<ChatThread[]>([]);
+
+    // Rename dialog state
+    const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+    const [threadToRename, setThreadToRename] = useState<ChatThread | null>(null);
+    const [newTitle, setNewTitle] = useState('');
 
     // Use settings width if not provided
     const actualWidth = width ?? settings?.ui?.sidebarWidth ?? 200;
@@ -225,6 +235,52 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         [cancelThreadDeletion, deleteThread, markThreadDeleting, navigate, t, threads]
     );
 
+    // Handle rename
+    const handleRenameClick = useCallback((thread: ChatThread) => {
+        setThreadToRename(thread);
+        setNewTitle(thread.title);
+        setRenameDialogOpen(true);
+    }, []);
+
+    const handleRenameSubmit = useCallback(async () => {
+        if (!threadToRename || !newTitle.trim()) return;
+
+        const trimmedTitle = newTitle.trim();
+        const oldTitle = threadToRename.title;
+        const threadId = threadToRename.id;
+
+        try {
+            await chatThreadManager.updateThreadTitle(threadId, trimmedTitle);
+            setRenameDialogOpen(false);
+            setThreadToRename(null);
+            setNewTitle('');
+
+            // Trigger typewriter animation if title changed
+            if (trimmedTitle !== oldTitle) {
+                triggerTitleAnimation(threadId, trimmedTitle);
+            }
+
+            mutate();
+        } catch (error) {
+            console.error('Failed to rename thread:', error);
+        }
+    }, [threadToRename, newTitle, mutate, triggerTitleAnimation]);
+
+    // Handle favorite toggle
+    const handleFavoriteToggle = useCallback(
+        async (thread: ChatThread) => {
+            try {
+                await chatThreadManager.updateThread(thread.id, {
+                    isFavorited: !thread.isFavorited,
+                });
+                mutate();
+            } catch (error) {
+                console.error('Failed to toggle favorite:', error);
+            }
+        },
+        [mutate]
+    );
+
     const renderedThreads = useMemo(() => {
         const filtered = threads.filter(thread => !removedThreadIds.has(thread.id));
         if (deletingThreadIds.size === 0) {
@@ -309,51 +365,80 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                         className="absolute left-0 top-0 w-full pb-1"
                                         style={{ transform: `translateY(${virtualRow.start}px)` }}
                                     >
-                                        <div
-                                            className={cn(
-                                                'group relative fleeting',
-                                                isHighlighted && 'highlight',
-                                                isDeleting && 'message-smoke-out pointer-events-none'
-                                            )}
-                                        >
-                                            <Button
-                                                variant={isActive ? 'secondary' : 'ghost'}
-                                                className={cn(
-                                                    'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
-                                                    collapsed && 'justify-center px-2 pr-2',
-                                                    !isActive && 'text-sidebar-foreground/80'
-                                                )}
-                                                onClick={() => navigate(`/chat/${thread.id}`)}
-                                            >
-                                                {!collapsed && (
-                                                    <div className="flex-1 text-left min-w-0 pr-4">
-                                                        <div className={cn('truncate text-sm font-medium transition-all duration-200')}>
-                                                            <ThreadTitle
-                                                                title={thread.title}
-                                                                isGenerating={generatingTitleThreadIds.has(thread.id)}
-                                                                newTitle={titleGeneratedMap.get(thread.id)}
-                                                                onAnimationComplete={() => clearTitleGenerated(thread.id)}
-                                                            />
-                                                        </div>
-                                                        <div className="truncate text-xs text-muted-foreground">
-                                                            {thread.isGenerating ? t('common.loading') : ''}
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </Button>
-                                            {!collapsed && (
-                                                <button
-                                                    className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                                    onClick={e => {
-                                                        e.stopPropagation();
-                                                        void handleThreadDelete(thread, isActive);
-                                                    }}
-                                                    title={t('common.delete')}
+                                        <ContextMenu>
+                                            <ContextMenuTrigger asChild>
+                                                <div
+                                                    className={cn(
+                                                        'group relative fleeting',
+                                                        isHighlighted && 'highlight',
+                                                        isDeleting && 'message-smoke-out pointer-events-none'
+                                                    )}
                                                 >
-                                                    <CircleX size={14} />
-                                                </button>
-                                            )}
-                                        </div>
+                                                    <Button
+                                                        variant={isActive ? 'secondary' : 'ghost'}
+                                                        className={cn(
+                                                            'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
+                                                            collapsed && 'justify-center px-2 pr-2',
+                                                            !isActive && 'text-sidebar-foreground/80'
+                                                        )}
+                                                        onClick={() => navigate(`/chat/${thread.id}`)}
+                                                    >
+                                                        {!collapsed && (
+                                                            <div className="flex-1 text-left min-w-0 pr-4">
+                                                                <div
+                                                                    className={cn(
+                                                                        'truncate text-sm font-medium transition-all duration-200 flex items-center gap-1'
+                                                                    )}
+                                                                >
+                                                                    {thread.isFavorited && (
+                                                                        <Star size={12} className="text-yellow-500 fill-yellow-500 flex-shrink-0" />
+                                                                    )}
+                                                                    <ThreadTitle
+                                                                        title={thread.title}
+                                                                        isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                                        newTitle={titleGeneratedMap.get(thread.id)}
+                                                                        onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                                    />
+                                                                </div>
+                                                                <div className="truncate text-xs text-muted-foreground">
+                                                                    {thread.isGenerating ? t('common.loading') : ''}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                    </Button>
+                                                    {!collapsed && (
+                                                        <button
+                                                            className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                                            onClick={e => {
+                                                                e.stopPropagation();
+                                                                void handleThreadDelete(thread, isActive);
+                                                            }}
+                                                            title={t('common.delete')}
+                                                        >
+                                                            <CircleX size={14} />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </ContextMenuTrigger>
+                                            <ContextMenuContent className="w-48">
+                                                <ContextMenuItem onClick={() => handleRenameClick(thread)} className="gap-2">
+                                                    <Pencil size={14} />
+                                                    {t('sidebar.contextMenu.rename')}
+                                                </ContextMenuItem>
+                                                <ContextMenuItem onClick={() => handleFavoriteToggle(thread)} className="gap-2">
+                                                    <Star size={14} className={thread.isFavorited ? 'text-yellow-500 fill-yellow-500' : ''} />
+                                                    {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
+                                                </ContextMenuItem>
+                                                <ContextMenuSeparator />
+                                                <ContextMenuItem
+                                                    onClick={() => handleThreadDelete(thread, isActive)}
+                                                    className="gap-2 text-destructive focus:text-destructive"
+                                                >
+                                                    <Trash2 size={14} />
+                                                    {t('sidebar.contextMenu.delete')}
+                                                </ContextMenuItem>
+                                            </ContextMenuContent>
+                                        </ContextMenu>
                                     </div>
                                 );
                             })}
@@ -431,6 +516,36 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                     onMouseDown={handleMouseDown}
                 />
             )}
+
+            {/* Rename Dialog */}
+            <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
+                <DialogContent className="sm:max-w-[400px]">
+                    <DialogHeader>
+                        <DialogTitle>{t('sidebar.renameDialog.title')}</DialogTitle>
+                    </DialogHeader>
+                    <div className="px-6 pb-2">
+                        <Input
+                            value={newTitle}
+                            onChange={e => setNewTitle(e.target.value)}
+                            placeholder={t('sidebar.renameDialog.placeholder')}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    void handleRenameSubmit();
+                                }
+                            }}
+                            autoFocus
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setRenameDialogOpen(false)}>
+                            {t('sidebar.renameDialog.cancel')}
+                        </Button>
+                        <Button onClick={() => void handleRenameSubmit()} disabled={!newTitle.trim()}>
+                            {t('sidebar.renameDialog.save')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

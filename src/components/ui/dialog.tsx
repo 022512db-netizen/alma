@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
 interface DialogProps {
@@ -75,7 +76,7 @@ export function DialogContent({ className, children }: DialogContentProps) {
 
     if (!open) return null;
 
-    return (
+    const dialogContent = (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
             {/* Backdrop */}
             <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
@@ -94,6 +95,10 @@ export function DialogContent({ className, children }: DialogContentProps) {
             </div>
         </div>
     );
+
+    // Use portal to render dialog at document body level
+    // This ensures the dialog is not constrained by parent overflow/positioning
+    return createPortal(dialogContent, document.body);
 }
 
 export function DialogHeader({ className, children }: DialogHeaderProps) {

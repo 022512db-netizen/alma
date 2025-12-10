@@ -677,7 +677,19 @@
     "sidebar": {
         "expand": "Expand Sidebar",
         "collapse": "Collapse Sidebar",
-        "toggle": "Toggle Sidebar"
+        "toggle": "Toggle Sidebar",
+        "contextMenu": {
+            "rename": "Rename",
+            "favorite": "Add to Favorites",
+            "unfavorite": "Remove from Favorites",
+            "delete": "Delete"
+        },
+        "renameDialog": {
+            "title": "Rename Thread",
+            "placeholder": "Enter new title",
+            "cancel": "Cancel",
+            "save": "Save"
+        }
     },
     "windowControls": {
         "minimize": "Minimize",

@@ -15,6 +15,7 @@ export interface UseThreadsReturn {
     generatingTitleThreadIds: Set<string>;
     titleGeneratedMap: Map<string, string>; // threadId -> newTitle
     clearTitleGenerated: (threadId: string) => void;
+    triggerTitleAnimation: (threadId: string, newTitle: string) => void;
     deleteThread: (threadId: string, isActive?: boolean) => Promise<boolean>;
     isLoading: boolean;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -39,6 +40,14 @@ export function useThreads(): UseThreadsReturn {
             if (!prev.has(threadId)) return prev;
             const next = new Map(prev);
             next.delete(threadId);
+            return next;
+        });
+    }, []);
+
+    const triggerTitleAnimation = useCallback((threadId: string, newTitle: string) => {
+        setTitleGeneratedMap(prev => {
+            const next = new Map(prev);
+            next.set(threadId, newTitle);
             return next;
         });
     }, []);
@@ -114,6 +123,7 @@ export function useThreads(): UseThreadsReturn {
         generatingTitleThreadIds,
         titleGeneratedMap,
         clearTitleGenerated,
+        triggerTitleAnimation,
         deleteThread,
         isLoading,
         error,
