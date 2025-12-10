@@ -1,12 +1,13 @@
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useSWRConfig } from 'swr';
 import { TitleBar } from '@/components/TitleBar';
 import { Sidebar } from '@/components/Sidebar';
 import { WindowControls } from '@/components/WindowControls';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PanelLeftDashed, SquarePen, Search as SearchIcon } from 'lucide-react';
-import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
+import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { useI18n, useSettings } from '@/hooks';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
@@ -36,6 +37,7 @@ interface LayoutProps {
 export function Layout({ children, chatThreadInfo, showBottomShadow = false }: LayoutProps) {
     const { t } = useI18n();
     const navigate = useNavigate();
+    const { mutate } = useSWRConfig();
     const { settings, updateSettings } = useSettings();
     const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
     const [sidebarWidth, setSidebarWidth] = useState<number>(settings?.ui?.sidebarWidth || 280);
@@ -91,12 +93,27 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
         try {
             const emptyThread = await chatThreadManager.focusEmptyChat();
             if (emptyThread) {
+                // Optimistically update SWR cache before navigation
+                // This ensures the new thread appears in sidebar even when Layout remounts
+                await mutate(
+                    'threads',
+                    (currentThreads: ChatThread[] | undefined) => {
+                        if (!currentThreads) return [emptyThread];
+                        // Check if thread already exists
+                        if (currentThreads.some(t => t.id === emptyThread.id)) {
+                            // Move existing thread to top by updating its position
+                            return [emptyThread, ...currentThreads.filter(t => t.id !== emptyThread.id)];
+                        }
+                        return [emptyThread, ...currentThreads];
+                    },
+                    { revalidate: false }
+                );
                 navigate(`/chat/${emptyThread.id}`);
             }
         } catch (error) {
             console.error(t('errors.failedToCreateThread'), error);
         }
-    }, [navigate, t]);
+    }, [navigate, t, mutate]);
 
     const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
 

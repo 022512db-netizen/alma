@@ -1,17 +1,32 @@
 import { Button } from '@/components/ui/button';
 import { useNavigate } from 'react-router-dom';
-import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
+import { useSWRConfig } from 'swr';
+import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
 import { useI18n } from '@/hooks';
 import almaLogo from '@/../public/AppIcons/alma.png';
 
 export function Main() {
     const { t } = useI18n();
     const navigate = useNavigate();
+    const { mutate } = useSWRConfig();
 
     const handleNewChat = async () => {
         try {
             const emptyThread = await chatThreadManager.focusEmptyChat();
             if (emptyThread) {
+                // Optimistically update SWR cache before navigation
+                // This ensures the new thread appears in sidebar even when Layout remounts
+                await mutate(
+                    'threads',
+                    (currentThreads: ChatThread[] | undefined) => {
+                        if (!currentThreads) return [emptyThread];
+                        if (currentThreads.some(t => t.id === emptyThread.id)) {
+                            return [emptyThread, ...currentThreads.filter(t => t.id !== emptyThread.id)];
+                        }
+                        return [emptyThread, ...currentThreads];
+                    },
+                    { revalidate: false }
+                );
                 navigate(`/chat/${emptyThread.id}`);
             }
         } catch (error) {
