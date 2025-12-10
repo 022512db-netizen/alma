@@ -2653,7 +2653,13 @@ ${memoryList}`;
             const now = new Date();
             // Use local timezone date instead of UTC
             const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; // YYYY-MM-DD format in local timezone
-            const userTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone; // e.g., "America/New_York", "Asia/Shanghai"
+            // Get UTC offset in format like "UTC+8" or "UTC-5"
+            const timezoneOffset = -now.getTimezoneOffset();
+            const offsetHours = Math.floor(Math.abs(timezoneOffset) / 60);
+            const offsetMinutes = Math.abs(timezoneOffset) % 60;
+            const offsetSign = timezoneOffset >= 0 ? '+' : '-';
+            const userTimezone =
+                offsetMinutes === 0 ? `UTC${offsetSign}${offsetHours}` : `UTC${offsetSign}${offsetHours}:${String(offsetMinutes).padStart(2, '0')}`;
             const platform = process.platform;
             const platformInfo =
                 platform === 'darwin'
