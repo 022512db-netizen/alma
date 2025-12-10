@@ -45,6 +45,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const deletionSnapshotsRef = useRef<Map<string, { thread: ChatThread; index: number; wasActive: boolean }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
     const previousThreadsRef = useRef<ChatThread[]>([]);
+    // Track threads that completed Web Animation - these should not be restored by useEffect cleanup
+    const animationCompletedIdsRef = useRef<Set<string>>(new Set());
 
     // Inline rename state
     const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
@@ -128,7 +130,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             let changed = false;
             const next = new Set(prev);
             prev.forEach(id => {
-                if (!threadIdSet.has(id)) {
+                // Don't remove IDs that completed Web Animation - they should stay removed
+                if (!threadIdSet.has(id) && !animationCompletedIdsRef.current.has(id)) {
                     next.delete(id);
                     changed = true;
                 }
@@ -150,19 +153,6 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
             delete deletionTimersRef.current[threadId];
         }
     }, []);
-
-    const cancelThreadDeletion = useCallback(
-        (threadId: string) => {
-            finalizeThreadDeletion(threadId);
-            setRemovedThreadIds(prev => {
-                if (!prev.has(threadId)) return prev;
-                const next = new Set(prev);
-                next.delete(threadId);
-                return next;
-            });
-        },
-        [finalizeThreadDeletion]
-    );
 
     const markThreadDeleting = useCallback(
         (thread: ChatThread, fallbackIndex?: number, wasActive?: boolean) => {
@@ -212,40 +202,58 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
         const currentIds = new Set(threads.map(thread => thread.id));
         prevThreads.forEach((thread, index) => {
-            if (!currentIds.has(thread.id) && !deletingThreadIds.has(thread.id)) {
+            // Skip if already deleting, or already completed Web Animation deletion
+            if (!currentIds.has(thread.id) && !deletingThreadIds.has(thread.id) && !animationCompletedIdsRef.current.has(thread.id)) {
                 markThreadDeleting(thread, index);
             }
         });
     }, [threads, deletingThreadIds, markThreadDeleting]);
 
     const handleThreadDelete = useCallback(
-        async (thread: ChatThread, isActive: boolean) => {
-            if (!confirm(t('chat.clearHistory'))) {
-                return;
+        (thread: ChatThread, isActive: boolean) => {
+            const fallbackIndex = threads.findIndex(item => item.id === thread.id);
+
+            // Use Web Animations API for immediate animation start
+            const threadElement = document.querySelector(`[data-thread-id="${thread.id}"]`);
+            if (threadElement) {
+                // Mark as being deleted - this keeps it in renderedThreads with deletingThreadIds
+                animationCompletedIdsRef.current.add(thread.id);
+                markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined, isActive);
+
+                // Use Web Animations API for immediate visual feedback
+                (threadElement as HTMLElement).style.pointerEvents = 'none';
+                threadElement.animate(
+                    [
+                        { opacity: 1, transform: 'translateY(0) scale(1)', filter: 'blur(0px)' },
+                        { opacity: 0, transform: 'translateY(-20px) scale(1.1)', filter: 'blur(8px)' },
+                    ],
+                    {
+                        duration: MESSAGE_SMOKE_DURATION_MS,
+                        easing: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
+                        fill: 'forwards',
+                    }
+                );
+
+                // Start API call
+                deleteThread(thread.id, false).catch(error => {
+                    console.error('Failed to delete thread:', error);
+                });
+            } else {
+                // Fallback if element not found - use React state animation
+                markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined, isActive);
+                deleteThread(thread.id, false).catch(error => {
+                    console.error('Failed to delete thread:', error);
+                });
             }
 
-            const fallbackIndex = threads.findIndex(item => item.id === thread.id);
-            markThreadDeleting(thread, fallbackIndex >= 0 ? fallbackIndex : undefined, isActive);
-
-            // Navigate to main page after animation completes to ensure smoke-out animation is visible
-            // The Sidebar component would be remounted on navigation, losing animation state
+            // Navigate to main page after animation completes
             if (isActive) {
                 setTimeout(() => {
                     navigate('/');
                 }, MESSAGE_SMOKE_DURATION_MS);
             }
-
-            try {
-                const success = await deleteThread(thread.id, false); // Always pass false since we handle navigation here
-                if (!success) {
-                    cancelThreadDeletion(thread.id);
-                }
-            } catch (error) {
-                console.error('Failed to delete thread:', error);
-                cancelThreadDeletion(thread.id);
-            }
         },
-        [cancelThreadDeletion, deleteThread, markThreadDeleting, navigate, t, threads]
+        [deleteThread, markThreadDeleting, navigate, threads]
     );
 
     // Handle inline rename
@@ -388,11 +396,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                         <ContextMenu>
                                             <ContextMenuTrigger asChild>
                                                 <div
-                                                    className={cn(
-                                                        'group relative fleeting',
-                                                        isHighlighted && 'highlight',
-                                                        isDeleting && 'message-smoke-out pointer-events-none'
-                                                    )}
+                                                    data-thread-id={thread.id}
+                                                    className={cn('group relative fleeting', isHighlighted && 'highlight', isDeleting && 'pointer-events-none')}
                                                 >
                                                     <Button
                                                         variant={isActive ? 'secondary' : 'ghost'}

@@ -35,6 +35,9 @@ export function useThreads(): UseThreadsReturn {
 
     const { data: threads = [], isLoading, error, mutate } = useSWR('threads', fetchThreads);
 
+    // Track locally deleted threads to avoid unnecessary re-fetches during deletion animation
+    const locallyDeletingThreadsRef = useRef<Set<string>>(new Set());
+
     // Debounced mutate to prevent rapid re-fetches causing flicker
     const mutateTimeoutRef = useRef<number | null>(null);
     const debouncedMutate = useCallback(() => {
@@ -75,12 +78,18 @@ export function useThreads(): UseThreadsReturn {
 
     useEffect(() => {
         const unsubscribe = chatThreadManager.addListener((message: BroadcastMessage) => {
-            if (
-                message.type === 'thread_created' ||
-                message.type === 'thread_updated' ||
-                message.type === 'thread_deleted' ||
-                message.type === 'thread_generating'
-            ) {
+            // Skip mutate for locally deleted threads to avoid flicker during deletion animation
+            if (message.type === 'thread_deleted') {
+                const data = message.data as { id: string };
+                if (locallyDeletingThreadsRef.current.has(data.id)) {
+                    // Don't mutate for local deletions - the UI already handles it
+                    return;
+                }
+                debouncedMutate();
+                return;
+            }
+
+            if (message.type === 'thread_created' || message.type === 'thread_updated' || message.type === 'thread_generating') {
                 debouncedMutate();
             }
 
@@ -129,13 +138,24 @@ export function useThreads(): UseThreadsReturn {
 
     const deleteThread = useCallback(
         async (threadId: string, isActive = false) => {
+            // Mark as locally deleting to skip mutate on thread_deleted message
+            locallyDeletingThreadsRef.current.add(threadId);
+
             const success = await chatThreadManager.deleteThread(threadId);
             if (success && isActive) {
                 navigate('/');
             }
+
+            // Clean up after animation completes (750ms + buffer) and trigger final mutate
+            setTimeout(() => {
+                locallyDeletingThreadsRef.current.delete(threadId);
+                // Mutate after animation to sync threads state
+                mutate();
+            }, 1000);
+
             return success;
         },
-        [navigate]
+        [navigate, mutate]
     );
 
     return {
