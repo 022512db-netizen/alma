@@ -90,8 +90,25 @@ export function useThreads(): UseThreadsReturn {
                 return;
             }
 
-            if (message.type === 'thread_created' || message.type === 'thread_updated') {
+            if (message.type === 'thread_created') {
                 debouncedMutate();
+            }
+
+            // Handle thread_updated with optimistic update to prevent sidebar flicker
+            if (message.type === 'thread_updated') {
+                const data = message.data as ChatThread;
+                mutate(
+                    (currentThreads: ChatThread[] | undefined) => {
+                        if (!currentThreads) return currentThreads;
+                        const exists = currentThreads.some(t => t.id === data.id);
+                        if (exists) {
+                            return currentThreads.map(t => (t.id === data.id ? { ...t, ...data } : t));
+                        }
+                        // If thread doesn't exist locally, add it
+                        return [data, ...currentThreads];
+                    },
+                    { revalidate: false }
+                );
             }
 
             // Handle thread_generating with optimistic update instead of full refetch
@@ -122,6 +139,7 @@ export function useThreads(): UseThreadsReturn {
             }
 
             // Handle title generated - store the new title for animation
+            // Use optimistic update instead of refetch to prevent sidebar flicker
             if (message.type === 'title_generated') {
                 const data = message.data as { id: string; title: string; isGeneratingTitle: boolean };
                 setGeneratingTitleThreadIds(prev => {
@@ -134,7 +152,14 @@ export function useThreads(): UseThreadsReturn {
                     next.set(data.id, data.title);
                     return next;
                 });
-                debouncedMutate();
+                // Optimistic update for title change
+                mutate(
+                    (currentThreads: ChatThread[] | undefined) => {
+                        if (!currentThreads) return currentThreads;
+                        return currentThreads.map(t => (t.id === data.id ? { ...t, title: data.title } : t));
+                    },
+                    { revalidate: false }
+                );
             }
 
             if (message.type === 'thread_focus' && (message.data as ChatMessage).threadId) {

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { HashRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { SWRConfig } from 'swr';
 import '@/App.css';
 import { Main } from '@/pages/Main';
@@ -8,17 +8,66 @@ import { SettingsWindow } from '@/pages/SettingsWindow';
 import { QuickChat } from '@/pages/QuickChat';
 import { Layout } from '@/components/Layout';
 import { ChatLayout } from '@/components/ChatLayout';
+import { PersistentSidebar } from '@/components/PersistentSidebar';
 import { PostHogPageView } from '@/components/PostHogPageView';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { RevealProvider } from '@/contexts/RevealContext';
 import { useReveal } from '@/contexts/useRevealContext';
 import { PromptAppsProvider } from '@/contexts/PromptAppsContext';
+import { SidebarProvider } from '@/contexts/SidebarContext';
 import { PromptAppsModals } from '@/components/prompt-apps/PromptAppsModals';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
 import { PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { settingsApiService } from '@/services/settingsApiService';
+
+// Component that conditionally renders the persistent sidebar based on route
+function MainLayoutWithSidebar() {
+    const location = useLocation();
+    const showSidebar = !location.pathname.startsWith('/settings') && !location.pathname.startsWith('/quick-chat');
+
+    return (
+        <>
+            {showSidebar && <PersistentSidebar />}
+            <Routes>
+                <Route path="/settings" element={<SettingsWindow />} />
+                <Route path="/quick-chat" element={<QuickChat />} />
+                <Route
+                    path="*"
+                    element={
+                        <Routes>
+                            <Route
+                                path="/"
+                                element={
+                                    <Layout>
+                                        <Main />
+                                    </Layout>
+                                }
+                            />
+                            <Route
+                                path="/chat/:threadId"
+                                element={
+                                    <ChatLayout>
+                                        <Chat />
+                                    </ChatLayout>
+                                }
+                            />
+                            <Route
+                                path="/chat"
+                                element={
+                                    <ChatLayout>
+                                        <Chat />
+                                    </ChatLayout>
+                                }
+                            />
+                        </Routes>
+                    }
+                />
+            </Routes>
+        </>
+    );
+}
 
 function AppContent() {
     const [isLoading, setIsLoading] = useState(true);
@@ -146,41 +195,7 @@ function AppContent() {
             <HashRouter>
                 <PostHogPageView />
                 <div className={cn('h-full transition-opacity duration-700 ease-in-out', isMainVisible ? 'opacity-100' : 'pointer-events-none opacity-0')}>
-                    <Routes>
-                        <Route path="/settings" element={<SettingsWindow />} />
-                        <Route path="/quick-chat" element={<QuickChat />} />
-                        <Route
-                            path="*"
-                            element={
-                                <Routes>
-                                    <Route
-                                        path="/"
-                                        element={
-                                            <Layout>
-                                                <Main />
-                                            </Layout>
-                                        }
-                                    />
-                                    <Route
-                                        path="/chat/:threadId"
-                                        element={
-                                            <ChatLayout>
-                                                <Chat />
-                                            </ChatLayout>
-                                        }
-                                    />
-                                    <Route
-                                        path="/chat"
-                                        element={
-                                            <ChatLayout>
-                                                <Chat />
-                                            </ChatLayout>
-                                        }
-                                    />
-                                </Routes>
-                            }
-                        />
-                    </Routes>
+                    <MainLayoutWithSidebar />
                 </div>
 
                 {/* Global modals - must be inside HashRouter for navigation to work */}
@@ -199,7 +214,9 @@ function AppWithProviders() {
             <ThemeProvider>
                 <RevealProvider initialRevealed={false}>
                     <PromptAppsProvider>
-                        <AppContent />
+                        <SidebarProvider>
+                            <AppContent />
+                        </SidebarProvider>
                     </PromptAppsProvider>
                 </RevealProvider>
             </ThemeProvider>

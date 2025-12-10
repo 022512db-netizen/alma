@@ -2,7 +2,6 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
 import { TitleBar } from '@/components/TitleBar';
-import { Sidebar } from '@/components/Sidebar';
 import { WindowControls } from '@/components/WindowControls';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -15,6 +14,7 @@ import { getPlatformDefaultKeybindings } from '@/lib/settings';
 import { useCallback, useEffect, useState } from 'react';
 import { ThreadSearchModal } from '@/components/ThreadSearchModal';
 import { useReveal } from '@/contexts/useRevealContext';
+import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { cn } from '@/lib/utils';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
 
@@ -40,14 +40,10 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
     const navigate = useNavigate();
     const { mutate } = useSWRConfig();
     const { settings, updateSettings } = useSettings();
-    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-    const [sidebarWidth, setSidebarWidth] = useState<number>(settings?.ui?.sidebarWidth || 280);
-    const [isResizing, setIsResizing] = useState(false);
+    const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
-    const { sidebarVisible, buttonsVisible, contentVisible, fadeDuration, immediate } = useReveal();
-
-    const toggleSidebar = () => setSidebarCollapsed(!sidebarCollapsed);
+    const { buttonsVisible, contentVisible, fadeDuration, immediate } = useReveal();
 
     // Listen for navigation events from quick chat
     useEffect(() => {
@@ -65,30 +61,6 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
             };
         }
     }, [navigate]);
-
-    // Update sidebar width when settings change
-    useEffect(() => {
-        if (settings?.ui?.sidebarWidth) {
-            setSidebarWidth(settings?.ui?.sidebarWidth);
-        }
-    }, [settings?.ui?.sidebarWidth]);
-
-    const handleSidebarWidthChange = (newWidth: number) => {
-        setSidebarWidth(newWidth);
-    };
-
-    const handleSidebarResizingChange = (isResizing: boolean) => {
-        setIsResizing(isResizing);
-        // When resizing is complete, save the new width to settings
-        if (settings && sidebarWidth && !isResizing && sidebarWidth !== settings.ui.sidebarWidth) {
-            updateSettings({
-                ui: {
-                    ...settings.ui,
-                    sidebarWidth: sidebarWidth,
-                },
-            });
-        }
-    };
 
     const handleWriteClick = useCallback(async () => {
         try {
@@ -179,25 +151,6 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
 
     return (
         <div className="h-screen bg-slate-100 dark:bg-background flex relative rounded-[26px] overflow-hidden">
-            {/* Sidebar fixed positioning, does not occupy layout space */}
-            <div
-                className={cn('absolute left-0 top-0 h-screen z-10 ease-out', !immediate && 'transition-opacity', sidebarVisible ? 'opacity-100' : 'opacity-0')}
-                style={{
-                    width: sidebarCollapsed ? 0 : sidebarWidth,
-                    transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
-                }}
-            >
-                <Sidebar
-                    collapsed={sidebarCollapsed}
-                    onToggle={toggleSidebar}
-                    width={sidebarWidth}
-                    onWidthChange={handleSidebarWidthChange}
-                    onResizingChange={handleSidebarResizingChange}
-                    minWidth={200}
-                    maxWidth={500}
-                />
-            </div>
-
             {/* Right area: titlebar above (without control buttons), content below */}
             <div
                 className="flex-1 flex flex-col transition-all duration-500 ease-in-out min-w-0"
