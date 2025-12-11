@@ -270,7 +270,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                     {/* Tools container */}
                                     <motion.div
                                         layout
-                                        className={cn(isCompactView ? 'grid grid-cols-6 gap-1 mt-2' : 'mt-2 flex flex-col gap-2')}
+                                        className={cn(isCompactView ? 'flex flex-wrap gap-2.5 mt-1' : 'mt-2 flex flex-col gap-2')}
                                         transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
                                     >
                                         {group.tools.map(tool => {
@@ -286,7 +286,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                                         'rounded-md transition-colors',
                                                         isCompactView
                                                             ? cn(
-                                                                  'flex items-center justify-center p-1.5',
+                                                                  'flex items-center justify-center size-8',
                                                                   'hover:bg-primary/15 dark:hover:bg-primary/25',
                                                                   checked ? 'bg-primary/20 text-primary ring-1 ring-primary/30' : 'text-muted-foreground'
                                                               )
