@@ -43,16 +43,30 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
         setRejectReason('');
     };
 
-    // Don't render anything if not pending or no callback
-    if (!isPending || !onDecision) {
-        // Show denial reason if rejected
-        if (permissionRequest.decision === 'denied' && permissionRequest.denialReason) {
+    // Show decision status after user has decided
+    if (!isPending) {
+        if (permissionRequest.decision === 'approved') {
             return (
-                <div className={cn('max-w-xl text-xs text-muted-foreground', className)} {...props}>
-                    {t('chat.permission.reason')}: {permissionRequest.denialReason}
+                <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground', className)} {...props}>
+                    <Check className="size-3.5" />
+                    {t('chat.permission.approved')}
                 </div>
             );
         }
+        if (permissionRequest.decision === 'denied') {
+            return (
+                <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground', className)} {...props}>
+                    <X className="size-3.5" />
+                    {t('chat.permission.denied')}
+                    {permissionRequest.denialReason && <span>: {permissionRequest.denialReason}</span>}
+                </div>
+            );
+        }
+        return null;
+    }
+
+    // No callback means we can't handle decisions
+    if (!onDecision) {
         return null;
     }
 
