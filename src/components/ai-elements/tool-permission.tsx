@@ -101,7 +101,7 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
             <Button
                 size="sm"
                 variant="ghost"
-                className="bg-green-600/8 hover:bg-green-600/15 dark:bg-green-400/8 dark:hover:bg-green-400/15 text-green-700/70 dark:text-green-300/70"
+                className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
                 disabled={disabled || isSubmitting !== null}
                 onClick={() => handleDecision('approved')}
             >
@@ -111,7 +111,7 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
             <Button
                 size="sm"
                 variant="ghost"
-                className="bg-green-600/8 hover:bg-green-600/15 dark:bg-green-400/8 dark:hover:bg-green-400/15 text-green-700/70 dark:text-green-300/70"
+                className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
                 disabled={disabled || isSubmitting !== null}
                 onClick={() => handleDecision('approved_all')}
             >
@@ -121,7 +121,7 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
             <Button
                 size="sm"
                 variant="ghost"
-                className="bg-red-600/8 hover:bg-red-600/15 dark:bg-red-400/8 dark:hover:bg-red-400/15 text-red-700/70 dark:text-red-300/70"
+                className="bg-red-700/5 hover:bg-red-700/10 dark:bg-red-300/5 dark:hover:bg-red-300/10 text-red-800/60 dark:text-red-200/60"
                 disabled={disabled || isSubmitting !== null}
                 onClick={() => setShowRejectInput(true)}
             >
