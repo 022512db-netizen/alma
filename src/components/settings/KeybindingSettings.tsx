@@ -59,6 +59,18 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             description: t('settings.keybindings.sendMessage.description'),
             defaultValue: 'Enter',
         },
+        {
+            id: 'openSettings',
+            label: t('settings.keybindings.openSettings.label'),
+            description: t('settings.keybindings.openSettings.description'),
+            defaultValue: platform === 'darwin' ? 'Cmd+,' : 'Ctrl+,',
+        },
+        {
+            id: 'toggleSidebar',
+            label: t('settings.keybindings.toggleSidebar.label'),
+            description: t('settings.keybindings.toggleSidebar.description'),
+            defaultValue: platform === 'darwin' ? 'Cmd+B' : 'Ctrl+B',
+        },
     ];
 
     const handleKeybindingUpdate = async (key: keyof AppSettings['keybindings'], value: string) => {
@@ -129,6 +141,8 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                 quickChat: platform === 'darwin' ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
                 searchThreads: platform === 'darwin' ? 'Cmd+F' : 'Ctrl+F',
                 sendMessage: 'Enter',
+                openSettings: platform === 'darwin' ? 'Cmd+,' : 'Ctrl+,',
+                toggleSidebar: platform === 'darwin' ? 'Cmd+B' : 'Ctrl+B',
             };
             onUpdate({ keybindings: defaultKeybindings });
         }

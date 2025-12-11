@@ -594,6 +594,14 @@
                 "label": "Send Message",
                 "description": "Send the current message"
             },
+            "openSettings": {
+                "label": "Open Settings",
+                "description": "Open the settings window"
+            },
+            "toggleSidebar": {
+                "label": "Toggle Sidebar",
+                "description": "Show or hide the sidebar"
+            },
             "pressKeys": "Press keys...",
             "clickToRecord": "Click to record",
             "resetKeybindingConfirm": "Reset all keybindings to default values?",

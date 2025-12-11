@@ -89,6 +89,8 @@ export interface AppSettings {
         quickChat: string;
         searchThreads: string;
         sendMessage: string;
+        openSettings: string;
+        toggleSidebar: string;
     };
 
     // Memory settings (for semantic memory/RAG)

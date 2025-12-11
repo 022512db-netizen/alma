@@ -100,18 +100,30 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                 const platformName = await window.platform.get();
                 setPlatform(platformName as 'darwin' | 'win32' | 'linux');
 
-                // Update default keybinding based on platform if it's still the generic default
-                if (settings?.keybindings?.newChatThread === 'Ctrl+N' || settings?.keybindings?.searchThreads === 'Ctrl+F') {
+                // On macOS, convert any Ctrl+ keybindings to Cmd+ (except for keybindings without modifiers like 'Enter')
+                if (platformName === 'darwin' && settings?.keybindings) {
                     const platformDefaults = getPlatformDefaultKeybindings(platformName);
-                    updateSettings({
-                        keybindings: platformDefaults,
-                    });
+                    const updatedKeybindings = { ...settings.keybindings };
+                    let needsUpdate = false;
+
+                    for (const key of Object.keys(platformDefaults) as Array<keyof typeof platformDefaults>) {
+                        const currentValue = settings.keybindings[key];
+                        // If current value uses Ctrl+ and platform default uses Cmd+, update it
+                        if (currentValue?.startsWith('Ctrl+') && platformDefaults[key]?.startsWith('Cmd+')) {
+                            updatedKeybindings[key] = currentValue.replace('Ctrl+', 'Cmd+');
+                            needsUpdate = true;
+                        }
+                    }
+
+                    if (needsUpdate) {
+                        updateSettings({ keybindings: updatedKeybindings });
+                    }
                 }
             }
         };
 
         initializePlatform();
-    }, [settings?.keybindings?.newChatThread, settings?.keybindings?.searchThreads, updateSettings]);
+    }, [settings?.keybindings, updateSettings]);
 
     useEffect(() => {
         // Listen for new chat thread shortcut
@@ -123,14 +135,28 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
             setSearchOpen(true);
         };
 
+        const handleOpenSettings = () => {
+            if (window.settingsWindow) {
+                window.settingsWindow.open().catch(console.error);
+            }
+        };
+
+        const handleToggleSidebar = () => {
+            toggleSidebar();
+        };
+
         window.addEventListener('app:newChatThread', handleNewChatThread);
         window.addEventListener('app:openSearchModal', handleOpenSearchModal);
+        window.addEventListener('app:openSettings', handleOpenSettings);
+        window.addEventListener('app:toggleSidebar', handleToggleSidebar);
 
         return () => {
             window.removeEventListener('app:newChatThread', handleNewChatThread);
             window.removeEventListener('app:openSearchModal', handleOpenSearchModal);
+            window.removeEventListener('app:openSettings', handleOpenSettings);
+            window.removeEventListener('app:toggleSidebar', handleToggleSidebar);
         };
-    }, [handleWriteClick]);
+    }, [handleWriteClick, toggleSidebar]);
 
     // Initialize and update keybindings when settings change
     useEffect(() => {

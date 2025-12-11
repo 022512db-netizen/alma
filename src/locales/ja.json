@@ -589,6 +589,14 @@
                 "label": "メッセージ送信",
                 "description": "現在のメッセージを送信"
             },
+            "openSettings": {
+                "label": "設定を開く",
+                "description": "設定ウィンドウを開く"
+            },
+            "toggleSidebar": {
+                "label": "サイドバー切替",
+                "description": "サイドバーの表示/非表示を切り替え"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",

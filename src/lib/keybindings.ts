@@ -102,6 +102,20 @@ class KeybindingManager {
                 window.dispatchEvent(new CustomEvent('app:sendMessage'));
             });
         }
+
+        // Register open settings shortcut
+        if (keybindings.openSettings) {
+            this.register(keybindings.openSettings, () => {
+                window.dispatchEvent(new CustomEvent('app:openSettings'));
+            });
+        }
+
+        // Register toggle sidebar shortcut
+        if (keybindings.toggleSidebar) {
+            this.register(keybindings.toggleSidebar, () => {
+                window.dispatchEvent(new CustomEvent('app:toggleSidebar'));
+            });
+        }
     }
 
     // Update keybindings when settings change

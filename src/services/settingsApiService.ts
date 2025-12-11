@@ -79,6 +79,8 @@ const defaultSettings: AppSettings = {
         quickChat: 'Ctrl+Shift+Space',
         searchThreads: 'Ctrl+F',
         sendMessage: 'Enter',
+        openSettings: 'Ctrl+,',
+        toggleSidebar: 'Ctrl+B',
     },
     memory: {
         enabled: true,

@@ -594,6 +594,14 @@
                 "label": "发送消息",
                 "description": "发送当前消息"
             },
+            "openSettings": {
+                "label": "打开设置",
+                "description": "打开设置窗口"
+            },
+            "toggleSidebar": {
+                "label": "切换侧边栏",
+                "description": "显示或隐藏侧边栏"
+            },
             "pressKeys": "按键录制中...",
             "clickToRecord": "点击录制",
             "resetKeybindingConfirm": "确定要将所有快捷键重置为默认值吗？",
