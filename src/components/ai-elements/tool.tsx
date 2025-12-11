@@ -107,8 +107,8 @@ const getStatusBadge = (status: ToolState) => {
     };
 
     const badgeClassNames: Partial<Record<ToolState, string>> = {
-        'permission-requested': 'bg-amber-500/10 text-amber-600/80 dark:bg-amber-500/10 dark:text-amber-400/80 border-0',
-        'permission-denied': 'bg-red-500/10 text-red-600/80 dark:bg-red-500/10 dark:text-red-400/80 border-0',
+        'permission-requested': 'bg-amber-700/5 text-amber-800/60 dark:bg-amber-300/5 dark:text-amber-200/60 border-0',
+        'permission-denied': 'bg-red-700/5 text-red-800/60 dark:bg-red-300/5 dark:text-red-200/60 border-0',
     };
 
     return (
