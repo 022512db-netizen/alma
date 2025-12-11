@@ -229,32 +229,6 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                     )}
                 </div>
             </Card>
-
-            {/* History Settings */}
-            <Card className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.historySettings')}</h3>
-                <div className="space-y-4">
-                    <label className="flex items-center gap-3">
-                        <Checkbox checked={settings.chat.autoSaveHistory} onCheckedChange={checked => handleChatUpdate('autoSaveHistory', checked)} />
-                        <span className="text-sm font-medium">{t('settings.autoSaveChatHistory')}</span>
-                    </label>
-
-                    {settings.chat.autoSaveHistory && (
-                        <div>
-                            <label className="block text-sm font-medium mb-2">{t('settings.chat.historyRetentionDays')}</label>
-                            <Input
-                                type="number"
-                                min="1"
-                                max="365"
-                                value={settings.chat.historyRetentionDays}
-                                onChange={e => handleChatUpdate('historyRetentionDays', parseInt(e.target.value))}
-                                className="w-full"
-                            />
-                            <p className="text-xs text-gray-500 mt-1">{t('settings.chat.historyRetentionDaysDesc')}</p>
-                        </div>
-                    )}
-                </div>
-            </Card>
         </div>
     );
 }
