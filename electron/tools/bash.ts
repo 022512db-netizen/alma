@@ -41,13 +41,14 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
 
         // Request permission before executing
-        const approved = await toolPermissionManager.requestPermission('Bash', toolCallId, { command, description }, 'Execute Shell Command');
+        const permissionResult = await toolPermissionManager.requestPermission('Bash', toolCallId, { command, description }, 'Execute Shell Command');
 
-        if (!approved) {
-            // Return a denied result
+        if (!permissionResult.approved) {
+            // Return a denied result with the user's reason if provided
+            const denialMessage = permissionResult.denialReason ? `Permission denied by user: ${permissionResult.denialReason}` : 'Permission denied by user';
             return {
                 stdout: '',
-                stderr: 'Permission denied by user',
+                stderr: denialMessage,
                 exitCode: 1,
                 durationMs: 0,
                 timedOut: false,

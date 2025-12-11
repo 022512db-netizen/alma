@@ -69,8 +69,8 @@ export const Tool = ({ className, ...props }: ToolProps) => (
     <Collapsible className={cn('not-prose my-3 w-full max-w-xl rounded-md border', className)} {...props} />
 );
 
-// Extended state type that includes permission-requested
-export type ToolState = ToolUIPart['state'] | 'permission-requested';
+// Extended state type that includes permission-requested and permission-denied
+export type ToolState = ToolUIPart['state'] | 'permission-requested' | 'permission-denied';
 
 export type ToolHeaderProps = {
     type: string;
@@ -86,6 +86,7 @@ const getStatusBadge = (status: ToolState) => {
         'output-available': 'Completed',
         'output-error': 'Error',
         'permission-requested': 'Permission Required',
+        'permission-denied': 'Rejected',
     };
 
     const icons: Record<ToolState, React.ReactNode> = {
@@ -94,12 +95,16 @@ const getStatusBadge = (status: ToolState) => {
         'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
         'output-error': <XCircleIcon className="size-4 text-red-600" />,
         'permission-requested': <ShieldAlert className="size-4 text-amber-600" />,
+        'permission-denied': <XCircleIcon className="size-4 text-red-600" />,
     };
 
-    const badgeClassName = status === 'permission-requested' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border-0' : '';
+    const badgeClassNames: Partial<Record<ToolState, string>> = {
+        'permission-requested': 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border-0',
+        'permission-denied': 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400 border-0',
+    };
 
     return (
-        <Badge className={cn('rounded-full text-xs flex items-center gap-1', badgeClassName)} variant="secondary">
+        <Badge className={cn('rounded-full text-xs flex items-center gap-1', badgeClassNames[status])} variant="secondary">
             {icons[status]}
             {labels[status]}
         </Badge>

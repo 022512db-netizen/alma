@@ -216,12 +216,17 @@ function getPermissionRequest(part: ToolUIPart | DynamicToolUIPart): ToolPermiss
     return undefined;
 }
 
-// Helper to get the effective state (including permission-requested)
+// Helper to get the effective state (including permission-requested and permission-denied)
 function getToolPartState(part: ToolUIPart | DynamicToolUIPart): ToolState {
     if (hasPermissionRequest(part)) {
         const permission = getPermissionRequest(part);
-        if (permission && permission.decision === 'pending') {
-            return 'permission-requested';
+        if (permission) {
+            if (permission.decision === 'pending') {
+                return 'permission-requested';
+            }
+            if (permission.decision === 'denied') {
+                return 'permission-denied';
+            }
         }
     }
     return part.state;

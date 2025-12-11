@@ -20,6 +20,11 @@ export interface ToolPermissionRequest {
 type PermissionRequestCallback = (request: ToolPermissionRequest) => void;
 type PermissionDecisionCallback = (request: ToolPermissionRequest) => void;
 
+export interface PermissionResult {
+    approved: boolean;
+    denialReason?: string;
+}
+
 /**
  * Context for the current tool execution.
  * This is set by the server before starting a generation.
@@ -36,7 +41,7 @@ export interface ToolExecutionContext {
  */
 class ToolPermissionManager {
     private pendingRequests: Map<string, ToolPermissionRequest> = new Map();
-    private pendingResolvers: Map<string, (approved: boolean) => void> = new Map();
+    private pendingResolvers: Map<string, (result: PermissionResult) => void> = new Map();
     private onRequestCallback: PermissionRequestCallback | null = null;
     private onDecisionCallback: PermissionDecisionCallback | null = null;
     private currentContext: ToolExecutionContext | null = null;
@@ -74,13 +79,13 @@ class ToolPermissionManager {
 
     /**
      * Request permission for a tool execution.
-     * Returns a promise that resolves to true if approved, false if denied.
+     * Returns a promise that resolves to a PermissionResult with approval status and optional denial reason.
      * The tool execution should wait for this promise before proceeding.
      */
-    async requestPermission(toolName: string, toolCallId: string, input: unknown, title?: string, description?: string): Promise<boolean> {
+    async requestPermission(toolName: string, toolCallId: string, input: unknown, title?: string, description?: string): Promise<PermissionResult> {
         if (!this.currentContext) {
             console.warn('No execution context set, auto-approving permission request');
-            return true;
+            return { approved: true };
         }
 
         const requestId = uuidv4();
@@ -105,7 +110,7 @@ class ToolPermissionManager {
         }
 
         // Create a promise that will be resolved when user makes a decision
-        return new Promise<boolean>(resolve => {
+        return new Promise<PermissionResult>(resolve => {
             this.pendingResolvers.set(requestId, resolve);
         });
     }
@@ -133,8 +138,12 @@ class ToolPermissionManager {
             request.denialReason = reason;
         }
 
-        // Resolve the waiting promise
-        resolver(decision === 'approved');
+        // Resolve the waiting promise with PermissionResult
+        const result: PermissionResult = {
+            approved: decision === 'approved',
+            denialReason: decision === 'denied' ? reason : undefined,
+        };
+        resolver(result);
 
         // Cleanup
         this.pendingResolvers.delete(requestId);
@@ -221,7 +230,7 @@ class ToolPermissionManager {
     cancelRequest(requestId: string): void {
         const resolver = this.pendingResolvers.get(requestId);
         if (resolver) {
-            resolver(false); // Treat cancellation as denial
+            resolver({ approved: false, denialReason: 'Request cancelled' }); // Treat cancellation as denial
         }
         this.pendingRequests.delete(requestId);
         this.pendingResolvers.delete(requestId);
@@ -243,7 +252,7 @@ class ToolPermissionManager {
      */
     cancelAllPending(): void {
         for (const [requestId, resolver] of this.pendingResolvers.entries()) {
-            resolver(false);
+            resolver({ approved: false, denialReason: 'Request cancelled' });
             this.pendingRequests.delete(requestId);
         }
         this.pendingResolvers.clear();
