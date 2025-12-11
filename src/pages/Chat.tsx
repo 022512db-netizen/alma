@@ -2,7 +2,14 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
-import type { ToolAnalysisStage, ToolAnalysisProgressData, MemoryRetrievalStage, MemoryRetrievalProgressData, RetrievedMemory } from '@/types/chat';
+import type {
+    ToolAnalysisStage,
+    ToolAnalysisProgressData,
+    MemoryRetrievalStage,
+    MemoryRetrievalProgressData,
+    RetrievedMemory,
+    PermissionDecisionAction,
+} from '@/types/chat';
 import { useI18n, useSettings } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
@@ -344,6 +351,15 @@ export function Chat({
         },
         [currentThread, navigate]
     );
+
+    // Handle tool permission decision
+    const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction) => {
+        try {
+            await chatThreadManager.submitToolPermissionDecision(toolCallId, decision);
+        } catch (error) {
+            console.error('Failed to submit permission decision:', error);
+        }
+    }, []);
 
     // Handle file upload
     const handleFileSelect = useCallback(
@@ -893,6 +909,7 @@ export function Chat({
                                             setRetryingMessageId(messageId);
                                             handleIsLoadingChange(true);
                                         }}
+                                        onPermissionDecision={handlePermissionDecision}
                                     />
                                 );
                             })}

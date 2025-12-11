@@ -113,6 +113,15 @@
             "deletedMemories": "削除したメモリ",
             "noMemories": "関連メモリなし"
         },
+        "toolPermission": {
+            "awaitingApproval": "承認待ち",
+            "approved": "承認済み",
+            "denied": "拒否済み",
+            "permissionRequired": "権限が必要",
+            "approve": "承認",
+            "deny": "拒否",
+            "decidedAt": "決定時刻：{{time}}"
+        },
         "imageMenu": {
             "copyImage": "画像をコピー",
             "openImage": "画像を開く",

@@ -1,5 +1,56 @@
-import { FileUIPart, TextUIPart, UIMessage } from 'ai';
+import { FileUIPart, TextUIPart, UIMessage, ToolUIPart, DynamicToolUIPart } from 'ai';
 import { ChatMessageMetadata, ReasoningEffort } from 'electron/database-schema';
+
+// Permission request types for tool calls that require user approval
+export type PermissionDecision = 'approved' | 'denied' | 'pending';
+
+// The decision types that can be submitted by the user (excludes 'pending')
+export type PermissionDecisionAction = Exclude<PermissionDecision, 'pending'>;
+
+export interface ToolPermissionRequest {
+    /** Unique identifier for the permission request */
+    id: string;
+    /** The name of the tool requesting permission */
+    toolName: string;
+    /** The tool call ID from the AI SDK */
+    toolCallId: string;
+    /** The thread ID where this request originated */
+    threadId: string;
+    /** The message ID where this tool call is located */
+    messageId: string;
+    /** Human-readable title describing what permission is being requested */
+    title: string;
+    /** Detailed description of why this permission is needed */
+    description: string;
+    /** The input parameters for the tool */
+    input: unknown;
+    /** The user's decision on this permission request */
+    decision: PermissionDecision;
+    /** Timestamp when the decision was made */
+    decidedAt?: string;
+    /** Timestamp when the request was created */
+    createdAt: string;
+}
+
+// Extended tool part interface that includes permission request
+export interface ToolUIPartWithPermission extends Omit<ToolUIPart, 'state'> {
+    state: ToolUIPart['state'] | 'permission-requested';
+    /** Permission request information, present when the tool requires user approval */
+    permissionRequest?: ToolPermissionRequest;
+    /** Execution timing metadata (injected by server) */
+    executionStartedAt?: number;
+    executionDurationMs?: number;
+}
+
+// Extended dynamic tool part interface with permission request
+export interface DynamicToolUIPartWithPermission extends Omit<DynamicToolUIPart, 'state'> {
+    state: DynamicToolUIPart['state'] | 'permission-requested';
+    /** Permission request information, present when the tool requires user approval */
+    permissionRequest?: ToolPermissionRequest;
+    /** Execution timing metadata (injected by server) */
+    executionStartedAt?: number;
+    executionDurationMs?: number;
+}
 
 export interface GenerationCompletedData {
     threadId: string;
@@ -116,4 +167,4 @@ export interface ThreadSearchResult extends ChatThread {
 }
 
 // Re-export UI types from ai package for convenience
-export type { FileUIPart, TextUIPart, UIMessage };
+export type { FileUIPart, TextUIPart, UIMessage, ToolUIPart, DynamicToolUIPart };

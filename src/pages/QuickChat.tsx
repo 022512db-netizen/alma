@@ -23,6 +23,7 @@ import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import type { ToolSelectionMode } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
+import type { PermissionDecisionAction } from '@/types/chat';
 
 const sanitizeGenerationError = (rawError: string, fallback: string): string => {
     if (!rawError) return fallback;
@@ -382,6 +383,15 @@ export function QuickChat() {
         }
     }, [retryingMessageId, currentThread]);
 
+    // Handle tool permission decision
+    const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction) => {
+        try {
+            await chatThreadManager.submitToolPermissionDecision(toolCallId, decision);
+        } catch (error) {
+            console.error('Failed to submit permission decision:', error);
+        }
+    }, []);
+
     useEffect(() => {
         if (models.length > 0 && !selectedModel) {
             const firstModel = `${models[0].providerId}:${models[0].id}`;
@@ -699,6 +709,7 @@ export function QuickChat() {
                                             setRetryingMessageId(messageId);
                                             setIsLoading(true);
                                         }}
+                                        onPermissionDecision={handlePermissionDecision}
                                     />
                                 );
                             })}

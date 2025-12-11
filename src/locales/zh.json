@@ -113,6 +113,15 @@
             "deletedMemories": "删除的记忆",
             "noMemories": "无关联记忆"
         },
+        "toolPermission": {
+            "awaitingApproval": "等待批准",
+            "approved": "已批准",
+            "denied": "已拒绝",
+            "permissionRequired": "需要授权",
+            "approve": "批准",
+            "deny": "拒绝",
+            "decidedAt": "决定时间：{{time}}"
+        },
         "imageMenu": {
             "copyImage": "复制图片",
             "openImage": "打开图片",

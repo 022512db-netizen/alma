@@ -43,6 +43,7 @@ import {
 } from './memory-service';
 import type { MemoryMetadata, MemoryDurability } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
+import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings } from './network';
@@ -136,6 +137,22 @@ export class APIServer {
         this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
         this.setupMiddleware();
         this.setupRoutes();
+        this.setupPermissionManager();
+    }
+
+    /**
+     * Setup the permission manager callbacks to broadcast permission requests via WebSocket.
+     */
+    private setupPermissionManager(): void {
+        // When a new permission request is created, broadcast it to clients
+        toolPermissionManager.setOnRequestCallback((request: ToolPermissionRequest) => {
+            this.broadcastThreadSync('permission_request', request);
+        });
+
+        // When a permission decision is made, broadcast the update
+        toolPermissionManager.setOnDecisionCallback((request: ToolPermissionRequest) => {
+            this.broadcastThreadSync('permission_decision', request);
+        });
     }
 
     // Compute and attach version metadata for a single message so UI can show 1/3 toggles during streaming
@@ -265,6 +282,9 @@ export class APIServer {
         this.app.post('/api/threads/:threadId/messages', this.addMessage.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
+
+        // Tool permission routes
+        this.app.post('/api/tools/:toolCallId/permission', this.handleToolPermissionDecision.bind(this));
 
         // Search routes
         this.app.get('/api/search/threads', this.searchThreads.bind(this));
@@ -1488,6 +1508,41 @@ export class APIServer {
         }
     }
 
+    /**
+     * Handle tool permission decision from the user.
+     * Notifies the permission manager to resolve the waiting promise,
+     * allowing the tool execution to proceed or be rejected.
+     */
+    private handleToolPermissionDecision(req: express.Request, res: express.Response) {
+        try {
+            const { toolCallId } = req.params;
+            const { decision } = req.body as {
+                decision: 'approved' | 'denied';
+            };
+
+            if (!toolCallId || !decision) {
+                return res.status(400).json({ error: 'Missing required fields: toolCallId, decision' });
+            }
+
+            if (decision !== 'approved' && decision !== 'denied') {
+                return res.status(400).json({ error: 'Invalid decision. Must be "approved" or "denied"' });
+            }
+
+            // Submit the decision to the permission manager
+            // This will resolve the waiting promise in the tool's execute function
+            const request = toolPermissionManager.submitDecisionByToolCallId(toolCallId, decision);
+
+            if (!request) {
+                return res.status(404).json({ error: 'Permission request not found for this tool call' });
+            }
+
+            res.json({ success: true, request });
+        } catch (error) {
+            console.error('Error handling tool permission decision:', error);
+            res.status(500).json({ error: 'Failed to handle permission decision' });
+        }
+    }
+
     private switchMessageVersion(req: express.Request, res: express.Response) {
         try {
             const { messageId } = req.params;
@@ -1823,6 +1878,18 @@ export class APIServer {
             if (duration != null) {
                 (part as Record<string, unknown>).executionDurationMs = duration;
             }
+
+            // Inject pending permission request if exists for this tool call
+            const permissionRequest = toolPermissionManager.getRequestByToolCallId(toolCallId);
+            if (permissionRequest) {
+                (part as Record<string, unknown>).permissionRequest = {
+                    id: permissionRequest.id,
+                    title: permissionRequest.title,
+                    description: permissionRequest.description,
+                    decision: permissionRequest.decision,
+                    decidedAt: permissionRequest.decidedAt,
+                };
+            }
         }
     }
 
@@ -1854,6 +1921,10 @@ export class APIServer {
         if (abortController) {
             abortController.abort();
             this.activeGenerations.delete(threadId);
+
+            // Cancel any pending permission requests for this thread
+            toolPermissionManager.cancelRequestsByThread(threadId);
+            toolPermissionManager.setContext(null);
 
             // Set thread as not generating
             databaseService.updateThread(threadId, { isGenerating: false });
@@ -2928,6 +2999,12 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             };
             const uiMessageId = databaseService.generateId();
             const messageStorageId = `${threadId}--${uiMessageId}`;
+
+            // Set the permission manager context so tools can access threadId and messageId
+            toolPermissionManager.setContext({
+                threadId,
+                messageId: messageStorageId,
+            });
             let prevIsReasoning = false;
             let firstTokenTimestamp: number | null = null;
             let lastStreamTimestamp: number | null = null;
@@ -3172,6 +3249,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
             // Clean up and set thread as not generating
             this.activeGenerations.delete(threadId);
+            toolPermissionManager.setContext(null);
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
         } catch (error) {
@@ -3179,6 +3257,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
             // Clean up
             this.activeGenerations.delete(threadId);
+            toolPermissionManager.setContext(null);
+            toolPermissionManager.cancelRequestsByThread(threadId);
 
             // Set thread as not generating
             databaseService.updateThread(threadId, { isGenerating: false });

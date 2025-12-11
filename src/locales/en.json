@@ -113,6 +113,15 @@
             "deletedMemories": "Deleted Memories",
             "noMemories": "No memories associated"
         },
+        "toolPermission": {
+            "awaitingApproval": "Awaiting approval",
+            "approved": "Approved",
+            "denied": "Denied",
+            "permissionRequired": "Permission Required",
+            "approve": "Approve",
+            "deny": "Deny",
+            "decidedAt": "Decided at: {{time}}"
+        },
         "imageMenu": {
             "copyImage": "Copy Image",
             "openImage": "Open Image",

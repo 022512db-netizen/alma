@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon } from 'lucide-react';
+import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, ShieldAlert } from 'lucide-react';
 import { CodeBlock } from '@/components/ai-elements/code-block';
 import { useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
@@ -69,30 +69,37 @@ export const Tool = ({ className, ...props }: ToolProps) => (
     <Collapsible className={cn('not-prose my-3 w-full max-w-xl rounded-md border', className)} {...props} />
 );
 
+// Extended state type that includes permission-requested
+export type ToolState = ToolUIPart['state'] | 'permission-requested';
+
 export type ToolHeaderProps = {
     type: string;
-    state: ToolUIPart['state'];
+    state: ToolState;
     className?: string;
     durationLabel?: string;
 };
 
-const getStatusBadge = (status: ToolUIPart['state']) => {
-    const labels = {
+const getStatusBadge = (status: ToolState) => {
+    const labels: Record<ToolState, string> = {
         'input-streaming': 'Pending',
         'input-available': 'Running',
         'output-available': 'Completed',
         'output-error': 'Error',
-    } as const;
+        'permission-requested': 'Permission Required',
+    };
 
-    const icons = {
+    const icons: Record<ToolState, React.ReactNode> = {
         'input-streaming': <CircleIcon className="size-4" />,
         'input-available': <ClockIcon className="size-4 animate-pulse" />,
         'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
         'output-error': <XCircleIcon className="size-4 text-red-600" />,
-    } as const;
+        'permission-requested': <ShieldAlert className="size-4 text-amber-600" />,
+    };
+
+    const badgeClassName = status === 'permission-requested' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border-0' : '';
 
     return (
-        <Badge className="rounded-full text-xs flex items-center gap-1" variant="secondary">
+        <Badge className={cn('rounded-full text-xs flex items-center gap-1', badgeClassName)} variant="secondary">
             {icons[status]}
             {labels[status]}
         </Badge>

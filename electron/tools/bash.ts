@@ -2,6 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand } from './shellManager';
 import { relativeToWorkspace, WORKSPACE_ROOT } from './utils';
+import { toolPermissionManager } from './permissionManager';
 
 const bashInputSchema = z.object({
     command: z.string().min(1),
@@ -35,7 +36,26 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
     description: 'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput.',
     inputSchema: zodSchema(bashInputSchema),
     outputSchema: zodSchema(bashOutputSchema),
-    execute: async ({ command, description, timeout = 120_000, run_in_background = false, dangerouslyDisableSandbox }) => {
+    execute: async ({ command, description, timeout = 120_000, run_in_background = false, dangerouslyDisableSandbox }, options) => {
+        // Get the tool call ID from options
+        const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
+
+        // Request permission before executing
+        const approved = await toolPermissionManager.requestPermission('Bash', toolCallId, { command, description }, 'Execute Shell Command');
+
+        if (!approved) {
+            // Return a denied result
+            return {
+                stdout: '',
+                stderr: 'Permission denied by user',
+                exitCode: 1,
+                durationMs: 0,
+                timedOut: false,
+                cwd: relativeToWorkspace(WORKSPACE_ROOT),
+                background: false,
+            };
+        }
+
         if (dangerouslyDisableSandbox) {
             console.warn('dangerouslyDisableSandbox requested, but sandbox is not enforced in this environment.');
         }

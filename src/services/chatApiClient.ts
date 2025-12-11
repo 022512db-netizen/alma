@@ -1,5 +1,6 @@
 import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, APIServerInfo, UIMessage } from '@/types';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import type { PermissionDecision } from '@/types/chat';
 
 class ChatAPIClient {
     private baseURL: string | null = null;
@@ -184,6 +185,18 @@ class ChatAPIClient {
         return this.request<{ activePath: string[] }>(`/api/messages/${messageId}/switch-version`, {
             method: 'POST',
             body: JSON.stringify({ direction }),
+        });
+    }
+
+    /**
+     * Submit a permission decision for a tool call.
+     * This will notify the permission manager to resolve the pending request,
+     * allowing the tool to either execute or be rejected.
+     */
+    async submitToolPermissionDecision(toolCallId: string, decision: PermissionDecision): Promise<{ success: boolean }> {
+        return this.request<{ success: boolean }>(`/api/tools/${toolCallId}/permission`, {
+            method: 'POST',
+            body: JSON.stringify({ decision }),
         });
     }
 

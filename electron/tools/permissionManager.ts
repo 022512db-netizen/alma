@@ -1,0 +1,269 @@
+import { v4 as uuidv4 } from 'uuid';
+
+export type PermissionDecision = 'approved' | 'denied' | 'pending';
+
+export interface ToolPermissionRequest {
+    id: string;
+    toolName: string;
+    toolCallId: string;
+    threadId: string;
+    messageId: string;
+    title: string;
+    description: string;
+    input: unknown;
+    decision: PermissionDecision;
+    decidedAt?: string;
+    createdAt: string;
+}
+
+type PermissionRequestCallback = (request: ToolPermissionRequest) => void;
+type PermissionDecisionCallback = (request: ToolPermissionRequest) => void;
+
+/**
+ * Context for the current tool execution.
+ * This is set by the server before starting a generation.
+ */
+export interface ToolExecutionContext {
+    threadId: string;
+    messageId: string;
+}
+
+/**
+ * Manages tool permission requests.
+ * Tools that require user approval before execution will use this manager
+ * to request permission and wait for user decision.
+ */
+class ToolPermissionManager {
+    private pendingRequests: Map<string, ToolPermissionRequest> = new Map();
+    private pendingResolvers: Map<string, (approved: boolean) => void> = new Map();
+    private onRequestCallback: PermissionRequestCallback | null = null;
+    private onDecisionCallback: PermissionDecisionCallback | null = null;
+    private currentContext: ToolExecutionContext | null = null;
+
+    /**
+     * Set the current execution context.
+     * This should be called before starting a generation.
+     */
+    setContext(context: ToolExecutionContext | null): void {
+        this.currentContext = context;
+    }
+
+    /**
+     * Get the current execution context.
+     */
+    getContext(): ToolExecutionContext | null {
+        return this.currentContext;
+    }
+
+    /**
+     * Set callback to be called when a new permission request is created.
+     * This is typically used to broadcast the request to the UI via WebSocket.
+     */
+    setOnRequestCallback(callback: PermissionRequestCallback | null): void {
+        this.onRequestCallback = callback;
+    }
+
+    /**
+     * Set callback to be called when a permission decision is made.
+     * This is typically used to update the UI after decision.
+     */
+    setOnDecisionCallback(callback: PermissionDecisionCallback | null): void {
+        this.onDecisionCallback = callback;
+    }
+
+    /**
+     * Request permission for a tool execution.
+     * Returns a promise that resolves to true if approved, false if denied.
+     * The tool execution should wait for this promise before proceeding.
+     */
+    async requestPermission(toolName: string, toolCallId: string, input: unknown, title?: string, description?: string): Promise<boolean> {
+        if (!this.currentContext) {
+            console.warn('No execution context set, auto-approving permission request');
+            return true;
+        }
+
+        const requestId = uuidv4();
+        const request: ToolPermissionRequest = {
+            id: requestId,
+            toolName,
+            toolCallId,
+            threadId: this.currentContext.threadId,
+            messageId: this.currentContext.messageId,
+            title: title || `${toolName} requires permission`,
+            description: description || this.generateDescription(toolName, input),
+            input,
+            decision: 'pending',
+            createdAt: new Date().toISOString(),
+        };
+
+        this.pendingRequests.set(requestId, request);
+
+        // Notify UI about the new permission request
+        if (this.onRequestCallback) {
+            this.onRequestCallback(request);
+        }
+
+        // Create a promise that will be resolved when user makes a decision
+        return new Promise<boolean>(resolve => {
+            this.pendingResolvers.set(requestId, resolve);
+        });
+    }
+
+    /**
+     * Submit a decision for a pending permission request.
+     * Called when user approves or denies a permission request from the UI.
+     */
+    submitDecision(requestId: string, decision: 'approved' | 'denied'): ToolPermissionRequest | null {
+        const request = this.pendingRequests.get(requestId);
+        const resolver = this.pendingResolvers.get(requestId);
+
+        if (!request || !resolver) {
+            console.warn(`Permission request ${requestId} not found or already resolved`);
+            return null;
+        }
+
+        // Update the request
+        request.decision = decision;
+        request.decidedAt = new Date().toISOString();
+
+        // Resolve the waiting promise
+        resolver(decision === 'approved');
+
+        // Cleanup
+        this.pendingResolvers.delete(requestId);
+        // Keep the request in pendingRequests for reference (will be cleaned up later)
+
+        // Notify about the decision
+        if (this.onDecisionCallback) {
+            this.onDecisionCallback(request);
+        }
+
+        return request;
+    }
+
+    /**
+     * Submit a decision by tool call ID.
+     */
+    submitDecisionByToolCallId(toolCallId: string, decision: 'approved' | 'denied'): ToolPermissionRequest | null {
+        const request = this.getRequestByToolCallId(toolCallId);
+        if (!request) {
+            console.warn(`Permission request for tool call ${toolCallId} not found`);
+            return null;
+        }
+        return this.submitDecision(request.id, decision);
+    }
+
+    /**
+     * Get a pending request by ID.
+     */
+    getRequest(requestId: string): ToolPermissionRequest | undefined {
+        return this.pendingRequests.get(requestId);
+    }
+
+    /**
+     * Get a pending request by tool call ID.
+     */
+    getRequestByToolCallId(toolCallId: string): ToolPermissionRequest | undefined {
+        for (const request of this.pendingRequests.values()) {
+            if (request.toolCallId === toolCallId) {
+                return request;
+            }
+        }
+        return undefined;
+    }
+
+    /**
+     * Get all pending requests.
+     */
+    getPendingRequests(): ToolPermissionRequest[] {
+        return Array.from(this.pendingRequests.values()).filter(r => r.decision === 'pending');
+    }
+
+    /**
+     * Get all requests for a specific thread.
+     */
+    getRequestsByThread(threadId: string): ToolPermissionRequest[] {
+        return Array.from(this.pendingRequests.values()).filter(r => r.threadId === threadId);
+    }
+
+    /**
+     * Cancel a pending permission request (e.g., when generation is stopped).
+     */
+    cancelRequest(requestId: string): void {
+        const resolver = this.pendingResolvers.get(requestId);
+        if (resolver) {
+            resolver(false); // Treat cancellation as denial
+        }
+        this.pendingRequests.delete(requestId);
+        this.pendingResolvers.delete(requestId);
+    }
+
+    /**
+     * Cancel all pending requests for a specific thread.
+     */
+    cancelRequestsByThread(threadId: string): void {
+        for (const [requestId, request] of this.pendingRequests.entries()) {
+            if (request.threadId === threadId && request.decision === 'pending') {
+                this.cancelRequest(requestId);
+            }
+        }
+    }
+
+    /**
+     * Cancel all pending requests.
+     */
+    cancelAllPending(): void {
+        for (const [requestId, resolver] of this.pendingResolvers.entries()) {
+            resolver(false);
+            this.pendingRequests.delete(requestId);
+        }
+        this.pendingResolvers.clear();
+    }
+
+    /**
+     * Cleanup old resolved requests.
+     */
+    cleanup(maxAgeMs: number = 60000): void {
+        const now = Date.now();
+        for (const [requestId, request] of this.pendingRequests.entries()) {
+            if (request.decision !== 'pending') {
+                const createdAt = new Date(request.createdAt).getTime();
+                if (now - createdAt > maxAgeMs) {
+                    this.pendingRequests.delete(requestId);
+                }
+            }
+        }
+    }
+
+    /**
+     * Generate a human-readable description for a tool permission request.
+     */
+    private generateDescription(toolName: string, input: unknown): string {
+        switch (toolName) {
+            case 'Bash': {
+                const bashInput = input as { command?: string; description?: string };
+                if (bashInput.description) {
+                    return `${bashInput.description}\n\nCommand: ${bashInput.command}`;
+                }
+                return `Execute command: ${bashInput.command}`;
+            }
+            case 'Write': {
+                const writeInput = input as { file_path?: string };
+                return `Write to file: ${writeInput.file_path}`;
+            }
+            case 'Edit': {
+                const editInput = input as { file_path?: string };
+                return `Edit file: ${editInput.file_path}`;
+            }
+            case 'KillShell': {
+                const killInput = input as { shell_id?: string };
+                return `Terminate shell process: ${killInput.shell_id}`;
+            }
+            default:
+                return `Execute ${toolName} tool`;
+        }
+    }
+}
+
+// Singleton instance
+export const toolPermissionManager = new ToolPermissionManager();
