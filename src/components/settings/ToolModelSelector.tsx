@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -44,6 +44,8 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
     const parentRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const isInitialMount = useRef(true);
+    const previousEffectiveValue = useRef<string | null | undefined>(undefined);
 
     const hasConfiguredProviders = useMemo(() => {
         return providers.some(p => p.enabled && p.apiKey);
@@ -234,12 +236,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
     const isLoading = isProvidersLoading || isToolModelLoading || isLoadingModels;
 
-    // Clear test result when model changes
-    useEffect(() => {
-        setTestResult(null);
-    }, [effectiveValue]);
-
-    const handleTest = async () => {
+    const handleTest = useCallback(async () => {
         if (!effectiveValue || isTesting) return;
 
         setIsTesting(true);
@@ -257,7 +254,28 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
         } finally {
             setIsTesting(false);
         }
-    };
+    }, [effectiveValue, isTesting]);
+
+    // Auto-run test when model changes (not on initial mount)
+    useEffect(() => {
+        // Skip initial mount
+        if (isInitialMount.current) {
+            isInitialMount.current = false;
+            previousEffectiveValue.current = effectiveValue;
+            return;
+        }
+
+        // Only run test if value actually changed
+        if (previousEffectiveValue.current !== effectiveValue) {
+            previousEffectiveValue.current = effectiveValue;
+            setTestResult(null);
+
+            // Auto-run test if we have a valid model
+            if (effectiveValue) {
+                handleTest();
+            }
+        }
+    }, [effectiveValue, handleTest]);
 
     // If no providers configured, show guidance (but only after loading is complete)
     if (!isLoading && !hasConfiguredProviders && showProviderGuide) {
