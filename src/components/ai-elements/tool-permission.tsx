@@ -47,7 +47,7 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
     if (!isPending) {
         if (permissionRequest.decision === 'approved') {
             return (
-                <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground', className)} {...props}>
+                <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground mb-4', className)} {...props}>
                     <Check className="size-3.5" />
                     {t('chat.permission.approved')}
                 </div>
@@ -55,7 +55,7 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
         }
         if (permissionRequest.decision === 'denied') {
             return (
-                <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground', className)} {...props}>
+                <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground mb-4', className)} {...props}>
                     <X className="size-3.5" />
                     {t('chat.permission.denied')}
                     {permissionRequest.denialReason && <span>: {permissionRequest.denialReason}</span>}
