@@ -114,7 +114,7 @@ class ChatAPIClient {
         });
     }
 
-    async searchThreads(query: string, options?: { limit?: number }): Promise<ThreadSearchResult[]> {
+    async searchThreads(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<ThreadSearchResult[]> {
         const trimmed = query.trim();
         if (!trimmed) {
             return [];
@@ -125,7 +125,9 @@ class ChatAPIClient {
             params.set('limit', String(options.limit));
         }
 
-        return this.request<ThreadSearchResult[]>(`/api/search/threads?${params.toString()}`);
+        return this.request<ThreadSearchResult[]>(`/api/search/threads?${params.toString()}`, {
+            signal: options?.signal,
+        });
     }
 
     // Message CRUD operations

@@ -49,11 +49,30 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
         }
     }, [open]);
 
-    // Trigger backend search when query changes
+    // Trigger backend search when query changes (with debounce and abort support)
+    const abortControllerRef = useRef<AbortController | null>(null);
+    const [debouncedQuery, setDebouncedQuery] = useState('');
+
+    // Debounce the query input
+    useEffect(() => {
+        if (!open) return;
+        const term = query.trim();
+        const timeoutId = window.setTimeout(() => {
+            setDebouncedQuery(term);
+        }, 300);
+        return () => window.clearTimeout(timeoutId);
+    }, [open, query]);
+
     useEffect(() => {
         if (!open) return;
 
-        const term = query.trim();
+        // Cancel any pending request
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+            abortControllerRef.current = null;
+        }
+
+        const term = debouncedQuery;
         if (!term) {
             requestIdRef.current += 1;
             setSearchResults([]);
@@ -66,31 +85,33 @@ export function ThreadSearchModal({ open, onOpenChange }: ThreadSearchModalProps
         requestIdRef.current = currentRequestId;
         setIsSearching(true);
         setError(null);
-        setSearchResults([]);
 
-        const timeoutId = window.setTimeout(() => {
-            chatApiClient
-                .searchThreads(term)
-                .then(data => {
-                    if (requestIdRef.current !== currentRequestId) return;
-                    setSearchResults(data);
-                })
-                .catch(err => {
-                    if (requestIdRef.current !== currentRequestId) return;
-                    setSearchResults([]);
-                    setError(err instanceof Error ? err.message : 'Failed to search threads');
-                })
-                .finally(() => {
-                    if (requestIdRef.current === currentRequestId) {
-                        setIsSearching(false);
-                    }
-                });
-        }, 200);
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
+        chatApiClient
+            .searchThreads(term, { signal: controller.signal })
+            .then(data => {
+                if (requestIdRef.current !== currentRequestId) return;
+                setSearchResults(data);
+            })
+            .catch(err => {
+                if (requestIdRef.current !== currentRequestId) return;
+                if (err.name === 'AbortError') return;
+                setSearchResults([]);
+                setError(err instanceof Error ? err.message : 'Failed to search threads');
+            })
+            .finally(() => {
+                if (requestIdRef.current === currentRequestId) {
+                    setIsSearching(false);
+                    abortControllerRef.current = null;
+                }
+            });
 
         return () => {
-            window.clearTimeout(timeoutId);
+            controller.abort();
         };
-    }, [open, query]);
+    }, [open, debouncedQuery]);
 
     const results = searchResults;
     const hasQuery = query.trim().length > 0;

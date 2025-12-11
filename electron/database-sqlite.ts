@@ -360,6 +360,9 @@ export class DatabaseService {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_threads_prompt_app_id ON chat_threads(prompt_app_id)');
         } catch {}
 
+        // Create FTS5 virtual table for full-text search on messages
+        this.createFtsTable();
+
         // Migration: Add 'deepseek' to providers type CHECK constraint
         // SQLite doesn't support ALTER CHECK, so we need to recreate the table
         this.migrateProvidersTableForDeepseek();
@@ -638,6 +641,174 @@ export class DatabaseService {
             console.log('Provider available_models migration completed');
         } catch (err) {
             console.error('Error during provider available_models migration:', err);
+        }
+    }
+
+    /**
+     * Create FTS5 virtual table for full-text search on messages.
+     * The FTS table stores extracted text content from message parts for fast searching.
+     *
+     * Migration/compatibility notes:
+     * - For new users: FTS table is created empty, no rebuild needed
+     * - For existing users upgrading: FTS table is created, then populated from existing messages
+     * - For already upgraded users: FTS table exists and is in sync, no action needed
+     */
+    private createFtsTable(): void {
+        if (!this.sqlite) return;
+
+        // FTS schema version - increment this to force a rebuild when schema/logic changes
+        const FTS_VERSION = 2;
+
+        try {
+            // Check if FTS table already exists
+            const tableExists = this.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='messages_fts'").get();
+            const isNewTable = !tableExists;
+
+            // Create FTS5 virtual table for message content
+            this.sqlite.exec(`
+                CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                    message_id UNINDEXED,
+                    thread_id UNINDEXED,
+                    content,
+                    content='',
+                    contentless_delete=1
+                )
+            `);
+
+            // Create a simple key-value table to track FTS version
+            this.sqlite.exec(`
+                CREATE TABLE IF NOT EXISTS fts_metadata (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                )
+            `);
+
+            // Check current FTS version
+            const versionRow = this.sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'version'").get() as { value: string } | undefined;
+            const currentVersion = versionRow ? parseInt(versionRow.value, 10) : 0;
+
+            // Rebuild if:
+            // 1. This is a new FTS table and we have existing messages
+            // 2. FTS version has changed (schema/logic update)
+            const needsRebuild = isNewTable || currentVersion < FTS_VERSION;
+
+            if (needsRebuild) {
+                const messagesCount = this.sqlite.prepare('SELECT COUNT(*) as count FROM chat_messages').get() as { count: number };
+                if (messagesCount.count > 0 || currentVersion < FTS_VERSION) {
+                    console.log(`FTS rebuild needed: isNewTable=${isNewTable}, currentVersion=${currentVersion}, targetVersion=${FTS_VERSION}`);
+                    this.rebuildFtsIndex();
+                }
+
+                // Update version
+                this.sqlite.prepare("INSERT OR REPLACE INTO fts_metadata (key, value) VALUES ('version', ?)").run(String(FTS_VERSION));
+            }
+        } catch (err) {
+            console.error('Error creating FTS table:', err);
+        }
+    }
+
+    /**
+     * Rebuild the FTS index from all existing messages.
+     */
+    private rebuildFtsIndex(): void {
+        if (!this.sqlite) return;
+
+        try {
+            const messages = this.sqlite.prepare('SELECT id, thread_id, message FROM chat_messages').all() as {
+                id: string;
+                thread_id: string;
+                message: string;
+            }[];
+
+            const insertFts = this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)');
+            const tx = this.sqlite.transaction(() => {
+                // Clear existing FTS data
+                this.sqlite!.exec('DELETE FROM messages_fts');
+
+                for (const msg of messages) {
+                    const content = this.extractTextFromMessageJson(msg.message);
+                    if (content) {
+                        insertFts.run(msg.id, msg.thread_id, content);
+                    }
+                }
+            });
+
+            tx();
+            console.log(`FTS index rebuilt with ${messages.length} messages`);
+        } catch (err) {
+            console.error('Error rebuilding FTS index:', err);
+        }
+    }
+
+    /**
+     * Extract plain text from a message JSON string for FTS indexing.
+     */
+    private extractTextFromMessageJson(messageJson: string): string {
+        try {
+            const msg = JSON.parse(messageJson);
+            const segments =
+                (Array.isArray(msg?.parts) ? (msg.parts as Array<{ type: string; text?: string }>) : undefined) ||
+                (Array.isArray(msg?.content) ? (msg.content as Array<{ type: string; text?: string }>) : undefined);
+
+            if (!segments) return '';
+
+            return segments
+                .map(part => {
+                    if (typeof part !== 'object' || part === null) return '';
+                    if (part.type === 'text' && typeof part.text === 'string') return part.text;
+                    return '';
+                })
+                .filter(Boolean)
+                .join('\n');
+        } catch {
+            return '';
+        }
+    }
+
+    /**
+     * Update FTS index when a message is added or updated.
+     */
+    private updateFtsForMessage(messageId: string, threadId: string, messageJson: string): void {
+        if (!this.sqlite) return;
+
+        try {
+            const content = this.extractTextFromMessageJson(messageJson);
+
+            // Delete existing entry if any
+            this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(messageId);
+
+            // Insert new entry if there's content
+            if (content) {
+                this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)').run(messageId, threadId, content);
+            }
+        } catch (err) {
+            console.error('Error updating FTS for message:', err);
+        }
+    }
+
+    /**
+     * Remove a message from the FTS index.
+     */
+    private deleteFtsForMessage(messageId: string): void {
+        if (!this.sqlite) return;
+
+        try {
+            this.sqlite.prepare('DELETE FROM messages_fts WHERE message_id = ?').run(messageId);
+        } catch (err) {
+            console.error('Error deleting FTS for message:', err);
+        }
+    }
+
+    /**
+     * Remove all FTS entries for a thread.
+     */
+    private deleteFtsForThread(threadId: string): void {
+        if (!this.sqlite) return;
+
+        try {
+            this.sqlite.prepare('DELETE FROM messages_fts WHERE thread_id = ?').run(threadId);
+        } catch (err) {
+            console.error('Error deleting FTS for thread:', err);
         }
     }
 
@@ -1032,6 +1203,9 @@ export class DatabaseService {
         // Delete messages first (cascade should handle this, but let's be explicit)
         this.db.delete(chatMessages).where(eq(chatMessages.threadId, id)).run();
 
+        // Remove FTS entries for the thread
+        this.deleteFtsForThread(id);
+
         // Then delete the thread
         const result = this.db.delete(chatThreads).where(eq(chatThreads.id, id)).run();
 
@@ -1133,6 +1307,8 @@ export class DatabaseService {
             const updated = { ...message, message: uiMesssage };
             // Keep gallery cache in sync for updated assistant messages (e.g., image arrives late in stream)
             this.syncGalleryImagesForMessage(updated);
+            // Update FTS index
+            this.updateFtsForMessage(messageId, threadId, JSON.stringify(uiMesssage));
             return [updated, true];
         }
 
@@ -1156,6 +1332,9 @@ export class DatabaseService {
 
         // Keep gallery cache in sync (only assistant images will be stored)
         this.syncGalleryImagesForMessage(result);
+
+        // Update FTS index
+        this.updateFtsForMessage(messageId, threadId, JSON.stringify(uiMesssage));
 
         // Append to active path if requested (used for normal sends and retries)
         if (options?.appendToActivePath) {
@@ -1234,6 +1413,9 @@ export class DatabaseService {
         // Refresh gallery cache for this message (idempotent)
         this.syncGalleryImagesForMessage(result);
 
+        // Update FTS index
+        this.updateFtsForMessage(messageId, existing.threadId, JSON.stringify(message));
+
         return result;
     }
 
@@ -1255,6 +1437,9 @@ export class DatabaseService {
         if (result.changes > 0) {
             // Clean derived gallery cache (cascade should handle, but keep deterministic)
             this.removeGalleryImagesForMessage(messageId);
+
+            // Remove from FTS index
+            this.deleteFtsForMessage(messageId);
 
             // Update thread's updated_at timestamp
             this.db.update(chatThreads).set({ updatedAt: new Date().toISOString() }).where(eq(chatThreads.id, message.threadId)).run();
@@ -1660,7 +1845,7 @@ export class DatabaseService {
     }
 
     searchThreads(keyword: string, options?: { limit?: number; contextSize?: number; maxMessagesPerThread?: number }): ThreadSearchResult[] {
-        if (!this.db) {
+        if (!this.db || !this.sqlite) {
             throw new Error('Database not initialized');
         }
 
@@ -1669,49 +1854,91 @@ export class DatabaseService {
             return [];
         }
 
-        const normalizedQuery = query.toLowerCase();
         const limit = Math.max(1, Math.min(50, options?.limit ?? 20));
         const contextSize = Math.max(0, Math.min(10, options?.contextSize ?? 3));
         const minMaxMessages = contextSize * 2 + 1;
         const maxMessagesPerThread = Math.max(minMaxMessages, Math.min(200, options?.maxMessagesPerThread ?? 50));
 
-        const threads = this.getAllThreads();
+        // Search using LIKE on FTS content column for substring matching
+        // This provides better CJK (Chinese/Japanese/Korean) support than FTS5 MATCH
+        // since FTS5 default tokenizer relies on whitespace which CJK languages don't have
+        // The FTS table still provides value by having pre-extracted text content in one place
+        const ftsResults = this.sqlite
+            .prepare(
+                `
+            SELECT thread_id, message_id
+            FROM messages_fts
+            WHERE content LIKE ? ESCAPE '\\'
+            LIMIT 1000
+        `
+            )
+            .all(`%${query.replace(/[%_\\]/g, '\\$&')}%`) as { thread_id: string; message_id: string }[];
+
+        // Group matches by thread and count
+        const threadMatches = new Map<string, Set<string>>();
+        for (const row of ftsResults) {
+            if (!threadMatches.has(row.thread_id)) {
+                threadMatches.set(row.thread_id, new Set());
+            }
+            threadMatches.get(row.thread_id)!.add(row.message_id);
+        }
+
+        // Also search thread titles (using LIKE for simplicity)
+        const normalizedQuery = query.toLowerCase();
+        const titleMatches = this.sqlite
+            .prepare(
+                `
+            SELECT id FROM chat_threads
+            WHERE LOWER(title) LIKE ?
+            LIMIT 100
+        `
+            )
+            .all(`%${normalizedQuery}%`) as { id: string }[];
+
+        for (const row of titleMatches) {
+            if (!threadMatches.has(row.id)) {
+                threadMatches.set(row.id, new Set());
+            }
+        }
+
+        if (threadMatches.size === 0) {
+            return [];
+        }
+
         const results: ThreadSearchResult[] = [];
 
-        for (const thread of threads) {
-            const messages = this.getMessagesByThreadId(thread.id);
-            if (messages.length === 0) {
-                continue;
-            }
+        for (const [threadId, matchedMessageIds] of threadMatches) {
+            const thread = this.getThreadById(threadId);
+            if (!thread) continue;
 
-            const included = new Set<number>();
-            let matchCount = 0;
+            const messages = this.getMessagesByThreadId(threadId);
+            if (messages.length === 0 && matchedMessageIds.size === 0) continue;
 
+            // Build a set of indices for matched messages
+            const matchedIndices = new Set<number>();
             for (let i = 0; i < messages.length; i++) {
-                const text = this.extractPlainText(messages[i]);
-                if (!text) {
-                    continue;
-                }
-
-                if (text.toLowerCase().includes(normalizedQuery)) {
-                    matchCount += 1;
-                    const start = Math.max(0, i - contextSize);
-                    const end = Math.min(messages.length - 1, i + contextSize);
-                    for (let idx = start; idx <= end; idx++) {
-                        included.add(idx);
-                        if (included.size >= maxMessagesPerThread) {
-                            break;
-                        }
-                    }
-
-                    if (included.size >= maxMessagesPerThread) {
-                        break;
-                    }
+                if (matchedMessageIds.has(messages[i].id)) {
+                    matchedIndices.add(i);
                 }
             }
 
-            if (included.size === 0) {
-                continue;
+            // Include context around matched messages
+            const included = new Set<number>();
+            for (const idx of matchedIndices) {
+                const start = Math.max(0, idx - contextSize);
+                const end = Math.min(messages.length - 1, idx + contextSize);
+                for (let i = start; i <= end; i++) {
+                    included.add(i);
+                    if (included.size >= maxMessagesPerThread) break;
+                }
+                if (included.size >= maxMessagesPerThread) break;
+            }
+
+            // If no message matches but title matched, include first few messages
+            if (included.size === 0 && messages.length > 0) {
+                for (let i = 0; i < Math.min(3, messages.length); i++) {
+                    included.add(i);
+                }
             }
 
             const sortedIndices = Array.from(included).sort((a, b) => a - b);
@@ -1724,11 +1951,12 @@ export class DatabaseService {
                 isGenerating: Boolean(thread.isGenerating),
                 createdAt: thread.createdAt,
                 updatedAt: thread.updatedAt,
-                matchCount,
+                matchCount: matchedMessageIds.size || 1, // At least 1 for title match
                 messages: subset,
             });
         }
 
+        // Sort by match count (descending), then by updated date (descending)
         results.sort((a, b) => {
             if (b.matchCount !== a.matchCount) {
                 return b.matchCount - a.matchCount;
@@ -1737,30 +1965,6 @@ export class DatabaseService {
         });
 
         return results.slice(0, limit);
-    }
-
-    private extractPlainText(message: ChatMessage): string {
-        const msg = message.message as UIMessage & { content?: Array<{ type: string; text?: string }> };
-        const segments =
-            (Array.isArray(msg?.parts) ? (msg.parts as Array<{ type: string; text?: string }>) : undefined) ||
-            (Array.isArray(msg?.content) ? (msg.content as Array<{ type: string; text?: string }>) : undefined);
-
-        if (!segments) {
-            return '';
-        }
-
-        return segments
-            .map(part => {
-                if (typeof part !== 'object' || part === null) {
-                    return '';
-                }
-                if (part.type === 'text' && typeof part.text === 'string') {
-                    return part.text;
-                }
-                return '';
-            })
-            .filter(Boolean)
-            .join('\n');
     }
 
     // Prompt Apps CRUD
