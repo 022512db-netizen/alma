@@ -2715,6 +2715,13 @@ SYSTEM INFO - You are running on ${platformInfo}.`;
                 console.log('Injected memory context into system prompt');
             }
 
+            // Add Recall tool guidance if available
+            if (selectedTools && 'Recall' in selectedTools) {
+                const recallGuidance = `
+MEMORY RETRIEVAL - You have access to a persistent memory system containing valuable context from past interactions, including user preferences, prior decisions, project details, and historical conversations. When the information provided in the current conversation is insufficient to fully address the user's request, proactively use the Recall tool to search your memory for relevant context. Do not ask the user for information that may already exist in memory—retrieve it yourself first.`;
+                systemPrompt = `${systemPrompt}\n${recallGuidance}`;
+            }
+
             // Keep messages as-is (no longer injecting system messages into the array)
             const messagesWithMemory = messages;
             console.log('System prompt:', systemPrompt);
