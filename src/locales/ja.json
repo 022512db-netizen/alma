@@ -125,6 +125,7 @@
         "permission": {
             "awaitingApproval": "承認待ち",
             "approved": "承認済み",
+            "approvedAll": "承認済み（このチャットで自動承認が有効）",
             "denied": "拒否済み",
             "accept": "許可",
             "acceptAll": "すべて許可",

@@ -2,7 +2,8 @@ import { FileUIPart, TextUIPart, UIMessage, ToolUIPart, DynamicToolUIPart } from
 import { ChatMessageMetadata, ReasoningEffort } from 'electron/database-schema';
 
 // Permission request types for tool calls that require user approval
-export type PermissionDecision = 'approved' | 'denied' | 'pending';
+// 'approved_all' indicates the user clicked "Accept All" to approve all pending and future requests
+export type PermissionDecision = 'approved' | 'approved_all' | 'denied' | 'pending';
 
 // The decision types that can be submitted by the user (excludes 'pending')
 // 'approved_all' approves all pending permission requests in the current thread

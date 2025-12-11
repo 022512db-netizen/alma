@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
-export type PermissionDecision = 'approved' | 'denied' | 'pending';
+// 'approved_all' indicates the user clicked "Accept All" to approve all pending and future requests
+export type PermissionDecision = 'approved' | 'approved_all' | 'denied' | 'pending';
 
 export interface ToolPermissionRequest {
     id: string;
@@ -116,13 +117,10 @@ class ToolPermissionManager {
             return { approved: true };
         }
 
-        // Check if auto-approve is enabled for this thread
-        if (this.autoApproveThreads.has(this.currentContext.threadId)) {
-            console.log('[PermissionManager] Auto-approve enabled for thread, automatically approving');
-            return { approved: true };
-        }
+        const isAutoApproved = this.autoApproveThreads.has(this.currentContext.threadId);
 
         const requestId = uuidv4();
+        const now = new Date().toISOString();
         const request: ToolPermissionRequest = {
             id: requestId,
             toolName,
@@ -132,12 +130,26 @@ class ToolPermissionManager {
             title: title || `${toolName} requires permission`,
             description: description || this.generateDescription(toolName, input),
             input,
-            decision: 'pending',
-            createdAt: new Date().toISOString(),
+            decision: isAutoApproved ? 'approved_all' : 'pending',
+            decidedAt: isAutoApproved ? now : undefined,
+            createdAt: now,
         };
 
         console.log('[PermissionManager] Created permission request:', request);
         this.pendingRequests.set(requestId, request);
+
+        // Check if auto-approve is enabled for this thread
+        if (isAutoApproved) {
+            console.log('[PermissionManager] Auto-approve enabled for thread, automatically approving');
+            // Notify UI about the auto-approved request
+            if (this.onRequestCallback) {
+                this.onRequestCallback(request);
+            }
+            if (this.onDecisionCallback) {
+                this.onDecisionCallback(request);
+            }
+            return { approved: true };
+        }
 
         // Notify UI about the new permission request
         console.log('[PermissionManager] onRequestCallback exists:', !!this.onRequestCallback);
@@ -157,10 +169,10 @@ class ToolPermissionManager {
      * Submit a decision for a pending permission request.
      * Called when user approves or denies a permission request from the UI.
      * @param requestId - The request ID
-     * @param decision - The decision: 'approved' or 'denied'
+     * @param decision - The decision: 'approved', 'approved_all', or 'denied'
      * @param reason - Optional reason for denial
      */
-    submitDecision(requestId: string, decision: 'approved' | 'denied', reason?: string): ToolPermissionRequest | null {
+    submitDecision(requestId: string, decision: 'approved' | 'approved_all' | 'denied', reason?: string): ToolPermissionRequest | null {
         const request = this.pendingRequests.get(requestId);
         const resolver = this.pendingResolvers.get(requestId);
 
@@ -178,7 +190,7 @@ class ToolPermissionManager {
 
         // Resolve the waiting promise with PermissionResult
         const result: PermissionResult = {
-            approved: decision === 'approved',
+            approved: decision === 'approved' || decision === 'approved_all',
             denialReason: decision === 'denied' ? reason : undefined,
         };
         resolver(result);
@@ -198,10 +210,10 @@ class ToolPermissionManager {
     /**
      * Submit a decision by tool call ID.
      * @param toolCallId - The tool call ID
-     * @param decision - The decision: 'approved' or 'denied'
+     * @param decision - The decision: 'approved', 'approved_all', or 'denied'
      * @param reason - Optional reason for denial
      */
-    submitDecisionByToolCallId(toolCallId: string, decision: 'approved' | 'denied', reason?: string): ToolPermissionRequest | null {
+    submitDecisionByToolCallId(toolCallId: string, decision: 'approved' | 'approved_all' | 'denied', reason?: string): ToolPermissionRequest | null {
         const request = this.getRequestByToolCallId(toolCallId);
         if (!request) {
             console.warn(`Permission request for tool call ${toolCallId} not found`);
@@ -223,7 +235,8 @@ class ToolPermissionManager {
         const pendingRequests = this.getRequestsByThread(threadId).filter(r => r.decision === 'pending');
 
         for (const request of pendingRequests) {
-            const result = this.submitDecision(request.id, 'approved');
+            // Use 'approved_all' to indicate this was from "Accept All" action
+            const result = this.submitDecision(request.id, 'approved_all');
             if (result) {
                 approvedRequests.push(result);
             }

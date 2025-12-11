@@ -125,6 +125,7 @@
         "permission": {
             "awaitingApproval": "Awaiting approval",
             "approved": "Approved",
+            "approvedAll": "Approved (auto-approve enabled for this chat)",
             "denied": "Denied",
             "accept": "Accept",
             "acceptAll": "Accept All",

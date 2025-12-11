@@ -53,6 +53,14 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
                 </div>
             );
         }
+        if (permissionRequest.decision === 'approved_all') {
+            return (
+                <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground mb-4', className)} {...props}>
+                    <CheckCheck className="size-3.5" />
+                    {t('chat.permission.approvedAll')}
+                </div>
+            );
+        }
         if (permissionRequest.decision === 'denied') {
             return (
                 <div className={cn('max-w-xl flex items-center gap-1 text-xs text-muted-foreground mb-4', className)} {...props}>
