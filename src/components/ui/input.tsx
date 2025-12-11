@@ -3,10 +3,44 @@ import * as React from 'react';
 import { cn } from '@/lib/utils';
 
 const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(({ className, type, ...props }, ref) => {
+    const internalRef = React.useRef<HTMLInputElement | null>(null);
+
+    React.useEffect(() => {
+        const element = internalRef.current;
+        if (type === 'number' && element) {
+            const handleWheel = (e: WheelEvent) => {
+                e.preventDefault();
+
+                const input = e.currentTarget as HTMLInputElement;
+                const step = parseFloat(input.step) || 1;
+                const min = input.min !== '' ? parseFloat(input.min) : -Infinity;
+                const max = input.max !== '' ? parseFloat(input.max) : Infinity;
+                const currentValue = parseFloat(input.value) || 0;
+
+                const delta = e.deltaY < 0 ? step : -step;
+                const newValue = Math.min(max, Math.max(min, currentValue + delta));
+
+                input.value = String(newValue);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            };
+            element.addEventListener('wheel', handleWheel, { passive: false });
+            return () => {
+                element.removeEventListener('wheel', handleWheel);
+            };
+        }
+    }, [type]);
+
     return (
         <input
             type={type}
-            ref={ref}
+            ref={node => {
+                internalRef.current = node;
+                if (typeof ref === 'function') {
+                    ref(node);
+                } else if (ref) {
+                    ref.current = node;
+                }
+            }}
             data-slot="input"
             className={cn(
                 'file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground dark:bg-input/30 border-input flex h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm',
