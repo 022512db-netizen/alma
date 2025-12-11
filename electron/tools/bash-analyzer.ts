@@ -16,6 +16,27 @@ export interface BashAnalysisResult {
     riskLevel: 'safe' | 'low' | 'medium' | 'high';
 }
 
+// Get user's language preference from settings
+function getUserLanguage(): string {
+    try {
+        const settings = databaseService.getSettings();
+        if (settings?.settingsData) {
+            const parsed = JSON.parse(settings.settingsData);
+            return parsed?.general?.language || 'en';
+        }
+    } catch {
+        // Ignore parse errors
+    }
+    return 'en';
+}
+
+// Language names for the prompt
+const LANGUAGE_NAMES: Record<string, string> = {
+    en: 'English',
+    zh: 'Chinese (Simplified)',
+    ja: 'Japanese',
+};
+
 // Quick local check for obviously safe commands to avoid AI calls
 const SAFE_COMMAND_PATTERNS = [
     /^ls(\s|$)/,
@@ -144,9 +165,11 @@ function quickLocalAnalysis(command: string): BashAnalysisResult | null {
     return null;
 }
 
-const BASH_ANALYSIS_PROMPT = `You are a security analyzer for shell commands. Your task is to analyze a bash command and determine:
+function getBashAnalysisPrompt(language: string): string {
+    const languageName = LANGUAGE_NAMES[language] || 'English';
+    return `You are a security analyzer for shell commands. Your task is to analyze a bash command and determine:
 1. Whether it needs user permission before execution
-2. A brief description of what the command does
+2. A brief description of what the command does (IMPORTANT: write the description in ${languageName})
 3. The risk level of the command
 
 Commands that are SAFE and do NOT need permission (return needsPermission: false):
@@ -173,7 +196,7 @@ Commands that NEED permission (return needsPermission: true):
 Respond with JSON only:
 {
   "needsPermission": boolean,
-  "description": "Brief description of what this command does in the user's language context",
+  "description": "Brief description of what this command does in ${languageName}",
   "riskLevel": "safe" | "low" | "medium" | "high"
 }
 
@@ -182,6 +205,7 @@ Risk levels:
 - low: Minor changes, easily reversible
 - medium: Significant changes, may affect files or system state
 - high: Destructive operations, system modifications, network access`;
+}
 
 function getAIModel(provider: Provider, modelId: string) {
     switch (provider.type) {
@@ -298,7 +322,8 @@ export async function analyzeBashCommand(command: string): Promise<BashAnalysisR
 
     try {
         const aiModel = getAIModel(provider, modelId);
-        console.log('[BashAnalyzer] Calling AI model for analysis...');
+        const language = getUserLanguage();
+        console.log('[BashAnalyzer] Calling AI model for analysis... (language:', language, ')');
 
         // Create abort controller for timeout
         const abortController = new AbortController();
@@ -307,7 +332,7 @@ export async function analyzeBashCommand(command: string): Promise<BashAnalysisR
         try {
             const result = await generateText({
                 model: aiModel,
-                system: BASH_ANALYSIS_PROMPT,
+                system: getBashAnalysisPrompt(language),
                 prompt: `Analyze this bash command: ${command}`,
                 abortSignal: abortController.signal,
             });
