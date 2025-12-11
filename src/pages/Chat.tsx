@@ -9,6 +9,7 @@ import type {
     MemoryRetrievalProgressData,
     RetrievedMemory,
     PermissionDecisionAction,
+    ToolPermissionRequest,
 } from '@/types/chat';
 import { useI18n, useSettings } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
@@ -175,6 +176,8 @@ export function Chat({
     const [toolAnalysisMessage, setToolAnalysisMessage] = useState<string | null>(null);
     const [toolAnalysisSelectedTools, setToolAnalysisSelectedTools] = useState<string[]>([]);
     const [memoryRetrievalStage, setMemoryRetrievalStage] = useState<MemoryRetrievalStage | null>(null);
+    // Map of toolCallId -> ToolPermissionRequest for pending permission requests
+    const [pendingPermissionRequests, setPendingPermissionRequests] = useState<Map<string, ToolPermissionRequest>>(new Map());
     const [memoryRetrievalMessage, setMemoryRetrievalMessage] = useState<string | null>(null);
     const [retrievedMemories, setRetrievedMemories] = useState<RetrievedMemory[]>([]);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -549,6 +552,31 @@ export function Chat({
                 setMemoryRetrievalStage(progressData.stage);
                 setMemoryRetrievalMessage(progressData.message);
                 setRetrievedMemories(progressData.retrievedMemories ?? []);
+            } else if (message.type === 'permission_request') {
+                // Handle new permission request
+                const request = message.data as ToolPermissionRequest;
+                if (request.threadId !== threadId) return;
+                console.log('[Chat] Received permission_request:', request);
+                setPendingPermissionRequests(prev => {
+                    const next = new Map(prev);
+                    next.set(request.toolCallId, request);
+                    return next;
+                });
+            } else if (message.type === 'permission_decision') {
+                // Handle permission decision (update or remove from pending)
+                const request = message.data as ToolPermissionRequest;
+                if (request.threadId !== threadId) return;
+                console.log('[Chat] Received permission_decision:', request);
+                setPendingPermissionRequests(prev => {
+                    const next = new Map(prev);
+                    if (request.decision === 'pending') {
+                        next.set(request.toolCallId, request);
+                    } else {
+                        // Keep the decided request in the map so UI can show the decision status
+                        next.set(request.toolCallId, request);
+                    }
+                    return next;
+                });
             }
         });
 
@@ -880,6 +908,7 @@ export function Chat({
                                         reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
                                         autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
                                         retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
+                                        pendingPermissionRequests={pendingPermissionRequests}
                                         isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                         onEditRequest={({ text, messageId, fileParts }) => {
                                             handleInputChange(text);

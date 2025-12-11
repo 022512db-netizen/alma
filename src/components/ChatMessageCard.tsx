@@ -349,10 +349,11 @@ const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
 
 interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
+    pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }
 
-function ToolCallBlock({ part, onPermissionDecision }: ToolCallBlockProps) {
+function ToolCallBlock({ part, pendingPermissionRequests, onPermissionDecision }: ToolCallBlockProps) {
     const toolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
     const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
     if ('providerExecuted' in part && typeof part.providerExecuted === 'boolean') {
@@ -364,9 +365,19 @@ function ToolCallBlock({ part, onPermissionDecision }: ToolCallBlockProps) {
         metadata.push({ label: 'Duration', value: formattedDuration });
     }
 
-    // Get permission request if present
-    const permissionRequest = getPermissionRequest(part);
-    const effectiveState = getToolPartState(part);
+    // Get permission request - check both the part itself and the pending requests map
+    const partPermissionRequest = getPermissionRequest(part);
+    const pendingPermissionRequest = pendingPermissionRequests?.get(part.toolCallId);
+    const permissionRequest = partPermissionRequest || pendingPermissionRequest;
+
+    // Calculate effective state based on permission request
+    const effectiveState = permissionRequest
+        ? permissionRequest.decision === 'pending'
+            ? 'permission-requested'
+            : permissionRequest.decision === 'denied'
+              ? 'permission-denied'
+              : getToolPartState(part)
+        : getToolPartState(part);
     const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
 
     const handlePermissionDecision = useCallback(
@@ -420,6 +431,7 @@ function ChatMessageContent({
     animateUserEntry = false,
     autoSelectedTools: streamingAutoSelectedTools,
     retrievedMemories: streamingRetrievedMemories,
+    pendingPermissionRequests,
     onPermissionDecision,
 }: {
     message: ChatMessage;
@@ -427,6 +439,7 @@ function ChatMessageContent({
     animateUserEntry?: boolean;
     autoSelectedTools?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
+    pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }) {
     // Check if this is the last message and if it's streaming
@@ -806,7 +819,11 @@ function ChatMessageContent({
                                 const showCursor = isStreaming && isLastGroup && message.message.role === 'assistant';
                                 return (
                                     <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
-                                        <ToolCallBlock part={part} onPermissionDecision={onPermissionDecision} />
+                                        <ToolCallBlock
+                                            part={part}
+                                            pendingPermissionRequests={pendingPermissionRequests}
+                                            onPermissionDecision={onPermissionDecision}
+                                        />
                                     </div>
                                 );
                             }
@@ -926,6 +943,7 @@ interface ChatMessageProps {
     reasoningEffort?: ReasoningEffort;
     autoSelectedTools?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
+    pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
@@ -942,6 +960,7 @@ export function ChatMessageCard({
     reasoningEffort,
     autoSelectedTools,
     retrievedMemories,
+    pendingPermissionRequests,
     onEditRequest,
     onBranchRequest,
     onRetryStart,
@@ -1515,6 +1534,7 @@ export function ChatMessageCard({
                 animateUserEntry={!isDeleting && animateUserEntry}
                 autoSelectedTools={autoSelectedTools}
                 retrievedMemories={retrievedMemories}
+                pendingPermissionRequests={pendingPermissionRequests}
                 onPermissionDecision={onPermissionDecision}
             />
 

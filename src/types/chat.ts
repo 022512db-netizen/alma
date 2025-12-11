@@ -115,7 +115,9 @@ export interface BroadcastMessage {
         | 'generation_error'
         | 'generation_completed'
         | 'tool_analysis_progress'
-        | 'memory_retrieval_progress';
+        | 'memory_retrieval_progress'
+        | 'permission_request'
+        | 'permission_decision';
 
     data:
         | ChatThread

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand } from './shellManager';
 import { relativeToWorkspace, WORKSPACE_ROOT } from './utils';
 import { toolPermissionManager } from './permissionManager';
+import { analyzeBashCommand } from './bash-analyzer';
 
 const bashInputSchema = z.object({
     command: z.string().min(1),
@@ -40,21 +41,39 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         // Get the tool call ID from options
         const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
 
-        // Request permission before executing
-        const permissionResult = await toolPermissionManager.requestPermission('Bash', toolCallId, { command, description }, 'Execute Shell Command');
+        // Analyze the command to determine if permission is needed
+        const analysis = await analyzeBashCommand(command);
 
-        if (!permissionResult.approved) {
-            // Return a denied result with the user's reason if provided
-            const denialMessage = permissionResult.denialReason ? `Permission denied by user: ${permissionResult.denialReason}` : 'Permission denied by user';
-            return {
-                stdout: '',
-                stderr: denialMessage,
-                exitCode: 1,
-                durationMs: 0,
-                timedOut: false,
-                cwd: relativeToWorkspace(WORKSPACE_ROOT),
-                background: false,
-            };
+        if (analysis.needsPermission) {
+            // Request permission before executing
+            const permissionDescription = description || analysis.description;
+            console.log('[Bash] Requesting permission for command:', command);
+            console.log('[Bash] toolCallId:', toolCallId);
+            console.log('[Bash] description:', permissionDescription);
+            const permissionResult = await toolPermissionManager.requestPermission(
+                'Bash',
+                toolCallId,
+                { command, description: permissionDescription },
+                'Execute Shell Command',
+                permissionDescription
+            );
+            console.log('[Bash] Permission result:', permissionResult);
+
+            if (!permissionResult.approved) {
+                // Return a denied result with the user's reason if provided
+                const denialMessage = permissionResult.denialReason
+                    ? `Permission denied by user: ${permissionResult.denialReason}`
+                    : 'Permission denied by user';
+                return {
+                    stdout: '',
+                    stderr: denialMessage,
+                    exitCode: 1,
+                    durationMs: 0,
+                    timedOut: false,
+                    cwd: relativeToWorkspace(WORKSPACE_ROOT),
+                    background: false,
+                };
+            }
         }
 
         if (dangerouslyDisableSandbox) {

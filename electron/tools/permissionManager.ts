@@ -83,8 +83,11 @@ class ToolPermissionManager {
      * The tool execution should wait for this promise before proceeding.
      */
     async requestPermission(toolName: string, toolCallId: string, input: unknown, title?: string, description?: string): Promise<PermissionResult> {
+        console.log('[PermissionManager] requestPermission called:', { toolName, toolCallId, title });
+        console.log('[PermissionManager] currentContext:', this.currentContext);
+
         if (!this.currentContext) {
-            console.warn('No execution context set, auto-approving permission request');
+            console.warn('[PermissionManager] No execution context set, auto-approving permission request');
             return { approved: true };
         }
 
@@ -102,14 +105,18 @@ class ToolPermissionManager {
             createdAt: new Date().toISOString(),
         };
 
+        console.log('[PermissionManager] Created permission request:', request);
         this.pendingRequests.set(requestId, request);
 
         // Notify UI about the new permission request
+        console.log('[PermissionManager] onRequestCallback exists:', !!this.onRequestCallback);
         if (this.onRequestCallback) {
+            console.log('[PermissionManager] Calling onRequestCallback...');
             this.onRequestCallback(request);
         }
 
         // Create a promise that will be resolved when user makes a decision
+        console.log('[PermissionManager] Waiting for user decision...');
         return new Promise<PermissionResult>(resolve => {
             this.pendingResolvers.set(requestId, resolve);
         });
