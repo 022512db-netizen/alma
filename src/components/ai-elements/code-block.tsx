@@ -47,6 +47,7 @@ export const CodeBlock = ({ code, language, showLineNumbers = false, className, 
                         color: 'hsl(var(--muted-foreground))',
                         paddingRight: '1rem',
                         minWidth: '2.5rem',
+                        whiteSpace: 'nowrap',
                     }}
                     showLineNumbers={showLineNumbers}
                     style={oneLight}
@@ -73,6 +74,7 @@ export const CodeBlock = ({ code, language, showLineNumbers = false, className, 
                         color: 'hsl(var(--muted-foreground))',
                         paddingRight: '1rem',
                         minWidth: '2.5rem',
+                        whiteSpace: 'nowrap',
                     }}
                     showLineNumbers={showLineNumbers}
                     style={oneDark}

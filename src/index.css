@@ -506,6 +506,12 @@
 
 /* Code block wrapping styles */
 @layer components {
+    /* Fix streamdown line number width for multi-digit numbers */
+    [data-streamdown='code-block-body'] code > span::before {
+        min-width: 2rem !important;
+        width: auto !important;
+    }
+
     /* Streamdown code blocks */
     .markdown pre {
         white-space: pre-wrap !important;
