@@ -270,7 +270,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                     {/* Tools container */}
                                     <motion.div
                                         layout
-                                        className={cn(isCompactView ? 'flex flex-wrap gap-2.5 mt-1' : 'mt-2 flex flex-col gap-2')}
+                                        className={cn(isCompactView ? 'flex flex-wrap gap-2.5 mt-1.5' : 'mt-2 flex flex-col gap-2')}
                                         transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
                                     >
                                         {group.tools.map(tool => {
