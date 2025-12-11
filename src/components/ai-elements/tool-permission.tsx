@@ -76,7 +76,7 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
     return (
         <div
             className={cn(
-                'rounded-lg border p-4 space-y-3',
+                'max-w-xl rounded-lg border p-4 space-y-3',
                 isPending ? 'border-amber-300 bg-amber-50/50 dark:border-amber-700/50 dark:bg-amber-950/20' : 'border-border bg-muted/30',
                 className
             )}
