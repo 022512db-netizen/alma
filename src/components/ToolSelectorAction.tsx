@@ -177,7 +177,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                     </Action>
                 </div>
             </HoverCardTrigger>
-            <HoverCardContent className="w-80 p-0" sideOffset={10} align="start">
+            <HoverCardContent className="w-80 p-0 overflow-hidden" sideOffset={10} align="start">
                 <div className="border-b px-4 py-3">
                     <div className="flex items-center justify-between">
                         <p className="text-sm font-medium leading-tight text-foreground">{t('chat.tools.button')}</p>
@@ -208,137 +208,142 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                     {isAutoMode && <p className="mt-2 text-xs text-primary leading-snug">{t('chat.tools.autoDescription')}</p>}
                 </div>
                 <LayoutGroup>
-                    <motion.div
-                        layout
-                        className={cn('overflow-hidden', isCompactView ? 'p-3' : 'max-h-64 overflow-y-auto pr-2 py-2')}
-                        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-                    >
-                        {TOOL_GROUPS.map(group => {
-                            const groupKeys = group.tools.map(tool => tool.key);
-                            const groupAllSelected = !isAutoMode && groupKeys.every(key => toolsArray.includes(key));
-                            const groupHasSelection = !isAutoMode && groupKeys.some(key => toolsArray.includes(key));
-                            const iconLabel = groupAllSelected ? t('chat.tools.clearGroup') : t('chat.tools.selectGroup');
-                            const IconComponent = groupAllSelected ? SquareMinusIcon : CheckSquareIcon;
-                            const handleGroupIconClick = () => {
-                                if (groupAllSelected && groupHasSelection) {
-                                    handleClearGroup(groupKeys);
-                                    return;
-                                }
-                                handleSelectGroup(groupKeys);
-                            };
-                            const GroupIcon = GROUP_ICON_MAP[group.id];
+                    <div className="relative">
+                        <motion.div
+                            layout
+                            className={cn('h-[260px] overflow-y-auto', isCompactView ? 'p-3' : 'pr-2 py-2')}
+                            transition={{ layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] } }}
+                        >
+                            {TOOL_GROUPS.map(group => {
+                                const groupKeys = group.tools.map(tool => tool.key);
+                                const groupAllSelected = !isAutoMode && groupKeys.every(key => toolsArray.includes(key));
+                                const groupHasSelection = !isAutoMode && groupKeys.some(key => toolsArray.includes(key));
+                                const iconLabel = groupAllSelected ? t('chat.tools.clearGroup') : t('chat.tools.selectGroup');
+                                const IconComponent = groupAllSelected ? SquareMinusIcon : CheckSquareIcon;
+                                const handleGroupIconClick = () => {
+                                    if (groupAllSelected && groupHasSelection) {
+                                        handleClearGroup(groupKeys);
+                                        return;
+                                    }
+                                    handleSelectGroup(groupKeys);
+                                };
+                                const GroupIcon = GROUP_ICON_MAP[group.id];
 
-                            return (
-                                <motion.div
-                                    key={group.id}
-                                    layout
-                                    className={cn(isCompactView ? 'mb-3 last:mb-0' : 'px-4 py-2')}
-                                    transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-                                >
-                                    {/* Group header */}
+                                return (
                                     <motion.div
+                                        key={group.id}
                                         layout
-                                        className="flex items-center justify-between gap-2"
+                                        className={cn(isCompactView ? 'mb-3 last:mb-0' : 'px-4 py-2')}
                                         transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
                                     >
-                                        <motion.div layout className="flex items-center gap-1.5">
-                                            <GroupIcon className={cn('text-muted-foreground', isCompactView ? 'size-3' : 'size-3.5')} />
-                                            <p
-                                                className={cn(
-                                                    'font-semibold uppercase tracking-wide text-muted-foreground',
-                                                    isCompactView ? 'text-[10px]' : 'text-xs'
-                                                )}
-                                            >
-                                                {t(group.labelKey)}
-                                            </p>
-                                        </motion.div>
-                                        {!isCompactView && (
-                                            <Button
-                                                size="icon"
-                                                variant="ghost"
-                                                type="button"
-                                                className="size-7"
-                                                aria-label={iconLabel}
-                                                disabled={disabled}
-                                                onClick={handleGroupIconClick}
-                                            >
-                                                <IconComponent className="size-4" />
-                                            </Button>
-                                        )}
-                                    </motion.div>
-
-                                    {/* Tools container */}
-                                    <motion.div
-                                        layout
-                                        className={cn(isCompactView ? 'flex flex-wrap gap-2.5 mt-1.5' : 'mt-2 flex flex-col gap-2')}
-                                        transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
-                                    >
-                                        {group.tools.map(tool => {
-                                            const checked = !isAutoMode && toolsArray.includes(tool.key);
-                                            const ToolIcon = TOOL_ICON_MAP[tool.key];
-                                            const checkboxId = `tool-option-${tool.key}`;
-
-                                            return (
-                                                <motion.div
-                                                    key={tool.key}
-                                                    layout="position"
+                                        {/* Group header */}
+                                        <motion.div
+                                            layout
+                                            className="flex items-center justify-between gap-2"
+                                            transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+                                        >
+                                            <motion.div layout className="flex items-center gap-1.5">
+                                                <GroupIcon className={cn('text-muted-foreground', isCompactView ? 'size-3' : 'size-3.5')} />
+                                                <p
                                                     className={cn(
-                                                        'rounded-md transition-colors',
-                                                        isCompactView
-                                                            ? cn(
-                                                                  'flex items-center justify-center size-8',
-                                                                  'hover:bg-primary/15 dark:hover:bg-primary/25',
-                                                                  checked ? 'bg-primary/20 text-primary ring-1 ring-primary/30' : 'text-muted-foreground'
-                                                              )
-                                                            : 'flex gap-3 -mx-2 px-2 py-1.5 hover:bg-primary/15 dark:hover:bg-primary/25'
+                                                        'font-semibold uppercase tracking-wide text-muted-foreground',
+                                                        isCompactView ? 'text-[10px]' : 'text-xs'
                                                     )}
-                                                    transition={{
-                                                        layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },
-                                                    }}
                                                 >
-                                                    {isCompactView ? (
-                                                        <Tooltip>
-                                                            <TooltipTrigger asChild>
-                                                                <button
-                                                                    type="button"
+                                                    {t(group.labelKey)}
+                                                </p>
+                                            </motion.div>
+                                            {!isCompactView && (
+                                                <Button
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    type="button"
+                                                    className="size-7"
+                                                    aria-label={iconLabel}
+                                                    disabled={disabled}
+                                                    onClick={handleGroupIconClick}
+                                                >
+                                                    <IconComponent className="size-4" />
+                                                </Button>
+                                            )}
+                                        </motion.div>
+
+                                        {/* Tools container */}
+                                        <motion.div
+                                            layout
+                                            className={cn(isCompactView ? 'flex flex-wrap gap-2.5 mt-1.5' : 'mt-2 flex flex-col gap-2')}
+                                            transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+                                        >
+                                            {group.tools.map(tool => {
+                                                const checked = !isAutoMode && toolsArray.includes(tool.key);
+                                                const ToolIcon = TOOL_ICON_MAP[tool.key];
+                                                const checkboxId = `tool-option-${tool.key}`;
+
+                                                return (
+                                                    <motion.div
+                                                        key={tool.key}
+                                                        layout="position"
+                                                        className={cn(
+                                                            'rounded-md transition-colors',
+                                                            isCompactView
+                                                                ? cn(
+                                                                      'flex items-center justify-center size-8',
+                                                                      'hover:bg-primary/15 dark:hover:bg-primary/25',
+                                                                      checked ? 'bg-primary/20 text-primary ring-1 ring-primary/30' : 'text-muted-foreground'
+                                                                  )
+                                                                : 'flex gap-3 -mx-2 px-2 py-1.5 hover:bg-primary/15 dark:hover:bg-primary/25'
+                                                        )}
+                                                        transition={{
+                                                            layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },
+                                                        }}
+                                                    >
+                                                        {isCompactView ? (
+                                                            <Tooltip>
+                                                                <TooltipTrigger asChild>
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={disabled}
+                                                                        onClick={() => handleToggle(tool.key, !checked)}
+                                                                        className="flex items-center justify-center w-full h-full"
+                                                                    >
+                                                                        <ToolIcon className="size-4" />
+                                                                    </button>
+                                                                </TooltipTrigger>
+                                                                <TooltipContent side="bottom" className="max-w-48">
+                                                                    <p className="font-medium">{t(tool.labelKey)}</p>
+                                                                    <p className="text-xs text-muted-foreground">{t(tool.descriptionKey)}</p>
+                                                                </TooltipContent>
+                                                            </Tooltip>
+                                                        ) : (
+                                                            <>
+                                                                <Checkbox
+                                                                    id={checkboxId}
+                                                                    checked={checked}
+                                                                    onCheckedChange={value => handleToggle(tool.key, value === true)}
                                                                     disabled={disabled}
-                                                                    onClick={() => handleToggle(tool.key, !checked)}
-                                                                    className="flex items-center justify-center w-full h-full"
-                                                                >
-                                                                    <ToolIcon className="size-4" />
-                                                                </button>
-                                                            </TooltipTrigger>
-                                                            <TooltipContent side="bottom" className="max-w-48">
-                                                                <p className="font-medium">{t(tool.labelKey)}</p>
-                                                                <p className="text-xs text-muted-foreground">{t(tool.descriptionKey)}</p>
-                                                            </TooltipContent>
-                                                        </Tooltip>
-                                                    ) : (
-                                                        <>
-                                                            <Checkbox
-                                                                id={checkboxId}
-                                                                checked={checked}
-                                                                onCheckedChange={value => handleToggle(tool.key, value === true)}
-                                                                disabled={disabled}
-                                                            />
-                                                            <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
-                                                                <span className="block text-sm font-medium leading-tight text-foreground">
-                                                                    {t(tool.labelKey)}
-                                                                </span>
-                                                                <span className="block text-xs text-muted-foreground leading-snug">
-                                                                    {t(tool.descriptionKey)}
-                                                                </span>
-                                                            </label>
-                                                        </>
-                                                    )}
-                                                </motion.div>
-                                            );
-                                        })}
+                                                                />
+                                                                <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
+                                                                    <span className="block text-sm font-medium leading-tight text-foreground">
+                                                                        {t(tool.labelKey)}
+                                                                    </span>
+                                                                    <span className="block text-xs text-muted-foreground leading-snug">
+                                                                        {t(tool.descriptionKey)}
+                                                                    </span>
+                                                                </label>
+                                                            </>
+                                                        )}
+                                                    </motion.div>
+                                                );
+                                            })}
+                                        </motion.div>
                                     </motion.div>
-                                </motion.div>
-                            );
-                        })}
-                    </motion.div>
+                                );
+                            })}
+                        </motion.div>
+                        {!isCompactView && (
+                            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-popover to-transparent" />
+                        )}
+                    </div>
                 </LayoutGroup>
             </HoverCardContent>
         </HoverCard>
