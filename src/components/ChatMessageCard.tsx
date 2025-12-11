@@ -379,33 +379,33 @@ function ToolCallBlock({ part, onPermissionDecision }: ToolCallBlockProps) {
     );
 
     return (
-        <ToolCollapsible defaultOpen={effectiveState === 'permission-requested'}>
-            <ToolHeader type={toolName} state={effectiveState} durationLabel={formattedDuration} />
-            <ToolContent>
-                {/* Permission request UI */}
-                {permissionRequest && (
-                    <div className="p-4">
-                        <ToolPermission
-                            permissionRequest={permissionRequest}
-                            toolCallId={part.toolCallId}
-                            onDecision={onPermissionDecision ? handlePermissionDecision : undefined}
-                            disabled={isSubmittingDecision}
-                        />
-                    </div>
-                )}
-                <ToolInput input={'input' in part ? part.input : undefined} />
-                <ToolOutput output={'output' in part ? part.output : undefined} errorText={'errorText' in part ? part.errorText : undefined} />
-                {metadata.length > 0 && (
-                    <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
-                        {metadata.map(item => (
-                            <span key={`${part.toolCallId}-${item.label}`}>
-                                {item.label}: <span className="font-mono text-foreground">{item.value}</span>
-                            </span>
-                        ))}
-                    </div>
-                )}
-            </ToolContent>
-        </ToolCollapsible>
+        <div className="space-y-2">
+            <ToolCollapsible defaultOpen={false}>
+                <ToolHeader type={toolName} state={effectiveState} durationLabel={formattedDuration} />
+                <ToolContent>
+                    <ToolInput input={'input' in part ? part.input : undefined} />
+                    <ToolOutput output={'output' in part ? part.output : undefined} errorText={'errorText' in part ? part.errorText : undefined} />
+                    {metadata.length > 0 && (
+                        <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
+                            {metadata.map(item => (
+                                <span key={`${part.toolCallId}-${item.label}`}>
+                                    {item.label}: <span className="font-mono text-foreground">{item.value}</span>
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                </ToolContent>
+            </ToolCollapsible>
+            {/* Permission request UI - rendered below the tool */}
+            {permissionRequest && (
+                <ToolPermission
+                    permissionRequest={permissionRequest}
+                    toolCallId={part.toolCallId}
+                    onDecision={onPermissionDecision ? handlePermissionDecision : undefined}
+                    disabled={isSubmittingDecision}
+                />
+            )}
+        </div>
     );
 }
 
