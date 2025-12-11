@@ -45,6 +45,8 @@ class ToolPermissionManager {
     private onRequestCallback: PermissionRequestCallback | null = null;
     private onDecisionCallback: PermissionDecisionCallback | null = null;
     private currentContext: ToolExecutionContext | null = null;
+    // Threads with auto-approve enabled (Accept All was clicked)
+    private autoApproveThreads: Set<string> = new Set();
 
     /**
      * Set the current execution context.
@@ -78,6 +80,29 @@ class ToolPermissionManager {
     }
 
     /**
+     * Enable auto-approve for a thread.
+     * All future permission requests for this thread will be automatically approved.
+     */
+    enableAutoApprove(threadId: string): void {
+        console.log('[PermissionManager] Enabling auto-approve for thread:', threadId);
+        this.autoApproveThreads.add(threadId);
+    }
+
+    /**
+     * Disable auto-approve for a thread.
+     */
+    disableAutoApprove(threadId: string): void {
+        this.autoApproveThreads.delete(threadId);
+    }
+
+    /**
+     * Check if auto-approve is enabled for a thread.
+     */
+    isAutoApproveEnabled(threadId: string): boolean {
+        return this.autoApproveThreads.has(threadId);
+    }
+
+    /**
      * Request permission for a tool execution.
      * Returns a promise that resolves to a PermissionResult with approval status and optional denial reason.
      * The tool execution should wait for this promise before proceeding.
@@ -88,6 +113,12 @@ class ToolPermissionManager {
 
         if (!this.currentContext) {
             console.warn('[PermissionManager] No execution context set, auto-approving permission request');
+            return { approved: true };
+        }
+
+        // Check if auto-approve is enabled for this thread
+        if (this.autoApproveThreads.has(this.currentContext.threadId)) {
+            console.log('[PermissionManager] Auto-approve enabled for thread, automatically approving');
             return { approved: true };
         }
 
@@ -185,6 +216,9 @@ class ToolPermissionManager {
      * @returns Array of approved requests
      */
     approveAllPendingByThread(threadId: string): ToolPermissionRequest[] {
+        // Enable auto-approve for this thread so future requests are automatically approved
+        this.enableAutoApprove(threadId);
+
         const approvedRequests: ToolPermissionRequest[] = [];
         const pendingRequests = this.getRequestsByThread(threadId).filter(r => r.decision === 'pending');
 
