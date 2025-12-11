@@ -7,5 +7,6 @@ export const getPlatformDefaultKeybindings = (platform?: string): AppSettings['k
         newChatThread: isMac ? 'Cmd+N' : 'Ctrl+N',
         quickChat: isMac ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
         searchThreads: isMac ? 'Cmd+F' : 'Ctrl+F',
+        sendMessage: 'Enter',
     };
 };

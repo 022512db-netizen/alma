@@ -590,6 +590,10 @@
                 "label": "New Chat Thread",
                 "description": "Create a new chat thread"
             },
+            "sendMessage": {
+                "label": "Send Message",
+                "description": "Send the current message"
+            },
             "pressKeys": "Press keys...",
             "clickToRecord": "Click to record",
             "resetKeybindingConfirm": "Reset all keybindings to default values?",

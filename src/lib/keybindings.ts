@@ -95,6 +95,13 @@ class KeybindingManager {
                 window.dispatchEvent(new CustomEvent('app:openSearchModal'));
             });
         }
+
+        // Register send message shortcut
+        if (keybindings.sendMessage) {
+            this.register(keybindings.sendMessage, () => {
+                window.dispatchEvent(new CustomEvent('app:sendMessage'));
+            });
+        }
     }
 
     // Update keybindings when settings change

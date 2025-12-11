@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
 import type { ToolAnalysisStage, ToolAnalysisProgressData, MemoryRetrievalStage, MemoryRetrievalProgressData, RetrievedMemory } from '@/types/chat';
-import { useI18n } from '@/hooks';
+import { useI18n, useSettings } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon } from 'lucide-react';
@@ -144,6 +144,7 @@ export function Chat({
     deletingMessageIds,
 }: ChatProps) {
     const { t } = useI18n();
+    const { settings } = useSettings();
     const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
@@ -998,6 +999,7 @@ export function Chat({
                         placeholder={t('chat.typing')}
                         disabled={!selectedModel}
                         resizable
+                        submitKey={settings?.keybindings?.sendMessage}
                     />
                     <PromptInputToolbar>
                         <PromptInputTools>

@@ -88,6 +88,7 @@ export interface AppSettings {
         newChatThread: string;
         quickChat: string;
         searchThreads: string;
+        sendMessage: string;
     };
 
     // Memory settings (for semantic memory/RAG)

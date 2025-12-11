@@ -53,6 +53,12 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             description: 'Open thread search modal',
             defaultValue: platform === 'darwin' ? 'Cmd+F' : 'Ctrl+F',
         },
+        {
+            id: 'sendMessage',
+            label: t('settings.keybindings.sendMessage.label'),
+            description: t('settings.keybindings.sendMessage.description'),
+            defaultValue: 'Enter',
+        },
     ];
 
     const handleKeybindingUpdate = async (key: keyof AppSettings['keybindings'], value: string) => {
@@ -122,6 +128,7 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                 newChatThread: platform === 'darwin' ? 'Cmd+N' : 'Ctrl+N',
                 quickChat: platform === 'darwin' ? 'Cmd+Shift+Space' : 'Ctrl+Shift+Space',
                 searchThreads: platform === 'darwin' ? 'Cmd+F' : 'Ctrl+F',
+                sendMessage: 'Enter',
             };
             onUpdate({ keybindings: defaultKeybindings });
         }

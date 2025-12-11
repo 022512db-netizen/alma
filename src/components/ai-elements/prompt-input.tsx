@@ -28,6 +28,8 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     resizable?: boolean;
     defaultHeight?: number;
     onHeightChange?: (height: number) => void;
+    /** The key binding that triggers form submission (e.g., 'Enter', 'Cmd+Enter'). Defaults to 'Enter'. */
+    submitKey?: string;
 };
 
 export type PromptInputTextareaRef = HTMLTextAreaElement & {
@@ -51,6 +53,7 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
             maxHeight = DEFAULT_MAX_HEIGHT,
             defaultHeight = DEFAULT_HEIGHT,
             onHeightChange,
+            submitKey = 'Enter',
             ...props
         },
         ref
@@ -289,28 +292,64 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
             }
         }, [isFocused, updateCaretPosition, props.value]);
 
+        // Helper to convert key event to key string (matching keybinding format)
+        const eventToKeyString = useCallback((e: React.KeyboardEvent): string => {
+            const modifiers = [];
+            if (e.metaKey) modifiers.push('Cmd');
+            if (e.ctrlKey) modifiers.push('Ctrl');
+            if (e.altKey) modifiers.push('Alt');
+            if (e.shiftKey) modifiers.push('Shift');
+
+            let key = e.key;
+            if (key === ' ') key = 'Space';
+            else if (key === 'Escape') key = 'Esc';
+            else if (key.length === 1) key = key.toUpperCase();
+
+            return modifiers.length > 0 ? `${modifiers.join('+')}+${key}` : key;
+        }, []);
+
         const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = e => {
-            if (e.key === 'Enter') {
-                // Don't submit if IME composition is in progress
-                if (e.nativeEvent.isComposing) {
-                    return;
-                }
+            // Don't submit if IME composition is in progress
+            if (e.nativeEvent.isComposing) {
+                requestAnimationFrame(updateCaretPosition);
+                return;
+            }
 
-                if (e.shiftKey) {
-                    // Allow newline
-                    return;
-                }
+            const keyString = eventToKeyString(e);
 
-                // Submit on Enter (without Shift)
+            // Check if this key matches the submit key binding
+            if (keyString === submitKey) {
                 e.preventDefault();
                 const form = e.currentTarget.form;
                 if (form) {
                     form.requestSubmit();
                 }
+                return;
             }
+
+            // Allow Shift+Enter for newline when submitKey is 'Enter'
+            if (submitKey === 'Enter' && e.key === 'Enter' && e.shiftKey) {
+                // Allow newline
+                requestAnimationFrame(updateCaretPosition);
+                return;
+            }
+
             // Update caret position after key press
             requestAnimationFrame(updateCaretPosition);
         };
+
+        // Listen for app:sendMessage event (from keybinding manager for modifier-based shortcuts)
+        useEffect(() => {
+            const handleSendMessage = () => {
+                const form = internalRef.current?.form;
+                if (form && isFocused) {
+                    form.requestSubmit();
+                }
+            };
+
+            window.addEventListener('app:sendMessage', handleSendMessage);
+            return () => window.removeEventListener('app:sendMessage', handleSendMessage);
+        }, [isFocused]);
 
         const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
             const items = e.clipboardData?.items;

@@ -585,6 +585,10 @@
                 "label": "新しいチャット",
                 "description": "新しいチャットスレッドを作成"
             },
+            "sendMessage": {
+                "label": "メッセージ送信",
+                "description": "現在のメッセージを送信"
+            },
             "pressKeys": "キーを押してください...",
             "clickToRecord": "クリックして記録",
             "resetKeybindingConfirm": "すべてのキーバインドをデフォルト値にリセットしますか？",
