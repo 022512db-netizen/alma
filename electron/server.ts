@@ -2917,6 +2917,25 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     break;
                 }
 
+                // Extract memories from Recall tool results and add to usedMemories
+                if (uiMessage.parts) {
+                    for (const part of uiMessage.parts) {
+                        if (
+                            part.type === 'tool-Recall' &&
+                            (part as { state?: string }).state === 'output-available' &&
+                            (part as { output?: { memories?: Array<{ id: string; content: string }> } }).output?.memories
+                        ) {
+                            const recallOutput = (part as { output: { memories: Array<{ id: string; content: string }> } }).output;
+                            for (const memory of recallOutput.memories) {
+                                // Avoid duplicates
+                                if (!usedMemories.some(m => m.id === memory.id)) {
+                                    usedMemories.push({ id: memory.id, content: memory.content });
+                                }
+                            }
+                        }
+                    }
+                }
+
                 this.annotateToolCallDurations(uiMessage, toolTimingTracker);
                 if (!uiMessage.id) {
                     uiMessage.id = uiMessageId;
