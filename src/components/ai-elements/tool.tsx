@@ -79,13 +79,21 @@ export type ToolHeaderProps = {
     durationLabel?: string;
 };
 
+const LoadingDots = () => (
+    <span className="inline-flex items-center gap-0.5 ml-0.5">
+        <span className="size-1 rounded-full bg-current animate-bounce [animation-delay:-0.3s]" />
+        <span className="size-1 rounded-full bg-current animate-bounce [animation-delay:-0.15s]" />
+        <span className="size-1 rounded-full bg-current animate-bounce" />
+    </span>
+);
+
 const getStatusBadge = (status: ToolState) => {
     const labels: Record<ToolState, string> = {
         'input-streaming': 'Pending',
         'input-available': 'Running',
         'output-available': 'Completed',
         'output-error': 'Error',
-        'permission-requested': 'Permission Required',
+        'permission-requested': 'Requesting Permission',
         'permission-denied': 'Rejected',
     };
 
@@ -94,19 +102,20 @@ const getStatusBadge = (status: ToolState) => {
         'input-available': <ClockIcon className="size-4 animate-pulse" />,
         'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
         'output-error': <XCircleIcon className="size-4 text-red-600" />,
-        'permission-requested': <ShieldAlert className="size-4 text-amber-600" />,
-        'permission-denied': <XCircleIcon className="size-4 text-red-600" />,
+        'permission-requested': <ShieldAlert className="size-4" />,
+        'permission-denied': <XCircleIcon className="size-4" />,
     };
 
     const badgeClassNames: Partial<Record<ToolState, string>> = {
-        'permission-requested': 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400 border-0',
-        'permission-denied': 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400 border-0',
+        'permission-requested': 'bg-amber-500/10 text-amber-600/80 dark:bg-amber-500/10 dark:text-amber-400/80 border-0',
+        'permission-denied': 'bg-red-500/10 text-red-600/80 dark:bg-red-500/10 dark:text-red-400/80 border-0',
     };
 
     return (
         <Badge className={cn('rounded-full text-xs flex items-center gap-1', badgeClassNames[status])} variant="secondary">
             {icons[status]}
             {labels[status]}
+            {status === 'permission-requested' && <LoadingDots />}
         </Badge>
     );
 };
