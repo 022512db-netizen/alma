@@ -95,39 +95,42 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
         );
     }
 
-    // Simple button group
+    // Description and button group
     return (
-        <div className={cn('max-w-xl flex items-center gap-1', className)} {...props}>
-            <Button
-                size="sm"
-                variant="ghost"
-                className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
-                disabled={disabled || isSubmitting !== null}
-                onClick={() => handleDecision('approved')}
-            >
-                {isSubmitting === 'approved' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <Check className="size-3.5 mr-1" />}
-                {t('chat.permission.accept')}
-            </Button>
-            <Button
-                size="sm"
-                variant="ghost"
-                className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
-                disabled={disabled || isSubmitting !== null}
-                onClick={() => handleDecision('approved_all')}
-            >
-                {isSubmitting === 'approved_all' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <CheckCheck className="size-3.5 mr-1" />}
-                {t('chat.permission.acceptAll')}
-            </Button>
-            <Button
-                size="sm"
-                variant="ghost"
-                className="bg-red-700/5 hover:bg-red-700/10 dark:bg-red-300/5 dark:hover:bg-red-300/10 text-red-800/60 dark:text-red-200/60"
-                disabled={disabled || isSubmitting !== null}
-                onClick={() => setShowRejectInput(true)}
-            >
-                <X className="size-3.5 mr-1" />
-                {t('chat.permission.rejectWithReason')}
-            </Button>
+        <div className={cn('max-w-xl space-y-2', className)} {...props}>
+            {permissionRequest.description && <p className="text-sm text-muted-foreground">{permissionRequest.description}</p>}
+            <div className="flex items-center gap-1">
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
+                    disabled={disabled || isSubmitting !== null}
+                    onClick={() => handleDecision('approved')}
+                >
+                    {isSubmitting === 'approved' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <Check className="size-3.5 mr-1" />}
+                    {t('chat.permission.accept')}
+                </Button>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
+                    disabled={disabled || isSubmitting !== null}
+                    onClick={() => handleDecision('approved_all')}
+                >
+                    {isSubmitting === 'approved_all' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <CheckCheck className="size-3.5 mr-1" />}
+                    {t('chat.permission.acceptAll')}
+                </Button>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    className="bg-red-700/5 hover:bg-red-700/10 dark:bg-red-300/5 dark:hover:bg-red-300/10 text-red-800/60 dark:text-red-200/60"
+                    disabled={disabled || isSubmitting !== null}
+                    onClick={() => setShowRejectInput(true)}
+                >
+                    <X className="size-3.5 mr-1" />
+                    {t('chat.permission.rejectWithReason')}
+                </Button>
+            </div>
         </div>
     );
 };
