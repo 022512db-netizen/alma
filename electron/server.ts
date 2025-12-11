@@ -298,6 +298,7 @@ export class APIServer {
         // Tool model routes
         this.app.get('/api/tool-model', this.getToolModel.bind(this));
         this.app.get('/api/tool-model/memory', this.getMemoryToolModelEndpoint.bind(this));
+        this.app.post('/api/tool-model/test', this.testToolModel.bind(this));
 
         // Health check
         this.app.get('/api/health', (_req, res) => {
@@ -1697,6 +1698,107 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting memory tool model:', error);
             res.status(500).json({ error: 'Failed to get memory tool model' });
+        }
+    }
+
+    /**
+     * Test the tool model by generating a sample title.
+     * Returns metrics like response time, tokens per second, etc.
+     */
+    private async testToolModel(req: express.Request, res: express.Response) {
+        const startTime = performance.now();
+        try {
+            const { model: modelOverride } = req.body as { model?: string };
+
+            // Get the tool model (use override if provided)
+            let toolModelString: string | undefined;
+            if (modelOverride) {
+                toolModelString = modelOverride;
+            } else {
+                const toolModelResult = getEffectiveToolModel();
+                toolModelString = toolModelResult.model ?? undefined;
+            }
+
+            if (!toolModelString) {
+                return res.status(400).json({ error: 'No tool model configured' });
+            }
+
+            const parsedToolModel = parseModelString(toolModelString);
+            if (!parsedToolModel) {
+                return res.status(400).json({ error: 'Invalid tool model format' });
+            }
+
+            const { providerId, modelId } = parsedToolModel;
+            const provider = databaseService.getProviderById(providerId);
+            if (!provider || !provider.enabled) {
+                return res.status(400).json({ error: 'Tool model provider not found or disabled' });
+            }
+
+            // Sample conversation for title generation test
+            const testConversation = `user: How can I improve the performance of my React application?
+assistant: There are several ways to optimize React performance: use React.memo, implement virtualization for long lists, avoid unnecessary re-renders, and use code splitting.`;
+
+            const aiModel = await this.getAIModel(provider, modelId);
+
+            const firstTokenTime = { value: 0 };
+            let outputTokens = 0;
+
+            const result = await streamText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'system',
+                        content: `You are a helpful assistant that generates concise, descriptive titles for chat conversations.
+Generate a short title (3-8 words) that captures the main topic or purpose of the conversation.
+The title should be clear and informative, not generic.
+Do NOT use quotes around the title.
+Do NOT include any explanation, just output the title directly.`,
+                    },
+                    {
+                        role: 'user',
+                        content: `Generate a concise title for this conversation:\n\n${testConversation}`,
+                    },
+                ],
+                onChunk: ({ chunk }) => {
+                    if (chunk.type === 'text-delta' && firstTokenTime.value === 0) {
+                        firstTokenTime.value = performance.now() - startTime;
+                    }
+                },
+                onFinish: ({ usage }) => {
+                    outputTokens = usage?.outputTokens || 0;
+                },
+            });
+
+            const title = (await result.text).trim().replace(/^["']|["']$/g, '');
+            const totalTime = performance.now() - startTime;
+            const timeToFirstToken = firstTokenTime.value;
+            const generationTime = totalTime - timeToFirstToken;
+
+            // Calculate tokens per second (only for generation time, excluding TTFT)
+            const tokensPerSecond = generationTime > 0 && outputTokens > 0 ? (outputTokens / (generationTime / 1000)).toFixed(2) : null;
+
+            res.json({
+                success: true,
+                title,
+                metrics: {
+                    totalTimeMs: Math.round(totalTime),
+                    timeToFirstTokenMs: Math.round(timeToFirstToken),
+                    generationTimeMs: Math.round(generationTime),
+                    outputTokens,
+                    tokensPerSecond: tokensPerSecond ? parseFloat(tokensPerSecond) : null,
+                },
+                model: toolModelString,
+            });
+        } catch (error) {
+            const totalTime = performance.now() - startTime;
+            console.error('Tool model test failed:', error);
+            res.status(500).json({
+                success: false,
+                error: error instanceof Error ? error.message : 'Test failed',
+                metrics: {
+                    totalTimeMs: Math.round(totalTime),
+                },
+            });
         }
     }
 

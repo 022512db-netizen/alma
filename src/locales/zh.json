@@ -452,7 +452,16 @@
             "useDefault": "使用默认工具模型",
             "searchModels": "搜索模型...",
             "noResults": "未找到模型",
-            "noModels": "暂无可用模型"
+            "noModels": "暂无可用模型",
+            "test": "测试模型",
+            "testSuccess": "测试通过",
+            "testFailed": "测试失败",
+            "testSlow": "模型太慢 - 建议选择更快的模型",
+            "testUnusable": "模型不可用 - 响应时间过长，请选择其他模型",
+            "generatedTitle": "生成的标题",
+            "totalTime": "总耗时",
+            "ttft": "首字时间",
+            "tps": "生成速度"
         },
         "providers": {
             "title": "提供商",

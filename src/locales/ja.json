@@ -447,7 +447,16 @@
             "useDefault": "デフォルトツールモデルを使用",
             "searchModels": "モデルを検索...",
             "noResults": "モデルが見つかりません",
-            "noModels": "利用可能なモデルがありません"
+            "noModels": "利用可能なモデルがありません",
+            "test": "モデルをテスト",
+            "testSuccess": "テスト成功",
+            "testFailed": "テスト失敗",
+            "testSlow": "モデルが遅い - より高速なモデルの選択を推奨",
+            "testUnusable": "モデル使用不可 - 応答時間が長すぎます、別のモデルを選択してください",
+            "generatedTitle": "生成されたタイトル",
+            "totalTime": "合計時間",
+            "ttft": "初回トークン時間",
+            "tps": "トークン/秒"
         },
         "providers": {
             "title": "プロバイダー",

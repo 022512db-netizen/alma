@@ -184,6 +184,13 @@ class APIClient {
         return this.request<{ model: string | null; isAutoDetected: boolean }>('/api/tool-model/memory');
     }
 
+    async testToolModel(model?: string): Promise<ToolModelTestResult> {
+        return this.request<ToolModelTestResult>('/api/tool-model/test', {
+            method: 'POST',
+            body: JSON.stringify({ model }),
+        });
+    }
+
     // Settings
     async updateSettings(settings: Record<string, unknown>): Promise<Record<string, unknown> & { needsEmbeddingRebuild?: boolean }> {
         return this.request<Record<string, unknown> & { needsEmbeddingRebuild?: boolean }>('/api/settings', {
@@ -231,6 +238,20 @@ export interface RebuildProgress {
     total: number;
     current: number;
     error?: string;
+}
+
+export interface ToolModelTestResult {
+    success: boolean;
+    title?: string;
+    error?: string;
+    metrics: {
+        totalTimeMs: number;
+        timeToFirstTokenMs?: number;
+        generationTimeMs?: number;
+        outputTokens?: number;
+        tokensPerSecond?: number | null;
+    };
+    model?: string;
 }
 
 export const apiClient = new APIClient();

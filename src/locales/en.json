@@ -452,7 +452,16 @@
             "useDefault": "Use Default Tool Model",
             "searchModels": "Search models...",
             "noResults": "No models found",
-            "noModels": "No models available"
+            "noModels": "No models available",
+            "test": "Test Model",
+            "testSuccess": "Test Passed",
+            "testFailed": "Test Failed",
+            "testSlow": "Model Too Slow - Consider choosing a faster model",
+            "testUnusable": "Model Unusable - Response time is too long, please choose another model",
+            "generatedTitle": "Generated title",
+            "totalTime": "Total time",
+            "ttft": "TTFT",
+            "tps": "TPS"
         },
         "providers": {
             "title": "Providers",

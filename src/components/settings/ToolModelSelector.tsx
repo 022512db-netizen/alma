@@ -4,9 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { useProviders, useI18n, useToolModel } from '@/hooks';
-import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search } from 'lucide-react';
+import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, FlaskConical, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
 import { cn, extractModelId } from '@/lib/utils';
-import { apiClient, ModelWithCapabilities } from '@/services';
+import { apiClient, ModelWithCapabilities, ToolModelTestResult } from '@/services';
 
 interface ToolModelSelectorProps {
     value?: string;
@@ -39,6 +39,8 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const [allProviderModels, setAllProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
     const [isLoadingModels, setIsLoadingModels] = useState(false);
     const [highlightedIndex, setHighlightedIndex] = useState(0);
+    const [isTesting, setIsTesting] = useState(false);
+    const [testResult, setTestResult] = useState<ToolModelTestResult | null>(null);
 
     const parentRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -232,6 +234,31 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
     const isLoading = isProvidersLoading || isToolModelLoading || isLoadingModels;
 
+    // Clear test result when model changes
+    useEffect(() => {
+        setTestResult(null);
+    }, [effectiveValue]);
+
+    const handleTest = async () => {
+        if (!effectiveValue || isTesting) return;
+
+        setIsTesting(true);
+        setTestResult(null);
+
+        try {
+            const result = await apiClient.testToolModel(effectiveValue);
+            setTestResult(result);
+        } catch (error) {
+            setTestResult({
+                success: false,
+                error: error instanceof Error ? error.message : 'Test failed',
+                metrics: { totalTimeMs: 0 },
+            });
+        } finally {
+            setIsTesting(false);
+        }
+    };
+
     // If no providers configured, show guidance (but only after loading is complete)
     if (!isLoading && !hasConfiguredProviders && showProviderGuide) {
         return (
@@ -253,68 +280,90 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
     return (
         <div className="space-y-2">
-            <Popover open={isOpen} onOpenChange={setIsOpen}>
-                <PopoverTrigger asChild>
-                    <Button
-                        variant="outline"
-                        size="lg"
-                        role="combobox"
-                        aria-expanded={isOpen}
-                        className="w-full justify-between font-normal"
-                        disabled={isLoading}
-                    >
-                        <span className="flex items-center gap-2 truncate">
-                            {isLoading ? (
-                                <>
-                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                    <span className="text-muted-foreground">{t('common.loading')}</span>
-                                </>
-                            ) : displayText ? (
-                                <>
-                                    <ProviderLogo providerType={selectedModel?.providerType} />
-                                    <span className="truncate font-mono text-sm">{displayText}</span>
-                                    {!value && autoDetectedModel && (
-                                        <span className="text-xs text-muted-foreground shrink-0">({t('settings.toolModel.autoDetected')})</span>
-                                    )}
-                                </>
+            <div className="flex gap-2 items-stretch">
+                <Popover open={isOpen} onOpenChange={setIsOpen}>
+                    <PopoverTrigger asChild>
+                        <Button
+                            variant="outline"
+                            size="lg"
+                            role="combobox"
+                            aria-expanded={isOpen}
+                            className="flex-1 justify-between font-normal"
+                            disabled={isLoading}
+                        >
+                            <span className="flex items-center gap-2 truncate">
+                                {isLoading ? (
+                                    <>
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                        <span className="text-muted-foreground">{t('common.loading')}</span>
+                                    </>
+                                ) : displayText ? (
+                                    <>
+                                        <ProviderLogo providerType={selectedModel?.providerType} />
+                                        <span className="truncate font-mono text-sm">{displayText}</span>
+                                        {!value && autoDetectedModel && (
+                                            <span className="text-xs text-muted-foreground shrink-0">({t('settings.toolModel.autoDetected')})</span>
+                                        )}
+                                    </>
+                                ) : (
+                                    <span className="text-muted-foreground">{placeholder || t('settings.toolModel.selectModel')}</span>
+                                )}
+                            </span>
+                            {!isLoading && <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />}
+                        </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="p-0" align="start" style={{ width: 'var(--radix-popover-trigger-width)' }} onKeyDown={handleKeyDown}>
+                        <div className="flex items-center border-b px-3">
+                            <Search className="h-4 w-4 shrink-0 opacity-50" />
+                            <input
+                                ref={inputRef}
+                                type="text"
+                                placeholder={t('settings.toolModel.searchModels')}
+                                value={search}
+                                onChange={e => setSearch(e.target.value)}
+                                className="flex h-10 w-full rounded-md bg-transparent py-3 px-2 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                            />
+                        </div>
+                        <div ref={parentRef} className="max-h-[300px] overflow-y-auto p-1">
+                            {flatItems.length === 0 ? (
+                                <div className="py-6 text-center text-sm text-muted-foreground">{t('settings.toolModel.noResults')}</div>
                             ) : (
-                                <span className="text-muted-foreground">{placeholder || t('settings.toolModel.selectModel')}</span>
-                            )}
-                        </span>
-                        {!isLoading && <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />}
-                    </Button>
-                </PopoverTrigger>
-                <PopoverContent className="p-0" align="start" style={{ width: 'var(--radix-popover-trigger-width)' }} onKeyDown={handleKeyDown}>
-                    <div className="flex items-center border-b px-3">
-                        <Search className="h-4 w-4 shrink-0 opacity-50" />
-                        <input
-                            ref={inputRef}
-                            type="text"
-                            placeholder={t('settings.toolModel.searchModels')}
-                            value={search}
-                            onChange={e => setSearch(e.target.value)}
-                            className="flex h-10 w-full rounded-md bg-transparent py-3 px-2 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
-                        />
-                    </div>
-                    <div ref={parentRef} className="max-h-[300px] overflow-y-auto p-1">
-                        {flatItems.length === 0 ? (
-                            <div className="py-6 text-center text-sm text-muted-foreground">{t('settings.toolModel.noResults')}</div>
-                        ) : (
-                            <div
-                                style={{
-                                    height: `${virtualizer.getTotalSize()}px`,
-                                    width: '100%',
-                                    position: 'relative',
-                                }}
-                            >
-                                {virtualizer.getVirtualItems().map(virtualRow => {
-                                    const item = flatItems[virtualRow.index];
-                                    const isHighlighted = modelIndices[highlightedIndex] === virtualRow.index;
+                                <div
+                                    style={{
+                                        height: `${virtualizer.getTotalSize()}px`,
+                                        width: '100%',
+                                        position: 'relative',
+                                    }}
+                                >
+                                    {virtualizer.getVirtualItems().map(virtualRow => {
+                                        const item = flatItems[virtualRow.index];
+                                        const isHighlighted = modelIndices[highlightedIndex] === virtualRow.index;
 
-                                    if (item.type === 'header') {
+                                        if (item.type === 'header') {
+                                            return (
+                                                <div
+                                                    key={`header-${item.providerName}`}
+                                                    style={{
+                                                        position: 'absolute',
+                                                        top: 0,
+                                                        left: 0,
+                                                        width: '100%',
+                                                        height: `${virtualRow.size}px`,
+                                                        transform: `translateY(${virtualRow.start}px)`,
+                                                    }}
+                                                    className="px-2 py-1.5 text-xs font-medium text-muted-foreground"
+                                                >
+                                                    <span className="inline-flex items-center gap-1.5">
+                                                        <ProviderLogo providerType={item.providerType} className="size-4" />
+                                                        <span>{item.providerName}</span>
+                                                    </span>
+                                                </div>
+                                            );
+                                        }
+
                                         return (
                                             <div
-                                                key={`header-${item.providerName}`}
+                                                key={item.model.value}
                                                 style={{
                                                     position: 'absolute',
                                                     top: 0,
@@ -323,54 +372,122 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                     height: `${virtualRow.size}px`,
                                                     transform: `translateY(${virtualRow.start}px)`,
                                                 }}
-                                                className="px-2 py-1.5 text-xs font-medium text-muted-foreground"
+                                                className={cn(
+                                                    'flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm cursor-pointer select-none',
+                                                    isHighlighted && 'bg-primary/15 dark:bg-primary/25',
+                                                    item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
+                                                )}
+                                                onClick={() => {
+                                                    onChange(item.model.value);
+                                                    setIsOpen(false);
+                                                }}
+                                                onMouseEnter={() => {
+                                                    const idx = modelIndices.indexOf(virtualRow.index);
+                                                    if (idx !== -1) setHighlightedIndex(idx);
+                                                }}
                                             >
-                                                <span className="inline-flex items-center gap-1.5">
-                                                    <ProviderLogo providerType={item.providerType} className="size-4" />
-                                                    <span>{item.providerName}</span>
-                                                </span>
+                                                <Check className={cn('h-4 w-4 shrink-0', item.isSelected ? 'opacity-100' : 'opacity-0')} />
+                                                <span className="truncate font-mono text-sm">{item.model.modelId}</span>
+                                                {item.isAutoDetected && (
+                                                    <span className="ml-auto text-xs text-muted-foreground shrink-0">
+                                                        ({t('settings.toolModel.recommended')})
+                                                    </span>
+                                                )}
                                             </div>
                                         );
-                                    }
+                                    })}
+                                </div>
+                            )}
+                        </div>
+                    </PopoverContent>
+                </Popover>
+                <Button
+                    variant="outline"
+                    onClick={handleTest}
+                    disabled={isLoading || isTesting || !effectiveValue}
+                    className="shrink-0 h-auto px-3"
+                    title={t('settings.toolModel.test')}
+                >
+                    {isTesting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FlaskConical className="h-4 w-4" />}
+                </Button>
+            </div>
 
-                                    return (
-                                        <div
-                                            key={item.model.value}
-                                            style={{
-                                                position: 'absolute',
-                                                top: 0,
-                                                left: 0,
-                                                width: '100%',
-                                                height: `${virtualRow.size}px`,
-                                                transform: `translateY(${virtualRow.start}px)`,
-                                            }}
-                                            className={cn(
-                                                'flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm cursor-pointer select-none',
-                                                isHighlighted && 'bg-primary/15 dark:bg-primary/25',
-                                                item.isSelected && !isHighlighted && 'bg-primary/10 dark:bg-primary/20'
-                                            )}
-                                            onClick={() => {
-                                                onChange(item.model.value);
-                                                setIsOpen(false);
-                                            }}
-                                            onMouseEnter={() => {
-                                                const idx = modelIndices.indexOf(virtualRow.index);
-                                                if (idx !== -1) setHighlightedIndex(idx);
-                                            }}
-                                        >
-                                            <Check className={cn('h-4 w-4 shrink-0', item.isSelected ? 'opacity-100' : 'opacity-0')} />
-                                            <span className="truncate font-mono text-sm">{item.model.modelId}</span>
-                                            {item.isAutoDetected && (
-                                                <span className="ml-auto text-xs text-muted-foreground shrink-0">({t('settings.toolModel.recommended')})</span>
-                                            )}
-                                        </div>
-                                    );
-                                })}
+            {/* Test result display */}
+            {testResult &&
+                (() => {
+                    const totalTime = testResult.metrics.totalTimeMs;
+                    const isUnusable = testResult.success && totalTime > 4000;
+                    const isSlow = testResult.success && totalTime > 1500 && totalTime <= 4000;
+
+                    // Determine status: failed, unusable (>4s), slow (>1.5s), or good
+                    const status = !testResult.success ? 'failed' : isUnusable ? 'unusable' : isSlow ? 'slow' : 'good';
+
+                    const statusConfig = {
+                        failed: {
+                            border: 'border-border bg-muted/30',
+                            icon: <XCircle className="h-4 w-4 text-destructive/70 mt-0.5 shrink-0" />,
+                            title: t('settings.toolModel.testFailed'),
+                            titleClass: 'text-destructive/90 dark:text-destructive/80',
+                        },
+                        unusable: {
+                            border: 'border-border bg-muted/30',
+                            icon: <XCircle className="h-4 w-4 text-destructive/70 mt-0.5 shrink-0" />,
+                            title: t('settings.toolModel.testUnusable'),
+                            titleClass: 'text-destructive/90 dark:text-destructive/80',
+                        },
+                        slow: {
+                            border: 'border-border bg-muted/30',
+                            icon: <AlertTriangle className="h-4 w-4 text-amber-600/70 dark:text-amber-500/70 mt-0.5 shrink-0" />,
+                            title: t('settings.toolModel.testSlow'),
+                            titleClass: 'text-amber-700/90 dark:text-amber-500/80',
+                        },
+                        good: {
+                            border: 'border-border bg-muted/30',
+                            icon: <CheckCircle2 className="h-4 w-4 text-emerald-600/70 dark:text-emerald-500/70 mt-0.5 shrink-0" />,
+                            title: t('settings.toolModel.testSuccess'),
+                            titleClass: 'text-emerald-700/90 dark:text-emerald-500/80',
+                        },
+                    };
+
+                    const config = statusConfig[status];
+
+                    return (
+                        <div className={cn('p-3 rounded-lg border text-sm', config.border)}>
+                            <div className="flex items-start gap-2">
+                                {config.icon}
+                                <div className="flex-1 min-w-0">
+                                    <p className={cn('font-medium', config.titleClass)}>{config.title}</p>
+                                    {testResult.success ? (
+                                        <>
+                                            <p className="text-xs text-muted-foreground mt-1">
+                                                {t('settings.toolModel.generatedTitle')}: <span className="font-mono">{testResult.title}</span>
+                                            </p>
+                                            <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
+                                                <span>
+                                                    {t('settings.toolModel.totalTime')}: <span className="font-mono">{totalTime}ms</span>
+                                                </span>
+                                                {testResult.metrics.timeToFirstTokenMs !== undefined && (
+                                                    <span>
+                                                        {t('settings.toolModel.ttft')}:{' '}
+                                                        <span className="font-mono">{testResult.metrics.timeToFirstTokenMs}ms</span>
+                                                    </span>
+                                                )}
+                                                {testResult.metrics.tokensPerSecond && (
+                                                    <span>
+                                                        {t('settings.toolModel.tps')}: <span className="font-mono">{testResult.metrics.tokensPerSecond}</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <p className="text-xs text-muted-foreground mt-1">{testResult.error}</p>
+                                    )}
+                                </div>
                             </div>
-                        )}
-                    </div>
-                </PopoverContent>
-            </Popover>
+                        </div>
+                    );
+                })()}
+
             {!value && autoDetectedModel && <p className="text-xs text-muted-foreground">{t('settings.toolModel.autoDetectedDesc')}</p>}
         </div>
     );
