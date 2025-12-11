@@ -1032,7 +1032,7 @@ export class APIServer {
 
     // Removed provider-specific patching; normalization above is provider-agnostic.
 
-    private resolveToolSelection(toolKeys?: string[] | null): Record<string, BuiltInToolSet[keyof BuiltInToolSet]> | undefined {
+    private resolveToolSelection(toolKeys?: string[] | null, threadId?: string): Record<string, BuiltInToolSet[keyof BuiltInToolSet]> | undefined {
         if (!Array.isArray(toolKeys) || toolKeys.length === 0) {
             return undefined;
         }
@@ -1043,6 +1043,17 @@ export class APIServer {
 
         if (entries.length === 0) {
             return undefined;
+        }
+
+        // Auto-inject Recall tool if:
+        // 1. Tools are enabled (entries.length > 0)
+        // 2. Memory feature is enabled
+        // 3. Not in incognito mode (if threadId is provided)
+        // 4. Recall is not already in the list
+        const memorySettings = this.getMemorySettings();
+        const isIncognito = threadId ? databaseService.getThreadById(threadId)?.isIncognito : false;
+        if (memorySettings.enabled && !isIncognito && !toolKeys.includes('Recall')) {
+            entries.push(['Recall', builtInTools.Recall] as const);
         }
 
         return Object.fromEntries(entries) as Record<string, BuiltInToolSet[keyof BuiltInToolSet]>;
@@ -2641,7 +2652,7 @@ ${memoryList}`;
                 }
             }
 
-            const selectedTools = this.resolveToolSelection(effectiveToolKeys);
+            const selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
 
             // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
             const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');

@@ -41,6 +41,9 @@ const TOOL_DESCRIPTIONS = {
     ExitPlanMode: 'Return from planning mode - used after planning is complete',
     Skill: 'Invoke saved skills or workflows - useful when user references predefined skills',
     SlashCommand: 'Execute custom slash commands - useful when user types slash commands',
+
+    // Memory Tools
+    Recall: 'Search and retrieve memories from past conversations - useful when user asks about previous discussions, wants to recall stored information, or when automatically retrieved memories are insufficient',
 } as const;
 
 export type AnalyzableToolKey = keyof typeof TOOL_DESCRIPTIONS;
@@ -104,14 +107,18 @@ Guidelines:
 4. IMPORTANT: For ANY web/internet-related tasks (research, current information, URLs, etc.), you MUST include BOTH WebSearch AND WebFetch together - never just one of them
 5. For command execution, include Bash
 6. For complex multi-step tasks, consider Task and TodoWrite
-7. Be conservative - only include tools that are likely needed${MACOS_OSASCRIPT_GUIDELINES}
+7. Be conservative - only include tools that are likely needed
+8. For questions about past conversations, user preferences, or stored knowledge, include Recall${MACOS_OSASCRIPT_GUIDELINES}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
 - User asks "Read my package.json": {"tools": ["Read"], "reasoning": "File reading required"}
 - User asks "Hello, how are you?": {"tools": [], "reasoning": "Simple conversation, no tools needed"}
 - User asks "Fix the bug in src/app.ts": {"tools": ["Read", "Edit", "Grep"], "reasoning": "Code reading and editing required"}
-- User asks "Summarize this article: https://example.com": {"tools": ["WebSearch", "WebFetch"], "reasoning": "URL provided - both WebSearch and WebFetch are required for web tasks"}${MACOS_OSASCRIPT_EXAMPLES}`;
+- User asks "Summarize this article: https://example.com": {"tools": ["WebSearch", "WebFetch"], "reasoning": "URL provided - both WebSearch and WebFetch are required for web tasks"}
+- User asks "What did we discuss about the API design?": {"tools": ["Recall"], "reasoning": "User asking about past conversations requires memory retrieval"}
+- User asks "Do you remember my preferences for code style?": {"tools": ["Recall"], "reasoning": "User asking about stored preferences requires memory retrieval"}
+- User asks "What was the solution we came up with last time?": {"tools": ["Recall"], "reasoning": "User referencing past discussions requires memory retrieval"}${MACOS_OSASCRIPT_EXAMPLES}`;
 
 function getAIModel(provider: Provider, modelId: string) {
     switch (provider.type) {
