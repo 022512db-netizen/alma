@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { app } from 'electron';
 import cors from 'cors';
+import mammoth from 'mammoth';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -18,6 +19,7 @@ import {
     readUIMessageStream,
     ModelMessage,
     FilePart,
+    TextPart,
     UserContent,
     stepCountIs,
     isToolUIPart,
@@ -992,11 +994,13 @@ export class APIServer {
         return model;
     }
 
-    // Provider-agnostic improvement for text files: if a model message contains a file
-    // with mediaType 'text/plain' and the data is a Data URL string, decode it to raw text.
-    // This keeps the 'file' semantics while ensuring providers that expect plain text get text data.
-    private decodeTextFileDataUrls(modelMessages: ModelMessage[]): ModelMessage[] {
-        const decodeDataUrl = (dataUrl: string): string | undefined => {
+    // Provider-agnostic improvement for text files and documents:
+    // - Text files (text/*, application/json): decode and convert to TextPart
+    // - DOCX files: extract text using mammoth and convert to TextPart
+    // This ensures providers receive content in a format they can process correctly.
+    // AI SDK's FilePart.data expects base64/Buffer/URL, not plain text strings.
+    private async processFilePartsToText(modelMessages: ModelMessage[]): Promise<ModelMessage[]> {
+        const decodeDataUrl = (dataUrl: string): { data: Buffer; isBase64: boolean } | undefined => {
             try {
                 if (!dataUrl.startsWith('data:')) return undefined;
                 const comma = dataUrl.indexOf(',');
@@ -1004,30 +1008,74 @@ export class APIServer {
                 const header = dataUrl.slice(0, comma);
                 const payload = dataUrl.slice(comma + 1);
                 const isBase64 = /;base64/i.test(header);
-                return isBase64 ? Buffer.from(payload, 'base64').toString('utf-8') : decodeURIComponent(payload);
+                const data = isBase64 ? Buffer.from(payload, 'base64') : Buffer.from(decodeURIComponent(payload), 'utf-8');
+                return { data, isBase64 };
             } catch {
                 return undefined;
             }
         };
 
-        return modelMessages.map(mm => {
-            if (!mm || !Array.isArray(mm.content)) return mm;
-            if (mm.role !== 'user') return mm;
-            const content = mm.content.map((part: UserContent[number]) => {
-                if (typeof part === 'string') return part;
-                if (part.type !== 'file') return part;
-                const isTextLike = (mt?: string) => !!mt && (mt === 'application/json' || mt.startsWith('text/') || /\+json$/.test(mt));
-                if (part?.type === 'file' && isTextLike(part.mediaType) && typeof part.data === 'string' && part.data.startsWith('data:')) {
-                    const decoded = decodeDataUrl(part.data);
-                    if (decoded != null) {
-                        // normalize to text/plain to maximize provider compatibility
-                        return { ...part, mediaType: 'text/plain', data: decoded } as FilePart;
+        const isTextLike = (mt?: string) => !!mt && (mt === 'application/json' || mt.startsWith('text/') || /\+json$/.test(mt));
+        const isDocx = (mt?: string) => mt === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+        const processedMessages: ModelMessage[] = [];
+
+        for (const mm of modelMessages) {
+            if (!mm || !Array.isArray(mm.content) || mm.role !== 'user') {
+                processedMessages.push(mm);
+                continue;
+            }
+
+            const newContent: UserContent = [];
+
+            for (const part of mm.content) {
+                if (typeof part === 'string') {
+                    newContent.push(part);
+                    continue;
+                }
+                if (part.type !== 'file') {
+                    newContent.push(part);
+                    continue;
+                }
+
+                const filePart = part as FilePart & { filename?: string };
+                const filename = filePart.filename;
+
+                // Handle text-like files
+                if (isTextLike(filePart.mediaType) && typeof filePart.data === 'string' && filePart.data.startsWith('data:')) {
+                    const decoded = decodeDataUrl(filePart.data);
+                    if (decoded) {
+                        const text = decoded.data.toString('utf-8');
+                        const prefix = filename ? `[File: ${filename}]\n` : '';
+                        newContent.push({ type: 'text', text: prefix + text } as TextPart);
+                        continue;
                     }
                 }
-                return part;
-            }) as UserContent;
-            return { ...mm, content };
-        });
+
+                // Handle DOCX files
+                if (isDocx(filePart.mediaType) && typeof filePart.data === 'string' && filePart.data.startsWith('data:')) {
+                    const decoded = decodeDataUrl(filePart.data);
+                    if (decoded) {
+                        try {
+                            const result = await mammoth.extractRawText({ buffer: decoded.data });
+                            const prefix = filename ? `[File: ${filename}]\n` : '';
+                            newContent.push({ type: 'text', text: prefix + result.value } as TextPart);
+                            continue;
+                        } catch (e) {
+                            console.error('Failed to extract text from DOCX:', e);
+                            // Fall through to keep original part
+                        }
+                    }
+                }
+
+                // Keep original part for other file types (images, PDFs, etc.)
+                newContent.push(part);
+            }
+
+            processedMessages.push({ ...mm, content: newContent });
+        }
+
+        return processedMessages;
     }
 
     // Removed provider-specific patching; normalization above is provider-agnostic.
@@ -1109,7 +1157,7 @@ export class APIServer {
 
                 try {
                     let convertedMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
-                    convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
+                    convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     // Use AI SDK to generate streaming response
                     const result = streamText({
@@ -1188,7 +1236,7 @@ export class APIServer {
                 try {
                     // Convert messages to ensure image support
                     let convertedMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
-                    convertedMessages = this.decodeTextFileDataUrls(convertedMessages);
+                    convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     const result = await generateText({
                         model: aiModel,
@@ -2728,7 +2776,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
             // Normalize then convert messages to ensure image support
             let modelMessages = convertToModelMessages(messagesWithMemory, selectedTools ? { tools: selectedTools } : undefined);
-            modelMessages = this.decodeTextFileDataUrls(modelMessages);
+            modelMessages = await this.processFilePartsToText(modelMessages);
             console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
 
             // Set thread as generating
