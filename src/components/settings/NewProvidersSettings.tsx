@@ -570,7 +570,13 @@ export function NewProvidersSettings() {
     const deferredSearchQuery = useDeferredValue(searchQuery);
     const filteredModels = useCallback(
         (availableModels: ProviderModel[], enabledModels: ProviderModel[]) => {
-            const filtered = availableModels.filter(model => model.id.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
+            // Merge availableModels with enabledModels that are not in availableModels
+            // This ensures enabled models that are no longer available (e.g., after BaseURL change) can still be shown and disabled
+            const availableModelIds = new Set(availableModels.map(m => m.id));
+            const orphanedEnabledModels = enabledModels.filter(m => !availableModelIds.has(m.id));
+            const mergedModels = [...availableModels, ...orphanedEnabledModels];
+
+            const filtered = mergedModels.filter(model => model.id.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
 
             // Sort models: enabled models first, then disabled models
             return filtered.sort((a, b) => {
@@ -882,30 +888,36 @@ export function NewProvidersSettings() {
                                                                 </div>
                                                             )}
 
-                                                            {!provider.isLoadingModels && provider.availableModels.length > 0 && (
-                                                                <div className="space-y-2">
-                                                                    <p className="text-xs text-gray-500">
-                                                                        Showing {filteredModels(provider.availableModels, provider.models).length} of{' '}
-                                                                        {provider.availableModels.length} models (enabled models shown first)
-                                                                    </p>
-                                                                    <TooltipProvider>
-                                                                        <VirtualModelsList
-                                                                            models={filteredModels(provider.availableModels, provider.models)}
-                                                                            enabledModels={provider.models}
-                                                                            modelsWithCapabilities={provider.availableModelsWithCapabilities}
-                                                                            onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
-                                                                            onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
-                                                                        />
-                                                                    </TooltipProvider>
-                                                                </div>
-                                                            )}
+                                                            {!provider.isLoadingModels &&
+                                                                (provider.availableModels.length > 0 || provider.models.length > 0) && (
+                                                                    <div className="space-y-2">
+                                                                        <p className="text-xs text-gray-500">
+                                                                            Showing {filteredModels(provider.availableModels, provider.models).length} models
+                                                                            (enabled models shown first)
+                                                                        </p>
+                                                                        <TooltipProvider>
+                                                                            <VirtualModelsList
+                                                                                models={filteredModels(provider.availableModels, provider.models)}
+                                                                                enabledModels={provider.models}
+                                                                                modelsWithCapabilities={provider.availableModelsWithCapabilities}
+                                                                                onToggle={(modelId, enabled) =>
+                                                                                    handleModelToggle(provider.id, modelId, enabled)
+                                                                                }
+                                                                                onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
+                                                                            />
+                                                                        </TooltipProvider>
+                                                                    </div>
+                                                                )}
 
-                                                            {!provider.isLoadingModels && provider.availableModels.length === 0 && !provider.modelsError && (
-                                                                <div className="text-center py-8 text-gray-500">
-                                                                    <p>No models available</p>
-                                                                    <p className="text-xs mt-1">Please check your API key and try refreshing</p>
-                                                                </div>
-                                                            )}
+                                                            {!provider.isLoadingModels &&
+                                                                provider.availableModels.length === 0 &&
+                                                                provider.models.length === 0 &&
+                                                                !provider.modelsError && (
+                                                                    <div className="text-center py-8 text-gray-500">
+                                                                        <p>No models available</p>
+                                                                        <p className="text-xs mt-1">Please check your API key and try refreshing</p>
+                                                                    </div>
+                                                                )}
                                                         </div>
                                                     )}
                                                 </div>
@@ -1059,7 +1071,7 @@ export function NewProvidersSettings() {
                                                             <p className="text-xs text-gray-500 mt-1">Add models manually or use Fetch to load from API</p>
                                                         </div>
 
-                                                        {provider.availableModels.length > 0 && (
+                                                        {(provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                             <div className="mb-3">
                                                                 <div className="relative">
                                                                     <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
@@ -1091,11 +1103,11 @@ export function NewProvidersSettings() {
                                                             </div>
                                                         )}
 
-                                                        {!provider.isLoadingModels && provider.availableModels.length > 0 && (
+                                                        {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                             <div className="space-y-2">
                                                                 <p className="text-xs text-gray-500">
-                                                                    Showing {filteredModels(provider.availableModels, provider.models).length} of{' '}
-                                                                    {provider.availableModels.length} models (enabled models shown first)
+                                                                    Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
+                                                                    models shown first)
                                                                 </p>
                                                                 <TooltipProvider>
                                                                     <VirtualModelsList
