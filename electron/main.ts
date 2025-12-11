@@ -150,10 +150,10 @@ function createWindow() {
 
     // Test active push message to Renderer-process.
     win.webContents.on('did-finish-load', () => {
-        if (win) {
+        if (win && !win.isDestroyed()) {
             applyLiquidGlassEffect(win);
+            win.webContents.send('main-process-message', new Date().toLocaleString());
         }
-        win?.webContents.send('main-process-message', new Date().toLocaleString());
     });
 
     if (VITE_DEV_SERVER_URL) {
@@ -170,11 +170,15 @@ function createWindow() {
 
     // Listen to window focus change events
     win.on('focus', () => {
-        win?.webContents.send('window-focus-changed', true);
+        if (win && !win.isDestroyed()) {
+            win.webContents.send('window-focus-changed', true);
+        }
     });
 
     win.on('blur', () => {
-        win?.webContents.send('window-focus-changed', false);
+        if (win && !win.isDestroyed()) {
+            win.webContents.send('window-focus-changed', false);
+        }
     });
 }
 
@@ -315,7 +319,7 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
 
     // Apply liquid glass effect after page loads
     settingsWin.webContents.once('did-finish-load', () => {
-        if (settingsWin) {
+        if (settingsWin && !settingsWin.isDestroyed()) {
             applyLiquidGlassEffect(settingsWin);
         }
     });
@@ -613,7 +617,7 @@ ipcMain.handle('gallery-window-open', (_, imageId?: string) => {
 
     // Apply liquid glass effect after page loads
     galleryWin.webContents.once('did-finish-load', () => {
-        if (galleryWin) {
+        if (galleryWin && !galleryWin.isDestroyed()) {
             applyLiquidGlassEffect(galleryWin);
         }
     });
@@ -709,7 +713,7 @@ ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[];
 
     // Apply liquid glass effect and send data after page loads
     lightboxWin.webContents.once('did-finish-load', () => {
-        if (lightboxWin) {
+        if (lightboxWin && !lightboxWin.isDestroyed()) {
             applyLiquidGlassEffect(lightboxWin);
             // Send pending data via IPC instead of URL params
             if (pendingLightboxData) {
