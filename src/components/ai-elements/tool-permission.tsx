@@ -98,15 +98,33 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
     // Simple button group
     return (
         <div className={cn('max-w-xl flex items-center gap-1', className)} {...props}>
-            <Button size="sm" variant="ghost" disabled={disabled || isSubmitting !== null} onClick={() => handleDecision('approved')}>
+            <Button
+                size="sm"
+                variant="ghost"
+                className="bg-green-50 hover:bg-green-100 dark:bg-green-950/30 dark:hover:bg-green-900/40 text-green-700 dark:text-green-400"
+                disabled={disabled || isSubmitting !== null}
+                onClick={() => handleDecision('approved')}
+            >
                 {isSubmitting === 'approved' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <Check className="size-3.5 mr-1" />}
                 {t('chat.permission.accept')}
             </Button>
-            <Button size="sm" variant="ghost" disabled={disabled || isSubmitting !== null} onClick={() => handleDecision('approved_all')}>
+            <Button
+                size="sm"
+                variant="ghost"
+                className="bg-green-50 hover:bg-green-100 dark:bg-green-950/30 dark:hover:bg-green-900/40 text-green-700 dark:text-green-400"
+                disabled={disabled || isSubmitting !== null}
+                onClick={() => handleDecision('approved_all')}
+            >
                 {isSubmitting === 'approved_all' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <CheckCheck className="size-3.5 mr-1" />}
                 {t('chat.permission.acceptAll')}
             </Button>
-            <Button size="sm" variant="ghost" disabled={disabled || isSubmitting !== null} onClick={() => setShowRejectInput(true)}>
+            <Button
+                size="sm"
+                variant="ghost"
+                className="bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:hover:bg-red-900/40 text-red-700 dark:text-red-400"
+                disabled={disabled || isSubmitting !== null}
+                onClick={() => setShowRejectInput(true)}
+            >
                 <X className="size-3.5 mr-1" />
                 {t('chat.permission.rejectWithReason')}
             </Button>
