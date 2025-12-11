@@ -74,6 +74,10 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const [updateStatus, setUpdateStatus] = useState<AutoUpdateStatusPayload | null>(null);
     const [isUpdaterOpen, setIsUpdaterOpen] = useState(false);
 
+    // Scroll state for gradient indicators
+    const [canScrollUp, setCanScrollUp] = useState(false);
+    const [canScrollDown, setCanScrollDown] = useState(false);
+
     // Listen for auto-update status
     useEffect(() => {
         let unsubscribe: (() => void) | undefined;
@@ -399,6 +403,36 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         getItemKey: index => renderedThreads[index]?.id ?? index,
     });
 
+    // Update scroll indicators
+    const updateScrollIndicators = useCallback(() => {
+        const el = listParentRef.current;
+        if (!el) return;
+        setCanScrollUp(el.scrollTop > 0);
+        setCanScrollDown(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    }, []);
+
+    useEffect(() => {
+        const el = listParentRef.current;
+        if (!el) return;
+
+        updateScrollIndicators();
+        el.addEventListener('scroll', updateScrollIndicators);
+
+        // Also update on resize
+        const resizeObserver = new ResizeObserver(updateScrollIndicators);
+        resizeObserver.observe(el);
+
+        return () => {
+            el.removeEventListener('scroll', updateScrollIndicators);
+            resizeObserver.disconnect();
+        };
+    }, [updateScrollIndicators]);
+
+    // Update indicators when threads change
+    useEffect(() => {
+        updateScrollIndicators();
+    }, [renderedThreads.length, updateScrollIndicators]);
+
     const sidebarStyle = { width: actualWidth };
 
     return (
@@ -423,9 +457,16 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         >
             <div className="h-12 flex items-center bg-transparent relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}></div>
 
-            <div className="flex-1 p-2 relative z-10 overflow-hidden">
+            <div className="flex-1 p-2 relative z-10 overflow-hidden flex flex-col">
+                {/* Scroll gradient indicators */}
+                <div
+                    className={cn(
+                        'pointer-events-none absolute top-0 left-0 right-0 h-10 bg-gradient-to-b from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-200',
+                        canScrollUp ? 'opacity-100' : 'opacity-0'
+                    )}
+                />
                 {/* Chat history list */}
-                <div ref={listParentRef} className="overflow-y-auto max-h-full">
+                <div ref={listParentRef} className="overflow-y-auto max-h-full flex-1">
                     {renderedThreads.length === 0 ? (
                         !collapsed && (
                             <div className="text-center text-muted-foreground text-sm py-8">
@@ -563,6 +604,12 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         </div>
                     )}
                 </div>
+                <div
+                    className={cn(
+                        'pointer-events-none absolute bottom-0 left-0 right-0 h-10 bg-gradient-to-t from-background dark:from-sidebar to-transparent z-20 transition-opacity duration-200',
+                        canScrollDown ? 'opacity-100' : 'opacity-0'
+                    )}
+                />
             </div>
 
             {!collapsed && (
