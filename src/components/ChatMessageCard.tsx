@@ -344,7 +344,7 @@ const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
 
 interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
-    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction) => void;
+    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }
 
 function ToolCallBlock({ part, onPermissionDecision }: ToolCallBlockProps) {
@@ -365,11 +365,11 @@ function ToolCallBlock({ part, onPermissionDecision }: ToolCallBlockProps) {
     const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
 
     const handlePermissionDecision = useCallback(
-        async (toolCallId: string, decision: PermissionDecisionAction) => {
+        async (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => {
             if (onPermissionDecision) {
                 setIsSubmittingDecision(true);
                 try {
-                    await onPermissionDecision(toolCallId, decision);
+                    await onPermissionDecision(toolCallId, decision, reason);
                 } finally {
                     setIsSubmittingDecision(false);
                 }
@@ -422,7 +422,7 @@ function ChatMessageContent({
     animateUserEntry?: boolean;
     autoSelectedTools?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
-    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction) => void;
+    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
@@ -924,7 +924,7 @@ interface ChatMessageProps {
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
-    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction) => void;
+    onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
     isDeleting?: boolean;
 }
 

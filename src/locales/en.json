@@ -122,6 +122,18 @@
             "deny": "Deny",
             "decidedAt": "Decided at: {{time}}"
         },
+        "permission": {
+            "awaitingApproval": "Awaiting approval",
+            "approved": "Approved",
+            "denied": "Denied",
+            "accept": "Accept",
+            "acceptAll": "Accept All",
+            "rejectWithReason": "Reject",
+            "reject": "Reject",
+            "rejectReasonPlaceholder": "Enter reason for rejection (optional)...",
+            "reason": "Reason",
+            "decidedAt": "Decided at"
+        },
         "imageMenu": {
             "copyImage": "Copy Image",
             "openImage": "Open Image",

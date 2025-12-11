@@ -353,9 +353,9 @@ export function Chat({
     );
 
     // Handle tool permission decision
-    const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction) => {
+    const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => {
         try {
-            await chatThreadManager.submitToolPermissionDecision(toolCallId, decision);
+            await chatThreadManager.submitToolPermissionDecision(toolCallId, decision, reason);
         } catch (error) {
             console.error('Failed to submit permission decision:', error);
         }

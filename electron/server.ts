@@ -1516,21 +1516,33 @@ export class APIServer {
     private handleToolPermissionDecision(req: express.Request, res: express.Response) {
         try {
             const { toolCallId } = req.params;
-            const { decision } = req.body as {
-                decision: 'approved' | 'denied';
+            const { decision, reason } = req.body as {
+                decision: 'approved' | 'approved_all' | 'denied';
+                reason?: string;
             };
 
             if (!toolCallId || !decision) {
                 return res.status(400).json({ error: 'Missing required fields: toolCallId, decision' });
             }
 
-            if (decision !== 'approved' && decision !== 'denied') {
-                return res.status(400).json({ error: 'Invalid decision. Must be "approved" or "denied"' });
+            if (decision !== 'approved' && decision !== 'approved_all' && decision !== 'denied') {
+                return res.status(400).json({ error: 'Invalid decision. Must be "approved", "approved_all", or "denied"' });
+            }
+
+            // Handle "approve all" - approve all pending requests for the current thread
+            if (decision === 'approved_all') {
+                const pendingRequest = toolPermissionManager.getRequestByToolCallId(toolCallId);
+                if (!pendingRequest) {
+                    return res.status(404).json({ error: 'Permission request not found for this tool call' });
+                }
+
+                const approvedRequests = toolPermissionManager.approveAllPendingByThread(pendingRequest.threadId);
+                return res.json({ success: true, approvedCount: approvedRequests.length, requests: approvedRequests });
             }
 
             // Submit the decision to the permission manager
             // This will resolve the waiting promise in the tool's execute function
-            const request = toolPermissionManager.submitDecisionByToolCallId(toolCallId, decision);
+            const request = toolPermissionManager.submitDecisionByToolCallId(toolCallId, decision, reason);
 
             if (!request) {
                 return res.status(404).json({ error: 'Permission request not found for this tool call' });

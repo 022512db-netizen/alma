@@ -122,6 +122,18 @@
             "deny": "拒绝",
             "decidedAt": "决定时间：{{time}}"
         },
+        "permission": {
+            "awaitingApproval": "等待批准",
+            "approved": "已批准",
+            "denied": "已拒绝",
+            "accept": "允许",
+            "acceptAll": "全部允许",
+            "rejectWithReason": "拒绝",
+            "reject": "拒绝",
+            "rejectReasonPlaceholder": "输入拒绝原因（可选）...",
+            "reason": "原因",
+            "decidedAt": "决定时间"
+        },
         "imageMenu": {
             "copyImage": "复制图片",
             "openImage": "打开图片",

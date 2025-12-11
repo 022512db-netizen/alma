@@ -5,7 +5,8 @@ import { ChatMessageMetadata, ReasoningEffort } from 'electron/database-schema';
 export type PermissionDecision = 'approved' | 'denied' | 'pending';
 
 // The decision types that can be submitted by the user (excludes 'pending')
-export type PermissionDecisionAction = Exclude<PermissionDecision, 'pending'>;
+// 'approved_all' approves all pending permission requests in the current thread
+export type PermissionDecisionAction = 'approved' | 'approved_all' | 'denied';
 
 export interface ToolPermissionRequest {
     /** Unique identifier for the permission request */
@@ -26,6 +27,8 @@ export interface ToolPermissionRequest {
     input: unknown;
     /** The user's decision on this permission request */
     decision: PermissionDecision;
+    /** Reason provided by user when denying the request */
+    denialReason?: string;
     /** Timestamp when the decision was made */
     decidedAt?: string;
     /** Timestamp when the request was created */

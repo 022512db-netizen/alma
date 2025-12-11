@@ -122,6 +122,18 @@
             "deny": "拒否",
             "decidedAt": "決定時刻：{{time}}"
         },
+        "permission": {
+            "awaitingApproval": "承認待ち",
+            "approved": "承認済み",
+            "denied": "拒否済み",
+            "accept": "許可",
+            "acceptAll": "すべて許可",
+            "rejectWithReason": "拒否",
+            "reject": "拒否",
+            "rejectReasonPlaceholder": "拒否理由を入力（任意）...",
+            "reason": "理由",
+            "decidedAt": "決定時刻"
+        },
         "imageMenu": {
             "copyImage": "画像をコピー",
             "openImage": "画像を開く",
