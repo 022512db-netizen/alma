@@ -823,7 +823,7 @@ export function NewProvidersSettings() {
                                                                     predefinedProvider.type === 'openai'
                                                                         ? 'https://api.openai.com/v1'
                                                                         : predefinedProvider.type === 'anthropic'
-                                                                          ? 'https://api.anthropic.com'
+                                                                          ? 'https://api.anthropic.com/v1'
                                                                           : 'https://generativelanguage.googleapis.com/v1beta'
                                                                 }
                                                             />

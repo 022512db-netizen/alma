@@ -568,10 +568,10 @@ export class APIServer {
                     break;
                 }
                 case 'anthropic': {
-                    const anthropicBaseURL = provider.baseURL || 'https://api.anthropic.com';
+                    const anthropicBaseURL = provider.baseURL || 'https://api.anthropic.com/v1';
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${anthropicBaseURL}/v1/models`, {
+                        const response = await networkFetch(`${anthropicBaseURL}/models`, {
                             headers: {
                                 'x-api-key': provider.apiKey,
                                 'anthropic-version': '2023-06-01',
