@@ -42,6 +42,7 @@ import {
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
+import { tokenizeForIndex, tokenizeForSearch } from './tokenizer';
 
 const _require = createRequire(import.meta.url);
 const DatabaseConstructor = _require('better-sqlite3');
@@ -657,21 +658,45 @@ export class DatabaseService {
         if (!this.sqlite) return;
 
         // FTS schema version - increment this to force a rebuild when schema/logic changes
-        const FTS_VERSION = 2;
+        // v2: Initial FTS implementation
+        // v3: Force rebuild to fix missing messages after v2 migration bug
+        // v4: Remove contentless mode to support LIKE queries on content column
+        // v5: Use trigram tokenizer for CJK language support with proper FTS5 MATCH performance
+        // v6: Use jieba segmentation for Chinese text, switch back to default tokenizer
+        const FTS_VERSION = 6;
 
         try {
-            // Check if FTS table already exists
+            // Check if FTS table already exists and if we need to recreate it
             const tableExists = this.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='messages_fts'").get();
-            const isNewTable = !tableExists;
 
-            // Create FTS5 virtual table for message content
+            // Check FTS version first to determine if we need to drop and recreate
+            let needsRecreate = false;
+            if (tableExists) {
+                this.sqlite.exec(`
+                    CREATE TABLE IF NOT EXISTS fts_metadata (
+                        key TEXT PRIMARY KEY,
+                        value TEXT NOT NULL
+                    )
+                `);
+                const versionRow = this.sqlite.prepare("SELECT value FROM fts_metadata WHERE key = 'version'").get() as { value: string } | undefined;
+                const currentVersion = versionRow ? parseInt(versionRow.value, 10) : 0;
+                // v6 changed to jieba segmentation, need to recreate
+                if (currentVersion < 6) {
+                    needsRecreate = true;
+                    this.sqlite.exec('DROP TABLE IF EXISTS messages_fts');
+                    console.log('Dropping old FTS table for recreation with jieba segmentation');
+                }
+            }
+
+            const isNewTable = !tableExists || needsRecreate;
+
+            // Create FTS5 virtual table with default tokenizer
+            // Chinese text is pre-segmented using jieba before indexing
             this.sqlite.exec(`
                 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
                     message_id UNINDEXED,
                     thread_id UNINDEXED,
-                    content,
-                    content='',
-                    contentless_delete=1
+                    content
                 )
             `);
 
@@ -721,6 +746,7 @@ export class DatabaseService {
             }[];
 
             const insertFts = this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)');
+            let indexedCount = 0;
             const tx = this.sqlite.transaction(() => {
                 // Clear existing FTS data
                 this.sqlite!.exec('DELETE FROM messages_fts');
@@ -728,13 +754,16 @@ export class DatabaseService {
                 for (const msg of messages) {
                     const content = this.extractTextFromMessageJson(msg.message);
                     if (content) {
-                        insertFts.run(msg.id, msg.thread_id, content);
+                        // Tokenize content for CJK support
+                        const tokenizedContent = tokenizeForIndex(content);
+                        insertFts.run(msg.id, msg.thread_id, tokenizedContent);
+                        indexedCount++;
                     }
                 }
             });
 
             tx();
-            console.log(`FTS index rebuilt with ${messages.length} messages`);
+            console.log(`FTS index rebuilt: ${indexedCount} indexed out of ${messages.length} total messages`);
         } catch (err) {
             console.error('Error rebuilding FTS index:', err);
         }
@@ -779,7 +808,9 @@ export class DatabaseService {
 
             // Insert new entry if there's content
             if (content) {
-                this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)').run(messageId, threadId, content);
+                // Tokenize content for CJK support
+                const tokenizedContent = tokenizeForIndex(content);
+                this.sqlite.prepare('INSERT INTO messages_fts(message_id, thread_id, content) VALUES (?, ?, ?)').run(messageId, threadId, tokenizedContent);
             }
         } catch (err) {
             console.error('Error updating FTS for message:', err);
@@ -1859,20 +1890,25 @@ export class DatabaseService {
         const minMaxMessages = contextSize * 2 + 1;
         const maxMessagesPerThread = Math.max(minMaxMessages, Math.min(200, options?.maxMessagesPerThread ?? 50));
 
-        // Search using LIKE on FTS content column for substring matching
-        // This provides better CJK (Chinese/Japanese/Korean) support than FTS5 MATCH
-        // since FTS5 default tokenizer relies on whitespace which CJK languages don't have
-        // The FTS table still provides value by having pre-extracted text content in one place
+        // Tokenize search query for CJK support (same tokenization as indexing)
+        const tokenizedQuery = tokenizeForSearch(query);
+
+        // Build FTS5 query - each token should match
+        // For "今天 天气" we want to find documents containing both tokens
+        const tokens = tokenizedQuery.split(/\s+/).filter(Boolean);
+        const ftsQuery = tokens.map(t => `"${t.replace(/"/g, '""')}"`).join(' ');
+
         const ftsResults = this.sqlite
             .prepare(
                 `
             SELECT thread_id, message_id
             FROM messages_fts
-            WHERE content LIKE ? ESCAPE '\\'
+            WHERE messages_fts MATCH ?
+            ORDER BY rank
             LIMIT 1000
         `
             )
-            .all(`%${query.replace(/[%_\\]/g, '\\$&')}%`) as { thread_id: string; message_id: string }[];
+            .all(ftsQuery) as { thread_id: string; message_id: string }[];
 
         // Group matches by thread and count
         const threadMatches = new Map<string, Set<string>>();
