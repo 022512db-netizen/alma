@@ -254,17 +254,19 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                                 </p>
                                             </motion.div>
                                             {!isCompactView && (
-                                                <Button
-                                                    size="icon"
-                                                    variant="ghost"
-                                                    type="button"
-                                                    className="size-7"
-                                                    aria-label={iconLabel}
-                                                    disabled={disabled}
-                                                    onClick={handleGroupIconClick}
-                                                >
-                                                    <IconComponent className="size-4" />
-                                                </Button>
+                                                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, delay: 0.1 }}>
+                                                    <Button
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        type="button"
+                                                        className="size-7"
+                                                        aria-label={iconLabel}
+                                                        disabled={disabled}
+                                                        onClick={handleGroupIconClick}
+                                                    >
+                                                        <IconComponent className="size-4" />
+                                                    </Button>
+                                                </motion.div>
                                             )}
                                         </motion.div>
 
@@ -284,7 +286,8 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                                         key={tool.key}
                                                         layout="position"
                                                         className={cn(
-                                                            'rounded-md transition-colors',
+                                                            'rounded-md',
+                                                            isCompactView && 'transition-[background-color,color,box-shadow] duration-200',
                                                             isCompactView
                                                                 ? cn(
                                                                       'flex items-center justify-center size-8',
@@ -341,7 +344,12 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                             })}
                         </motion.div>
                         {!isCompactView && (
-                            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-popover to-transparent" />
+                            <motion.div
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                transition={{ duration: 0.2, delay: 0.1 }}
+                                className="pointer-events-none absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-t from-popover to-transparent"
+                            />
                         )}
                     </div>
                 </LayoutGroup>
