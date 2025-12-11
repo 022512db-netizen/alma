@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
     CheckSquareIcon,
     SquareMinusIcon,
@@ -8,6 +8,23 @@ import {
     TerminalIcon,
     GlobeIcon,
     ListTodoIcon,
+    LayoutGridIcon,
+    LayoutListIcon,
+    FileSearchIcon,
+    FileTextIcon,
+    FileEditIcon,
+    FilePenIcon,
+    FileCodeIcon,
+    SearchIcon,
+    SquareTerminalIcon,
+    ScrollTextIcon,
+    XCircleIcon,
+    ListChecksIcon,
+    ClipboardListIcon,
+    PlayCircleIcon,
+    StopCircleIcon,
+    ZapIcon,
+    SlashIcon,
     type LucideIcon,
 } from 'lucide-react';
 
@@ -15,6 +32,7 @@ import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { TOOL_GROUPS, ALL_TOOL_KEYS, sortToolKeys, AUTO_TOOL_SELECTION, type ToolKey, type ToolSelectionMode, type ToolGroupId } from '@/constants/tools';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
@@ -27,6 +45,31 @@ const GROUP_ICON_MAP: Record<ToolGroupId, LucideIcon> = {
     planning: ListTodoIcon,
 };
 
+/** Map tool keys to their corresponding icons */
+const TOOL_ICON_MAP: Record<ToolKey, LucideIcon> = {
+    // Workspace tools
+    Glob: FileSearchIcon,
+    Grep: SearchIcon,
+    Read: FileTextIcon,
+    Edit: FileEditIcon,
+    Write: FilePenIcon,
+    NotebookEdit: FileCodeIcon,
+    // Shell tools
+    Bash: SquareTerminalIcon,
+    BashOutput: ScrollTextIcon,
+    KillShell: XCircleIcon,
+    // Web tools
+    WebFetch: GlobeIcon,
+    WebSearch: SearchIcon,
+    // Planning tools
+    Task: ListChecksIcon,
+    TodoWrite: ClipboardListIcon,
+    EnterPlanMode: PlayCircleIcon,
+    ExitPlanMode: StopCircleIcon,
+    Skill: ZapIcon,
+    SlashCommand: SlashIcon,
+};
+
 type ToolSelectorActionProps = {
     selectedTools: ToolSelectionMode;
     onChange: (next: ToolSelectionMode) => void;
@@ -35,6 +78,7 @@ type ToolSelectorActionProps = {
 
 export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSelectorActionProps) {
     const { t } = useI18n();
+    const [isCompactView, setIsCompactView] = useState(false);
 
     const isAutoMode = selectedTools === AUTO_TOOL_SELECTION;
     const toolsArray = useMemo(() => (isAutoMode ? [] : selectedTools), [isAutoMode, selectedTools]);
@@ -134,7 +178,19 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
             </HoverCardTrigger>
             <HoverCardContent className="w-80 p-0" sideOffset={10} align="start">
                 <div className="border-b px-4 py-3">
-                    <p className="text-sm font-medium leading-tight text-foreground">{t('chat.tools.button')}</p>
+                    <div className="flex items-center justify-between">
+                        <p className="text-sm font-medium leading-tight text-foreground">{t('chat.tools.button')}</p>
+                        <Button
+                            size="icon"
+                            variant="ghost"
+                            type="button"
+                            className="size-7"
+                            onClick={() => setIsCompactView(!isCompactView)}
+                            aria-label={t('chat.tools.switchLayout')}
+                        >
+                            {isCompactView ? <LayoutListIcon className="size-4" /> : <LayoutGridIcon className="size-4" />}
+                        </Button>
+                    </div>
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('chat.tools.description')}</p>
                     <div className="mt-2 flex flex-wrap gap-2">
                         <Button size="sm" variant={isAutoMode ? 'default' : 'outline'} type="button" onClick={handleAutoMode}>
@@ -150,63 +206,42 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                     </div>
                     {isAutoMode && <p className="mt-2 text-xs text-primary leading-snug">{t('chat.tools.autoDescription')}</p>}
                 </div>
-                <div className="max-h-64 overflow-y-auto pr-2">
-                    <div className="py-2">
+                {isCompactView ? (
+                    /* Compact grid view */
+                    <div className="p-3">
                         {TOOL_GROUPS.map(group => {
-                            const groupKeys = group.tools.map(tool => tool.key);
-                            const groupAllSelected = !isAutoMode && groupKeys.every(key => toolsArray.includes(key));
-                            const groupHasSelection = !isAutoMode && groupKeys.some(key => toolsArray.includes(key));
-                            const iconLabel = groupAllSelected ? t('chat.tools.clearGroup') : t('chat.tools.selectGroup');
-                            const IconComponent = groupAllSelected ? SquareMinusIcon : CheckSquareIcon;
-                            const handleGroupIconClick = () => {
-                                if (groupAllSelected && groupHasSelection) {
-                                    handleClearGroup(groupKeys);
-                                    return;
-                                }
-                                handleSelectGroup(groupKeys);
-                            };
-
                             const GroupIcon = GROUP_ICON_MAP[group.id];
-
                             return (
-                                <div key={group.id} className="px-4 py-2">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-1.5">
-                                            <GroupIcon className="size-3.5 text-muted-foreground" />
-                                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(group.labelKey)}</p>
-                                        </div>
-                                        <Button
-                                            size="icon"
-                                            variant="ghost"
-                                            type="button"
-                                            className="size-7"
-                                            aria-label={iconLabel}
-                                            disabled={disabled}
-                                            onClick={handleGroupIconClick}
-                                        >
-                                            <IconComponent className="size-4" />
-                                        </Button>
+                                <div key={group.id} className="mb-3 last:mb-0">
+                                    <div className="flex items-center gap-1.5 mb-2">
+                                        <GroupIcon className="size-3 text-muted-foreground" />
+                                        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t(group.labelKey)}</p>
                                     </div>
-                                    <div className="mt-2 space-y-2">
+                                    <div className="grid grid-cols-6 gap-1">
                                         {group.tools.map(tool => {
-                                            const checkboxId = `tool-option-${tool.key}`;
                                             const checked = !isAutoMode && toolsArray.includes(tool.key);
+                                            const ToolIcon = TOOL_ICON_MAP[tool.key];
                                             return (
-                                                <div
-                                                    key={tool.key}
-                                                    className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-primary/15 dark:hover:bg-primary/25 transition-colors"
-                                                >
-                                                    <Checkbox
-                                                        id={checkboxId}
-                                                        checked={checked}
-                                                        onCheckedChange={value => handleToggle(tool.key, value === true)}
-                                                        disabled={disabled}
-                                                    />
-                                                    <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
-                                                        <span className="block text-sm font-medium leading-tight text-foreground">{t(tool.labelKey)}</span>
-                                                        <span className="block text-xs text-muted-foreground leading-snug">{t(tool.descriptionKey)}</span>
-                                                    </label>
-                                                </div>
+                                                <Tooltip key={tool.key}>
+                                                    <TooltipTrigger asChild>
+                                                        <button
+                                                            type="button"
+                                                            disabled={disabled}
+                                                            onClick={() => handleToggle(tool.key, !checked)}
+                                                            className={cn(
+                                                                'flex flex-col items-center justify-center p-1.5 rounded-md transition-colors',
+                                                                'hover:bg-primary/15 dark:hover:bg-primary/25',
+                                                                checked ? 'bg-primary/20 text-primary ring-1 ring-primary/30' : 'text-muted-foreground'
+                                                            )}
+                                                        >
+                                                            <ToolIcon className="size-4" />
+                                                        </button>
+                                                    </TooltipTrigger>
+                                                    <TooltipContent side="bottom" className="max-w-48">
+                                                        <p className="font-medium">{t(tool.labelKey)}</p>
+                                                        <p className="text-xs text-muted-foreground">{t(tool.descriptionKey)}</p>
+                                                    </TooltipContent>
+                                                </Tooltip>
                                             );
                                         })}
                                     </div>
@@ -214,7 +249,74 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                             );
                         })}
                     </div>
-                </div>
+                ) : (
+                    /* List view */
+                    <div className="max-h-64 overflow-y-auto pr-2">
+                        <div className="py-2">
+                            {TOOL_GROUPS.map(group => {
+                                const groupKeys = group.tools.map(tool => tool.key);
+                                const groupAllSelected = !isAutoMode && groupKeys.every(key => toolsArray.includes(key));
+                                const groupHasSelection = !isAutoMode && groupKeys.some(key => toolsArray.includes(key));
+                                const iconLabel = groupAllSelected ? t('chat.tools.clearGroup') : t('chat.tools.selectGroup');
+                                const IconComponent = groupAllSelected ? SquareMinusIcon : CheckSquareIcon;
+                                const handleGroupIconClick = () => {
+                                    if (groupAllSelected && groupHasSelection) {
+                                        handleClearGroup(groupKeys);
+                                        return;
+                                    }
+                                    handleSelectGroup(groupKeys);
+                                };
+
+                                const GroupIcon = GROUP_ICON_MAP[group.id];
+
+                                return (
+                                    <div key={group.id} className="px-4 py-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-1.5">
+                                                <GroupIcon className="size-3.5 text-muted-foreground" />
+                                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(group.labelKey)}</p>
+                                            </div>
+                                            <Button
+                                                size="icon"
+                                                variant="ghost"
+                                                type="button"
+                                                className="size-7"
+                                                aria-label={iconLabel}
+                                                disabled={disabled}
+                                                onClick={handleGroupIconClick}
+                                            >
+                                                <IconComponent className="size-4" />
+                                            </Button>
+                                        </div>
+                                        <div className="mt-2 space-y-2">
+                                            {group.tools.map(tool => {
+                                                const checkboxId = `tool-option-${tool.key}`;
+                                                const checked = !isAutoMode && toolsArray.includes(tool.key);
+                                                return (
+                                                    <div
+                                                        key={tool.key}
+                                                        className="flex gap-3 -mx-2 px-2 py-1.5 rounded-md hover:bg-primary/15 dark:hover:bg-primary/25 transition-colors"
+                                                    >
+                                                        <Checkbox
+                                                            id={checkboxId}
+                                                            checked={checked}
+                                                            onCheckedChange={value => handleToggle(tool.key, value === true)}
+                                                            disabled={disabled}
+                                                        />
+                                                        <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
+                                                            <span className="block text-sm font-medium leading-tight text-foreground">{t(tool.labelKey)}</span>
+                                                            <span className="block text-xs text-muted-foreground leading-snug">{t(tool.descriptionKey)}</span>
+                                                        </label>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
             </HoverCardContent>
         </HoverCard>
     );

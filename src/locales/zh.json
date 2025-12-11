@@ -131,6 +131,7 @@
             "autoSelectedTools": "自动选择的工具：",
             "selectGroup": "全选该分类",
             "clearGroup": "全不选该分类",
+            "switchLayout": "切换布局",
             "groups": {
                 "workspace": "工作区与文件",
                 "shell": "Shell 与进程",

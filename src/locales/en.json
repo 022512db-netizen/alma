@@ -131,6 +131,7 @@
             "autoSelectedTools": "Auto-selected tools:",
             "selectGroup": "Select this category",
             "clearGroup": "Clear this category",
+            "switchLayout": "Switch layout",
             "groups": {
                 "workspace": "Workspace & files",
                 "shell": "Shell & processes",

@@ -131,6 +131,7 @@
             "autoSelectedTools": "自動選択されたツール：",
             "selectGroup": "このカテゴリをすべて選択",
             "clearGroup": "このカテゴリの選択を解除",
+            "switchLayout": "レイアウト切替",
             "groups": {
                 "workspace": "ワークスペースとファイル",
                 "shell": "シェルとプロセス",
