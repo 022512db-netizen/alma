@@ -177,7 +177,7 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
     if (isAuthed && authStep === 'success') {
         return (
             <div className="space-y-4">
-                <div className="flex items-center gap-4 p-4 rounded-lg border bg-green-50 dark:bg-green-950/30 border-green-200 dark:border-green-800">
+                <div className="flex items-center gap-4 p-4 rounded-lg border bg-muted/30 border-border/50">
                     <div className="flex items-center gap-3">
                         <Avatar className="h-10 w-10">
                             <AvatarImage src={userInfo?.avatar} alt={userInfo?.username} />
@@ -187,8 +187,8 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
                         </Avatar>
                         <div>
                             <div className="flex items-center gap-2">
-                                <Badge variant="default" className="bg-green-600 hover:bg-green-700">
-                                    <Check className="h-3 w-3 mr-1" />
+                                <Badge variant="secondary" className="text-xs font-medium">
+                                    <Check className="h-3 w-3 mr-1 text-emerald-600 dark:text-emerald-400" />
                                     Authenticated
                                 </Badge>
                             </div>
