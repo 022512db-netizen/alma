@@ -11,6 +11,7 @@ class SettingsSyncClient {
     private settingsSyncWs: WebSocket | null = null;
     private settingsListeners = new Set<(message: SettingsBroadcastMessage) => void>();
     private reconnectTimeout: NodeJS.Timeout | null = null;
+    private isConnecting = false;
 
     async initialize(): Promise<void> {
         if (typeof window !== 'undefined' && window.apiServer) {
@@ -26,10 +27,18 @@ class SettingsSyncClient {
     private connectSettingsSync() {
         if (!this.baseURL) return;
 
+        // Prevent duplicate connections
+        if (this.isConnecting || (this.settingsSyncWs && this.settingsSyncWs.readyState === WebSocket.OPEN)) {
+            return;
+        }
+
+        this.isConnecting = true;
+
         const wsURL = this.baseURL.replace('http://', 'ws://').replace('https://', 'wss://');
         this.settingsSyncWs = new WebSocket(`${wsURL}/ws/settings`);
 
         this.settingsSyncWs.onopen = () => {
+            this.isConnecting = false;
             console.log('Settings sync WebSocket connected');
             // Clear any pending reconnection
             if (this.reconnectTimeout) {
@@ -48,12 +57,14 @@ class SettingsSyncClient {
         };
 
         this.settingsSyncWs.onclose = () => {
+            this.isConnecting = false;
             console.log('Settings sync WebSocket disconnected');
             // Attempt to reconnect after 3 seconds
             this.scheduleReconnect();
         };
 
         this.settingsSyncWs.onerror = error => {
+            this.isConnecting = false;
             console.error('Settings sync WebSocket error:', error);
         };
     }

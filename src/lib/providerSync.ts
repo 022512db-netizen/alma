@@ -11,6 +11,7 @@ class ProviderSyncClient {
     private providerSyncWs: WebSocket | null = null;
     private providerListeners = new Set<(message: ProviderBroadcastMessage) => void>();
     private reconnectTimeout: NodeJS.Timeout | null = null;
+    private isConnecting = false;
 
     async initialize(): Promise<void> {
         if (typeof window !== 'undefined' && window.apiServer) {
@@ -26,10 +27,18 @@ class ProviderSyncClient {
     private connectProviderSync() {
         if (!this.baseURL) return;
 
+        // Prevent duplicate connections
+        if (this.isConnecting || (this.providerSyncWs && this.providerSyncWs.readyState === WebSocket.OPEN)) {
+            return;
+        }
+
+        this.isConnecting = true;
+
         const wsURL = this.baseURL.replace('http://', 'ws://').replace('https://', 'wss://');
         this.providerSyncWs = new WebSocket(`${wsURL}/ws/providers`);
 
         this.providerSyncWs.onopen = () => {
+            this.isConnecting = false;
             console.log('Provider sync WebSocket connected');
             // Clear any pending reconnection
             if (this.reconnectTimeout) {
@@ -50,12 +59,14 @@ class ProviderSyncClient {
         };
 
         this.providerSyncWs.onclose = () => {
+            this.isConnecting = false;
             console.log('Provider sync WebSocket disconnected');
             // Attempt to reconnect after 3 seconds
             this.scheduleReconnect();
         };
 
         this.providerSyncWs.onerror = error => {
+            this.isConnecting = false;
             console.error('Provider sync WebSocket error:', error);
         };
     }
