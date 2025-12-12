@@ -4777,6 +4777,14 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         try {
             const { id } = req.params;
 
+            // Check if this is the default workspace
+            const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
+            if (id === defaultWorkspace.id) {
+                return res.status(400).json({
+                    error: 'Cannot delete the default workspace',
+                });
+            }
+
             // Check if any threads are using this workspace
             const threadCount = databaseService.getThreadCountByWorkspaceId(id);
             if (threadCount > 0) {

@@ -52,7 +52,9 @@ class WorkspaceAPIClient {
 
         if (!response.ok) {
             const error = await response.json().catch(() => ({ error: 'Network error' }));
-            throw new Error(error.error || `HTTP ${response.status}`);
+            const err = new Error(error.error || `HTTP ${response.status}`) as Error & { data?: Record<string, unknown> };
+            err.data = error;
+            throw err;
         }
 
         const contentType = response.headers.get('content-type');

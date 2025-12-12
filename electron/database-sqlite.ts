@@ -2263,6 +2263,9 @@ export class DatabaseService {
         const id = this.generateId();
         const now = new Date().toISOString();
 
+        // Use default workspace for prompt app threads
+        const defaultWorkspace = this.getOrCreateDefaultWorkspace();
+
         const newThread: NewChatThread = {
             id,
             title,
@@ -2271,6 +2274,7 @@ export class DatabaseService {
             reasoningEffort: options?.reasoningEffort || 'medium',
             isIncognito: options?.isIncognito || false,
             promptAppId,
+            workspaceId: defaultWorkspace.id,
             isGenerating: false,
             metadata: {},
             createdAt: now,

@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
-import { FolderIcon, Trash2Icon, PencilIcon, CheckIcon, XIcon, PlusIcon, FolderOpenIcon } from 'lucide-react';
+import { FolderIcon, Trash2Icon, PencilIcon, CheckIcon, XIcon, PlusIcon, FolderOpenIcon, AlertCircleIcon } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { workspaceApiClient, type Workspace } from '@/services';
 
@@ -11,9 +11,10 @@ export function WorkspaceSettings() {
     const { t } = useI18n();
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-    const [showTemporary, setShowTemporary] = useState(true);
+    const [showTemporary, setShowTemporary] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editingName, setEditingName] = useState('');
+    const [deleteError, setDeleteError] = useState<string | null>(null);
 
     const loadWorkspaces = useCallback(async () => {
         try {
@@ -54,11 +55,21 @@ export function WorkspaceSettings() {
     const handleDeleteWorkspace = async (id: string) => {
         if (!confirm(t('workspace.deleteConfirm'))) return;
 
+        setDeleteError(null);
         try {
             await workspaceApiClient.deleteWorkspace(id);
             await loadWorkspaces();
         } catch (error) {
             console.error('Failed to delete workspace:', error);
+            const err = error as Error & { data?: { threadCount?: number } };
+            if (err.message === 'Cannot delete the default workspace') {
+                setDeleteError(t('workspace.deleteDefaultForbidden'));
+            } else if (err.message === 'Cannot delete workspace with associated threads' && err.data?.threadCount) {
+                setDeleteError(t('workspace.deleteHasThreads', { count: err.data.threadCount }));
+            } else {
+                const message = error instanceof Error ? error.message : t('common.unknown');
+                setDeleteError(message);
+            }
         }
     };
 
@@ -118,6 +129,23 @@ export function WorkspaceSettings() {
                         </Button>
                     </div>
                 </div>
+
+                {deleteError && (
+                    <div className="mb-4 p-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 flex items-start gap-2">
+                        <AlertCircleIcon size={16} className="flex-shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+                        <div className="flex-1">
+                            <p className="text-sm text-red-600 dark:text-red-400">{deleteError}</p>
+                        </div>
+                        <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
+                            onClick={() => setDeleteError(null)}
+                        >
+                            <XIcon size={14} />
+                        </Button>
+                    </div>
+                )}
 
                 {isLoading ? (
                     <div className="text-center py-8 text-muted-foreground">{t('common.loading')}</div>
