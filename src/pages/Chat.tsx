@@ -1074,7 +1074,13 @@ export function Chat({
                                 accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
                                 maxSizeInMB={10}
                             />
-                            {selectedModelSupportsTools && <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />}
+                            {selectedModelSupportsTools && (
+                                <ToolSelectorAction
+                                    selectedTools={selectedTools}
+                                    onChange={handleSelectedToolsChange}
+                                    enabledMCPServerIds={selectedMCPServers}
+                                />
+                            )}
                             {selectedModelSupportsTools && (
                                 <MCPSelectorAction selectedMCPServers={selectedMCPServers} onChange={handleSelectedMCPServersChange} />
                             )}

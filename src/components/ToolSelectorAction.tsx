@@ -85,12 +85,21 @@ type ToolSelectorActionProps = {
     selectedTools: ExtendedToolSelectionMode;
     onChange: (next: ExtendedToolSelectionMode) => void;
     disabled?: boolean;
+    enabledMCPServerIds?: string[];
 };
 
-export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSelectorActionProps) {
+export function ToolSelectorAction({ selectedTools, onChange, disabled, enabledMCPServerIds }: ToolSelectorActionProps) {
     const { t } = useI18n();
     const [isCompactView, setIsCompactView] = useState(false);
-    const { mcpTools } = useMCPClientTools();
+    const { mcpTools: allMcpTools } = useMCPClientTools();
+
+    // Filter MCP tools to only show tools from enabled servers
+    const mcpTools = useMemo(() => {
+        if (!enabledMCPServerIds || enabledMCPServerIds.length === 0) {
+            return [];
+        }
+        return allMcpTools.filter(tool => enabledMCPServerIds.includes(tool.serverName));
+    }, [allMcpTools, enabledMCPServerIds]);
 
     const isAutoMode = selectedTools === AUTO_TOOL_SELECTION;
     const toolsArray = useMemo(() => (isAutoMode ? [] : selectedTools), [isAutoMode, selectedTools]);
@@ -301,21 +310,27 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                                     {t(group.labelKey)}
                                                 </p>
                                             </motion.div>
-                                            {!isCompactView && (
-                                                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, delay: 0.1 }}>
-                                                    <Button
-                                                        size="icon"
-                                                        variant="ghost"
+                                            <Tooltip>
+                                                <TooltipTrigger asChild>
+                                                    <button
                                                         type="button"
-                                                        className="size-7"
+                                                        className={cn(
+                                                            'rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-primary/10',
+                                                            isCompactView
+                                                                ? 'size-5 flex items-center justify-center'
+                                                                : 'size-7 flex items-center justify-center'
+                                                        )}
                                                         aria-label={iconLabel}
                                                         disabled={disabled}
                                                         onClick={handleGroupIconClick}
                                                     >
-                                                        <IconComponent className="size-4" />
-                                                    </Button>
-                                                </motion.div>
-                                            )}
+                                                        <IconComponent className={isCompactView ? 'size-3' : 'size-4'} />
+                                                    </button>
+                                                </TooltipTrigger>
+                                                <TooltipContent side="bottom">
+                                                    <p>{iconLabel}</p>
+                                                </TooltipContent>
+                                            </Tooltip>
                                         </motion.div>
 
                                         {/* Tools container */}
@@ -433,25 +448,27 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                                         </p>
                                                         <span className="text-[9px] px-1 py-0.5 rounded bg-primary/10 text-primary font-medium">MCP</span>
                                                     </motion.div>
-                                                    {!isCompactView && (
-                                                        <motion.div
-                                                            initial={{ opacity: 0 }}
-                                                            animate={{ opacity: 1 }}
-                                                            transition={{ duration: 0.2, delay: 0.1 }}
-                                                        >
-                                                            <Button
-                                                                size="icon"
-                                                                variant="ghost"
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <button
                                                                 type="button"
-                                                                className="size-7"
+                                                                className={cn(
+                                                                    'rounded-md text-muted-foreground transition-colors hover:text-foreground hover:bg-primary/10',
+                                                                    isCompactView
+                                                                        ? 'size-5 flex items-center justify-center'
+                                                                        : 'size-7 flex items-center justify-center'
+                                                                )}
                                                                 aria-label={iconLabel}
                                                                 disabled={disabled}
                                                                 onClick={handleServerIconClick}
                                                             >
-                                                                <IconComponent className="size-4" />
-                                                            </Button>
-                                                        </motion.div>
-                                                    )}
+                                                                <IconComponent className={isCompactView ? 'size-3' : 'size-4'} />
+                                                            </button>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent side="bottom">
+                                                            <p>{iconLabel}</p>
+                                                        </TooltipContent>
+                                                    </Tooltip>
                                                 </motion.div>
 
                                                 {/* MCP Tools container */}

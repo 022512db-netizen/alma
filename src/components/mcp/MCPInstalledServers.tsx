@@ -46,7 +46,7 @@ export function MCPInstalledServers() {
         switch (server.status) {
             case 'connected':
                 return (
-                    <Badge variant="default" className="bg-emerald-600/80">
+                    <Badge variant="outline" className="text-emerald-600/80 border-emerald-600/30">
                         <CheckCircle size={12} className="mr-1" />
                         {t('settings.mcp.statusConnected')}
                     </Badge>
@@ -86,7 +86,7 @@ export function MCPInstalledServers() {
     return (
         <div className="space-y-4">
             {/* Header */}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between pr-4">
                 <div>
                     <p className="text-sm text-muted-foreground">
                         {mcpServers.length === 0 ? t('settings.mcp.noServersInstalled') : t('settings.mcp.serversCount', { count: mcpServers.length })}
@@ -108,10 +108,10 @@ export function MCPInstalledServers() {
                 <ScrollArea className="h-[400px] pr-4">
                     <div className="space-y-3">
                         {mcpServers.map(server => (
-                            <Card key={server.id}>
-                                <CardHeader className="pb-2">
+                            <Card key={server.id} className="gap-2 py-4">
+                                <CardHeader className="pb-0">
                                     <div className="flex items-start justify-between">
-                                        <div className="space-y-1">
+                                        <div className={server.description ? 'space-y-1' : ''}>
                                             <CardTitle className="text-base flex items-center gap-2">
                                                 {server.name}
                                                 {getStatusBadge(server)}
@@ -135,7 +135,7 @@ export function MCPInstalledServers() {
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
-                                                className="h-8 w-8 text-red-500 hover:text-red-600"
+                                                className="h-8 w-8 text-muted-foreground hover:text-red-500"
                                                 onClick={() => setServerToDelete(server)}
                                             >
                                                 <Trash2 size={14} />

@@ -9,7 +9,7 @@ export function useMCPMarketplace() {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 
-    const { data, error, isLoading, mutate } = useSWR<MCPMarketplaceResponse>(MCP_MARKETPLACE_KEY, () => mcpApiClient.getMCPMarketplace(), {
+    const { data, error, isLoading, isValidating, mutate } = useSWR<MCPMarketplaceResponse>(MCP_MARKETPLACE_KEY, () => mcpApiClient.getMCPMarketplace(), {
         revalidateOnFocus: false,
         dedupingInterval: 60000, // Cache for 1 minute
     });
@@ -66,6 +66,7 @@ export function useMCPMarketplace() {
         searchQuery,
         setSearchQuery,
         isLoading,
+        isValidating,
         error,
         lastUpdated: data?.lastUpdated,
         mutate,

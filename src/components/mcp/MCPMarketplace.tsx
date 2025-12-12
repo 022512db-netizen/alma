@@ -12,7 +12,8 @@ import { MCPInstallDialog } from './MCPInstallDialog';
 
 export function MCPMarketplace() {
     const { t } = useI18n();
-    const { servers, categories, selectedCategory, setSelectedCategory, searchQuery, setSearchQuery, isLoading, error, mutate } = useMCPMarketplace();
+    const { servers, categories, selectedCategory, setSelectedCategory, searchQuery, setSearchQuery, isLoading, isValidating, error, mutate } =
+        useMCPMarketplace();
 
     const { mcpServers } = useMCPServers();
     const [selectedServer, setSelectedServer] = useState<MCPRegistryServer | null>(null);
@@ -41,7 +42,7 @@ export function MCPMarketplace() {
     return (
         <div className="space-y-4">
             {/* Search and Filter */}
-            <div className="flex gap-3">
+            <div className="flex gap-3 pr-4">
                 <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
@@ -64,8 +65,8 @@ export function MCPMarketplace() {
                         ))}
                     </SelectContent>
                 </Select>
-                <Button variant="outline" size="icon" onClick={() => mutate()} disabled={isLoading}>
-                    <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
+                <Button variant="outline" className="h-9 w-9 p-0 active:scale-95" onClick={() => mutate()} disabled={isValidating}>
+                    <RefreshCw size={16} className={isValidating ? 'animate-spin' : ''} />
                 </Button>
             </div>
 
@@ -113,7 +114,7 @@ export function MCPMarketplace() {
                                                     </Button>
                                                 )}
                                                 {isInstalled ? (
-                                                    <Badge variant="outline" className="text-green-600">
+                                                    <Badge variant="outline" className="text-emerald-600/80 border-emerald-600/30">
                                                         <CheckCircle size={12} className="mr-1" />
                                                         {t('settings.mcp.installed')}
                                                     </Badge>
