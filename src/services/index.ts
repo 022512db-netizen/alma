@@ -3,6 +3,7 @@ export { apiClient, type RebuildProgress, type ToolModelTestResult } from './api
 export { chatApiClient } from './chatApiClient';
 export { settingsApiService } from './settingsApiService';
 export { mcpApiClient } from './mcpApiClient';
+export { workspaceApiClient, type Workspace, type CreateWorkspaceInput, type UpdateWorkspaceInput } from './workspaceApiClient';
 
 // Re-export types from centralized location
 export type {

@@ -78,12 +78,24 @@ export const promptApps = sqliteTable('prompt_apps', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Workspaces - directories for tool execution context
+export const workspaces = sqliteTable('workspaces', {
+    id: text('id').primaryKey(),
+    path: text('path').notNull(), // Actual filesystem path
+    name: text('name').notNull(), // Display name
+    isTemporary: integer('is_temporary', { mode: 'boolean' }).default(false).notNull(), // Whether this is an auto-created temp workspace
+    showInList: integer('show_in_list', { mode: 'boolean' }).default(true).notNull(), // Whether to show in workspace selector (for hiding temp workspaces)
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
 export const chatThreads = sqliteTable('chat_threads', {
     id: text('id').primaryKey(),
     title: text('title').notNull(),
     model: text('model'),
     tools: text('tools', { mode: 'json' }).$type<string[] | '__auto__'>(), // Tool selection: array of tool keys or '__auto__'
     promptAppId: text('prompt_app_id').references(() => promptApps.id, { onDelete: 'set null' }),
+    workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }), // Workspace for tool execution context
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
     isFavorited: integer('is_favorited', { mode: 'boolean' }).default(false),
     isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
@@ -176,6 +188,14 @@ export const chatThreadsRelations = relations(chatThreads, ({ many, one }) => ({
         fields: [chatThreads.promptAppId],
         references: [promptApps.id],
     }),
+    workspace: one(workspaces, {
+        fields: [chatThreads.workspaceId],
+        references: [workspaces.id],
+    }),
+}));
+
+export const workspacesRelations = relations(workspaces, ({ many }) => ({
+    threads: many(chatThreads),
 }));
 
 export const promptAppExecutionsRelations = relations(promptAppExecutions, ({ one }) => ({
@@ -209,6 +229,8 @@ export type PromptApp = InferSelectModel<typeof promptApps>;
 export type NewPromptApp = InferInsertModel<typeof promptApps>;
 export type PromptAppExecution = InferSelectModel<typeof promptAppExecutions>;
 export type NewPromptAppExecution = InferInsertModel<typeof promptAppExecutions>;
+export type Workspace = InferSelectModel<typeof workspaces>;
+export type NewWorkspace = InferInsertModel<typeof workspaces>;
 
 export interface ChatThreadWithMessages extends ChatThread {
     messages: ChatMessage[];

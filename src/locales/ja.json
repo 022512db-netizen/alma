@@ -959,5 +959,20 @@
             "threadDeleted": "スレッドは削除されました",
             "showPrompt": "生成されたプロンプトを表示"
         }
+    },
+    "workspace": {
+        "title": "ワークスペース",
+        "selectWorkspace": "ワークスペースを選択",
+        "selectDirectory": "ディレクトリを選択...",
+        "temporary": "一時",
+        "locked": "ワークスペースはロックされています",
+        "recent": "最近のワークスペース",
+        "info": "すべてのツール操作はこのディレクトリを作業ディレクトリとして使用します",
+        "addWorkspace": "ワークスペースを追加",
+        "showTemporary": "一時を表示",
+        "showInList": "リストに表示",
+        "openInFinder": "Finderで開く",
+        "deleteConfirm": "このワークスペースを削除してもよろしいですか？",
+        "noWorkspaces": "ワークスペースがありません"
     }
 }

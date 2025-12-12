@@ -1,7 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { WORKSPACE_ROOT } from './utils';
+import { getWorkspaceRoot } from './utils';
 
 const OUTPUT_LIMIT = 200_000;
 const backgroundShells = new Map<string, BackgroundShell>();
@@ -89,7 +89,7 @@ export type RunResult = {
 export async function runForegroundCommand(command: string, timeoutMs: number): Promise<RunResult> {
     const start = performance.now();
     const child = spawn('bash', ['-lc', command], {
-        cwd: WORKSPACE_ROOT,
+        cwd: getWorkspaceRoot(),
         env: { ...process.env },
     });
     const stdoutChunks: string[] = [];
@@ -134,7 +134,7 @@ export async function runForegroundCommand(command: string, timeoutMs: number): 
 
 export function startBackgroundCommand(command: string, description?: string, timeoutMs?: number): BackgroundShellSnapshot {
     const child = spawn('bash', ['-lc', command], {
-        cwd: WORKSPACE_ROOT,
+        cwd: getWorkspaceRoot(),
         env: { ...process.env },
     });
     const shell: BackgroundShell = {

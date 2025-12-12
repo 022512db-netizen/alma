@@ -18,6 +18,7 @@ import {
     promptApps,
     promptAppExecutions,
     mcpServers,
+    workspaces,
     type ChatThread,
     type NewChatThread,
     type ChatMessage,
@@ -43,6 +44,8 @@ import {
     type NewMCPServer,
     type MCPServerConfigData,
     type MCPServerStatus,
+    type Workspace,
+    type NewWorkspace,
     ChatMessageMetadata,
 } from './database-schema';
 import { UIMessage } from 'ai';
@@ -79,6 +82,7 @@ export type {
     MCPServer,
     MCPServerConfigData,
     MCPServerStatus,
+    Workspace,
 };
 
 export interface ThreadSearchResult {
@@ -274,6 +278,19 @@ export class DatabaseService {
             )
         `;
 
+        // Workspaces table for tool execution context directories
+        const createWorkspacesTable = `
+            CREATE TABLE IF NOT EXISTS workspaces (
+                id TEXT PRIMARY KEY,
+                path TEXT NOT NULL,
+                name TEXT NOT NULL,
+                is_temporary INTEGER NOT NULL DEFAULT 0,
+                show_in_list INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Base indexes that don't depend on migrations
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
@@ -294,6 +311,8 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_gallery_message_id ON gallery_images(message_id)',
             'CREATE INDEX IF NOT EXISTS idx_mcp_servers_enabled ON mcp_servers(enabled)',
             'CREATE INDEX IF NOT EXISTS idx_mcp_servers_registry_id ON mcp_servers(registry_id)',
+            'CREATE INDEX IF NOT EXISTS idx_workspaces_is_temporary ON workspaces(is_temporary)',
+            'CREATE INDEX IF NOT EXISTS idx_workspaces_show_in_list ON workspaces(show_in_list)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -306,6 +325,7 @@ export class DatabaseService {
         this.sqlite.exec(createPromptAppExecutionsTable);
         this.sqlite.exec(createGalleryImagesTable);
         this.sqlite.exec(createMCPServersTable);
+        this.sqlite.exec(createWorkspacesTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)
@@ -390,10 +410,17 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN is_incognito INTEGER DEFAULT 0');
         } catch {}
+        // Migration: Add workspace_id column to chat_threads
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_threads_prompt_app_id ON chat_threads(prompt_app_id)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_threads_workspace_id ON chat_threads(workspace_id)');
         } catch {}
 
         // Create FTS5 virtual table for full-text search on messages
@@ -2350,6 +2377,144 @@ export class DatabaseService {
 
         const result = this.db.delete(mcpServers).where(eq(mcpServers.id, id)).run();
         return result.changes > 0;
+    }
+
+    // Workspace CRUD operations
+    getAllWorkspaces(options?: { includeHiddenTemporary?: boolean }): Workspace[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        if (options?.includeHiddenTemporary) {
+            return this.db.select().from(workspaces).orderBy(desc(workspaces.createdAt)).all();
+        }
+
+        // By default, only return workspaces where showInList is true
+        return this.db.select().from(workspaces).where(eq(workspaces.showInList, true)).orderBy(desc(workspaces.createdAt)).all();
+    }
+
+    getWorkspaceById(id: string): Workspace | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(workspaces).where(eq(workspaces.id, id)).get();
+    }
+
+    getWorkspaceByPath(workspacePath: string): Workspace | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(workspaces).where(eq(workspaces.path, workspacePath)).get();
+    }
+
+    createWorkspace(data: { path: string; name: string; isTemporary?: boolean; showInList?: boolean }): Workspace {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        const newWorkspace: NewWorkspace = {
+            id,
+            path: data.path,
+            name: data.name,
+            isTemporary: data.isTemporary ?? false,
+            showInList: data.showInList ?? true,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(workspaces).values(newWorkspace).returning().get();
+    }
+
+    createTemporaryWorkspace(): Workspace {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+        const workspacesDir = path.join(userDataPath, 'workspaces');
+
+        // Ensure workspaces directory exists
+        if (!fs.existsSync(workspacesDir)) {
+            fs.mkdirSync(workspacesDir, { recursive: true });
+        }
+
+        // Create a unique temp workspace directory
+        const id = this.generateId();
+        const tempDir = path.join(workspacesDir, `temp-${id}`);
+        fs.mkdirSync(tempDir, { recursive: true });
+
+        const now = new Date().toISOString();
+        const newWorkspace: NewWorkspace = {
+            id,
+            path: tempDir,
+            name: `Temp Workspace`,
+            isTemporary: true,
+            showInList: false, // Temporary workspaces are hidden by default
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(workspaces).values(newWorkspace).returning().get();
+    }
+
+    updateWorkspace(id: string, updates: Partial<Omit<Workspace, 'id' | 'createdAt'>>): Workspace | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        return this.db
+            .update(workspaces)
+            .set({
+                ...updates,
+                updatedAt: now,
+            })
+            .where(eq(workspaces.id, id))
+            .returning()
+            .get();
+    }
+
+    deleteWorkspace(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        // Get workspace to check if we need to delete directory
+        const workspace = this.getWorkspaceById(id);
+        if (workspace?.isTemporary && workspace.path) {
+            // Delete the temporary directory if it exists
+            try {
+                if (fs.existsSync(workspace.path)) {
+                    fs.rmSync(workspace.path, { recursive: true, force: true });
+                }
+            } catch (e) {
+                console.error('Failed to delete temporary workspace directory:', e);
+            }
+        }
+
+        const result = this.db.delete(workspaces).where(eq(workspaces.id, id)).run();
+        return result.changes > 0;
+    }
+
+    getThreadCountByWorkspaceId(workspaceId: string): number {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.select().from(chatThreads).where(eq(chatThreads.workspaceId, workspaceId)).all();
+
+        return result.length;
+    }
+
+    getThreadsByWorkspaceId(workspaceId: string): ChatThread[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(chatThreads).where(eq(chatThreads.workspaceId, workspaceId)).orderBy(desc(chatThreads.updatedAt)).all();
     }
 }
 

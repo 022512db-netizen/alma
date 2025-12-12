@@ -34,6 +34,7 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { MCPSelectorAction } from '@/components/MCPSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
+import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
@@ -479,6 +480,15 @@ export function Chat({
         async (value: boolean) => {
             if (threadId) {
                 await chatThreadManager.updateThread(threadId, { isIncognito: value });
+            }
+        },
+        [threadId]
+    );
+
+    const handleWorkspaceChange = useCallback(
+        async (workspaceId: string | null) => {
+            if (threadId) {
+                await chatThreadManager.updateThread(threadId, { workspaceId });
             }
         },
         [threadId]
@@ -1098,6 +1108,14 @@ export function Chat({
                                 accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
                                 maxSizeInMB={10}
                             />
+                            {selectedModelSupportsTools && (
+                                <WorkspaceSelectorAction
+                                    currentWorkspaceId={currentThread?.workspaceId}
+                                    threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
+                                    onWorkspaceChange={handleWorkspaceChange}
+                                    disabled={localIsLoading}
+                                />
+                            )}
                             {selectedModelSupportsTools && (
                                 <ToolSelectorAction
                                     selectedTools={selectedTools}

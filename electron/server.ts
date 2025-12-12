@@ -44,6 +44,7 @@ import {
 import type { MemoryMetadata, MemoryDurability } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
+import { runWithWorkspaceAsync } from './tools/utils';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings } from './network';
@@ -360,6 +361,13 @@ export class APIServer {
         this.app.get('/api/mcp-client/status', this.getMCPClientStatus.bind(this));
         this.app.get('/api/mcp-client/tools', this.getMCPClientTools.bind(this));
         this.app.post('/api/mcp-client/refresh', this.refreshMCPClient.bind(this));
+
+        // Workspace routes
+        this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
+        this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
+        this.app.post('/api/workspaces', this.createWorkspace.bind(this));
+        this.app.put('/api/workspaces/:id', this.updateWorkspace.bind(this));
+        this.app.delete('/api/workspaces/:id', this.deleteWorkspace.bind(this));
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -2861,171 +2869,200 @@ ${memoryList}`;
         // may throw a simplified error that loses important details like responseBody
         let capturedStreamError: unknown = null;
 
-        try {
-            // Parse model string to get provider ID and model name (needed before conversion for normalization)
-            const parsedModel = parseModelString(model);
-            if (!parsedModel) {
-                throw new Error('Invalid model format. Expected format: providerId:modelName');
+        // Get the thread's workspace for tool execution context
+        const thread = databaseService.getThreadById(threadId);
+        let workspacePath: string | null = null;
+
+        if (thread?.workspaceId) {
+            const workspace = databaseService.getWorkspaceById(thread.workspaceId);
+            workspacePath = workspace?.path || null;
+        }
+
+        // If thread has no workspace and this appears to be the first user message, create a temporary workspace
+        if (!workspacePath) {
+            const existingMessages = databaseService.getMessagesByThreadId(threadId);
+            // Only create temp workspace if there's at most 1 message (the user message just added)
+            if (existingMessages.length <= 1) {
+                const tempWorkspace = databaseService.createTemporaryWorkspace();
+                databaseService.updateThread(threadId, { workspaceId: tempWorkspace.id });
+                workspacePath = tempWorkspace.path;
+                // Broadcast workspace update to clients
+                this.broadcastThreadSync('thread_workspace_set', {
+                    id: threadId,
+                    workspaceId: tempWorkspace.id,
+                    workspacePath: tempWorkspace.path,
+                });
+                console.log(`[Workspace] Created temporary workspace for thread ${threadId}: ${workspacePath}`);
             }
-            const { providerId, modelId } = parsedModel;
+        }
 
-            // Load provider configuration
-            const provider = databaseService.getProviderById(providerId);
-            if (!provider || !provider.enabled) {
-                throw new Error('Provider not found or disabled');
-            }
+        // Execute the generation within the workspace context
+        const executeGeneration = async () => {
+            try {
+                // Parse model string to get provider ID and model name (needed before conversion for normalization)
+                const parsedModel = parseModelString(model);
+                if (!parsedModel) {
+                    throw new Error('Invalid model format. Expected format: providerId:modelName');
+                }
+                const { providerId, modelId } = parsedModel;
 
-            // Verify the model is enabled for this provider
-            const enabledModel = provider.models.find(m => m.id === modelId);
-            if (!enabledModel) {
-                throw new Error('Model not found or not enabled for this provider');
-            }
+                // Load provider configuration
+                const provider = databaseService.getProviderById(providerId);
+                if (!provider || !provider.enabled) {
+                    throw new Error('Provider not found or disabled');
+                }
 
-            // === AUTO TOOL SELECTION: If auto mode, analyze the message to select tools ===
-            let effectiveToolKeys = opts?.toolKeys;
-            if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
-                // Get user message text for analysis
-                const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
-                const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
-                const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
+                // Verify the model is enabled for this provider
+                const enabledModel = provider.models.find(m => m.id === modelId);
+                if (!enabledModel) {
+                    throw new Error('Model not found or not enabled for this provider');
+                }
 
-                if (userText.trim()) {
-                    // Build context from up to 2 messages before the current user message (1 assistant + 1 user)
-                    const contextMessages: ContextMessage[] = [];
-                    const currentUserIndex = messages.length - 1 - lastUserMessageIndex;
-                    if (currentUserIndex >= 2) {
-                        // Get the previous assistant message and user message
-                        for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
-                            const msg = messages[i];
-                            if (msg.role === 'user' || msg.role === 'assistant') {
-                                const text = this.extractTextFromUIMessage(msg);
-                                if (text.trim()) {
-                                    contextMessages.push({ role: msg.role, text: text.substring(0, 500) });
-                                }
-                            }
-                        }
-                    }
+                // === AUTO TOOL SELECTION: If auto mode, analyze the message to select tools ===
+                let effectiveToolKeys = opts?.toolKeys;
+                if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
+                    // Get user message text for analysis
+                    const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
+                    const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
+                    const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
 
-                    // Get MCP tools from enabled servers for auto-selection
-                    const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
-                    const enabledServerIdSet = new Set(enabledMCPServerIds);
-                    const allMcpTools = mcpClientManager.getAllTools();
-                    const mcpToolsForAnalysis = allMcpTools
-                        .filter(t => enabledServerIdSet.has(t.serverName))
-                        .map(t => ({
-                            id: `${t.serverName}__${t.tool.name}`,
-                            name: t.tool.name,
-                            description: t.tool.description || t.tool.name,
-                            serverName: t.serverName,
-                        }));
-
-                    console.log('[AutoToolSelection] Enabled MCP servers:', enabledMCPServerIds);
-                    console.log(
-                        '[AutoToolSelection] MCP tools for analysis:',
-                        mcpToolsForAnalysis.map(t => t.id)
-                    );
-
-                    try {
-                        const analysisResult = await analyzeToolsForMessage(
-                            userText,
-                            (progress: ToolAnalysisProgress) => {
-                                // Broadcast progress to clients
-                                this.broadcastThreadSync('tool_analysis_progress', {
-                                    threadId,
-                                    stage: progress.stage,
-                                    message: progress.message,
-                                    selectedTools: progress.selectedTools,
-                                });
-                            },
-                            contextMessages.length > 0 ? contextMessages : undefined,
-                            mcpToolsForAnalysis
-                        );
-
-                        // Merge with previously accumulated tools from this thread's messages
-                        const accumulatedBuiltInTools = new Set<AnalyzableToolKey>(analysisResult.tools);
-                        const accumulatedMcpTools = new Set<string>();
-
-                        // Collect server names from current analysis - when any MCP tool is selected,
-                        // we'll include ALL tools from that server
-                        const selectedMcpServerNames = new Set(analysisResult.mcpTools.map(toolId => toolId.split('__')[0]));
-
-                        const threadMessages = databaseService.getMessagesByThreadId(threadId);
-                        for (const msg of threadMessages) {
-                            const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
-                            if (metadata?.autoSelectedTools) {
-                                for (const tool of metadata.autoSelectedTools) {
-                                    if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
-                                        accumulatedBuiltInTools.add(tool as AnalyzableToolKey);
-                                    } else if (tool.includes('__')) {
-                                        // MCP tool format: serverName__toolName
-                                        const serverName = tool.split('__')[0];
-                                        if (enabledServerIdSet.has(serverName)) {
-                                            // Add server to selected servers so all its tools get included
-                                            selectedMcpServerNames.add(serverName);
-                                        }
+                    if (userText.trim()) {
+                        // Build context from up to 2 messages before the current user message (1 assistant + 1 user)
+                        const contextMessages: ContextMessage[] = [];
+                        const currentUserIndex = messages.length - 1 - lastUserMessageIndex;
+                        if (currentUserIndex >= 2) {
+                            // Get the previous assistant message and user message
+                            for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
+                                const msg = messages[i];
+                                if (msg.role === 'user' || msg.role === 'assistant') {
+                                    const text = this.extractTextFromUIMessage(msg);
+                                    if (text.trim()) {
+                                        contextMessages.push({ role: msg.role, text: text.substring(0, 500) });
                                     }
                                 }
                             }
                         }
 
-                        // Expand accumulated MCP tools to include all tools from selected servers
-                        for (const mcpTool of mcpToolsForAnalysis) {
-                            if (selectedMcpServerNames.has(mcpTool.serverName)) {
-                                accumulatedMcpTools.add(mcpTool.id);
-                            }
-                        }
+                        // Get MCP tools from enabled servers for auto-selection
+                        const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
+                        const enabledServerIdSet = new Set(enabledMCPServerIds);
+                        const allMcpTools = mcpClientManager.getAllTools();
+                        const mcpToolsForAnalysis = allMcpTools
+                            .filter(t => enabledServerIdSet.has(t.serverName))
+                            .map(t => ({
+                                id: `${t.serverName}__${t.tool.name}`,
+                                name: t.tool.name,
+                                description: t.tool.description || t.tool.name,
+                                serverName: t.serverName,
+                            }));
 
-                        // Combine built-in and MCP tools
-                        effectiveToolKeys = [...Array.from(accumulatedBuiltInTools), ...Array.from(accumulatedMcpTools)];
-                        console.log('Auto tool selection result:', analysisResult);
-                        console.log('Accumulated tools for thread:', effectiveToolKeys);
-                    } catch (error) {
-                        console.error('Auto tool selection failed, using no tools:', error);
+                        console.log('[AutoToolSelection] Enabled MCP servers:', enabledMCPServerIds);
+                        console.log(
+                            '[AutoToolSelection] MCP tools for analysis:',
+                            mcpToolsForAnalysis.map(t => t.id)
+                        );
+
+                        try {
+                            const analysisResult = await analyzeToolsForMessage(
+                                userText,
+                                (progress: ToolAnalysisProgress) => {
+                                    // Broadcast progress to clients
+                                    this.broadcastThreadSync('tool_analysis_progress', {
+                                        threadId,
+                                        stage: progress.stage,
+                                        message: progress.message,
+                                        selectedTools: progress.selectedTools,
+                                    });
+                                },
+                                contextMessages.length > 0 ? contextMessages : undefined,
+                                mcpToolsForAnalysis
+                            );
+
+                            // Merge with previously accumulated tools from this thread's messages
+                            const accumulatedBuiltInTools = new Set<AnalyzableToolKey>(analysisResult.tools);
+                            const accumulatedMcpTools = new Set<string>();
+
+                            // Collect server names from current analysis - when any MCP tool is selected,
+                            // we'll include ALL tools from that server
+                            const selectedMcpServerNames = new Set(analysisResult.mcpTools.map(toolId => toolId.split('__')[0]));
+
+                            const threadMessages = databaseService.getMessagesByThreadId(threadId);
+                            for (const msg of threadMessages) {
+                                const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
+                                if (metadata?.autoSelectedTools) {
+                                    for (const tool of metadata.autoSelectedTools) {
+                                        if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
+                                            accumulatedBuiltInTools.add(tool as AnalyzableToolKey);
+                                        } else if (tool.includes('__')) {
+                                            // MCP tool format: serverName__toolName
+                                            const serverName = tool.split('__')[0];
+                                            if (enabledServerIdSet.has(serverName)) {
+                                                // Add server to selected servers so all its tools get included
+                                                selectedMcpServerNames.add(serverName);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Expand accumulated MCP tools to include all tools from selected servers
+                            for (const mcpTool of mcpToolsForAnalysis) {
+                                if (selectedMcpServerNames.has(mcpTool.serverName)) {
+                                    accumulatedMcpTools.add(mcpTool.id);
+                                }
+                            }
+
+                            // Combine built-in and MCP tools
+                            effectiveToolKeys = [...Array.from(accumulatedBuiltInTools), ...Array.from(accumulatedMcpTools)];
+                            console.log('Auto tool selection result:', analysisResult);
+                            console.log('Accumulated tools for thread:', effectiveToolKeys);
+                        } catch (error) {
+                            console.error('Auto tool selection failed, using no tools:', error);
+                            effectiveToolKeys = [];
+                        }
+                    } else {
                         effectiveToolKeys = [];
                     }
-                } else {
-                    effectiveToolKeys = [];
                 }
-            }
 
-            const selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
+                const selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
 
-            // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
-            const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
-            let memoryContext = '';
-            let usedMemories: Array<{ id: string; content: string }> = [];
-            if (lastUserMessage) {
-                const userText = this.extractTextFromUIMessage(lastUserMessage);
-                if (userText.trim()) {
-                    const memoryResult = await this.retrieveMemoriesForContext(userText, threadId, progress => {
-                        // Broadcast memory retrieval progress to clients
-                        this.broadcastThreadSync('memory_retrieval_progress', {
-                            threadId,
-                            stage: progress.stage,
-                            message: progress.message,
-                            retrievedMemories: progress.retrievedMemories,
+                // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
+                const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
+                let memoryContext = '';
+                let usedMemories: Array<{ id: string; content: string }> = [];
+                if (lastUserMessage) {
+                    const userText = this.extractTextFromUIMessage(lastUserMessage);
+                    if (userText.trim()) {
+                        const memoryResult = await this.retrieveMemoriesForContext(userText, threadId, progress => {
+                            // Broadcast memory retrieval progress to clients
+                            this.broadcastThreadSync('memory_retrieval_progress', {
+                                threadId,
+                                stage: progress.stage,
+                                message: progress.message,
+                                retrievedMemories: progress.retrievedMemories,
+                            });
                         });
-                    });
-                    memoryContext = memoryResult.context;
-                    usedMemories = memoryResult.usedMemories;
+                        memoryContext = memoryResult.context;
+                        usedMemories = memoryResult.usedMemories;
+                    }
                 }
-            }
 
-            // Build Alma identity system prompt
-            const now = new Date();
-            // Use local timezone date instead of UTC
-            const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; // YYYY-MM-DD format in local timezone
-            // Get UTC offset in format like "UTC+8" or "UTC-5"
-            const timezoneOffset = -now.getTimezoneOffset();
-            const offsetHours = Math.floor(Math.abs(timezoneOffset) / 60);
-            const offsetMinutes = Math.abs(timezoneOffset) % 60;
-            const offsetSign = timezoneOffset >= 0 ? '+' : '-';
-            const userTimezone =
-                offsetMinutes === 0 ? `UTC${offsetSign}${offsetHours}` : `UTC${offsetSign}${offsetHours}:${String(offsetMinutes).padStart(2, '0')}`;
-            const platform = process.platform;
-            const platformInfo =
-                platform === 'darwin'
-                    ? `macOS (you can use osascript via Bash to interact with system features like Calendar, Reminders, Mail, Notifications, and other apps).
+                // Build Alma identity system prompt
+                const now = new Date();
+                // Use local timezone date instead of UTC
+                const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; // YYYY-MM-DD format in local timezone
+                // Get UTC offset in format like "UTC+8" or "UTC-5"
+                const timezoneOffset = -now.getTimezoneOffset();
+                const offsetHours = Math.floor(Math.abs(timezoneOffset) / 60);
+                const offsetMinutes = Math.abs(timezoneOffset) % 60;
+                const offsetSign = timezoneOffset >= 0 ? '+' : '-';
+                const userTimezone =
+                    offsetMinutes === 0 ? `UTC${offsetSign}${offsetHours}` : `UTC${offsetSign}${offsetHours}:${String(offsetMinutes).padStart(2, '0')}`;
+                const platform = process.platform;
+                const platformInfo =
+                    platform === 'darwin'
+                        ? `macOS (you can use osascript via Bash to interact with system features like Calendar, Reminders, Mail, Notifications, and other apps).
 
 IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for Reminders, Calendar, etc.), use the current date as a base and modify it. Do NOT use string date parsing like 'date "2025-12-09 16:00:00"' as it's unreliable. Instead use:
   set targetDate to current date
@@ -3035,479 +3072,494 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
   set hours of targetDate to 16
   set minutes of targetDate to 0
   set seconds of targetDate to 0`
-                    : platform === 'win32'
-                      ? 'Windows'
-                      : 'Linux';
-            const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
+                        : platform === 'win32'
+                          ? 'Windows'
+                          : 'Linux';
+                const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
 
 IMPORTANT - Today's date is ${currentDate} (user's timezone: ${userTimezone}). This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.
 
 SYSTEM INFO - You are running on ${platformInfo}.`;
 
-            // Build combined system prompt with memory context
-            let systemPrompt = almaSystemPrompt;
-            if (memoryContext) {
-                systemPrompt = `${almaSystemPrompt}\n\n${memoryContext}`;
-                console.log('Injected memory context into system prompt');
-            }
+                // Build combined system prompt with memory context
+                let systemPrompt = almaSystemPrompt;
+                if (memoryContext) {
+                    systemPrompt = `${almaSystemPrompt}\n\n${memoryContext}`;
+                    console.log('Injected memory context into system prompt');
+                }
 
-            // Add Recall tool guidance if available
-            if (selectedTools && 'Recall' in selectedTools) {
-                const recallGuidance = `
+                // Add Recall tool guidance if available
+                if (selectedTools && 'Recall' in selectedTools) {
+                    const recallGuidance = `
 MEMORY RETRIEVAL - You have access to a persistent memory system containing valuable context from past interactions, including user preferences, prior decisions, project details, and historical conversations. When the information provided in the current conversation is insufficient to fully address the user's request, proactively use the Recall tool to search your memory for relevant context. Do not ask the user for information that may already exist in memory—retrieve it yourself first.`;
-                systemPrompt = `${systemPrompt}\n${recallGuidance}`;
-            }
+                    systemPrompt = `${systemPrompt}\n${recallGuidance}`;
+                }
 
-            // Keep messages as-is (no longer injecting system messages into the array)
-            const messagesWithMemory = messages;
-            console.log('System prompt:', systemPrompt);
+                // Keep messages as-is (no longer injecting system messages into the array)
+                const messagesWithMemory = messages;
+                console.log('System prompt:', systemPrompt);
 
-            // Normalize then convert messages to ensure image support
-            let modelMessages = convertToModelMessages(messagesWithMemory, selectedTools ? { tools: selectedTools } : undefined);
-            modelMessages = await this.processFilePartsToText(modelMessages);
-            console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
+                // Normalize then convert messages to ensure image support
+                let modelMessages = convertToModelMessages(messagesWithMemory, selectedTools ? { tools: selectedTools } : undefined);
+                modelMessages = await this.processFilePartsToText(modelMessages);
+                console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
 
-            // Set thread as generating
-            databaseService.updateThread(threadId, { isGenerating: true });
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true });
+                // Set thread as generating
+                databaseService.updateThread(threadId, { isGenerating: true });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true });
 
-            // Compute insertion options for the assistant message (parent/slot/depth)
-            let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
-                appendToActivePath: true,
-            };
-            if (opts?.retryOfMessageId) {
-                const target = databaseService.getMessageById(opts.retryOfMessageId);
-                if (!target) throw new Error('Target message for retry not found');
-                databaseService.beginReplaceAtSlot(threadId, target.id);
-                // Note: We don't broadcast thread_updated here because:
-                // 1. The activePath has been truncated, but the new message will be added shortly
-                // 2. Broadcasting now would cause the frontend to refetch with truncated activePath,
-                //    making all messages after the retry target disappear temporarily
-                // 3. The message_added event will trigger a proper refetch with the new message included
-                insertOptions = {
-                    parentId: target.parentId ?? null,
-                    slotId: target.slotId ?? target.id,
-                    depth: typeof target.depth === 'number' ? target.depth : null,
+                // Compute insertion options for the assistant message (parent/slot/depth)
+                let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
                     appendToActivePath: true,
                 };
-            } else {
-                const thread = databaseService.getThreadById(threadId);
-                const meta = (thread?.metadata || {}) as any;
-                const activePath: string[] = Array.isArray(meta.activePath) ? meta.activePath : [];
-                insertOptions = {
-                    parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
-                    slotId: null,
-                    depth: activePath.length,
-                    appendToActivePath: true,
-                };
-            }
-
-            const messageHasRenderableText = (uiMessage: UIMessage): boolean => {
-                if (!Array.isArray(uiMessage.parts)) {
-                    return false;
-                }
-                return uiMessage.parts.some(part => part?.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0);
-            };
-
-            // Determine if model supports image output for responseModalities
-            const modelSupportsImageOutput = await supportsImageOutput(modelId, provider.type);
-            // Determine if model supports reasoning/thinking
-            const modelSupportsReasoning = await supportsReasoning(modelId, provider.type);
-
-            // Determine effective reasoning effort based on model capability and user preference
-            const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
-            const reasoningEnabled = effectiveReasoningEffort !== 'off';
-
-            // Map reasoning effort to thinking budget
-            const getThinkingBudget = (effort: string): number => {
-                switch (effort) {
-                    case 'low':
-                        return 4096;
-                    case 'medium':
-                        return 16384;
-                    case 'high':
-                        return 32768;
-                    default:
-                        return 0;
-                }
-            };
-
-            // Build provider options based on provider type
-            const providerOptions: Record<string, any> = {};
-
-            // Google provider options
-            if (provider.type === 'google') {
-                const googleOptions: Record<string, any> = {};
-                if (modelSupportsImageOutput) {
-                    googleOptions.responseModalities = ['TEXT', 'IMAGE'];
-                }
-                if (modelSupportsReasoning && reasoningEnabled) {
-                    googleOptions.thinkingConfig = {
-                        thinkingBudget: getThinkingBudget(effectiveReasoningEffort),
-                        includeThoughts: true,
-                    };
-                }
-                if (Object.keys(googleOptions).length > 0) {
-                    providerOptions.google = googleOptions;
-                }
-            }
-
-            // Anthropic provider options (extended thinking)
-            if (provider.type === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
-                providerOptions.anthropic = {
-                    thinking: {
-                        type: 'enabled',
-                        budgetTokens: getThinkingBudget(effectiveReasoningEffort),
-                    },
-                };
-            }
-
-            // OpenRouter provider options (reasoning)
-            if (provider.type === 'openrouter' && modelSupportsReasoning) {
-                if (reasoningEnabled) {
-                    providerOptions.openrouter = {
-                        reasoning: {
-                            max_tokens: getThinkingBudget(effectiveReasoningEffort),
-                        },
+                if (opts?.retryOfMessageId) {
+                    const target = databaseService.getMessageById(opts.retryOfMessageId);
+                    if (!target) throw new Error('Target message for retry not found');
+                    databaseService.beginReplaceAtSlot(threadId, target.id);
+                    // Note: We don't broadcast thread_updated here because:
+                    // 1. The activePath has been truncated, but the new message will be added shortly
+                    // 2. Broadcasting now would cause the frontend to refetch with truncated activePath,
+                    //    making all messages after the retry target disappear temporarily
+                    // 3. The message_added event will trigger a proper refetch with the new message included
+                    insertOptions = {
+                        parentId: target.parentId ?? null,
+                        slotId: target.slotId ?? target.id,
+                        depth: typeof target.depth === 'number' ? target.depth : null,
+                        appendToActivePath: true,
                     };
                 } else {
-                    // Explicitly disable reasoning when turned off
-                    providerOptions.openrouter = {
-                        reasoning: {
-                            exclude: true,
+                    const thread = databaseService.getThreadById(threadId);
+                    const meta = (thread?.metadata || {}) as any;
+                    const activePath: string[] = Array.isArray(meta.activePath) ? meta.activePath : [];
+                    insertOptions = {
+                        parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                        slotId: null,
+                        depth: activePath.length,
+                        appendToActivePath: true,
+                    };
+                }
+
+                const messageHasRenderableText = (uiMessage: UIMessage): boolean => {
+                    if (!Array.isArray(uiMessage.parts)) {
+                        return false;
+                    }
+                    return uiMessage.parts.some(part => part?.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0);
+                };
+
+                // Determine if model supports image output for responseModalities
+                const modelSupportsImageOutput = await supportsImageOutput(modelId, provider.type);
+                // Determine if model supports reasoning/thinking
+                const modelSupportsReasoning = await supportsReasoning(modelId, provider.type);
+
+                // Determine effective reasoning effort based on model capability and user preference
+                const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
+                const reasoningEnabled = effectiveReasoningEffort !== 'off';
+
+                // Map reasoning effort to thinking budget
+                const getThinkingBudget = (effort: string): number => {
+                    switch (effort) {
+                        case 'low':
+                            return 4096;
+                        case 'medium':
+                            return 16384;
+                        case 'high':
+                            return 32768;
+                        default:
+                            return 0;
+                    }
+                };
+
+                // Build provider options based on provider type
+                const providerOptions: Record<string, any> = {};
+
+                // Google provider options
+                if (provider.type === 'google') {
+                    const googleOptions: Record<string, any> = {};
+                    if (modelSupportsImageOutput) {
+                        googleOptions.responseModalities = ['TEXT', 'IMAGE'];
+                    }
+                    if (modelSupportsReasoning && reasoningEnabled) {
+                        googleOptions.thinkingConfig = {
+                            thinkingBudget: getThinkingBudget(effectiveReasoningEffort),
+                            includeThoughts: true,
+                        };
+                    }
+                    if (Object.keys(googleOptions).length > 0) {
+                        providerOptions.google = googleOptions;
+                    }
+                }
+
+                // Anthropic provider options (extended thinking)
+                if (provider.type === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
+                    providerOptions.anthropic = {
+                        thinking: {
+                            type: 'enabled',
+                            budgetTokens: getThinkingBudget(effectiveReasoningEffort),
                         },
                     };
                 }
-            }
 
-            // Get AI model instance
-            // Disable parallel tool calls for OpenRouter + reasoning + tools to avoid
-            // "thinking blocks cannot be modified" error. When thinking is enabled,
-            // Anthropic requires thinking blocks to remain unchanged in follow-up requests,
-            // but the AI SDK's agentic loop modifies them when handling parallel tool results.
-            const disableParallelToolCalls = provider.type === 'openrouter' && reasoningEnabled && selectedTools && Object.keys(selectedTools).length > 0;
-            const hasTools = !!selectedTools && Object.keys(selectedTools).length > 0;
-            const aiModel = await this.getAIModel(provider, modelId, {
-                parallelToolCalls: disableParallelToolCalls ? false : undefined,
-                withTools: hasTools,
-            });
-
-            // Stream the response with abort controller
-            const generationRequestedAt = performance.now();
-            const result = streamText({
-                model: aiModel,
-                system: systemPrompt,
-                messages: modelMessages,
-                abortSignal: abortController.signal,
-                tools: selectedTools,
-                stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
-                // Add provider-specific options if any
-                ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
-                // Capture the original error which contains detailed info like responseBody
-                onError: ({ error }) => {
-                    capturedStreamError = error;
-                },
-            });
-
-            const toolTimingTracker: ToolCallTimingTracker = {
-                startTimes: new Map(),
-                startTimestamps: new Map(),
-                durations: new Map(),
-            };
-            const uiMessageId = databaseService.generateId();
-            const messageStorageId = `${threadId}--${uiMessageId}`;
-
-            // Set the permission manager context so tools can access threadId and messageId
-            toolPermissionManager.setContext({
-                threadId,
-                messageId: messageStorageId,
-            });
-            let prevIsReasoning = false;
-            let firstTokenTimestamp: number | null = null;
-            let lastStreamTimestamp: number | null = null;
-
-            // Cache active path to avoid repeated database queries during streaming
-            // Refresh periodically to detect version switches
-            let cachedActivePath: string[] = [];
-            let lastActivePathRefresh = 0;
-            const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
-
-            const refreshActivePath = () => {
-                const now = Date.now();
-                if (now - lastActivePathRefresh > ACTIVE_PATH_REFRESH_INTERVAL) {
-                    const thread = databaseService.getThreadById(threadId);
-                    cachedActivePath = (thread?.metadata as any)?.activePath || [];
-                    lastActivePathRefresh = now;
-                }
-                return cachedActivePath;
-            };
-
-            for await (const uiMessage of readUIMessageStream({
-                stream: result.toUIMessageStream(),
-                terminateOnError: true,
-                onError: streamError => {
-                    console.error('UI message stream error:', streamError);
-                    // Only capture if we don't already have an error from streamText
-                    if (!capturedStreamError) {
-                        capturedStreamError = streamError;
+                // OpenRouter provider options (reasoning)
+                if (provider.type === 'openrouter' && modelSupportsReasoning) {
+                    if (reasoningEnabled) {
+                        providerOptions.openrouter = {
+                            reasoning: {
+                                max_tokens: getThinkingBudget(effectiveReasoningEffort),
+                            },
+                        };
+                    } else {
+                        // Explicitly disable reasoning when turned off
+                        providerOptions.openrouter = {
+                            reasoning: {
+                                exclude: true,
+                            },
+                        };
                     }
-                },
-            })) {
-                // Check if generation was aborted
-                if (abortController.signal.aborted) {
-                    console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
-                    break;
                 }
 
-                // Extract memories from Recall tool results and add to usedMemories
-                if (uiMessage.parts) {
-                    for (const part of uiMessage.parts) {
-                        if (
-                            part.type === 'tool-Recall' &&
-                            (part as { state?: string }).state === 'output-available' &&
-                            (part as { output?: { memories?: Array<{ id: string; content: string }> } }).output?.memories
-                        ) {
-                            const recallOutput = (part as { output: { memories: Array<{ id: string; content: string }> } }).output;
-                            for (const memory of recallOutput.memories) {
-                                // Avoid duplicates
-                                if (!usedMemories.some(m => m.id === memory.id)) {
-                                    usedMemories.push({ id: memory.id, content: memory.content });
+                // Get AI model instance
+                // Disable parallel tool calls for OpenRouter + reasoning + tools to avoid
+                // "thinking blocks cannot be modified" error. When thinking is enabled,
+                // Anthropic requires thinking blocks to remain unchanged in follow-up requests,
+                // but the AI SDK's agentic loop modifies them when handling parallel tool results.
+                const disableParallelToolCalls = provider.type === 'openrouter' && reasoningEnabled && selectedTools && Object.keys(selectedTools).length > 0;
+                const hasTools = !!selectedTools && Object.keys(selectedTools).length > 0;
+                const aiModel = await this.getAIModel(provider, modelId, {
+                    parallelToolCalls: disableParallelToolCalls ? false : undefined,
+                    withTools: hasTools,
+                });
+
+                // Stream the response with abort controller
+                const generationRequestedAt = performance.now();
+                const result = streamText({
+                    model: aiModel,
+                    system: systemPrompt,
+                    messages: modelMessages,
+                    abortSignal: abortController.signal,
+                    tools: selectedTools,
+                    stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
+                    // Add provider-specific options if any
+                    ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
+                    // Capture the original error which contains detailed info like responseBody
+                    onError: ({ error }) => {
+                        capturedStreamError = error;
+                    },
+                });
+
+                const toolTimingTracker: ToolCallTimingTracker = {
+                    startTimes: new Map(),
+                    startTimestamps: new Map(),
+                    durations: new Map(),
+                };
+                const uiMessageId = databaseService.generateId();
+                const messageStorageId = `${threadId}--${uiMessageId}`;
+
+                // Set the permission manager context so tools can access threadId and messageId
+                toolPermissionManager.setContext({
+                    threadId,
+                    messageId: messageStorageId,
+                });
+                let prevIsReasoning = false;
+                let firstTokenTimestamp: number | null = null;
+                let lastStreamTimestamp: number | null = null;
+
+                // Cache active path to avoid repeated database queries during streaming
+                // Refresh periodically to detect version switches
+                let cachedActivePath: string[] = [];
+                let lastActivePathRefresh = 0;
+                const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
+
+                const refreshActivePath = () => {
+                    const now = Date.now();
+                    if (now - lastActivePathRefresh > ACTIVE_PATH_REFRESH_INTERVAL) {
+                        const thread = databaseService.getThreadById(threadId);
+                        cachedActivePath = (thread?.metadata as any)?.activePath || [];
+                        lastActivePathRefresh = now;
+                    }
+                    return cachedActivePath;
+                };
+
+                for await (const uiMessage of readUIMessageStream({
+                    stream: result.toUIMessageStream(),
+                    terminateOnError: true,
+                    onError: streamError => {
+                        console.error('UI message stream error:', streamError);
+                        // Only capture if we don't already have an error from streamText
+                        if (!capturedStreamError) {
+                            capturedStreamError = streamError;
+                        }
+                    },
+                })) {
+                    // Check if generation was aborted
+                    if (abortController.signal.aborted) {
+                        console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
+                        break;
+                    }
+
+                    // Extract memories from Recall tool results and add to usedMemories
+                    if (uiMessage.parts) {
+                        for (const part of uiMessage.parts) {
+                            if (
+                                part.type === 'tool-Recall' &&
+                                (part as { state?: string }).state === 'output-available' &&
+                                (part as { output?: { memories?: Array<{ id: string; content: string }> } }).output?.memories
+                            ) {
+                                const recallOutput = (part as { output: { memories: Array<{ id: string; content: string }> } }).output;
+                                for (const memory of recallOutput.memories) {
+                                    // Avoid duplicates
+                                    if (!usedMemories.some(m => m.id === memory.id)) {
+                                        usedMemories.push({ id: memory.id, content: memory.content });
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                this.annotateToolCallDurations(uiMessage, toolTimingTracker);
-                if (!uiMessage.id) {
-                    uiMessage.id = uiMessageId;
-                }
+                    this.annotateToolCallDurations(uiMessage, toolTimingTracker);
+                    if (!uiMessage.id) {
+                        uiMessage.id = uiMessageId;
+                    }
 
-                const nowTimestamp = performance.now();
-                if (uiMessage.role === 'assistant') {
-                    if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
-                        firstTokenTimestamp = nowTimestamp;
+                    const nowTimestamp = performance.now();
+                    if (uiMessage.role === 'assistant') {
+                        if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
+                            firstTokenTimestamp = nowTimestamp;
+                        }
+                    }
+                    lastStreamTimestamp = nowTimestamp;
+                    const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
+                    let m = message;
+                    const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
+                    if (!isReasoning && prevIsReasoning) {
+                        const createdAt = new Date(message.timestamp);
+                        // If reasoning is no longer active, update the message metadata
+                        m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
+                    }
+                    prevIsReasoning = isReasoning;
+
+                    // Check if message is in current active path before broadcasting
+                    // This prevents streaming events from being sent after version switch
+                    // The message is still saved to database, but UI won't show it until user switches back
+                    const currentActivePath = refreshActivePath();
+                    const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(m.id);
+
+                    if (!exists) {
+                        // Always broadcast message_added so the message appears in the thread
+                        // But only if it's in the current active path
+                        if (isInActivePath) {
+                            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(m));
+                        }
+                    } else {
+                        // Only broadcast streaming updates if message is in active path
+                        if (isInActivePath) {
+                            this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
+                        }
                     }
                 }
-                lastStreamTimestamp = nowTimestamp;
-                const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
-                let m = message;
-                const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
-                if (!isReasoning && prevIsReasoning) {
-                    const createdAt = new Date(message.timestamp);
-                    // If reasoning is no longer active, update the message metadata
-                    m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
+
+                // Skip post-generation processing if aborted
+                if (abortController.signal.aborted) {
+                    console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
+                    // Clean up is already done in stopGeneration(), just return
+                    return;
                 }
-                prevIsReasoning = isReasoning;
 
-                // Check if message is in current active path before broadcasting
-                // This prevents streaming events from being sent after version switch
-                // The message is still saved to database, but UI won't show it until user switches back
-                const currentActivePath = refreshActivePath();
-                const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(m.id);
-
-                if (!exists) {
-                    // Always broadcast message_added so the message appears in the thread
-                    // But only if it's in the current active path
-                    if (isInActivePath) {
-                        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(m));
-                    }
-                } else {
-                    // Only broadcast streaming updates if message is in active path
-                    if (isInActivePath) {
-                        this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
-                    }
-                }
-            }
-
-            // Skip post-generation processing if aborted
-            if (abortController.signal.aborted) {
-                console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
-                // Clean up is already done in stopGeneration(), just return
-                return;
-            }
-
-            let totalUsage: LanguageModelUsage | undefined;
-            try {
-                const steps = await result.steps;
-                totalUsage = aggregateUsageFromSteps(steps);
-            } catch (stepUsageError) {
-                console.warn('Failed to capture step usage metrics:', stepUsageError);
-            }
-
-            if (!totalUsage) {
+                let totalUsage: LanguageModelUsage | undefined;
                 try {
-                    totalUsage = await result.totalUsage;
-                } catch (usageError) {
-                    console.warn('Failed to capture usage metrics:', usageError);
+                    const steps = await result.steps;
+                    totalUsage = aggregateUsageFromSteps(steps);
+                } catch (stepUsageError) {
+                    console.warn('Failed to capture step usage metrics:', stepUsageError);
                 }
-            }
 
-            const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
-            const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
-            const streamingDurationMs =
-                firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
-            const tokensPerSecond =
-                totalUsage?.outputTokens != null && streamingDurationMs && streamingDurationMs > 0
-                    ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
-                    : undefined;
-
-            const hasUsageNumbers =
-                typeof totalUsage?.inputTokens === 'number' ||
-                typeof totalUsage?.outputTokens === 'number' ||
-                typeof totalUsage?.totalTokens === 'number' ||
-                typeof totalUsage?.reasoningTokens === 'number' ||
-                typeof totalUsage?.cachedInputTokens === 'number';
-
-            if (hasUsageNumbers || typeof timeToFirstTokenMs === 'number' || typeof streamingDurationMs === 'number' || typeof tokensPerSecond === 'number') {
-                const updated = databaseService.updateMessageMetadata(messageStorageId, {
-                    usage: {
-                        inputTokens: totalUsage?.inputTokens,
-                        outputTokens: totalUsage?.outputTokens,
-                        totalTokens: totalUsage?.totalTokens,
-                        reasoningTokens: totalUsage?.reasoningTokens,
-                        cachedInputTokens: totalUsage?.cachedInputTokens,
-                        timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
-                        streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
-                        tokensPerSecond,
-                    },
-                });
-                if (updated) {
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+                if (!totalUsage) {
+                    try {
+                        totalUsage = await result.totalUsage;
+                    } catch (usageError) {
+                        console.warn('Failed to capture usage metrics:', usageError);
+                    }
                 }
-            }
 
-            // Update assistant message metadata with auto-selected tools and used memories
-            const metadataUpdates: { autoSelectedTools?: string[]; usedMemories?: { id: string; content: string; type: 'used' }[] } = {};
+                const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
+                const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
+                const streamingDurationMs =
+                    firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
+                const tokensPerSecond =
+                    totalUsage?.outputTokens != null && streamingDurationMs && streamingDurationMs > 0
+                        ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
+                        : undefined;
 
-            // Add auto-selected tools if any
-            if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
-                metadataUpdates.autoSelectedTools = effectiveToolKeys;
-            }
+                const hasUsageNumbers =
+                    typeof totalUsage?.inputTokens === 'number' ||
+                    typeof totalUsage?.outputTokens === 'number' ||
+                    typeof totalUsage?.totalTokens === 'number' ||
+                    typeof totalUsage?.reasoningTokens === 'number' ||
+                    typeof totalUsage?.cachedInputTokens === 'number';
 
-            // Add used memories if any
-            if (usedMemories.length > 0) {
-                metadataUpdates.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
-            }
-
-            // Apply metadata updates if there are any
-            if (Object.keys(metadataUpdates).length > 0) {
-                const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, metadataUpdates);
-                if (updatedMessage) {
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessage));
+                if (
+                    hasUsageNumbers ||
+                    typeof timeToFirstTokenMs === 'number' ||
+                    typeof streamingDurationMs === 'number' ||
+                    typeof tokensPerSecond === 'number'
+                ) {
+                    const updated = databaseService.updateMessageMetadata(messageStorageId, {
+                        usage: {
+                            inputTokens: totalUsage?.inputTokens,
+                            outputTokens: totalUsage?.outputTokens,
+                            totalTokens: totalUsage?.totalTokens,
+                            reasoningTokens: totalUsage?.reasoningTokens,
+                            cachedInputTokens: totalUsage?.cachedInputTokens,
+                            timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
+                            streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
+                            tokensPerSecond,
+                        },
+                    });
+                    if (updated) {
+                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+                    }
                 }
-            }
 
-            // Broadcast generation completed event for analytics
-            this.broadcastThreadSync('generation_completed', {
-                threadId,
-                model: modelId,
-                providerId,
-                usage: totalUsage
-                    ? {
-                          inputTokens: totalUsage.inputTokens,
-                          outputTokens: totalUsage.outputTokens,
-                          totalTokens: totalUsage.totalTokens,
-                          reasoningTokens: totalUsage.reasoningTokens,
-                          cachedInputTokens: totalUsage.cachedInputTokens,
-                      }
-                    : undefined,
-                toolCallsCount: toolTimingTracker.durations.size,
-                durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
-            });
+                // Update assistant message metadata with auto-selected tools and used memories
+                const metadataUpdates: { autoSelectedTools?: string[]; usedMemories?: { id: string; content: string; type: 'used' }[] } = {};
 
-            // === MEMORY STORAGE: After generation, summarize and store memories ===
-            // Do this in the background to not block the response
-            // IMPORTANT: Fetch fresh messages from database to include the just-saved assistant response
-            // Without this, the first message in a thread won't trigger memory extraction
-            // because the original 'messages' parameter only contains the user message
-            const dbMessages = databaseService.getMessagesByThreadId(threadId);
-            console.log(`[Memory] DB messages count: ${dbMessages.length}, IDs: ${dbMessages.map(m => m.id).join(', ')}`);
-            const freshMessages = dbMessages.map(m => m.message);
-            console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
-            this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
-                .then(result => {
-                    // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
-                    // This prevents duplicate extraction attempts
-                    const metadataUpdate: {
-                        memoryExtracted: boolean;
-                        memoryExtractedAt: string;
-                        createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
-                        deletedMemories?: Array<{ id: string; content: string; type: 'created' }>;
-                    } = {
-                        memoryExtracted: true,
-                        memoryExtractedAt: new Date().toISOString(),
-                    };
+                // Add auto-selected tools if any
+                if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
+                    metadataUpdates.autoSelectedTools = effectiveToolKeys;
+                }
 
-                    if (result.created.length > 0) {
-                        metadataUpdate.createdMemories = result.created.map(m => ({
-                            id: m.id,
-                            content: m.content,
-                            type: 'created' as const,
-                        }));
+                // Add used memories if any
+                if (usedMemories.length > 0) {
+                    metadataUpdates.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
+                }
+
+                // Apply metadata updates if there are any
+                if (Object.keys(metadataUpdates).length > 0) {
+                    const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, metadataUpdates);
+                    if (updatedMessage) {
+                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessage));
                     }
+                }
 
-                    if (result.deleted.length > 0) {
-                        metadataUpdate.deletedMemories = result.deleted.map(m => ({
-                            id: m.id,
-                            content: m.content,
-                            type: 'created' as const, // Using 'created' type for consistency with existing interface
-                        }));
-                    }
-
-                    const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, metadataUpdate);
-                    if (updatedAssistantMsg) {
-                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsg));
-                    }
-                })
-                .catch(err => {
-                    console.error('Background memory summarization failed:', err);
-                });
-
-            // Clean up and set thread as not generating
-            this.activeGenerations.delete(threadId);
-            toolPermissionManager.setContext(null);
-            databaseService.updateThread(threadId, { isGenerating: false });
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
-        } catch (error) {
-            console.error('Chat generation error:', error);
-
-            // Clean up
-            this.activeGenerations.delete(threadId);
-            toolPermissionManager.setContext(null);
-            toolPermissionManager.cancelRequestsByThread(threadId);
-
-            // Set thread as not generating
-            databaseService.updateThread(threadId, { isGenerating: false });
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
-
-            if (error instanceof Error && error.name === 'AbortError') {
-                return;
-            }
-
-            // Use the captured stream error if it has more details (e.g., responseBody)
-            // The AI SDK's readUIMessageStream may throw a simplified error that loses
-            // important details from the original API error
-            const errorToFormat = capturedStreamError ?? error;
-            const errorText = this.formatGenerationError(errorToFormat);
-            console.error('Broadcasting generation_error via WebSocket', {
-                threadId,
-                hasSourceClient: Boolean(opts?.sourceClient),
-                snippet: errorText.slice(0, 200),
-            });
-            this.broadcastThreadSync(
-                'generation_error',
-                {
+                // Broadcast generation completed event for analytics
+                this.broadcastThreadSync('generation_completed', {
                     threadId,
-                    error: errorText,
-                },
-                opts?.sourceClient
-                    ? {
-                          target: opts.sourceClient,
-                          exclude: opts.sourceClient,
-                      }
-                    : undefined
-            );
+                    model: modelId,
+                    providerId,
+                    usage: totalUsage
+                        ? {
+                              inputTokens: totalUsage.inputTokens,
+                              outputTokens: totalUsage.outputTokens,
+                              totalTokens: totalUsage.totalTokens,
+                              reasoningTokens: totalUsage.reasoningTokens,
+                              cachedInputTokens: totalUsage.cachedInputTokens,
+                          }
+                        : undefined,
+                    toolCallsCount: toolTimingTracker.durations.size,
+                    durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
+                });
+
+                // === MEMORY STORAGE: After generation, summarize and store memories ===
+                // Do this in the background to not block the response
+                // IMPORTANT: Fetch fresh messages from database to include the just-saved assistant response
+                // Without this, the first message in a thread won't trigger memory extraction
+                // because the original 'messages' parameter only contains the user message
+                const dbMessages = databaseService.getMessagesByThreadId(threadId);
+                console.log(`[Memory] DB messages count: ${dbMessages.length}, IDs: ${dbMessages.map(m => m.id).join(', ')}`);
+                const freshMessages = dbMessages.map(m => m.message);
+                console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
+                this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
+                    .then(result => {
+                        // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
+                        // This prevents duplicate extraction attempts
+                        const metadataUpdate: {
+                            memoryExtracted: boolean;
+                            memoryExtractedAt: string;
+                            createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                            deletedMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                        } = {
+                            memoryExtracted: true,
+                            memoryExtractedAt: new Date().toISOString(),
+                        };
+
+                        if (result.created.length > 0) {
+                            metadataUpdate.createdMemories = result.created.map(m => ({
+                                id: m.id,
+                                content: m.content,
+                                type: 'created' as const,
+                            }));
+                        }
+
+                        if (result.deleted.length > 0) {
+                            metadataUpdate.deletedMemories = result.deleted.map(m => ({
+                                id: m.id,
+                                content: m.content,
+                                type: 'created' as const, // Using 'created' type for consistency with existing interface
+                            }));
+                        }
+
+                        const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, metadataUpdate);
+                        if (updatedAssistantMsg) {
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsg));
+                        }
+                    })
+                    .catch(err => {
+                        console.error('Background memory summarization failed:', err);
+                    });
+
+                // Clean up and set thread as not generating
+                this.activeGenerations.delete(threadId);
+                toolPermissionManager.setContext(null);
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+            } catch (error) {
+                console.error('Chat generation error:', error);
+
+                // Clean up
+                this.activeGenerations.delete(threadId);
+                toolPermissionManager.setContext(null);
+                toolPermissionManager.cancelRequestsByThread(threadId);
+
+                // Set thread as not generating
+                databaseService.updateThread(threadId, { isGenerating: false });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+
+                if (error instanceof Error && error.name === 'AbortError') {
+                    return;
+                }
+
+                // Use the captured stream error if it has more details (e.g., responseBody)
+                // The AI SDK's readUIMessageStream may throw a simplified error that loses
+                // important details from the original API error
+                const errorToFormat = capturedStreamError ?? error;
+                const errorText = this.formatGenerationError(errorToFormat);
+                console.error('Broadcasting generation_error via WebSocket', {
+                    threadId,
+                    hasSourceClient: Boolean(opts?.sourceClient),
+                    snippet: errorText.slice(0, 200),
+                });
+                this.broadcastThreadSync(
+                    'generation_error',
+                    {
+                        threadId,
+                        error: errorText,
+                    },
+                    opts?.sourceClient
+                        ? {
+                              target: opts.sourceClient,
+                              exclude: opts.sourceClient,
+                          }
+                        : undefined
+                );
+            }
+        };
+
+        // Execute within workspace context if workspace is set
+        if (workspacePath) {
+            console.log(`[Workspace] Executing generation with workspace: ${workspacePath}`);
+            await runWithWorkspaceAsync(workspacePath, executeGeneration);
+        } else {
+            console.log('[Workspace] No workspace set, executing with default workspace');
+            await executeGeneration();
         }
     }
 
@@ -4533,6 +4585,116 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         } catch (error) {
             console.error('Error deleting MCP server:', error);
             res.status(500).json({ error: 'Failed to delete MCP server' });
+        }
+    }
+
+    // Workspace API endpoints
+    private async getWorkspaces(req: express.Request, res: express.Response) {
+        try {
+            const includeHiddenTemporary = req.query.includeHiddenTemporary === 'true';
+            const workspacesList = databaseService.getAllWorkspaces({ includeHiddenTemporary });
+
+            // Add thread count to each workspace
+            const workspacesWithCounts = workspacesList.map(ws => ({
+                ...ws,
+                threadCount: databaseService.getThreadCountByWorkspaceId(ws.id),
+            }));
+
+            res.json(workspacesWithCounts);
+        } catch (error) {
+            console.error('Error getting workspaces:', error);
+            res.status(500).json({ error: 'Failed to get workspaces' });
+        }
+    }
+
+    private async getWorkspace(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            res.json({
+                ...workspace,
+                threadCount: databaseService.getThreadCountByWorkspaceId(workspace.id),
+            });
+        } catch (error) {
+            console.error('Error getting workspace:', error);
+            res.status(500).json({ error: 'Failed to get workspace' });
+        }
+    }
+
+    private async createWorkspace(req: express.Request, res: express.Response) {
+        try {
+            const { path: workspacePath, name, isTemporary } = req.body;
+
+            if (!workspacePath || !name) {
+                return res.status(400).json({ error: 'Path and name are required' });
+            }
+
+            // Check if workspace with this path already exists
+            const existing = databaseService.getWorkspaceByPath(workspacePath);
+            if (existing) {
+                return res.status(409).json({ error: 'Workspace with this path already exists', workspace: existing });
+            }
+
+            const workspace = databaseService.createWorkspace({
+                path: workspacePath,
+                name,
+                isTemporary: isTemporary ?? false,
+                showInList: true,
+            });
+
+            res.status(201).json(workspace);
+        } catch (error) {
+            console.error('Error creating workspace:', error);
+            res.status(500).json({ error: 'Failed to create workspace' });
+        }
+    }
+
+    private async updateWorkspace(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            const workspace = databaseService.updateWorkspace(id, updates);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            res.json(workspace);
+        } catch (error) {
+            console.error('Error updating workspace:', error);
+            res.status(500).json({ error: 'Failed to update workspace' });
+        }
+    }
+
+    private async deleteWorkspace(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            // Check if any threads are using this workspace
+            const threadCount = databaseService.getThreadCountByWorkspaceId(id);
+            if (threadCount > 0) {
+                return res.status(400).json({
+                    error: 'Cannot delete workspace with associated threads',
+                    threadCount,
+                });
+            }
+
+            const success = databaseService.deleteWorkspace(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting workspace:', error);
+            res.status(500).json({ error: 'Failed to delete workspace' });
         }
     }
 

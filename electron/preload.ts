@@ -159,3 +159,6 @@ contextBridge.exposeInMainWorld('playwright', {
         return () => ipcRenderer.removeListener('playwright-install-status', handler);
     },
 });
+
+// Expose directory selection API
+contextBridge.exposeInMainWorld('selectDirectory', () => ipcRenderer.invoke('select-directory') as Promise<string | null>);

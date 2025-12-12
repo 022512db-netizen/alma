@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
@@ -881,6 +881,14 @@ ipcMain.handle('playwright-install', async () => {
     } catch (error) {
         return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
     }
+});
+
+// Directory selection IPC handler
+ipcMain.handle('select-directory', async () => {
+    const result = await dialog.showOpenDialog({
+        properties: ['openDirectory', 'createDirectory'],
+    });
+    return result.canceled ? null : result.filePaths[0];
 });
 
 // Open file in system's default application IPC handler

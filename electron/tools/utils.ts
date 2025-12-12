@@ -2,12 +2,38 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
-export const WORKSPACE_ROOT = process.env.APP_ROOT ? path.resolve(process.env.APP_ROOT) : path.resolve(process.cwd());
+// AsyncLocalStorage to store the current thread's workspace
+// This allows async tool executions to maintain correct workspace context
+const workspaceStorage = new AsyncLocalStorage<string>();
+
+// Default workspace (for backward compatibility)
+export const DEFAULT_WORKSPACE_ROOT = process.env.APP_ROOT ? path.resolve(process.env.APP_ROOT) : path.resolve(process.cwd());
+
+// Legacy export for backward compatibility
+export const WORKSPACE_ROOT = DEFAULT_WORKSPACE_ROOT;
+
 export const DEFAULT_MAX_BYTES = 200_000;
 
+// Get the current workspace root (from AsyncLocalStorage or default)
+export function getWorkspaceRoot(): string {
+    return workspaceStorage.getStore() || DEFAULT_WORKSPACE_ROOT;
+}
+
+// Run a function within a specific workspace context
+export function runWithWorkspace<T>(workspacePath: string, fn: () => T): T {
+    return workspaceStorage.run(workspacePath, fn);
+}
+
+// Async version for async functions
+export async function runWithWorkspaceAsync<T>(workspacePath: string, fn: () => Promise<T>): Promise<T> {
+    return workspaceStorage.run(workspacePath, fn);
+}
+
 export function ensureInsideWorkspace(resolved: string) {
-    const normalizedRoot = path.resolve(WORKSPACE_ROOT);
+    const workspaceRoot = getWorkspaceRoot();
+    const normalizedRoot = path.resolve(workspaceRoot);
     if (resolved === normalizedRoot) {
         return;
     }
@@ -21,13 +47,15 @@ export function resolveWorkspacePath(targetPath: string): string {
     if (!targetPath || !targetPath.trim()) {
         throw new Error('Path is required.');
     }
-    const resolved = path.resolve(WORKSPACE_ROOT, targetPath);
+    const workspaceRoot = getWorkspaceRoot();
+    const resolved = path.resolve(workspaceRoot, targetPath);
     ensureInsideWorkspace(resolved);
     return resolved;
 }
 
 export function relativeToWorkspace(resolved: string): string {
-    return path.relative(WORKSPACE_ROOT, resolved) || '.';
+    const workspaceRoot = getWorkspaceRoot();
+    return path.relative(workspaceRoot, resolved) || '.';
 }
 
 export async function assertFileExists(resolved: string) {

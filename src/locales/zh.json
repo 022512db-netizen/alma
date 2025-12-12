@@ -964,5 +964,20 @@
             "threadDeleted": "对话已删除",
             "showPrompt": "显示生成的提示词"
         }
+    },
+    "workspace": {
+        "title": "工作目录",
+        "selectWorkspace": "选择工作目录",
+        "selectDirectory": "选择目录...",
+        "temporary": "临时",
+        "locked": "工作目录已锁定",
+        "recent": "最近使用",
+        "info": "所有工具操作将使用此目录作为工作目录",
+        "addWorkspace": "添加工作目录",
+        "showTemporary": "显示临时目录",
+        "showInList": "显示在列表中",
+        "openInFinder": "在访达中打开",
+        "deleteConfirm": "确定要删除此工作目录吗？",
+        "noWorkspaces": "暂无工作目录"
     }
 }

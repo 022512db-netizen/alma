@@ -29,4 +29,5 @@ interface Window {
         onTabChange: (callback: (tab: string) => void) => () => void;
         navigateToThread: (threadId: string) => Promise<string>;
     };
+    selectDirectory?: () => Promise<string | null>;
 }

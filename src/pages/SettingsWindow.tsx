@@ -9,8 +9,9 @@ import { NewProvidersSettings } from '@/components/settings/NewProvidersSettings
 import { KeybindingSettings } from '@/components/settings/KeybindingSettings';
 import { AboutSettings } from '@/components/settings/AboutSettings';
 import { MemorySettings } from '@/components/settings/MemorySettings';
+import { WorkspaceSettings } from '@/components/settings/WorkspaceSettings';
 import { MCPSettings } from '@/components/mcp';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug } from 'lucide-react';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -53,6 +54,12 @@ export function SettingsWindow() {
             name: t('settings.mcp.title'),
             icon: <Plug size={18} strokeWidth={1.6} />,
             component: MCPSettings as unknown as SettingsTab['component'],
+        },
+        {
+            id: 'workspace',
+            name: t('workspace.title'),
+            icon: <FolderOpen size={18} strokeWidth={1.6} />,
+            component: WorkspaceSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'ui',

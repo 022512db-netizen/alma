@@ -964,5 +964,20 @@
             "threadDeleted": "Thread deleted",
             "showPrompt": "Show generated prompt"
         }
+    },
+    "workspace": {
+        "title": "Workspace",
+        "selectWorkspace": "Select Workspace",
+        "selectDirectory": "Select Directory...",
+        "temporary": "Temp",
+        "locked": "Workspace locked",
+        "recent": "Recent Workspaces",
+        "info": "All tool operations will use this directory as working directory",
+        "addWorkspace": "Add Workspace",
+        "showTemporary": "Show temporary",
+        "showInList": "Show in list",
+        "openInFinder": "Open in Finder",
+        "deleteConfirm": "Are you sure you want to delete this workspace?",
+        "noWorkspaces": "No workspaces yet"
     }
 }
