@@ -23,6 +23,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
     const [env, setEnv] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [clipboardError, setClipboardError] = useState<string | null>(null);
 
     const resetForm = () => {
         setName('');
@@ -31,6 +32,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
         setArgs('');
         setEnv('');
         setError(null);
+        setClipboardError(null);
     };
 
     const handleFromClipboard = async () => {
@@ -57,7 +59,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                                 .join('\n')
                         );
                     }
-                    setError(null);
+                    setClipboardError(null);
                     return;
                 }
             }
@@ -76,13 +78,13 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                             .join('\n')
                     );
                 }
-                setError(null);
+                setClipboardError(null);
                 return;
             }
 
-            setError(t('settings.mcp.invalidClipboardJson'));
+            setClipboardError(t('settings.mcp.invalidClipboardJson'));
         } catch {
-            setError(t('settings.mcp.invalidClipboardJson'));
+            setClipboardError(t('settings.mcp.invalidClipboardJson'));
         }
     };
 
@@ -150,6 +152,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                                 <ClipboardPaste size={12} className="mr-1.5" />
                                 {t('settings.mcp.fromClipboard')}
                             </Button>
+                            {clipboardError && <p className="mt-1.5 text-xs text-destructive">{clipboardError}</p>}
                         </div>
                     </div>
                 </div>
