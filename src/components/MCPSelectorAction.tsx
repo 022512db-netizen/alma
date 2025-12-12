@@ -60,7 +60,7 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
     const getStatusIcon = (server: MCPInstalledServer) => {
         switch (server.status) {
             case 'connected':
-                return <CheckCircle size={12} className="text-green-500" />;
+                return <CheckCircle size={12} className="text-emerald-600/70" />;
             case 'connecting':
                 return <Loader2 size={12} className="animate-spin text-muted-foreground" />;
             case 'error':

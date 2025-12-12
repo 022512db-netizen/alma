@@ -18,7 +18,8 @@ export function MCPMarketplace() {
     const [selectedServer, setSelectedServer] = useState<MCPRegistryServer | null>(null);
     const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
 
-    const installedRegistryIds = new Set(mcpServers.map(s => s.registryId).filter(Boolean));
+    // Check if server is installed by name (config file uses server name as key)
+    const installedServerNames = new Set(mcpServers.map(s => s.name));
 
     const handleInstall = (server: MCPRegistryServer) => {
         setSelectedServer(server);
@@ -79,7 +80,7 @@ export function MCPMarketplace() {
                 <ScrollArea className="h-[400px] pr-4">
                     <div className="space-y-3">
                         {servers.map(server => {
-                            const isInstalled = installedRegistryIds.has(server.id);
+                            const isInstalled = installedServerNames.has(server.name);
                             return (
                                 <Card key={server.id} className="relative gap-2">
                                     <CardHeader className="pb-1">

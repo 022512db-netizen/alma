@@ -3,7 +3,6 @@ import { useMCPServers, useI18n } from '@/hooks';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
     AlertDialog,
@@ -22,7 +21,7 @@ import { MCPAddServerDialog } from './MCPAddServerDialog';
 
 export function MCPInstalledServers() {
     const { t } = useI18n();
-    const { mcpServers, isLoading, deleteMCPServer, toggleMCPServer } = useMCPServers();
+    const { mcpServers, isLoading, deleteMCPServer } = useMCPServers();
 
     const [serverToDelete, setServerToDelete] = useState<MCPInstalledServer | null>(null);
     const [serverToEdit, setServerToEdit] = useState<MCPInstalledServer | null>(null);
@@ -43,19 +42,11 @@ export function MCPInstalledServers() {
         }
     };
 
-    const handleToggle = async (server: MCPInstalledServer, enabled: boolean) => {
-        try {
-            await toggleMCPServer(server.id, enabled);
-        } catch (err) {
-            console.error('Failed to toggle server:', err);
-        }
-    };
-
     const getStatusBadge = (server: MCPInstalledServer) => {
         switch (server.status) {
             case 'connected':
                 return (
-                    <Badge variant="default" className="bg-green-500">
+                    <Badge variant="default" className="bg-emerald-600/80">
                         <CheckCircle size={12} className="mr-1" />
                         {t('settings.mcp.statusConnected')}
                     </Badge>
@@ -126,9 +117,6 @@ export function MCPInstalledServers() {
                                                 {getStatusBadge(server)}
                                             </CardTitle>
                                             {server.description && <CardDescription className="text-xs">{server.description}</CardDescription>}
-                                        </div>
-                                        <div className="flex items-center gap-2">
-                                            <Switch checked={server.enabled} onCheckedChange={checked => handleToggle(server, checked)} />
                                         </div>
                                     </div>
                                 </CardHeader>
