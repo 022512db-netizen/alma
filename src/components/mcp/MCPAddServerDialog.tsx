@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useMCPServers, useI18n } from '@/hooks';
-import { Loader2, Plus, Server, Terminal, Settings2, AlertCircle } from 'lucide-react';
+import { Loader2, Plus, Server, Terminal, Settings2, AlertCircle, ClipboardPaste } from 'lucide-react';
 
 interface MCPAddServerDialogProps {
     open: boolean;
@@ -31,6 +31,59 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
         setArgs('');
         setEnv('');
         setError(null);
+    };
+
+    const handleFromClipboard = async () => {
+        try {
+            const clipboardText = await navigator.clipboard.readText();
+            const json = JSON.parse(clipboardText);
+
+            // Handle Claude Desktop format: { "mcpServers": { "server-name": { ... } } }
+            if (json.mcpServers && typeof json.mcpServers === 'object') {
+                const serverNames = Object.keys(json.mcpServers);
+                if (serverNames.length > 0) {
+                    const serverName = serverNames[0];
+                    const serverConfig = json.mcpServers[serverName];
+
+                    setName(serverName);
+                    if (serverConfig.command) setCommand(serverConfig.command);
+                    if (serverConfig.args && Array.isArray(serverConfig.args)) {
+                        setArgs(serverConfig.args.join(' '));
+                    }
+                    if (serverConfig.env && typeof serverConfig.env === 'object') {
+                        setEnv(
+                            Object.entries(serverConfig.env)
+                                .map(([k, v]) => `${k}=${v}`)
+                                .join('\n')
+                        );
+                    }
+                    setError(null);
+                    return;
+                }
+            }
+
+            // Handle simple format: { "command": "...", "args": [...], "env": {...} }
+            if (json.command) {
+                if (!name) setName('MCP Server');
+                setCommand(json.command);
+                if (json.args && Array.isArray(json.args)) {
+                    setArgs(json.args.join(' '));
+                }
+                if (json.env && typeof json.env === 'object') {
+                    setEnv(
+                        Object.entries(json.env)
+                            .map(([k, v]) => `${k}=${v}`)
+                            .join('\n')
+                    );
+                }
+                setError(null);
+                return;
+            }
+
+            setError(t('settings.mcp.invalidClipboardJson'));
+        } catch {
+            setError(t('settings.mcp.invalidClipboardJson'));
+        }
     };
 
     const handleSave = async () => {
@@ -93,6 +146,10 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                         <div className="flex-1 min-w-0">
                             <h2 className="text-lg font-semibold">{t('settings.mcp.addServer')}</h2>
                             <p className="text-sm text-muted-foreground mt-0.5">{t('settings.mcp.addServerDesc')}</p>
+                            <Button variant="outline" size="sm" className="mt-2 h-7 text-xs" onClick={handleFromClipboard}>
+                                <ClipboardPaste size={12} className="mr-1.5" />
+                                {t('settings.mcp.fromClipboard')}
+                            </Button>
                         </div>
                     </div>
                 </div>

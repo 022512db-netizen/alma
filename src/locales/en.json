@@ -744,7 +744,9 @@
             "argumentsHint": "Space-separated arguments for the command",
             "envVars": "Environment Variables",
             "envVarsHint": "One per line in KEY=value format",
-            "requiredFieldsError": "Name and command are required"
+            "requiredFieldsError": "Name and command are required",
+            "fromClipboard": "From Clipboard",
+            "invalidClipboardJson": "Invalid MCP server JSON in clipboard"
         }
     },
     "main": {

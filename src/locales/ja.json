@@ -739,7 +739,9 @@
             "argumentsHint": "スペースで区切られたコマンド引数",
             "envVars": "環境変数",
             "envVarsHint": "1行に1つ、KEY=value形式で",
-            "requiredFieldsError": "名前とコマンドは必須です"
+            "requiredFieldsError": "名前とコマンドは必須です",
+            "fromClipboard": "クリップボードから",
+            "invalidClipboardJson": "クリップボードのMCPサーバーJSONが無効です"
         }
     },
     "main": {

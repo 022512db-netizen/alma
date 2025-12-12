@@ -744,7 +744,9 @@
             "argumentsHint": "以空格分隔的命令参数",
             "envVars": "环境变量",
             "envVarsHint": "每行一个，格式为 KEY=value",
-            "requiredFieldsError": "名称和命令为必填项"
+            "requiredFieldsError": "名称和命令为必填项",
+            "fromClipboard": "从剪贴板导入",
+            "invalidClipboardJson": "剪贴板中的 MCP 服务器 JSON 格式无效"
         }
     },
     "main": {
