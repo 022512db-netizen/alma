@@ -735,7 +735,7 @@ export function NewProvidersSettings() {
                                     className="w-full justify-between rounded-lg border bg-white/70 dark:bg-background px-3 py-3 text-left data-[state=active]:border-primary data-[state=active]:bg-primary/10"
                                 >
                                     <div className="flex w-full items-center gap-3">
-                                        <ProviderLogo providerType={item.providerType} className="size-5 opacity-70 dark:opacity-80" />
+                                        <ProviderLogo providerType={item.providerType} className="size-5 text-foreground/60" />
                                         <div className="flex flex-1 min-w-0 items-center gap-2 text-sm font-semibold">
                                             <span className="truncate">{item.label}</span>
                                             {item.type === 'custom' && (

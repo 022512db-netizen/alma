@@ -1,34 +1,14 @@
 import { cn } from '@/lib/utils';
+import { Blocks } from 'lucide-react';
+import OpenAIMono from '@lobehub/icons/es/OpenAI/components/Mono';
+import AnthropicMono from '@lobehub/icons/es/Anthropic/components/Mono';
+import GeminiMono from '@lobehub/icons/es/Gemini/components/Mono';
+import OpenRouterMono from '@lobehub/icons/es/OpenRouter/components/Mono';
+import DeepSeekMono from '@lobehub/icons/es/DeepSeek/components/Mono';
+import GithubCopilotMono from '@lobehub/icons/es/GithubCopilot/components/Mono';
 import type { ProviderConfig } from '@/services';
 
 type ProviderType = ProviderConfig['type'];
-
-// Get provider logo URL from models.dev
-const getProviderLogoUrl = (providerType: ProviderType): string => {
-    const logoMap: Record<ProviderType, string> = {
-        openai: 'openai',
-        anthropic: 'anthropic',
-        google: 'google',
-        openrouter: 'openrouter',
-        deepseek: 'deepseek',
-        copilot: 'github',
-        custom: 'custom',
-    };
-    const logoName = logoMap[providerType];
-    return `https://models.dev/logos/${logoName}.svg`;
-};
-
-// Preload all provider logos on module load
-const PROVIDER_TYPES: ProviderType[] = ['openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'copilot', 'custom'];
-if (typeof window !== 'undefined') {
-    PROVIDER_TYPES.forEach(type => {
-        const link = document.createElement('link');
-        link.rel = 'preload';
-        link.as = 'image';
-        link.href = getProviderLogoUrl(type);
-        document.head.appendChild(link);
-    });
-}
 
 interface ProviderLogoProps {
     providerType?: ProviderType;
@@ -37,8 +17,26 @@ interface ProviderLogoProps {
 
 export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
     if (!providerType) return null;
-    const logoUrl = getProviderLogoUrl(providerType);
-    return <img src={logoUrl} alt="" className={cn('size-4 shrink-0 opacity-35 dark:invert dark:opacity-40', className)} loading="eager" />;
+
+    const iconClassName = cn('size-4 shrink-0 text-foreground/40', className);
+
+    switch (providerType) {
+        case 'openai':
+            return <OpenAIMono className={iconClassName} />;
+        case 'anthropic':
+            return <AnthropicMono className={iconClassName} />;
+        case 'google':
+            return <GeminiMono className={iconClassName} />;
+        case 'openrouter':
+            return <OpenRouterMono className={iconClassName} />;
+        case 'deepseek':
+            return <DeepSeekMono className={iconClassName} />;
+        case 'copilot':
+            return <GithubCopilotMono className={iconClassName} />;
+        case 'custom':
+        default:
+            return <Blocks className={iconClassName} />;
+    }
 }
 
 export { type ProviderType };
