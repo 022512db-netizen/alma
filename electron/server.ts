@@ -140,6 +140,19 @@ export class APIServer {
         this.setupMiddleware();
         this.setupRoutes();
         this.setupPermissionManager();
+        this.initializeDefaultWorkspace();
+    }
+
+    /**
+     * Initialize the default workspace on startup
+     */
+    private initializeDefaultWorkspace(): void {
+        try {
+            const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
+            console.log(`[Workspace] Default workspace initialized: ${defaultWorkspace.path}`);
+        } catch (error) {
+            console.error('[Workspace] Failed to initialize default workspace:', error);
+        }
     }
 
     /**
@@ -1400,12 +1413,19 @@ export class APIServer {
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model } = req.body;
+            const { title, model, workspaceId } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
 
-            const thread = databaseService.createThread(title, model);
+            // Use provided workspaceId, or default workspace if not specified
+            let finalWorkspaceId = workspaceId;
+            if (!finalWorkspaceId) {
+                const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
+                finalWorkspaceId = defaultWorkspace.id;
+            }
+
+            const thread = databaseService.createThread(title, model, finalWorkspaceId);
 
             // Notify thread sync clients
             this.broadcastThreadSync('thread_created', thread);
@@ -3075,11 +3095,14 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
                         : platform === 'win32'
                           ? 'Windows'
                           : 'Linux';
+                const workspaceInfo = workspacePath
+                    ? `\n\nWORKING DIRECTORY - Your current working directory is: ${workspacePath}. All file operations and shell commands will be executed relative to this directory.`
+                    : '';
                 const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
 
 IMPORTANT - Today's date is ${currentDate} (user's timezone: ${userTimezone}). This is the current date and you must use it accurately when answering time-sensitive questions. Do not confuse or misremember this date.
 
-SYSTEM INFO - You are running on ${platformInfo}.`;
+SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}`;
 
                 // Build combined system prompt with memory context
                 let systemPrompt = almaSystemPrompt;

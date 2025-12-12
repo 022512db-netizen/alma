@@ -978,6 +978,9 @@
         "showInList": "Show in list",
         "openInFinder": "Open in Finder",
         "deleteConfirm": "Are you sure you want to delete this workspace?",
-        "noWorkspaces": "No workspaces yet"
+        "noWorkspaces": "No workspaces yet",
+        "auto": "Auto",
+        "autoDescription": "Create temp directory automatically",
+        "cannotChange": "Workspace cannot be changed after sending messages"
     }
 }

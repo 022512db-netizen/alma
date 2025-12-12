@@ -1248,7 +1248,7 @@ export class DatabaseService {
         return { ...thread, messages };
     }
 
-    createThread(title: string, model?: string): ChatThread {
+    createThread(title: string, model?: string, workspaceId?: string): ChatThread {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -1260,6 +1260,7 @@ export class DatabaseService {
             id,
             title,
             model: model || null,
+            workspaceId: workspaceId || null,
             isGenerating: false,
             metadata: {},
             createdAt: now,
@@ -2453,6 +2454,44 @@ export class DatabaseService {
             name: `Temp Workspace`,
             isTemporary: true,
             showInList: false, // Temporary workspaces are hidden by default
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(workspaces).values(newWorkspace).returning().get();
+    }
+
+    getOrCreateDefaultWorkspace(): Workspace {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        // Default workspace is in app data directory for safety
+        const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+        const defaultPath = path.join(userDataPath, 'workspaces', 'default');
+
+        // Check if default workspace already exists
+        const existing = this.db.select().from(workspaces).where(eq(workspaces.path, defaultPath)).get();
+
+        if (existing) {
+            return existing;
+        }
+
+        // Ensure default workspace directory exists
+        if (!fs.existsSync(defaultPath)) {
+            fs.mkdirSync(defaultPath, { recursive: true });
+        }
+
+        // Create default workspace
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        const newWorkspace: NewWorkspace = {
+            id,
+            path: defaultPath,
+            name: 'Default',
+            isTemporary: false,
+            showInList: true,
             createdAt: now,
             updatedAt: now,
         };

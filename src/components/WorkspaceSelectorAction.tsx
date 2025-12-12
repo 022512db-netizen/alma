@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { FolderOpenIcon, FolderIcon, LockIcon, PlusIcon, RefreshCwIcon, CheckIcon } from 'lucide-react';
+import { FolderOpenIcon, PlusIcon, RefreshCwIcon, CheckIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,7 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
     const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [isOpen, setIsOpen] = useState(false);
 
     // Load workspaces
     const loadWorkspaces = useCallback(async () => {
@@ -81,6 +82,7 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
                     name: selectedPath.split('/').pop() || selectedPath,
                 });
                 onWorkspaceChange(workspace.id);
+                setIsOpen(false);
                 await loadWorkspaces();
             } catch (error: unknown) {
                 // If workspace already exists, use it
@@ -89,6 +91,7 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
                     const existing = existingWorkspaces.find(w => w.path === selectedPath);
                     if (existing) {
                         onWorkspaceChange(existing.id);
+                        setIsOpen(false);
                     }
                 } else {
                     throw error;
@@ -104,9 +107,13 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
     const handleSelectWorkspace = useCallback(
         (workspaceId: string) => {
             onWorkspaceChange(workspaceId);
+            setIsOpen(false);
         },
         [onWorkspaceChange]
     );
+
+    // Check if workspace is the default one
+    const isDefaultWorkspace = currentWorkspace?.name === 'Default';
 
     // If thread has messages and has a workspace, show locked state with tooltip
     if (threadHasMessages && currentWorkspace) {
@@ -114,10 +121,10 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
             <Tooltip>
                 <TooltipTrigger asChild>
                     <div>
-                        <Action disabled label={t('workspace.locked')} className="opacity-70">
-                            <LockIcon className="size-4" />
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] leading-none min-w-3.5 h-3.5 flex items-center justify-center">
-                                <CheckIcon className="size-2.5" />
+                        <Action disabled label={t('workspace.locked')} className="bg-primary/10 text-primary opacity-70">
+                            <FolderOpenIcon className="size-4" />
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] font-semibold leading-none min-w-3.5 h-3.5 flex items-center justify-center font-serif">
+                                {isDefaultWorkspace ? <CheckIcon className="size-2.5" /> : currentWorkspace.name.charAt(0).toUpperCase()}
                             </span>
                         </Action>
                     </div>
@@ -126,25 +133,28 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
                     <p className="font-medium">{currentWorkspace.name}</p>
                     <p className="text-xs text-muted-foreground truncate">{currentWorkspace.path}</p>
                     {currentWorkspace.isTemporary && <p className="text-xs text-muted-foreground mt-1">({t('workspace.temporary')})</p>}
+                    <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
                 </TooltipContent>
             </Tooltip>
         );
     }
 
+    const hasWorkspace = !!currentWorkspaceId && !!currentWorkspace;
+
     // Show selector for threads without messages
     return (
-        <HoverCard openDelay={80} closeDelay={120}>
+        <HoverCard open={isOpen} onOpenChange={setIsOpen} openDelay={80} closeDelay={120}>
             <HoverCardTrigger asChild>
                 <div>
                     <Action
                         label={t('workspace.selectWorkspace')}
                         disabled={disabled || isLoading}
-                        className={cn(currentWorkspace ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+                        className={cn(hasWorkspace ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
                     >
-                        {currentWorkspace ? <FolderOpenIcon className="size-4" /> : <FolderIcon className="size-4" />}
-                        {currentWorkspace && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] leading-none min-w-3.5 h-3.5 flex items-center justify-center">
-                                <CheckIcon className="size-2.5" />
+                        <FolderOpenIcon className="size-4" />
+                        {hasWorkspace && currentWorkspace && (
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] font-semibold leading-none min-w-3.5 h-3.5 flex items-center justify-center font-serif">
+                                {isDefaultWorkspace ? <CheckIcon className="size-2.5" /> : currentWorkspace.name.charAt(0).toUpperCase()}
                             </span>
                         )}
                     </Action>
@@ -162,46 +172,43 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
                 </div>
 
                 <div className="p-3 space-y-2">
+                    {/* Existing Workspaces */}
+                    {workspaces.length > 0 && (
+                        <div className="space-y-1 max-h-48 overflow-y-auto">
+                            {workspaces.map(workspace => {
+                                const isSelected = workspace.id === currentWorkspaceId;
+                                return (
+                                    <div
+                                        key={workspace.id}
+                                        className={cn(
+                                            'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
+                                            'hover:bg-primary/10',
+                                            isSelected && 'bg-primary/15'
+                                        )}
+                                        onClick={() => handleSelectWorkspace(workspace.id)}
+                                    >
+                                        <FolderOpenIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
+                                        <div className="flex flex-col items-start overflow-hidden flex-1">
+                                            <span className={cn('truncate w-full text-sm', isSelected && 'font-medium text-primary')}>
+                                                {workspace.name}
+                                                {workspace.isTemporary && (
+                                                    <span className="ml-1 text-xs text-muted-foreground">({t('workspace.temporary')})</span>
+                                                )}
+                                            </span>
+                                            <span className="text-xs text-muted-foreground truncate w-full">{workspace.path}</span>
+                                        </div>
+                                        {isSelected && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
                     {/* Select Directory Button */}
                     <Button variant="outline" size="sm" className="w-full justify-start" onClick={handleSelectDirectory} disabled={isLoading}>
                         <PlusIcon size={14} className="mr-2" />
                         {t('workspace.selectDirectory')}
                     </Button>
-
-                    {/* Existing Workspaces */}
-                    {workspaces.length > 0 && (
-                        <div className="border-t pt-2 mt-2">
-                            <div className="text-xs text-muted-foreground mb-1">{t('workspace.recent')}</div>
-                            <div className="space-y-1 max-h-48 overflow-y-auto">
-                                {workspaces.map(workspace => {
-                                    const isSelected = workspace.id === currentWorkspaceId;
-                                    return (
-                                        <div
-                                            key={workspace.id}
-                                            className={cn(
-                                                'flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors',
-                                                'hover:bg-primary/10',
-                                                isSelected && 'bg-primary/15'
-                                            )}
-                                            onClick={() => handleSelectWorkspace(workspace.id)}
-                                        >
-                                            <FolderOpenIcon className={cn('size-4 flex-shrink-0', isSelected ? 'text-primary' : 'text-muted-foreground')} />
-                                            <div className="flex flex-col items-start overflow-hidden flex-1">
-                                                <span className={cn('truncate w-full text-sm', isSelected && 'font-medium text-primary')}>
-                                                    {workspace.name}
-                                                    {workspace.isTemporary && (
-                                                        <span className="ml-1 text-xs text-muted-foreground">({t('workspace.temporary')})</span>
-                                                    )}
-                                                </span>
-                                                <span className="text-xs text-muted-foreground truncate w-full">{workspace.path}</span>
-                                            </div>
-                                            {isSelected && <CheckIcon className="size-4 text-primary flex-shrink-0" />}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
                 </div>
             </HoverCardContent>
         </HoverCard>

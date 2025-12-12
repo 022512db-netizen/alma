@@ -978,6 +978,9 @@
         "showInList": "显示在列表中",
         "openInFinder": "在访达中打开",
         "deleteConfirm": "确定要删除此工作目录吗？",
-        "noWorkspaces": "暂无工作目录"
+        "noWorkspaces": "暂无工作目录",
+        "auto": "自动",
+        "autoDescription": "自动创建临时目录",
+        "cannotChange": "发送消息后无法更改工作目录"
     }
 }

@@ -973,6 +973,9 @@
         "showInList": "リストに表示",
         "openInFinder": "Finderで開く",
         "deleteConfirm": "このワークスペースを削除してもよろしいですか？",
-        "noWorkspaces": "ワークスペースがありません"
+        "noWorkspaces": "ワークスペースがありません",
+        "auto": "自動",
+        "autoDescription": "一時ディレクトリを自動作成",
+        "cannotChange": "メッセージ送信後はワークスペースを変更できません"
     }
 }
