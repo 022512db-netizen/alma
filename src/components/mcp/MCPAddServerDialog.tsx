@@ -138,7 +138,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
         <Dialog open={open} onOpenChange={handleOpenChange}>
             <DialogContent className="max-w-md p-0 gap-0 overflow-hidden max-h-[85vh] flex flex-col">
                 {/* Header */}
-                <div className="bg-gradient-to-br from-primary/5 via-primary/10 to-primary/5 px-6 py-5 border-b shrink-0">
+                <div className="bg-muted/50 px-6 py-5 border-b shrink-0">
                     <div className="flex items-start gap-4">
                         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                             <Server size={24} />
