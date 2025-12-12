@@ -159,7 +159,7 @@ class ChatAPIClient {
         threadId: string,
         model: string,
         messages: Array<UIMessage>,
-        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort }
+        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort; enabledMCPServerIds?: string[] }
     ) {
         const ws = this.threadSyncWs;
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -173,6 +173,7 @@ class ChatAPIClient {
                         retryOfMessageId: options?.retryOfMessageId,
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
+                        enabledMCPServerIds: options?.enabledMCPServerIds,
                     },
                 })
             );

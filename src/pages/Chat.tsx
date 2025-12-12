@@ -423,8 +423,27 @@ export function Chat({
             if (threadId) {
                 saveThreadState(threadId, { selectedMCPServers: serverIds });
             }
+
+            // Clean up selectedTools to remove MCP tools from disabled servers
+            if (selectedTools !== AUTO_TOOL_SELECTION && Array.isArray(selectedTools)) {
+                const serverIdSet = new Set(serverIds);
+                const cleanedTools = selectedTools.filter(tool => {
+                    // Keep built-in tools (no __ in the name)
+                    if (!tool.includes('__')) return true;
+                    // For MCP tools (serverName__toolName), check if server is enabled
+                    const serverName = tool.split('__')[0];
+                    return serverIdSet.has(serverName);
+                });
+
+                if (cleanedTools.length !== selectedTools.length) {
+                    setSelectedTools(cleanedTools);
+                    if (threadId) {
+                        saveThreadState(threadId, { selectedTools: cleanedTools });
+                    }
+                }
+            }
         },
-        [threadId, saveThreadState]
+        [threadId, saveThreadState, selectedTools]
     );
 
     // Auto-enable auto tool selection when switching to a model that supports tools
@@ -850,7 +869,11 @@ export function Chat({
                 currentThread.id,
                 selectedModel,
                 updatedThread.messages.map(msg => msg.message),
-                { tools: toolsForApi, reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined }
+                {
+                    tools: toolsForApi,
+                    reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                    enabledMCPServerIds: selectedMCPServers,
+                }
             );
         } catch (error) {
             console.error('Chat error:', error);

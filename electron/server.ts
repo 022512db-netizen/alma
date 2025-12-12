@@ -1939,11 +1939,12 @@ Do NOT include any explanation, just output the title directly.`,
                     try {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
-                            const { threadId, model, messages, retryOfMessageId, tools, reasoningEffort } = payload.data;
+                            const { threadId, model, messages, retryOfMessageId, tools, reasoningEffort, enabledMCPServerIds } = payload.data;
                             await this.generateChatResponse(threadId, model, messages, {
                                 retryOfMessageId,
                                 toolKeys: tools,
                                 reasoningEffort,
+                                enabledMCPServerIds,
                                 sourceClient: ws,
                             });
                         } else if (payload.type === 'stop_generation') {
@@ -2840,7 +2841,13 @@ ${memoryList}`;
         threadId: string,
         model: string,
         messages: UIMessage[],
-        opts?: { retryOfMessageId?: string | null; toolKeys?: string[]; reasoningEffort?: 'off' | 'low' | 'medium' | 'high'; sourceClient?: WebSocket }
+        opts?: {
+            retryOfMessageId?: string | null;
+            toolKeys?: string[];
+            reasoningEffort?: 'off' | 'low' | 'medium' | 'high';
+            enabledMCPServerIds?: string[];
+            sourceClient?: WebSocket;
+        }
     ) {
         console.log('=== GENERATE CHAT RESPONSE DEBUG ===');
         console.log('Thread ID:', threadId);
@@ -2899,6 +2906,25 @@ ${memoryList}`;
                         }
                     }
 
+                    // Get MCP tools from enabled servers for auto-selection
+                    const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
+                    const enabledServerIdSet = new Set(enabledMCPServerIds);
+                    const allMcpTools = mcpClientManager.getAllTools();
+                    const mcpToolsForAnalysis = allMcpTools
+                        .filter(t => enabledServerIdSet.has(t.serverName))
+                        .map(t => ({
+                            id: `${t.serverName}__${t.tool.name}`,
+                            name: t.tool.name,
+                            description: t.tool.description || t.tool.name,
+                            serverName: t.serverName,
+                        }));
+
+                    console.log('[AutoToolSelection] Enabled MCP servers:', enabledMCPServerIds);
+                    console.log(
+                        '[AutoToolSelection] MCP tools for analysis:',
+                        mcpToolsForAnalysis.map(t => t.id)
+                    );
+
                     try {
                         const analysisResult = await analyzeToolsForMessage(
                             userText,
@@ -2911,23 +2937,34 @@ ${memoryList}`;
                                     selectedTools: progress.selectedTools,
                                 });
                             },
-                            contextMessages.length > 0 ? contextMessages : undefined
+                            contextMessages.length > 0 ? contextMessages : undefined,
+                            mcpToolsForAnalysis
                         );
 
                         // Merge with previously accumulated tools from this thread's messages
-                        const accumulatedTools = new Set<AnalyzableToolKey>(analysisResult.tools);
+                        const accumulatedBuiltInTools = new Set<AnalyzableToolKey>(analysisResult.tools);
+                        const accumulatedMcpTools = new Set<string>(analysisResult.mcpTools);
+
                         const threadMessages = databaseService.getMessagesByThreadId(threadId);
                         for (const msg of threadMessages) {
                             const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
                             if (metadata?.autoSelectedTools) {
                                 for (const tool of metadata.autoSelectedTools) {
                                     if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
-                                        accumulatedTools.add(tool as AnalyzableToolKey);
+                                        accumulatedBuiltInTools.add(tool as AnalyzableToolKey);
+                                    } else if (tool.includes('__')) {
+                                        // MCP tool format: serverName__toolName
+                                        const serverName = tool.split('__')[0];
+                                        if (enabledServerIdSet.has(serverName)) {
+                                            accumulatedMcpTools.add(tool);
+                                        }
                                     }
                                 }
                             }
                         }
-                        effectiveToolKeys = Array.from(accumulatedTools);
+
+                        // Combine built-in and MCP tools
+                        effectiveToolKeys = [...Array.from(accumulatedBuiltInTools), ...Array.from(accumulatedMcpTools)];
                         console.log('Auto tool selection result:', analysisResult);
                         console.log('Accumulated tools for thread:', effectiveToolKeys);
                     } catch (error) {

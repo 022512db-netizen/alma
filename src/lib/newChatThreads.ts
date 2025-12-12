@@ -302,7 +302,7 @@ class NewChatThreadManager {
         threadId: string,
         model: string,
         messages: Array<UIMessage>,
-        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort }
+        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort; enabledMCPServerIds?: string[] }
     ): Promise<void> {
         try {
             await chatApiClient.generateResponse(threadId, model, messages, options);
