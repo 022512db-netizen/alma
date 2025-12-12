@@ -2943,7 +2943,11 @@ ${memoryList}`;
 
                         // Merge with previously accumulated tools from this thread's messages
                         const accumulatedBuiltInTools = new Set<AnalyzableToolKey>(analysisResult.tools);
-                        const accumulatedMcpTools = new Set<string>(analysisResult.mcpTools);
+                        const accumulatedMcpTools = new Set<string>();
+
+                        // Collect server names from current analysis - when any MCP tool is selected,
+                        // we'll include ALL tools from that server
+                        const selectedMcpServerNames = new Set(analysisResult.mcpTools.map(toolId => toolId.split('__')[0]));
 
                         const threadMessages = databaseService.getMessagesByThreadId(threadId);
                         for (const msg of threadMessages) {
@@ -2956,10 +2960,18 @@ ${memoryList}`;
                                         // MCP tool format: serverName__toolName
                                         const serverName = tool.split('__')[0];
                                         if (enabledServerIdSet.has(serverName)) {
-                                            accumulatedMcpTools.add(tool);
+                                            // Add server to selected servers so all its tools get included
+                                            selectedMcpServerNames.add(serverName);
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Expand accumulated MCP tools to include all tools from selected servers
+                        for (const mcpTool of mcpToolsForAnalysis) {
+                            if (selectedMcpServerNames.has(mcpTool.serverName)) {
+                                accumulatedMcpTools.add(mcpTool.id);
                             }
                         }
 
