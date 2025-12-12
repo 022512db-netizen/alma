@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
-import { BroadcastMessage } from '@/services';
+import { BroadcastMessage, workspaceApiClient } from '@/services';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -27,6 +27,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const [deletingMessageIds, setDeletingMessageIds] = useState<Set<string>>(new Set());
     const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
+    const [workspaceName, setWorkspaceName] = useState<string | null>(null);
 
     // Thread transition animation state
     const [contentOpacity, setContentOpacity] = useState(1);
@@ -161,6 +162,25 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             snapshotsRef.clear();
         };
     }, [threadId, clearDeletionState]);
+
+    // Fetch workspace info when thread changes
+    useEffect(() => {
+        const fetchWorkspace = async () => {
+            if (currentThread?.workspaceId) {
+                try {
+                    const workspace = await workspaceApiClient.getWorkspace(currentThread.workspaceId);
+                    // Only show name if not default workspace
+                    setWorkspaceName(workspace?.name === 'Default' ? null : workspace?.name || null);
+                } catch (error) {
+                    console.error('Failed to fetch workspace:', error);
+                    setWorkspaceName(null);
+                }
+            } else {
+                setWorkspaceName(null);
+            }
+        };
+        fetchWorkspace();
+    }, [currentThread?.workspaceId]);
 
     // Handle thread transition with fade animation
     useEffect(() => {
@@ -385,6 +405,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
               models,
               isLoading,
               isIncognito: currentThread.isIncognito,
+              workspaceName,
               onModelChange: handleModelChange,
               onRefreshModels: loadModels,
           }

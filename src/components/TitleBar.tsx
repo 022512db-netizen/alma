@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Minus, X, Maximize2, EyeOff } from 'lucide-react';
+import { Minus, X, Maximize2, EyeOff, FolderOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -26,6 +26,7 @@ interface ChatThreadInfo {
     selectedModel?: string;
     isLoading: boolean;
     isIncognito?: boolean;
+    workspaceName?: string | null;
 }
 
 interface TitleBarProps {
@@ -91,6 +92,15 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                                 <span>
                                     {chatThreadInfo.messageCount} {t('chat.messages')}
                                 </span>
+                                {chatThreadInfo.workspaceName && (
+                                    <>
+                                        <span className="text-muted-foreground/50">·</span>
+                                        <span className="flex items-center gap-1 text-muted-foreground/80">
+                                            <FolderOpen size={10} />
+                                            <span className="max-w-[80px] truncate">{chatThreadInfo.workspaceName}</span>
+                                        </span>
+                                    </>
+                                )}
                             </div>
                         </div>
                     ) : (
@@ -141,6 +151,15 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                                     <span>
                                         {chatThreadInfo.messageCount} {t('chat.messages')}
                                     </span>
+                                    {chatThreadInfo.workspaceName && (
+                                        <>
+                                            <span className="text-muted-foreground/50">·</span>
+                                            <span className="flex items-center gap-1 text-muted-foreground/80">
+                                                <FolderOpen size={10} />
+                                                <span className="max-w-[80px] truncate">{chatThreadInfo.workspaceName}</span>
+                                            </span>
+                                        </>
+                                    )}
                                 </div>
                             </div>
                         ) : (
