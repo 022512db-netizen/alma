@@ -506,6 +506,43 @@ export function Chat({
         [threadId, setIsLoading, saveThreadState]
     );
 
+    // Handle edit request from message card
+    const handleEditRequest = useCallback(
+        ({ text, messageId, fileParts }: { text: string; messageId: string; fileParts?: FileUIPart[] }) => {
+            handleInputChange(text);
+            setEditingTargetId(messageId);
+
+            const restoredAttachments = filePartsToAttachments(fileParts ?? []);
+            setAttachedFiles(restoredAttachments);
+            if (threadId) {
+                saveThreadState(threadId, { attachedFiles: restoredAttachments });
+            }
+
+            // Focus input for editing and adjust height to content
+            setTimeout(() => {
+                textAreaRef.current?.focus();
+                // Move caret to end
+                const el = textAreaRef.current;
+                if (el) {
+                    const len = el.value.length;
+                    el.setSelectionRange(len, len);
+                    // Adjust height to fit the message content
+                    el.adjustToContent?.();
+                }
+            }, 0);
+        },
+        [handleInputChange, threadId, saveThreadState]
+    );
+
+    // Handle retry start from message card
+    const handleRetryStart = useCallback(
+        (messageId: string) => {
+            setRetryingMessageId(messageId);
+            handleIsLoadingChange(true);
+        },
+        [handleIsLoadingChange]
+    );
+
     useEffect(() => {
         const inputContainer = inputContainerRef.current;
         if (!inputContainer) return;
@@ -963,34 +1000,9 @@ export function Chat({
                                         retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
                                         pendingPermissionRequests={pendingPermissionRequests}
                                         isDeleting={Boolean(deletingMessageIds?.has(message.id))}
-                                        onEditRequest={({ text, messageId, fileParts }) => {
-                                            handleInputChange(text);
-                                            setEditingTargetId(messageId);
-
-                                            const restoredAttachments = filePartsToAttachments(fileParts ?? []);
-                                            setAttachedFiles(restoredAttachments);
-                                            if (threadId) {
-                                                saveThreadState(threadId, { attachedFiles: restoredAttachments });
-                                            }
-
-                                            // Focus input for editing and adjust height to content
-                                            setTimeout(() => {
-                                                textAreaRef.current?.focus();
-                                                // Move caret to end
-                                                const el = textAreaRef.current;
-                                                if (el) {
-                                                    const len = el.value.length;
-                                                    el.setSelectionRange(len, len);
-                                                    // Adjust height to fit the message content
-                                                    el.adjustToContent?.();
-                                                }
-                                            }, 0);
-                                        }}
+                                        onEditRequest={handleEditRequest}
                                         onBranchRequest={handleBranchRequest}
-                                        onRetryStart={messageId => {
-                                            setRetryingMessageId(messageId);
-                                            handleIsLoadingChange(true);
-                                        }}
+                                        onRetryStart={handleRetryStart}
                                         onPermissionDecision={handlePermissionDecision}
                                     />
                                 );

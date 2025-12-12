@@ -26,7 +26,7 @@ import {
     Wrench,
 } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
@@ -952,7 +952,7 @@ interface ChatMessageProps {
     isDeleting?: boolean;
 }
 
-export function ChatMessageCard({
+export const ChatMessageCard = memo(function ChatMessageCard({
     currentThread,
     message,
     isLoading,
@@ -1870,4 +1870,4 @@ export function ChatMessageCard({
             {memoryDetailPortal}
         </div>
     );
-}
+});
