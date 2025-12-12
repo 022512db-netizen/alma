@@ -1,4 +1,4 @@
-import type { MCPInstalledServer, MCPRegistryServer, MCPMarketplaceResponse, CreateMCPServerInput, UpdateMCPServerInput } from '@/types/mcp';
+import type { MCPInstalledServer, MCPMarketplaceResponse, CreateMCPServerInput, UpdateMCPServerInput } from '@/types/mcp';
 import type { APIServerInfo } from '@/types';
 
 class MCPAPIClient {
@@ -74,22 +74,6 @@ class MCPAPIClient {
     // MCP Marketplace
     async getMCPMarketplace(): Promise<MCPMarketplaceResponse> {
         return this.request<MCPMarketplaceResponse>('/api/mcp-marketplace');
-    }
-
-    // Install via agent
-    async installMCPServerViaAgent(
-        registryServer: MCPRegistryServer,
-        installationMethod: MCPRegistryServer['installations'][0],
-        parameters: Record<string, string>
-    ): Promise<{ success: boolean; threadId: string; message: string }> {
-        return this.request('/api/mcp-servers/install-via-agent', {
-            method: 'POST',
-            body: JSON.stringify({
-                registryServer,
-                installationMethod,
-                parameters,
-            }),
-        });
     }
 
     // MCP Client (live server connections)

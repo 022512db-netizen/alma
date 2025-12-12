@@ -1,14 +1,26 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { useI18n, useMCPMarketplace, useMCPServers } from '@/hooks';
-import type { MCPRegistryServer, MCPInstallationMethod } from '@/types/mcp';
-import { Loader2, AlertCircle, Terminal, Bot, Server, CheckCircle, ExternalLink } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { useI18n, useMCPServers } from '@/hooks';
+import type { MCPRegistryServer, MCPInstallationMethod, MCPServerConfig } from '@/types/mcp';
+import { Loader2, AlertCircle, Download, Server, CheckCircle, ExternalLink } from 'lucide-react';
+
+// Helper to parse config which can be either a string or object in the registry
+function parseConfig(config: string | MCPServerConfig | undefined): MCPServerConfig | null {
+    if (!config) return null;
+    if (typeof config === 'string') {
+        try {
+            return JSON.parse(config);
+        } catch {
+            return null;
+        }
+    }
+    return config;
+}
 
 interface MCPInstallDialogProps {
     server: MCPRegistryServer;
@@ -18,12 +30,10 @@ interface MCPInstallDialogProps {
 
 export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialogProps) {
     const { t } = useI18n();
-    const { installViaAgent } = useMCPMarketplace();
     const { createMCPServer, mutate: mutateMCPServers } = useMCPServers();
 
     const [selectedMethod, setSelectedMethod] = useState<MCPInstallationMethod | null>(server.installations?.[0] || null);
     const [parameters, setParameters] = useState<Record<string, string>>({});
-    const [installMode, setInstallMode] = useState<'manual' | 'agent'>('agent');
     const [isInstalling, setIsInstalling] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -37,42 +47,31 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
         setParameters(prev => ({ ...prev, [paramName]: value }));
     };
 
-    const handleInstallViaAgent = async () => {
-        if (!selectedMethod) return;
+    // Parse the config from the selected method (can be string or object in registry)
+    const parsedConfig = useMemo(() => parseConfig(selectedMethod?.config as string | MCPServerConfig | undefined), [selectedMethod?.config]);
 
-        setIsInstalling(true);
-        setError(null);
-
-        try {
-            const result = await installViaAgent(server, selectedMethod, parameters);
-            if (result.success && result.threadId) {
-                onOpenChange(false);
-                // Navigate to the chat thread via IPC (settings window doesn't have Router)
-                window.settingsWindow?.navigateToThread(result.threadId);
-            }
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Installation failed');
-        } finally {
-            setIsInstalling(false);
-        }
-    };
-
-    const handleManualInstall = async () => {
-        if (!selectedMethod?.config) return;
+    const handleInstall = async () => {
+        if (!parsedConfig?.command) return;
 
         setIsInstalling(true);
         setError(null);
 
         try {
             // Build the final config with parameters replaced
-            let command = selectedMethod.config.command || '';
-            let args = selectedMethod.config.args ? [...selectedMethod.config.args] : [];
+            let command = parsedConfig.command;
+            let args = parsedConfig.args ? [...parsedConfig.args] : [];
+            const env = parsedConfig.env ? { ...parsedConfig.env } : undefined;
 
-            // Replace parameters in command and args
+            // Replace parameters in command, args, and env
             for (const [key, value] of Object.entries(parameters)) {
                 const placeholder = `\${${key}}`;
                 command = command.replace(placeholder, value);
                 args = args.map(arg => arg.replace(placeholder, value));
+                if (env) {
+                    for (const envKey of Object.keys(env)) {
+                        env[envKey] = env[envKey].replace(placeholder, value);
+                    }
+                }
             }
 
             await createMCPServer({
@@ -82,7 +81,7 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
                 config: {
                     command,
                     args: args.length > 0 ? args : undefined,
-                    env: selectedMethod.config.env,
+                    env,
                 },
                 enabled: true,
             });
@@ -96,17 +95,9 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
         }
     };
 
-    const handleInstall = () => {
-        if (installMode === 'agent') {
-            handleInstallViaAgent();
-        } else {
-            handleManualInstall();
-        }
-    };
-
     const requiredParams = selectedMethod?.parameters?.filter(p => p.required) || [];
     const optionalParams = selectedMethod?.parameters?.filter(p => !p.required) || [];
-    const allParamsFilled = requiredParams.every(p => parameters[p.name]?.trim());
+    const allParamsFilled = requiredParams.every(p => parameters[p.key || p.name]?.trim());
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -182,84 +173,25 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
                             </div>
                         )}
 
-                        {/* Installation Mode */}
-                        <div className="space-y-3">
-                            <Label className="text-sm font-medium">{t('settings.mcp.installMode')}</Label>
-                            <div className="grid grid-cols-2 gap-3">
-                                <button
-                                    type="button"
-                                    onClick={() => setInstallMode('agent')}
-                                    className={cn(
-                                        'relative flex flex-col items-center gap-2 rounded-lg border-2 p-4 transition-all',
-                                        'hover:border-primary/50 hover:bg-primary/5',
-                                        installMode === 'agent' ? 'border-primary bg-primary/5 shadow-sm' : 'border-muted bg-background'
-                                    )}
-                                >
-                                    <div
-                                        className={cn(
-                                            'flex h-10 w-10 items-center justify-center rounded-full',
-                                            installMode === 'agent' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
-                                        )}
-                                    >
-                                        <Bot size={20} />
-                                    </div>
-                                    <span className={cn('text-sm font-medium', installMode === 'agent' && 'text-primary')}>
-                                        {t('settings.mcp.agentInstall')}
-                                    </span>
-                                    {installMode === 'agent' && (
-                                        <div className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-primary flex items-center justify-center">
-                                            <CheckCircle size={12} className="text-primary-foreground" />
-                                        </div>
-                                    )}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setInstallMode('manual')}
-                                    className={cn(
-                                        'relative flex flex-col items-center gap-2 rounded-lg border-2 p-4 transition-all',
-                                        'hover:border-primary/50 hover:bg-primary/5',
-                                        installMode === 'manual' ? 'border-primary bg-primary/5 shadow-sm' : 'border-muted bg-background'
-                                    )}
-                                >
-                                    <div
-                                        className={cn(
-                                            'flex h-10 w-10 items-center justify-center rounded-full',
-                                            installMode === 'manual' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
-                                        )}
-                                    >
-                                        <Terminal size={20} />
-                                    </div>
-                                    <span className={cn('text-sm font-medium', installMode === 'manual' && 'text-primary')}>
-                                        {t('settings.mcp.manualInstall')}
-                                    </span>
-                                    {installMode === 'manual' && (
-                                        <div className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-primary flex items-center justify-center">
-                                            <CheckCircle size={12} className="text-primary-foreground" />
-                                        </div>
-                                    )}
-                                </button>
-                            </div>
-                            <p className="text-xs text-muted-foreground text-center">
-                                {installMode === 'agent' ? t('settings.mcp.agentInstallDesc') : t('settings.mcp.manualInstallDesc')}
-                            </p>
-                        </div>
-
                         {/* Required Parameters */}
                         {requiredParams.length > 0 && (
                             <div className="space-y-3">
                                 <Label className="text-sm font-medium">{t('settings.mcp.requiredParams')}</Label>
-                                {requiredParams.map(param => (
-                                    <div key={param.name} className="space-y-1.5">
-                                        <Label className="text-xs text-muted-foreground">{param.name}</Label>
-                                        <Input
-                                            value={parameters[param.name] || ''}
-                                            onChange={e => handleParameterChange(param.name, e.target.value)}
-                                            placeholder={param.default || param.description}
-                                            className="h-9"
-                                        />
-                                        {param.description && <p className="text-xs text-muted-foreground">{param.description}</p>}
-                                    </div>
-                                ))}
+                                {requiredParams.map(param => {
+                                    const paramKey = param.key || param.name;
+                                    return (
+                                        <div key={paramKey} className="space-y-1.5">
+                                            <Label className="text-xs text-muted-foreground">{param.name}</Label>
+                                            <Input
+                                                value={parameters[paramKey] || ''}
+                                                onChange={e => handleParameterChange(paramKey, e.target.value)}
+                                                placeholder={param.placeholder || param.default || param.description}
+                                                className="h-9"
+                                            />
+                                            {param.description && <p className="text-xs text-muted-foreground">{param.description}</p>}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         )}
 
@@ -267,18 +199,21 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
                         {optionalParams.length > 0 && (
                             <div className="space-y-3">
                                 <Label className="text-xs text-muted-foreground uppercase tracking-wider">{t('settings.mcp.optionalParams')}</Label>
-                                {optionalParams.map(param => (
-                                    <div key={param.name} className="space-y-1.5">
-                                        <Label className="text-xs text-muted-foreground">{param.name}</Label>
-                                        <Input
-                                            value={parameters[param.name] || ''}
-                                            onChange={e => handleParameterChange(param.name, e.target.value)}
-                                            placeholder={param.default || param.description}
-                                            className="h-9"
-                                        />
-                                        {param.description && <p className="text-xs text-muted-foreground">{param.description}</p>}
-                                    </div>
-                                ))}
+                                {optionalParams.map(param => {
+                                    const paramKey = param.key || param.name;
+                                    return (
+                                        <div key={paramKey} className="space-y-1.5">
+                                            <Label className="text-xs text-muted-foreground">{param.name}</Label>
+                                            <Input
+                                                value={parameters[paramKey] || ''}
+                                                onChange={e => handleParameterChange(paramKey, e.target.value)}
+                                                placeholder={param.placeholder || param.default || param.description}
+                                                className="h-9"
+                                            />
+                                            {param.description && <p className="text-xs text-muted-foreground">{param.description}</p>}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         )}
 
@@ -296,7 +231,7 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
                     <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isInstalling}>
                         {t('common.cancel')}
                     </Button>
-                    <Button onClick={handleInstall} disabled={isInstalling || !selectedMethod || !allParamsFilled}>
+                    <Button onClick={handleInstall} disabled={isInstalling || !parsedConfig?.command || !allParamsFilled}>
                         {isInstalling ? (
                             <>
                                 <Loader2 size={16} className="mr-2 animate-spin" />
@@ -304,7 +239,7 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
                             </>
                         ) : (
                             <>
-                                {installMode === 'agent' ? <Bot size={16} className="mr-2" /> : <Terminal size={16} className="mr-2" />}
+                                <Download size={16} className="mr-2" />
                                 {t('settings.mcp.install')}
                             </>
                         )}

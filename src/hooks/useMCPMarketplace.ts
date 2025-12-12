@@ -1,6 +1,6 @@
 import useSWR from 'swr';
-import { useCallback, useMemo, useState } from 'react';
-import type { MCPRegistryServer, MCPMarketplaceResponse } from '@/types/mcp';
+import { useMemo, useState } from 'react';
+import type { MCPMarketplaceResponse } from '@/types/mcp';
 import { mcpApiClient } from '@/services/mcpApiClient';
 
 const MCP_MARKETPLACE_KEY = '/api/mcp-marketplace';
@@ -57,13 +57,6 @@ export function useMCPMarketplace() {
         });
     }, [data?.servers, selectedCategory, searchQuery]);
 
-    const installViaAgent = useCallback(
-        async (registryServer: MCPRegistryServer, installationMethod: MCPRegistryServer['installations'][0], parameters: Record<string, string>) => {
-            return mcpApiClient.installMCPServerViaAgent(registryServer, installationMethod, parameters);
-        },
-        []
-    );
-
     return {
         servers: filteredServers,
         allServers: data?.servers ?? [],
@@ -76,6 +69,5 @@ export function useMCPMarketplace() {
         error,
         lastUpdated: data?.lastUpdated,
         mutate,
-        installViaAgent,
     };
 }

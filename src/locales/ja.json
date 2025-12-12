@@ -240,6 +240,7 @@
             "noServers": "MCPサーバーがインストールされていません",
             "installServers": "サーバーをインストール",
             "openSettings": "MCP設定を開く",
+            "refresh": "MCPサーバーを更新",
             "error": "エラー"
         },
         "memory": {

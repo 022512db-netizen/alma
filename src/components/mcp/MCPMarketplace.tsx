@@ -81,10 +81,10 @@ export function MCPMarketplace() {
                         {servers.map(server => {
                             const isInstalled = installedRegistryIds.has(server.id);
                             return (
-                                <Card key={server.id} className="relative">
-                                    <CardHeader className="pb-2">
+                                <Card key={server.id} className="relative gap-2">
+                                    <CardHeader className="pb-1">
                                         <div className="flex items-start justify-between">
-                                            <div className="space-y-1">
+                                            <div className="space-y-0.5">
                                                 <CardTitle className="text-base flex items-center gap-2">
                                                     {server.name}
                                                     {server.verified && (

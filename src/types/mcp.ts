@@ -6,7 +6,9 @@ export type MCPTransport = 'stdio' | 'sse' | 'streamable-http';
 // Parameter definition for MCP server installation
 export interface MCPParameter {
     name: string;
-    description: string;
+    key?: string; // The key to use for replacement (e.g., APIFY_TOKEN)
+    description?: string;
+    placeholder?: string;
     required: boolean;
     default?: string;
 }
@@ -14,12 +16,15 @@ export interface MCPParameter {
 // Installation method for an MCP server from registry
 export interface MCPInstallationMethod {
     name: string;
-    description: string;
-    config: {
-        command: string;
-        args?: string[];
-        env?: Record<string, string>;
-    };
+    description?: string;
+    // Config can be either a JSON string or an object in the registry
+    config:
+        | string
+        | {
+              command: string;
+              args?: string[];
+              env?: Record<string, string>;
+          };
     prerequisites?: string[];
     parameters?: MCPParameter[];
     transports?: MCPTransport[];

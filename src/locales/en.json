@@ -240,6 +240,7 @@
             "noServers": "No MCP servers installed",
             "installServers": "Install Servers",
             "openSettings": "Open MCP Settings",
+            "refresh": "Refresh MCP Servers",
             "error": "Error"
         },
         "memory": {

@@ -355,7 +355,6 @@ export class APIServer {
         this.app.put('/api/mcp-servers/:id', this.updateMCPServer.bind(this));
         this.app.delete('/api/mcp-servers/:id', this.deleteMCPServer.bind(this));
         this.app.get('/api/mcp-marketplace', this.getMCPMarketplace.bind(this));
-        this.app.post('/api/mcp-servers/install-via-agent', this.installMCPServerViaAgent.bind(this));
 
         // MCP Client routes (live server connections)
         this.app.get('/api/mcp-client/status', this.getMCPClientStatus.bind(this));
@@ -4292,10 +4291,27 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         }
     }
 
-    // MCP Server endpoints
+    // MCP Server endpoints - based on config file ~/.config/alma/mcp.json
     private async getMCPServers(_req: express.Request, res: express.Response) {
         try {
-            const servers = databaseService.getAllMCPServers();
+            const config = mcpClientManager.getConfig();
+            const clientStatus = mcpClientManager.getStatus();
+
+            // Build server list from config file
+            const servers = Object.entries(config.mcpServers).map(([name, serverConfig]) => {
+                const status = clientStatus.find(s => s.name === name);
+                return {
+                    id: name, // Use server name as ID
+                    name,
+                    description: undefined,
+                    config: serverConfig,
+                    enabled: true, // If in config, it's enabled
+                    status: status?.initialized ? 'connected' : 'disconnected',
+                    installedAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                };
+            });
+
             res.json(servers);
         } catch (error) {
             console.error('Error loading MCP servers:', error);
@@ -4306,13 +4322,25 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
     private async getMCPServer(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const server = databaseService.getMCPServerById(id);
+            const config = mcpClientManager.getConfig();
+            const serverConfig = config.mcpServers[id];
 
-            if (!server) {
+            if (!serverConfig) {
                 return res.status(404).json({ error: 'MCP server not found' });
             }
 
-            res.json(server);
+            const clientStatus = mcpClientManager.getStatus();
+            const status = clientStatus.find(s => s.name === id);
+
+            res.json({
+                id,
+                name: id,
+                config: serverConfig,
+                enabled: true,
+                status: status?.initialized ? 'connected' : 'disconnected',
+                installedAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+            });
         } catch (error) {
             console.error('Error loading MCP server:', error);
             res.status(500).json({ error: 'Failed to load MCP server' });
@@ -4321,21 +4349,44 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     private async createMCPServer(req: express.Request, res: express.Response) {
         try {
-            const { name, description, registryId, config, enabled } = req.body;
+            const { name, config: serverConfig } = req.body;
 
-            if (!name || !config || !config.command) {
+            if (!name || !serverConfig || !serverConfig.command) {
                 return res.status(400).json({ error: 'Missing required fields: name and config.command are required' });
             }
 
-            const newServer = databaseService.createMCPServer({
-                name,
-                description,
-                registryId,
-                config,
-                enabled,
-            });
+            const mcpConfig = mcpClientManager.getConfig();
 
-            res.status(201).json(newServer);
+            // Check if server already exists
+            if (mcpConfig.mcpServers[name]) {
+                return res.status(409).json({ error: 'MCP server with this name already exists' });
+            }
+
+            // Add to config
+            mcpConfig.mcpServers[name] = {
+                command: serverConfig.command,
+                args: serverConfig.args,
+                env: serverConfig.env,
+            };
+
+            // Save config
+            mcpClientManager.saveConfig(mcpConfig);
+
+            // Refresh MCP client to start the new server
+            await mcpClientManager.refresh();
+
+            const clientStatus = mcpClientManager.getStatus();
+            const status = clientStatus.find(s => s.name === name);
+
+            res.status(201).json({
+                id: name,
+                name,
+                config: serverConfig,
+                enabled: true,
+                status: status?.initialized ? 'connected' : 'disconnected',
+                installedAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+            });
         } catch (error) {
             console.error('Error creating MCP server:', error);
             res.status(500).json({ error: 'Failed to create MCP server' });
@@ -4347,13 +4398,47 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             const { id } = req.params;
             const updates = req.body;
 
-            const updatedServer = databaseService.updateMCPServer(id, updates);
+            const mcpConfig = mcpClientManager.getConfig();
 
-            if (!updatedServer) {
+            if (!mcpConfig.mcpServers[id]) {
                 return res.status(404).json({ error: 'MCP server not found' });
             }
 
-            res.json(updatedServer);
+            // Update config
+            if (updates.config) {
+                mcpConfig.mcpServers[id] = {
+                    command: updates.config.command || mcpConfig.mcpServers[id].command,
+                    args: updates.config.args ?? mcpConfig.mcpServers[id].args,
+                    env: updates.config.env ?? mcpConfig.mcpServers[id].env,
+                };
+            }
+
+            // Handle name change (rename)
+            let finalName = id;
+            if (updates.name && updates.name !== id) {
+                mcpConfig.mcpServers[updates.name] = mcpConfig.mcpServers[id];
+                delete mcpConfig.mcpServers[id];
+                finalName = updates.name;
+            }
+
+            // Save config
+            mcpClientManager.saveConfig(mcpConfig);
+
+            // Refresh MCP client
+            await mcpClientManager.refresh();
+
+            const clientStatus = mcpClientManager.getStatus();
+            const status = clientStatus.find(s => s.name === finalName);
+
+            res.json({
+                id: finalName,
+                name: finalName,
+                config: mcpConfig.mcpServers[finalName],
+                enabled: true,
+                status: status?.initialized ? 'connected' : 'disconnected',
+                installedAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+            });
         } catch (error) {
             console.error('Error updating MCP server:', error);
             res.status(500).json({ error: 'Failed to update MCP server' });
@@ -4363,11 +4448,21 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
     private async deleteMCPServer(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const success = databaseService.deleteMCPServer(id);
 
-            if (!success) {
+            const mcpConfig = mcpClientManager.getConfig();
+
+            if (!mcpConfig.mcpServers[id]) {
                 return res.status(404).json({ error: 'MCP server not found' });
             }
+
+            // Remove from config
+            delete mcpConfig.mcpServers[id];
+
+            // Save config
+            mcpClientManager.saveConfig(mcpConfig);
+
+            // Refresh MCP client to stop the server
+            await mcpClientManager.refresh();
 
             res.status(204).send();
         } catch (error) {
@@ -4378,11 +4473,10 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     private async getMCPMarketplace(_req: express.Request, res: express.Response) {
         try {
-            // Fetch the registry from GitHub
-            const registryUrl = 'https://api.github.com/repos/ravitemer/mcp-registry/contents/servers';
+            // Fetch the registry JSON directly
+            const registryUrl = 'https://ravitemer.github.io/mcp-registry/registry.json';
             const response = await networkFetch(registryUrl, {
                 headers: {
-                    Accept: 'application/vnd.github.v3+json',
                     'User-Agent': 'Alma-Desktop-App',
                 },
             });
@@ -4391,331 +4485,21 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 throw new Error(`Failed to fetch MCP registry: ${response.status}`);
             }
 
-            const files = (await response.json()) as Array<{ name: string; download_url: string }>;
-            const yamlFiles = files.filter(f => f.name.endsWith('.yaml'));
-
-            // Fetch and parse each YAML file
-            const servers = await Promise.all(
-                yamlFiles.map(async file => {
-                    try {
-                        const yamlResponse = await networkFetch(file.download_url, {
-                            headers: { 'User-Agent': 'Alma-Desktop-App' },
-                        });
-                        if (!yamlResponse.ok) return null;
-
-                        const yamlText = await yamlResponse.text();
-                        // Parse YAML (simple parser for this format)
-                        const server = this.parseSimpleYaml(yamlText);
-                        return server;
-                    } catch {
-                        return null;
-                    }
-                })
-            );
-
-            const validServers = servers.filter(s => s !== null);
+            const registry = (await response.json()) as {
+                version: string;
+                generatedAt: number;
+                totalServers: number;
+                servers: any[];
+            };
 
             res.json({
-                servers: validServers,
-                lastUpdated: new Date().toISOString(),
+                servers: registry.servers,
+                lastUpdated: new Date(registry.generatedAt).toISOString(),
             });
         } catch (error) {
             console.error('Error fetching MCP marketplace:', error);
             res.status(500).json({ error: 'Failed to fetch MCP marketplace' });
         }
-    }
-
-    // Simple YAML parser for MCP registry format
-    private parseSimpleYaml(yaml: string): any {
-        const lines = yaml.split('\n');
-        const result: any = {
-            installations: [],
-        };
-        let currentInstallation: any = null;
-        let currentConfig: any = null;
-        let currentParameters: any[] = [];
-        let inInstallations = false;
-        let inConfig = false;
-        let inParameters = false;
-        let inTags = false;
-
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) continue;
-
-            const currentIndent = line.search(/\S/);
-
-            // Handle top-level fields
-            if (currentIndent === 0 && trimmed.includes(':')) {
-                const [key, ...valueParts] = trimmed.split(':');
-                const value = valueParts.join(':').trim();
-
-                if (key === 'installations') {
-                    inInstallations = true;
-                    inTags = false;
-                    continue;
-                } else if (key === 'tags') {
-                    inTags = true;
-                    inInstallations = false;
-                    result.tags = [];
-                    continue;
-                } else {
-                    inInstallations = false;
-                    inTags = false;
-                    inConfig = false;
-                    inParameters = false;
-
-                    if (value) {
-                        result[key] = value.replace(/^["']|["']$/g, '');
-                        if (result[key] === 'true') result[key] = true;
-                        if (result[key] === 'false') result[key] = false;
-                    }
-                }
-            } else if (inTags && trimmed.startsWith('- ')) {
-                result.tags = result.tags || [];
-                result.tags.push(trimmed.slice(2).replace(/^["']|["']$/g, ''));
-            } else if (inInstallations) {
-                if (trimmed.startsWith('- name:')) {
-                    // Save previous installation if exists
-                    if (currentInstallation) {
-                        if (currentParameters.length > 0) {
-                            currentInstallation.parameters = currentParameters;
-                        }
-                        if (currentConfig) {
-                            currentInstallation.config = currentConfig;
-                        }
-                        result.installations.push(currentInstallation);
-                    }
-                    currentInstallation = {
-                        name: trimmed
-                            .slice(8)
-                            .trim()
-                            .replace(/^["']|["']$/g, ''),
-                    };
-                    currentConfig = null;
-                    currentParameters = [];
-                    inConfig = false;
-                    inParameters = false;
-                } else if (currentInstallation) {
-                    if (trimmed === 'config:') {
-                        inConfig = true;
-                        inParameters = false;
-                        currentConfig = {};
-                    } else if (trimmed === 'parameters:') {
-                        inParameters = true;
-                        inConfig = false;
-                    } else if (inConfig && trimmed.includes(':')) {
-                        const [key, ...valueParts] = trimmed.split(':');
-                        const value = valueParts.join(':').trim();
-                        if (key === 'command') {
-                            currentConfig.command = value.replace(/^["']|["']$/g, '');
-                        } else if (key === 'args') {
-                            // Handle args as array
-                            currentConfig.args = [];
-                        } else if (trimmed.startsWith('- ') && currentConfig.args) {
-                            currentConfig.args.push(trimmed.slice(2).replace(/^["']|["']$/g, ''));
-                        }
-                    } else if (inConfig && trimmed.startsWith('- ')) {
-                        if (!currentConfig.args) currentConfig.args = [];
-                        currentConfig.args.push(trimmed.slice(2).replace(/^["']|["']$/g, ''));
-                    } else if (inParameters && trimmed.startsWith('- name:')) {
-                        currentParameters.push({
-                            name: trimmed
-                                .slice(8)
-                                .trim()
-                                .replace(/^["']|["']$/g, ''),
-                            required: false,
-                        });
-                    } else if (inParameters && currentParameters.length > 0 && trimmed.includes(':')) {
-                        const [key, ...valueParts] = trimmed.split(':');
-                        const value = valueParts
-                            .join(':')
-                            .trim()
-                            .replace(/^["']|["']$/g, '');
-                        const lastParam = currentParameters[currentParameters.length - 1];
-                        if (key.trim() === 'description') lastParam.description = value;
-                        if (key.trim() === 'required') lastParam.required = value === 'true';
-                        if (key.trim() === 'default') lastParam.default = value;
-                    } else if (trimmed.includes(':') && !inConfig && !inParameters) {
-                        const [key, ...valueParts] = trimmed.split(':');
-                        const value = valueParts
-                            .join(':')
-                            .trim()
-                            .replace(/^["']|["']$/g, '');
-                        if (value) {
-                            currentInstallation[key.trim()] = value;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Save last installation
-        if (currentInstallation) {
-            if (currentParameters.length > 0) {
-                currentInstallation.parameters = currentParameters;
-            }
-            if (currentConfig) {
-                currentInstallation.config = currentConfig;
-            }
-            result.installations.push(currentInstallation);
-        }
-
-        return result;
-    }
-
-    // Get the MCP config file path
-    private getMCPConfigPath(): string {
-        const configDir = path.join(app.getPath('home'), '.config', 'alma');
-        return path.join(configDir, 'mcp.json');
-    }
-
-    // Read current MCP config
-    private readMCPConfig(): { mcpServers: Record<string, any> } {
-        const configPath = this.getMCPConfigPath();
-        try {
-            if (fs.existsSync(configPath)) {
-                const content = fs.readFileSync(configPath, 'utf-8');
-                return JSON.parse(content);
-            }
-        } catch (error) {
-            console.error('Error reading MCP config:', error);
-        }
-        return { mcpServers: {} };
-    }
-
-    // Install MCP server via agent (creates a new thread for installation)
-    private async installMCPServerViaAgent(req: express.Request, res: express.Response) {
-        try {
-            const { registryServer, installationMethod, parameters } = req.body;
-
-            if (!registryServer || !installationMethod) {
-                return res.status(400).json({ error: 'Missing required fields' });
-            }
-
-            // Create a new thread for the installation
-            const thread = databaseService.createThread(`Install MCP: ${registryServer.name}`);
-
-            // Read current MCP config
-            const currentConfig = this.readMCPConfig();
-            const configPath = this.getMCPConfigPath();
-
-            // Build the installation prompt
-            const installPrompt = this.buildMCPInstallPrompt(registryServer, installationMethod, parameters, currentConfig, configPath);
-
-            // Add the user message to start the installation
-            const userMessage: UIMessage = {
-                id: this.generateMessageId(),
-                role: 'user',
-                parts: [{ type: 'text', text: installPrompt }],
-            };
-
-            databaseService.addMessage(thread.id, userMessage, {});
-
-            // Broadcast thread creation
-            this.broadcastThreadSync('thread_created', thread);
-
-            res.json({
-                success: true,
-                threadId: thread.id,
-                message: `Installation thread created. Navigate to chat to monitor progress.`,
-            });
-        } catch (error) {
-            console.error('Error starting MCP server installation:', error);
-            res.status(500).json({ error: 'Failed to start MCP server installation' });
-        }
-    }
-
-    private generateMessageId(): string {
-        return `msg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-    }
-
-    private buildMCPInstallPrompt(
-        registryServer: any,
-        installationMethod: any,
-        parameters: Record<string, string>,
-        currentConfig: { mcpServers: Record<string, any> },
-        configPath: string
-    ): string {
-        let prompt = `# MCP Server Installation Task\n\n`;
-        prompt += `Please help me install the **"${registryServer.name}"** MCP server and save the configuration.\n\n`;
-
-        prompt += `## Server Information\n`;
-        prompt += `- **Name:** ${registryServer.name}\n`;
-        prompt += `- **Description:** ${registryServer.description || 'No description provided'}\n`;
-        if (registryServer.url) {
-            prompt += `- **GitHub/Docs:** ${registryServer.url}\n`;
-        }
-        prompt += `\n`;
-
-        prompt += `## Installation Method: ${installationMethod.name}\n`;
-        if (installationMethod.description) {
-            prompt += `${installationMethod.description}\n`;
-        }
-        prompt += `\n`;
-
-        prompt += `## Server Configuration\n`;
-        prompt += `\`\`\`json\n`;
-        prompt += `{\n`;
-        prompt += `  "command": "${installationMethod.config?.command || ''}",\n`;
-        if (installationMethod.config?.args && installationMethod.config.args.length > 0) {
-            prompt += `  "args": ${JSON.stringify(installationMethod.config.args)},\n`;
-        }
-        if (installationMethod.config?.env) {
-            prompt += `  "env": ${JSON.stringify(installationMethod.config.env)}\n`;
-        }
-        prompt += `}\n`;
-        prompt += `\`\`\`\n\n`;
-
-        if (installationMethod.prerequisites && installationMethod.prerequisites.length > 0) {
-            prompt += `## Prerequisites\n`;
-            installationMethod.prerequisites.forEach((prereq: string) => {
-                prompt += `- ${prereq}\n`;
-            });
-            prompt += `\n`;
-        }
-
-        if (Object.keys(parameters).length > 0) {
-            prompt += `## User-provided Parameters\n`;
-            for (const [key, value] of Object.entries(parameters)) {
-                prompt += `- **${key}:** \`${value}\`\n`;
-            }
-            prompt += `\n`;
-        }
-
-        prompt += `## MCP Configuration File\n`;
-        prompt += `- **Path:** \`${configPath}\`\n`;
-        prompt += `- **Current Content:**\n`;
-        prompt += `\`\`\`json\n`;
-        prompt += JSON.stringify(currentConfig, null, 2);
-        prompt += `\n\`\`\`\n\n`;
-
-        prompt += `## Installation Steps\n\n`;
-        prompt += `Please follow these steps carefully:\n\n`;
-        prompt += `1. **Check Prerequisites:** Verify that all prerequisites are installed on my system. If any are missing, install them.\n\n`;
-        prompt += `2. **Test the Command:** Run the MCP server command to verify it works correctly. Replace any placeholder parameters (like \`\${VARIABLE}\`) with the actual values provided above.\n\n`;
-        prompt += `3. **Update the Config File:** After successful verification, update the MCP configuration file at \`${configPath}\`. The file should have this structure:\n`;
-        prompt += `   \`\`\`json\n`;
-        prompt += `   {\n`;
-        prompt += `     "mcpServers": {\n`;
-        prompt += `       "${registryServer.name}": {\n`;
-        prompt += `         "command": "...",\n`;
-        prompt += `         "args": [...],\n`;
-        prompt += `         "env": {...}\n`;
-        prompt += `       }\n`;
-        prompt += `     }\n`;
-        prompt += `   }\n`;
-        prompt += `   \`\`\`\n\n`;
-        prompt += `4. **Merge with Existing Config:** If there are already other servers in the config file, make sure to preserve them and only add/update the new server entry.\n\n`;
-        prompt += `5. **Report Success:** After updating the config file, confirm the installation is complete and show the final configuration.\n\n`;
-
-        prompt += `## Important Notes\n`;
-        prompt += `- Use the Bash tool to run commands and verify the installation.\n`;
-        prompt += `- Make sure to create the config directory if it doesn't exist: \`mkdir -p ~/.config/alma\`\n`;
-        prompt += `- The server name in the config should be: \`${registryServer.name}\`\n`;
-        prompt += `- After saving the config, the user will need to restart the app for changes to take effect.\n`;
-
-        return prompt;
     }
 
     // MCP Client API methods
@@ -4749,8 +4533,10 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     private async refreshMCPClient(_req: express.Request, res: express.Response) {
         try {
+            // Refresh MCP client connections from config file
             await mcpClientManager.refresh();
             const status = mcpClientManager.getStatus();
+
             res.json({ success: true, servers: status });
         } catch (error) {
             console.error('Error refreshing MCP client:', error);

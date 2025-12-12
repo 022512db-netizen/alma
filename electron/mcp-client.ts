@@ -79,6 +79,28 @@ class MCPClientManager extends EventEmitter {
         return { mcpServers: {} };
     }
 
+    getConfig(): MCPConfig {
+        return this.readConfig();
+    }
+
+    getConfigPath(): string {
+        return this.configPath;
+    }
+
+    saveConfig(config: MCPConfig): void {
+        try {
+            const configDir = path.dirname(this.configPath);
+            if (!fs.existsSync(configDir)) {
+                fs.mkdirSync(configDir, { recursive: true });
+            }
+            fs.writeFileSync(this.configPath, JSON.stringify(config, null, 2));
+            console.log('[MCP] Config saved');
+        } catch (error) {
+            console.error('[MCP] Error saving config:', error);
+            throw error;
+        }
+    }
+
     async initialize(): Promise<void> {
         if (this.initialized) return;
 

@@ -240,6 +240,7 @@
             "noServers": "未安装 MCP 服务器",
             "installServers": "安装服务器",
             "openSettings": "打开 MCP 设置",
+            "refresh": "刷新 MCP 服务器",
             "error": "错误"
         },
         "memory": {

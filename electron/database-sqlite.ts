@@ -2280,6 +2280,13 @@ export class DatabaseService {
         return this.db.select().from(mcpServers).where(eq(mcpServers.registryId, registryId)).get();
     }
 
+    getMCPServerByName(name: string): MCPServer | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(mcpServers).where(eq(mcpServers.name, name)).get();
+    }
+
     createMCPServer(data: { name: string; description?: string; registryId?: string; config: MCPServerConfigData; enabled?: boolean }): MCPServer {
         if (!this.db) {
             throw new Error('Database not initialized');

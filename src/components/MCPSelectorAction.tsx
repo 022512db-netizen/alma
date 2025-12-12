@@ -1,5 +1,5 @@
-import { useCallback, useMemo } from 'react';
-import { Plug, Server, CheckCircle, AlertCircle, Loader2, Settings } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { Plug, Server, CheckCircle, AlertCircle, Loader2, Settings, RefreshCw } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,8 @@ import { Switch } from '@/components/ui/switch';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { useMCPServers, useI18n } from '@/hooks';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useMCPServers, useMCPClientStatus, useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import type { MCPInstalledServer } from '@/types/mcp';
 
@@ -27,7 +28,9 @@ type MCPSelectorActionProps = {
 
 export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MCPSelectorActionProps) {
     const { t } = useI18n();
-    const { mcpServers, isLoading } = useMCPServers();
+    const { mcpServers, isLoading, mutate: mutateMCPServers } = useMCPServers();
+    const { refresh: refreshMCPClient } = useMCPClientStatus();
+    const [isRefreshing, setIsRefreshing] = useState(false);
 
     const enabledServers = useMemo(() => mcpServers.filter(s => s.enabled), [mcpServers]);
     const selectedCount = selectedMCPServers.length;
@@ -74,6 +77,17 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
         }
     }, []);
 
+    const handleRefresh = useCallback(async () => {
+        setIsRefreshing(true);
+        try {
+            await refreshMCPClient();
+            // Revalidate MCP servers list from database
+            await mutateMCPServers();
+        } finally {
+            setIsRefreshing(false);
+        }
+    }, [refreshMCPClient, mutateMCPServers]);
+
     return (
         <HoverCard openDelay={80} closeDelay={120}>
             <HoverCardTrigger asChild>
@@ -96,16 +110,43 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
                 <div className="border-b px-4 py-3">
                     <div className="flex items-center justify-between">
                         <p className="text-sm font-medium leading-tight text-foreground">{t('chat.mcp.title')}</p>
-                        <Button
-                            size="icon"
-                            variant="ghost"
-                            type="button"
-                            className="size-7"
-                            onClick={handleOpenSettings}
-                            aria-label={t('chat.mcp.openSettings')}
-                        >
-                            <Settings className="size-4" />
-                        </Button>
+                        <div className="flex items-center gap-1">
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        type="button"
+                                        className="size-7"
+                                        onClick={handleRefresh}
+                                        disabled={isRefreshing}
+                                        aria-label={t('chat.mcp.refresh')}
+                                    >
+                                        <RefreshCw className={cn('size-4', isRefreshing && 'animate-spin')} />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">
+                                    <p>{t('chat.mcp.refresh')}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        type="button"
+                                        className="size-7"
+                                        onClick={handleOpenSettings}
+                                        aria-label={t('chat.mcp.openSettings')}
+                                    >
+                                        <Settings className="size-4" />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">
+                                    <p>{t('chat.mcp.openSettings')}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </div>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground leading-snug">{t('chat.mcp.description')}</p>
                     {hasServers && (
