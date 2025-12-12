@@ -947,6 +947,7 @@ export function Chat({
                                         isLoading={localIsLoading}
                                         selectedModel={selectedModel}
                                         selectedTools={selectedTools}
+                                        selectedMCPServers={selectedMCPServers}
                                         reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
                                         autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
                                         retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}

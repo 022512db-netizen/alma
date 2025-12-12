@@ -940,6 +940,7 @@ interface ChatMessageProps {
     isLoading: boolean;
     selectedModel?: string;
     selectedTools?: ExtendedToolSelectionMode;
+    selectedMCPServers?: string[];
     reasoningEffort?: ReasoningEffort;
     autoSelectedTools?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
@@ -957,6 +958,7 @@ export function ChatMessageCard({
     isLoading,
     selectedModel,
     selectedTools = [],
+    selectedMCPServers = [],
     reasoningEffort,
     autoSelectedTools,
     retrievedMemories,
@@ -1107,9 +1109,10 @@ export function ChatMessageCard({
                 retryOfMessageId: targetMessage.id,
                 tools: toolsForApi,
                 reasoningEffort,
+                enabledMCPServerIds: selectedMCPServers,
             });
         },
-        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, reasoningEffort, onRetryStart]
+        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
     );
 
     const retryFromConversationEnd = useCallback(async () => {
@@ -1125,9 +1128,9 @@ export function ChatMessageCard({
             currentThread.id,
             modelForGeneration,
             currentThread.messages.map(m => m.message),
-            { tools: toolsForApi, reasoningEffort }
+            { tools: toolsForApi, reasoningEffort, enabledMCPServerIds: selectedMCPServers }
         );
-    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, reasoningEffort, onRetryStart]);
+    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
 
     const markdownText = (message.message.parts || [])
         .map(p => {
