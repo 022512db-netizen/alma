@@ -3981,11 +3981,13 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         // Initialize database first
         await databaseService.initialize();
 
-        // Initialize model capabilities cache from API
-        await initializeCapabilitiesCache();
-
-        // Initialize MCP client manager
-        await mcpClientManager.initialize();
+        // Initialize model capabilities cache and MCP client in background (don't block app startup)
+        initializeCapabilitiesCache().catch(error => {
+            console.error('[Capabilities] Background initialization failed:', error);
+        });
+        mcpClientManager.initialize().catch(error => {
+            console.error('[MCP] Background initialization failed:', error);
+        });
 
         // Find an available port before starting
         this.port = await this.findAvailablePort(this.port);
