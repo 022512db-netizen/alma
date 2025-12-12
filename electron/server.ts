@@ -1116,7 +1116,10 @@ export class APIServer {
     // Removed provider-specific patching; normalization above is provider-agnostic.
 
     private resolveToolSelection(toolKeys?: string[] | null, threadId?: string): Record<string, any> | undefined {
+        console.log('[Tools] resolveToolSelection called with toolKeys:', toolKeys);
+
         if (!Array.isArray(toolKeys) || toolKeys.length === 0) {
+            console.log('[Tools] No tool keys provided, returning undefined');
             return undefined;
         }
 
@@ -1134,6 +1137,9 @@ export class APIServer {
             }
         }
 
+        console.log('[Tools] Built-in tool keys:', builtInToolKeys);
+        console.log('[Tools] MCP tool keys:', mcpToolKeys);
+
         // Build tool entries
         const toolEntries: [string, any][] = [];
 
@@ -1144,13 +1150,19 @@ export class APIServer {
 
         // Add MCP tools
         const mcpToolSet = mcpClientManager.getMCPToolSet();
+        console.log('[Tools] Available MCP tools from mcpClientManager:', Object.keys(mcpToolSet));
+
         for (const key of mcpToolKeys) {
             if (mcpToolSet[key]) {
                 toolEntries.push([key, mcpToolSet[key]]);
+                console.log('[Tools] Added MCP tool:', key);
+            } else {
+                console.log('[Tools] MCP tool not found:', key);
             }
         }
 
         if (toolEntries.length === 0) {
+            console.log('[Tools] No tools resolved, returning undefined');
             return undefined;
         }
 
@@ -1165,7 +1177,9 @@ export class APIServer {
             toolEntries.push(['Recall', builtInTools.Recall]);
         }
 
-        return Object.fromEntries(toolEntries);
+        const finalTools = Object.fromEntries(toolEntries);
+        console.log('[Tools] Final tools being passed to LLM:', Object.keys(finalTools));
+        return finalTools;
     }
 
     private async chatCompletions(req: express.Request, res: express.Response) {
