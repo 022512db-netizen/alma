@@ -12,14 +12,6 @@ import { useMCPServers, useMCPClientStatus, useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
 import type { MCPInstalledServer } from '@/types/mcp';
 
-declare global {
-    interface Window {
-        settings?: {
-            openWindow: () => void;
-        };
-    }
-}
-
 type MCPSelectorActionProps = {
     selectedMCPServers: string[];
     onChange: (serverIds: string[]) => void;
@@ -72,8 +64,8 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
 
     const handleOpenSettings = useCallback(() => {
         // Navigate to settings MCP tab
-        if (window.settings?.openWindow) {
-            window.settings.openWindow();
+        if (window.settingsWindow) {
+            window.settingsWindow.open('mcp').catch(console.error);
         }
     }, []);
 
