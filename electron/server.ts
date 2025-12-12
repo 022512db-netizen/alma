@@ -140,7 +140,6 @@ export class APIServer {
         this.setupMiddleware();
         this.setupRoutes();
         this.setupPermissionManager();
-        this.initializeDefaultWorkspace();
     }
 
     /**
@@ -4067,6 +4066,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
     async start(): Promise<number> {
         // Initialize database first
         await databaseService.initialize();
+
+        // Initialize default workspace after database is ready
+        this.initializeDefaultWorkspace();
 
         // Initialize model capabilities cache and MCP client in background (don't block app startup)
         initializeCapabilitiesCache().catch(error => {
