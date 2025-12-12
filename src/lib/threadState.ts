@@ -7,6 +7,7 @@ export interface ThreadState {
     isLoading: boolean;
     attachedFiles: AttachmentDraft[];
     selectedTools: ToolSelectionMode | undefined; // undefined means user hasn't set tools yet
+    selectedMCPServers: string[];
     reasoningEffort: ReasoningEffort;
 }
 
@@ -24,6 +25,7 @@ export function setThreadLoadingState(threadId: string, isLoading: boolean): voi
             isLoading,
             attachedFiles: [],
             selectedTools: undefined, // undefined means user hasn't set tools yet
+            selectedMCPServers: [],
             reasoningEffort: 'medium',
         });
     }

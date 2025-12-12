@@ -270,3 +270,28 @@ export const providerModelsCache = sqliteTable('provider_models_cache', {
 
 export type ProviderModelsCache = InferSelectModel<typeof providerModelsCache>;
 export type NewProviderModelsCache = InferInsertModel<typeof providerModelsCache>;
+
+// MCP Server configuration schema
+export interface MCPServerConfigData {
+    command: string;
+    args?: string[];
+    env?: Record<string, string>;
+}
+
+export type MCPServerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
+
+export const mcpServers = sqliteTable('mcp_servers', {
+    id: text('id').primaryKey(),
+    registryId: text('registry_id'), // Reference to registry server ID if installed from registry
+    name: text('name').notNull(),
+    description: text('description'),
+    config: text('config', { mode: 'json' }).$type<MCPServerConfigData>().notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
+    status: text('status').$type<MCPServerStatus>().default('disconnected').notNull(),
+    lastError: text('last_error'),
+    installedAt: text('installed_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type MCPServer = InferSelectModel<typeof mcpServers>;
+export type NewMCPServer = InferInsertModel<typeof mcpServers>;

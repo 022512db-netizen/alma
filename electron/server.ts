@@ -346,6 +346,15 @@ export class APIServer {
         this.app.post('/api/prompt-apps/:id/execute', this.executePromptApp.bind(this));
         this.app.get('/api/prompt-app-executions/:id', this.getPromptAppExecution.bind(this));
         this.app.delete('/api/prompt-app-executions/:id', this.deletePromptAppExecution.bind(this));
+
+        // MCP Server routes
+        this.app.get('/api/mcp-servers', this.getMCPServers.bind(this));
+        this.app.get('/api/mcp-servers/:id', this.getMCPServer.bind(this));
+        this.app.post('/api/mcp-servers', this.createMCPServer.bind(this));
+        this.app.put('/api/mcp-servers/:id', this.updateMCPServer.bind(this));
+        this.app.delete('/api/mcp-servers/:id', this.deleteMCPServer.bind(this));
+        this.app.get('/api/mcp-marketplace', this.getMCPMarketplace.bind(this));
+        this.app.post('/api/mcp-servers/:id/install-via-agent', this.installMCPServerViaAgent.bind(this));
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -4243,6 +4252,359 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             console.error('Error deleting prompt app execution:', error);
             res.status(500).json({ error: 'Failed to delete prompt app execution' });
         }
+    }
+
+    // MCP Server endpoints
+    private async getMCPServers(_req: express.Request, res: express.Response) {
+        try {
+            const servers = databaseService.getAllMCPServers();
+            res.json(servers);
+        } catch (error) {
+            console.error('Error loading MCP servers:', error);
+            res.status(500).json({ error: 'Failed to load MCP servers' });
+        }
+    }
+
+    private async getMCPServer(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const server = databaseService.getMCPServerById(id);
+
+            if (!server) {
+                return res.status(404).json({ error: 'MCP server not found' });
+            }
+
+            res.json(server);
+        } catch (error) {
+            console.error('Error loading MCP server:', error);
+            res.status(500).json({ error: 'Failed to load MCP server' });
+        }
+    }
+
+    private async createMCPServer(req: express.Request, res: express.Response) {
+        try {
+            const { name, description, registryId, config, enabled } = req.body;
+
+            if (!name || !config || !config.command) {
+                return res.status(400).json({ error: 'Missing required fields: name and config.command are required' });
+            }
+
+            const newServer = databaseService.createMCPServer({
+                name,
+                description,
+                registryId,
+                config,
+                enabled,
+            });
+
+            res.status(201).json(newServer);
+        } catch (error) {
+            console.error('Error creating MCP server:', error);
+            res.status(500).json({ error: 'Failed to create MCP server' });
+        }
+    }
+
+    private async updateMCPServer(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            const updatedServer = databaseService.updateMCPServer(id, updates);
+
+            if (!updatedServer) {
+                return res.status(404).json({ error: 'MCP server not found' });
+            }
+
+            res.json(updatedServer);
+        } catch (error) {
+            console.error('Error updating MCP server:', error);
+            res.status(500).json({ error: 'Failed to update MCP server' });
+        }
+    }
+
+    private async deleteMCPServer(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deleteMCPServer(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'MCP server not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting MCP server:', error);
+            res.status(500).json({ error: 'Failed to delete MCP server' });
+        }
+    }
+
+    private async getMCPMarketplace(_req: express.Request, res: express.Response) {
+        try {
+            // Fetch the registry from GitHub
+            const registryUrl = 'https://api.github.com/repos/ravitemer/mcp-registry/contents/servers';
+            const response = await networkFetch(registryUrl, {
+                headers: {
+                    Accept: 'application/vnd.github.v3+json',
+                    'User-Agent': 'Alma-Desktop-App',
+                },
+            });
+
+            if (!response.ok) {
+                throw new Error(`Failed to fetch MCP registry: ${response.status}`);
+            }
+
+            const files = (await response.json()) as Array<{ name: string; download_url: string }>;
+            const yamlFiles = files.filter(f => f.name.endsWith('.yaml'));
+
+            // Fetch and parse each YAML file
+            const servers = await Promise.all(
+                yamlFiles.map(async file => {
+                    try {
+                        const yamlResponse = await networkFetch(file.download_url, {
+                            headers: { 'User-Agent': 'Alma-Desktop-App' },
+                        });
+                        if (!yamlResponse.ok) return null;
+
+                        const yamlText = await yamlResponse.text();
+                        // Parse YAML (simple parser for this format)
+                        const server = this.parseSimpleYaml(yamlText);
+                        return server;
+                    } catch {
+                        return null;
+                    }
+                })
+            );
+
+            const validServers = servers.filter(s => s !== null);
+
+            res.json({
+                servers: validServers,
+                lastUpdated: new Date().toISOString(),
+            });
+        } catch (error) {
+            console.error('Error fetching MCP marketplace:', error);
+            res.status(500).json({ error: 'Failed to fetch MCP marketplace' });
+        }
+    }
+
+    // Simple YAML parser for MCP registry format
+    private parseSimpleYaml(yaml: string): any {
+        const lines = yaml.split('\n');
+        const result: any = {
+            installations: [],
+        };
+        let currentInstallation: any = null;
+        let currentConfig: any = null;
+        let currentParameters: any[] = [];
+        let inInstallations = false;
+        let inConfig = false;
+        let inParameters = false;
+        let inTags = false;
+
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) continue;
+
+            const currentIndent = line.search(/\S/);
+
+            // Handle top-level fields
+            if (currentIndent === 0 && trimmed.includes(':')) {
+                const [key, ...valueParts] = trimmed.split(':');
+                const value = valueParts.join(':').trim();
+
+                if (key === 'installations') {
+                    inInstallations = true;
+                    inTags = false;
+                    continue;
+                } else if (key === 'tags') {
+                    inTags = true;
+                    inInstallations = false;
+                    result.tags = [];
+                    continue;
+                } else {
+                    inInstallations = false;
+                    inTags = false;
+                    inConfig = false;
+                    inParameters = false;
+
+                    if (value) {
+                        result[key] = value.replace(/^["']|["']$/g, '');
+                        if (result[key] === 'true') result[key] = true;
+                        if (result[key] === 'false') result[key] = false;
+                    }
+                }
+            } else if (inTags && trimmed.startsWith('- ')) {
+                result.tags = result.tags || [];
+                result.tags.push(trimmed.slice(2).replace(/^["']|["']$/g, ''));
+            } else if (inInstallations) {
+                if (trimmed.startsWith('- name:')) {
+                    // Save previous installation if exists
+                    if (currentInstallation) {
+                        if (currentParameters.length > 0) {
+                            currentInstallation.parameters = currentParameters;
+                        }
+                        if (currentConfig) {
+                            currentInstallation.config = currentConfig;
+                        }
+                        result.installations.push(currentInstallation);
+                    }
+                    currentInstallation = {
+                        name: trimmed
+                            .slice(8)
+                            .trim()
+                            .replace(/^["']|["']$/g, ''),
+                    };
+                    currentConfig = null;
+                    currentParameters = [];
+                    inConfig = false;
+                    inParameters = false;
+                } else if (currentInstallation) {
+                    if (trimmed === 'config:') {
+                        inConfig = true;
+                        inParameters = false;
+                        currentConfig = {};
+                    } else if (trimmed === 'parameters:') {
+                        inParameters = true;
+                        inConfig = false;
+                    } else if (inConfig && trimmed.includes(':')) {
+                        const [key, ...valueParts] = trimmed.split(':');
+                        const value = valueParts.join(':').trim();
+                        if (key === 'command') {
+                            currentConfig.command = value.replace(/^["']|["']$/g, '');
+                        } else if (key === 'args') {
+                            // Handle args as array
+                            currentConfig.args = [];
+                        } else if (trimmed.startsWith('- ') && currentConfig.args) {
+                            currentConfig.args.push(trimmed.slice(2).replace(/^["']|["']$/g, ''));
+                        }
+                    } else if (inConfig && trimmed.startsWith('- ')) {
+                        if (!currentConfig.args) currentConfig.args = [];
+                        currentConfig.args.push(trimmed.slice(2).replace(/^["']|["']$/g, ''));
+                    } else if (inParameters && trimmed.startsWith('- name:')) {
+                        currentParameters.push({
+                            name: trimmed
+                                .slice(8)
+                                .trim()
+                                .replace(/^["']|["']$/g, ''),
+                            required: false,
+                        });
+                    } else if (inParameters && currentParameters.length > 0 && trimmed.includes(':')) {
+                        const [key, ...valueParts] = trimmed.split(':');
+                        const value = valueParts
+                            .join(':')
+                            .trim()
+                            .replace(/^["']|["']$/g, '');
+                        const lastParam = currentParameters[currentParameters.length - 1];
+                        if (key.trim() === 'description') lastParam.description = value;
+                        if (key.trim() === 'required') lastParam.required = value === 'true';
+                        if (key.trim() === 'default') lastParam.default = value;
+                    } else if (trimmed.includes(':') && !inConfig && !inParameters) {
+                        const [key, ...valueParts] = trimmed.split(':');
+                        const value = valueParts
+                            .join(':')
+                            .trim()
+                            .replace(/^["']|["']$/g, '');
+                        if (value) {
+                            currentInstallation[key.trim()] = value;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Save last installation
+        if (currentInstallation) {
+            if (currentParameters.length > 0) {
+                currentInstallation.parameters = currentParameters;
+            }
+            if (currentConfig) {
+                currentInstallation.config = currentConfig;
+            }
+            result.installations.push(currentInstallation);
+        }
+
+        return result;
+    }
+
+    // Install MCP server via agent (creates a new thread for installation)
+    private async installMCPServerViaAgent(req: express.Request, res: express.Response) {
+        try {
+            const { registryServer, installationMethod, parameters } = req.body;
+
+            if (!registryServer || !installationMethod) {
+                return res.status(400).json({ error: 'Missing required fields' });
+            }
+
+            // Create a new thread for the installation
+            const thread = databaseService.createThread(`Install MCP: ${registryServer.name}`);
+
+            // Build the installation prompt
+            const installPrompt = this.buildMCPInstallPrompt(registryServer, installationMethod, parameters);
+
+            // Add the user message to start the installation
+            const userMessage: UIMessage = {
+                id: this.generateMessageId(),
+                role: 'user',
+                parts: [{ type: 'text', text: installPrompt }],
+            };
+
+            databaseService.addMessage(thread.id, userMessage, {});
+
+            // Broadcast thread creation
+            this.broadcastThreadSync('thread_created', thread);
+
+            res.json({
+                success: true,
+                threadId: thread.id,
+                message: `Installation thread created. Navigate to chat to monitor progress.`,
+            });
+        } catch (error) {
+            console.error('Error starting MCP server installation:', error);
+            res.status(500).json({ error: 'Failed to start MCP server installation' });
+        }
+    }
+
+    private generateMessageId(): string {
+        return `msg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    }
+
+    private buildMCPInstallPrompt(registryServer: any, installationMethod: any, parameters: Record<string, string>): string {
+        let prompt = `Please help me install the "${registryServer.name}" MCP server.\n\n`;
+        prompt += `**Server Description:** ${registryServer.description || 'No description provided'}\n\n`;
+        prompt += `**Installation Method:** ${installationMethod.name}\n`;
+
+        if (installationMethod.description) {
+            prompt += `**Method Description:** ${installationMethod.description}\n`;
+        }
+
+        prompt += `\n**Configuration:**\n`;
+        prompt += `- Command: \`${installationMethod.config?.command || 'N/A'}\`\n`;
+
+        if (installationMethod.config?.args) {
+            prompt += `- Arguments: ${installationMethod.config.args.map((a: string) => `\`${a}\``).join(', ')}\n`;
+        }
+
+        if (installationMethod.prerequisites && installationMethod.prerequisites.length > 0) {
+            prompt += `\n**Prerequisites:** ${installationMethod.prerequisites.join(', ')}\n`;
+        }
+
+        if (Object.keys(parameters).length > 0) {
+            prompt += `\n**User-provided Parameters:**\n`;
+            for (const [key, value] of Object.entries(parameters)) {
+                prompt += `- ${key}: \`${value}\`\n`;
+            }
+        }
+
+        prompt += `\n---\n\n`;
+        prompt += `Please follow these steps:\n`;
+        prompt += `1. Check if the prerequisites are installed on my system\n`;
+        prompt += `2. Install any missing prerequisites if possible\n`;
+        prompt += `3. Test the MCP server command to ensure it works\n`;
+        prompt += `4. Report back with the final configuration that I should save\n\n`;
+        prompt += `Use tools like Bash to run commands and verify the installation. `;
+        prompt += `Replace any placeholder parameters (like \${VARIABLE}) with the actual values provided above.\n`;
+
+        return prompt;
     }
 
     getPort(): number {

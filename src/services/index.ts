@@ -2,6 +2,7 @@
 export { apiClient, type RebuildProgress, type ToolModelTestResult } from './apiClient';
 export { chatApiClient } from './chatApiClient';
 export { settingsApiService } from './settingsApiService';
+export { mcpApiClient } from './mcpApiClient';
 
 // Re-export types from centralized location
 export type {

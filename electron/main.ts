@@ -351,6 +351,25 @@ ipcMain.handle('settings-window-close', () => {
     }
 });
 
+ipcMain.handle('settings-navigate-to-thread', (_, threadId: string) => {
+    // Close settings window
+    if (settingsWin && !settingsWin.isDestroyed()) {
+        settingsWin.close();
+    }
+
+    // Show or focus main window and navigate to thread
+    if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) {
+            win.restore();
+        }
+        win.show();
+        win.focus();
+        win.webContents.send('navigate-to-thread', threadId);
+        return 'navigated';
+    }
+    return 'failed';
+});
+
 // Prompt app runner window management
 ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
     const appData = promptApp as { id: string; name: string };

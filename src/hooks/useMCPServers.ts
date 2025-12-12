@@ -1,0 +1,78 @@
+import useSWR from 'swr';
+import { useCallback } from 'react';
+import type { MCPInstalledServer, CreateMCPServerInput, UpdateMCPServerInput } from '@/types/mcp';
+import { mcpApiClient } from '@/services/mcpApiClient';
+
+const MCP_SERVERS_KEY = '/api/mcp-servers';
+
+export function useMCPServers() {
+    const { data, error, isLoading, mutate } = useSWR<MCPInstalledServer[]>(MCP_SERVERS_KEY, () => mcpApiClient.getMCPServers(), {
+        revalidateOnFocus: false,
+    });
+
+    const createMCPServer = useCallback(
+        async (input: CreateMCPServerInput) => {
+            const newServer = await mcpApiClient.createMCPServer(input);
+            mutate(current => (current ? [...current, newServer] : [newServer]), false);
+            return newServer;
+        },
+        [mutate]
+    );
+
+    const updateMCPServer = useCallback(
+        async (id: string, input: UpdateMCPServerInput) => {
+            const updatedServer = await mcpApiClient.updateMCPServer(id, input);
+            mutate(current => current?.map(server => (server.id === id ? updatedServer : server)), false);
+            return updatedServer;
+        },
+        [mutate]
+    );
+
+    const deleteMCPServer = useCallback(
+        async (id: string) => {
+            await mcpApiClient.deleteMCPServer(id);
+            mutate(current => current?.filter(server => server.id !== id), false);
+        },
+        [mutate]
+    );
+
+    const toggleMCPServer = useCallback(
+        async (id: string, enabled: boolean) => {
+            const updatedServer = await mcpApiClient.updateMCPServer(id, { enabled });
+            mutate(current => current?.map(server => (server.id === id ? updatedServer : server)), false);
+            return updatedServer;
+        },
+        [mutate]
+    );
+
+    const enabledServers = data?.filter(server => server.enabled) ?? [];
+
+    return {
+        mcpServers: data ?? [],
+        enabledMCPServers: enabledServers,
+        isLoading,
+        error,
+        mutate,
+        createMCPServer,
+        updateMCPServer,
+        deleteMCPServer,
+        toggleMCPServer,
+    };
+}
+
+export function useMCPServer(id: string | undefined) {
+    const { data, error, isLoading, mutate } = useSWR<MCPInstalledServer>(
+        id ? `/api/mcp-servers/${id}` : null,
+        () => (id ? mcpApiClient.getMCPServer(id) : Promise.reject()),
+        {
+            revalidateOnFocus: false,
+        }
+    );
+
+    return {
+        mcpServer: data,
+        isLoading,
+        error,
+        mutate,
+    };
+}

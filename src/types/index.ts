@@ -144,3 +144,23 @@ export type {
 
 // Re-export auto-update types
 export type { AutoUpdateStatus, AutoUpdateStatusPayload, ManualUpdateResult, AppInfo, UpdateInfoPayload } from './auto-update';
+
+// Re-export MCP types
+export type {
+    MCPTransport,
+    MCPParameter,
+    MCPInstallationMethod,
+    MCPRegistryServer,
+    MCPServerConfig,
+    MCPInstalledServer,
+    MCPServerStatus,
+    MCPTool,
+    MCPResource,
+    MCPPrompt,
+    MCPServerCapabilities,
+    MCPServerWithCapabilities,
+    CreateMCPServerInput,
+    UpdateMCPServerInput,
+    MCPInstallRequest,
+    MCPMarketplaceResponse,
+} from './mcp';

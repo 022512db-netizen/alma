@@ -12,3 +12,5 @@ export { useProviders } from './useProviders';
 export { useModelsWithSync } from './useModelsWithSync';
 export { useToolModel, useMemoryToolModel } from './useToolModel';
 export { useAnalytics, AnalyticsEvents } from './useAnalytics';
+export { useMCPServers, useMCPServer } from './useMCPServers';
+export { useMCPMarketplace } from './useMCPMarketplace';

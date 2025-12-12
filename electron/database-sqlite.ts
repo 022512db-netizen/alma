@@ -17,6 +17,7 @@ import {
     providerModelsCache,
     promptApps,
     promptAppExecutions,
+    mcpServers,
     type ChatThread,
     type NewChatThread,
     type ChatMessage,
@@ -38,6 +39,10 @@ import {
     type NewPromptAppExecution,
     type PlaceholderConfig,
     type ReasoningEffort,
+    type MCPServer,
+    type NewMCPServer,
+    type MCPServerConfigData,
+    type MCPServerStatus,
     ChatMessageMetadata,
 } from './database-schema';
 import { UIMessage } from 'ai';
@@ -63,7 +68,18 @@ interface GalleryImageRecord {
 }
 
 // Re-export types for backward compatibility
-export type { ChatThread, ChatMessage, ChatThreadWithMessages, Provider, PromptApp, PromptAppExecution, PlaceholderConfig };
+export type {
+    ChatThread,
+    ChatMessage,
+    ChatThreadWithMessages,
+    Provider,
+    PromptApp,
+    PromptAppExecution,
+    PlaceholderConfig,
+    MCPServer,
+    MCPServerConfigData,
+    MCPServerStatus,
+};
 
 export interface ThreadSearchResult {
     id: string;
@@ -242,6 +258,22 @@ export class DatabaseService {
             )
         `;
 
+        // MCP servers table for storing installed MCP server configurations
+        const createMCPServersTable = `
+            CREATE TABLE IF NOT EXISTS mcp_servers (
+                id TEXT PRIMARY KEY,
+                registry_id TEXT,
+                name TEXT NOT NULL,
+                description TEXT,
+                config TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'disconnected',
+                last_error TEXT,
+                installed_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Base indexes that don't depend on migrations
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
@@ -260,6 +292,8 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_prompt_app_executions_created_at ON prompt_app_executions(created_at)',
             'CREATE INDEX IF NOT EXISTS idx_gallery_created_at ON gallery_images(created_at DESC)',
             'CREATE INDEX IF NOT EXISTS idx_gallery_message_id ON gallery_images(message_id)',
+            'CREATE INDEX IF NOT EXISTS idx_mcp_servers_enabled ON mcp_servers(enabled)',
+            'CREATE INDEX IF NOT EXISTS idx_mcp_servers_registry_id ON mcp_servers(registry_id)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -271,6 +305,7 @@ export class DatabaseService {
         this.sqlite.exec(createPromptAppsTable);
         this.sqlite.exec(createPromptAppExecutionsTable);
         this.sqlite.exec(createGalleryImagesTable);
+        this.sqlite.exec(createMCPServersTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)
@@ -2214,6 +2249,100 @@ export class DatabaseService {
         };
 
         return this.db.insert(chatThreads).values(newThread).returning().get();
+    }
+
+    // MCP Server CRUD operations
+    getAllMCPServers(): MCPServer[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(mcpServers).orderBy(desc(mcpServers.installedAt)).all();
+    }
+
+    getEnabledMCPServers(): MCPServer[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(mcpServers).where(eq(mcpServers.enabled, true)).orderBy(desc(mcpServers.installedAt)).all();
+    }
+
+    getMCPServerById(id: string): MCPServer | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(mcpServers).where(eq(mcpServers.id, id)).get();
+    }
+
+    getMCPServerByRegistryId(registryId: string): MCPServer | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(mcpServers).where(eq(mcpServers.registryId, registryId)).get();
+    }
+
+    createMCPServer(data: { name: string; description?: string; registryId?: string; config: MCPServerConfigData; enabled?: boolean }): MCPServer {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        const newServer: NewMCPServer = {
+            id,
+            registryId: data.registryId || null,
+            name: data.name,
+            description: data.description || null,
+            config: data.config,
+            enabled: data.enabled !== false,
+            status: 'disconnected',
+            lastError: null,
+            installedAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(mcpServers).values(newServer).returning().get();
+    }
+
+    updateMCPServer(id: string, updates: Partial<Omit<MCPServer, 'id' | 'installedAt'>>): MCPServer | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateData: Partial<NewMCPServer> = {
+            ...updates,
+            updatedAt: now,
+        };
+
+        return this.db.update(mcpServers).set(updateData).where(eq(mcpServers.id, id)).returning().get();
+    }
+
+    updateMCPServerStatus(id: string, status: MCPServerStatus, lastError?: string): MCPServer | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        return this.db
+            .update(mcpServers)
+            .set({
+                status,
+                lastError: lastError || null,
+                updatedAt: now,
+            })
+            .where(eq(mcpServers.id, id))
+            .returning()
+            .get();
+    }
+
+    deleteMCPServer(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(mcpServers).where(eq(mcpServers.id, id)).run();
+        return result.changes > 0;
     }
 }
 

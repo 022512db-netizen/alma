@@ -1,0 +1,189 @@
+import { useState } from 'react';
+import { useMCPServers, useI18n } from '@/hooks';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Server, Trash2, Settings, Plus, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import type { MCPInstalledServer } from '@/types/mcp';
+import { MCPServerEditDialog } from './MCPServerEditDialog';
+import { MCPAddServerDialog } from './MCPAddServerDialog';
+
+export function MCPInstalledServers() {
+    const { t } = useI18n();
+    const { mcpServers, isLoading, deleteMCPServer, toggleMCPServer } = useMCPServers();
+
+    const [serverToDelete, setServerToDelete] = useState<MCPInstalledServer | null>(null);
+    const [serverToEdit, setServerToEdit] = useState<MCPInstalledServer | null>(null);
+    const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+
+    const handleDelete = async () => {
+        if (!serverToDelete) return;
+
+        setIsDeleting(true);
+        try {
+            await deleteMCPServer(serverToDelete.id);
+        } catch (err) {
+            console.error('Failed to delete server:', err);
+        } finally {
+            setIsDeleting(false);
+            setServerToDelete(null);
+        }
+    };
+
+    const handleToggle = async (server: MCPInstalledServer, enabled: boolean) => {
+        try {
+            await toggleMCPServer(server.id, enabled);
+        } catch (err) {
+            console.error('Failed to toggle server:', err);
+        }
+    };
+
+    const getStatusBadge = (server: MCPInstalledServer) => {
+        switch (server.status) {
+            case 'connected':
+                return (
+                    <Badge variant="default" className="bg-green-500">
+                        <CheckCircle size={12} className="mr-1" />
+                        {t('settings.mcp.statusConnected')}
+                    </Badge>
+                );
+            case 'connecting':
+                return (
+                    <Badge variant="secondary">
+                        <Loader2 size={12} className="mr-1 animate-spin" />
+                        {t('settings.mcp.statusConnecting')}
+                    </Badge>
+                );
+            case 'error':
+                return (
+                    <Badge variant="destructive">
+                        <AlertCircle size={12} className="mr-1" />
+                        {t('settings.mcp.statusError')}
+                    </Badge>
+                );
+            default:
+                return (
+                    <Badge variant="outline">
+                        <Server size={12} className="mr-1" />
+                        {t('settings.mcp.statusDisconnected')}
+                    </Badge>
+                );
+        }
+    };
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center py-12">
+                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-4">
+            {/* Header */}
+            <div className="flex items-center justify-between">
+                <div>
+                    <p className="text-sm text-muted-foreground">
+                        {mcpServers.length === 0 ? t('settings.mcp.noServersInstalled') : t('settings.mcp.serversCount', { count: mcpServers.length })}
+                    </p>
+                </div>
+                <Button size="sm" onClick={() => setIsAddDialogOpen(true)}>
+                    <Plus size={16} className="mr-1" />
+                    {t('settings.mcp.addServer')}
+                </Button>
+            </div>
+
+            {/* Server List */}
+            {mcpServers.length === 0 ? (
+                <div className="text-center py-12 text-muted-foreground">
+                    <Server size={48} className="mx-auto mb-4 opacity-50" />
+                    <p>{t('settings.mcp.noServersHint')}</p>
+                </div>
+            ) : (
+                <ScrollArea className="h-[400px] pr-4">
+                    <div className="space-y-3">
+                        {mcpServers.map(server => (
+                            <Card key={server.id}>
+                                <CardHeader className="pb-2">
+                                    <div className="flex items-start justify-between">
+                                        <div className="space-y-1">
+                                            <CardTitle className="text-base flex items-center gap-2">
+                                                {server.name}
+                                                {getStatusBadge(server)}
+                                            </CardTitle>
+                                            {server.description && <CardDescription className="text-xs">{server.description}</CardDescription>}
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <Switch checked={server.enabled} onCheckedChange={checked => handleToggle(server, checked)} />
+                                        </div>
+                                    </div>
+                                </CardHeader>
+                                <CardContent className="pt-0">
+                                    <div className="flex items-center justify-between">
+                                        <code className="text-xs bg-muted px-2 py-1 rounded">
+                                            {server.config.command}
+                                            {server.config.args && server.config.args.length > 0 && (
+                                                <span className="text-muted-foreground"> {server.config.args.join(' ')}</span>
+                                            )}
+                                        </code>
+                                        <div className="flex items-center gap-1">
+                                            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setServerToEdit(server)}>
+                                                <Settings size={14} />
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-8 w-8 text-red-500 hover:text-red-600"
+                                                onClick={() => setServerToDelete(server)}
+                                            >
+                                                <Trash2 size={14} />
+                                            </Button>
+                                        </div>
+                                    </div>
+                                    {server.lastError && <p className="text-xs text-red-500 mt-2">{server.lastError}</p>}
+                                </CardContent>
+                            </Card>
+                        ))}
+                    </div>
+                </ScrollArea>
+            )}
+
+            {/* Delete Confirmation Dialog */}
+            <AlertDialog open={!!serverToDelete} onOpenChange={() => setServerToDelete(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('settings.mcp.deleteConfirmTitle')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('settings.mcp.deleteConfirmDesc', { name: serverToDelete?.name })}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={isDeleting}>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleDelete} disabled={isDeleting} className="bg-red-500 hover:bg-red-600">
+                            {isDeleting ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Trash2 size={16} className="mr-2" />}
+                            {t('common.delete')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Edit Dialog */}
+            {serverToEdit && <MCPServerEditDialog server={serverToEdit} open={!!serverToEdit} onOpenChange={() => setServerToEdit(null)} />}
+
+            {/* Add Server Dialog */}
+            <MCPAddServerDialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen} />
+        </div>
+    );
+}

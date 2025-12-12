@@ -31,6 +31,7 @@ import { FileUIPart, TextUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
+import { MCPSelectorAction } from '@/components/MCPSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
 import type { ToolSelectionMode } from '@/constants/tools';
@@ -163,6 +164,7 @@ export function Chat({
     const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
     const userHasModifiedToolsRef = useRef(false);
     const prevModelSupportedToolsRef = useRef(false);
+    const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
@@ -239,6 +241,7 @@ export function Chat({
                 isLoading: false,
                 attachedFiles: [],
                 selectedTools: undefined, // undefined means user hasn't set tools yet, allowing auto-enable
+                selectedMCPServers: [],
                 reasoningEffort: 'medium',
             });
         }
@@ -254,6 +257,7 @@ export function Chat({
                 isLoading: boolean;
                 attachedFiles: AttachmentDraft[];
                 selectedTools: ToolSelectionMode;
+                selectedMCPServers: string[];
                 reasoningEffort: ReasoningEffort;
             }>
         ) => {
@@ -292,6 +296,7 @@ export function Chat({
                 setLocalIsLoading(serverIsGenerating ?? state.isLoading);
                 setAttachedFiles(state.attachedFiles);
                 setSelectedTools(state.selectedTools ?? []);
+                setSelectedMCPServers(state.selectedMCPServers ?? []);
                 // If thread has saved tools state, mark as user-modified to prevent auto-switch
                 userHasModifiedToolsRef.current = state.selectedTools !== undefined;
             }
@@ -300,6 +305,7 @@ export function Chat({
             setLocalIsLoading(false);
             setAttachedFiles([]);
             setSelectedTools([]);
+            setSelectedMCPServers([]);
             userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
         }
@@ -403,6 +409,16 @@ export function Chat({
                 if (threadId) {
                     saveThreadState(threadId, { selectedTools: sorted });
                 }
+            }
+        },
+        [threadId, saveThreadState]
+    );
+
+    const handleSelectedMCPServersChange = useCallback(
+        (serverIds: string[]) => {
+            setSelectedMCPServers(serverIds);
+            if (threadId) {
+                saveThreadState(threadId, { selectedMCPServers: serverIds });
             }
         },
         [threadId, saveThreadState]
@@ -1056,6 +1072,9 @@ export function Chat({
                                 maxSizeInMB={10}
                             />
                             {selectedModelSupportsTools && <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />}
+                            {selectedModelSupportsTools && (
+                                <MCPSelectorAction selectedMCPServers={selectedMCPServers} onChange={handleSelectedMCPServersChange} />
+                            )}
                             {selectedModelSupportsReasoning && (
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}

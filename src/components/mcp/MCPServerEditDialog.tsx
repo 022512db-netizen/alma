@@ -1,0 +1,200 @@
+import { useState } from 'react';
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { useMCPServers, useI18n } from '@/hooks';
+import type { MCPInstalledServer } from '@/types/mcp';
+import { Loader2, Server, Terminal, Settings2, AlertCircle, Save } from 'lucide-react';
+
+interface MCPServerEditDialogProps {
+    server: MCPInstalledServer;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}
+
+export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEditDialogProps) {
+    const { t } = useI18n();
+    const { updateMCPServer } = useMCPServers();
+
+    const [name, setName] = useState(server.name);
+    const [description, setDescription] = useState(server.description || '');
+    const [command, setCommand] = useState(server.config.command);
+    const [args, setArgs] = useState(server.config.args?.join(' ') || '');
+    const [env, setEnv] = useState(
+        server.config.env
+            ? Object.entries(server.config.env)
+                  .map(([k, v]) => `${k}=${v}`)
+                  .join('\n')
+            : ''
+    );
+    const [isSaving, setIsSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const handleSave = async () => {
+        if (!name.trim() || !command.trim()) {
+            setError(t('settings.mcp.requiredFieldsError'));
+            return;
+        }
+
+        setIsSaving(true);
+        setError(null);
+
+        try {
+            // Parse environment variables
+            const envObj: Record<string, string> = {};
+            if (env.trim()) {
+                env.split('\n').forEach(line => {
+                    const [key, ...valueParts] = line.split('=');
+                    if (key && valueParts.length > 0) {
+                        envObj[key.trim()] = valueParts.join('=').trim();
+                    }
+                });
+            }
+
+            await updateMCPServer(server.id, {
+                name: name.trim(),
+                description: description.trim() || undefined,
+                config: {
+                    command: command.trim(),
+                    args: args.trim() ? args.trim().split(/\s+/) : undefined,
+                    env: Object.keys(envObj).length > 0 ? envObj : undefined,
+                },
+            });
+
+            onOpenChange(false);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Failed to save');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="max-w-md p-0 gap-0 overflow-hidden max-h-[85vh] flex flex-col">
+                {/* Header */}
+                <div className="bg-gradient-to-br from-primary/5 via-primary/10 to-primary/5 px-6 py-5 border-b shrink-0">
+                    <div className="flex items-start gap-4">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                            <Server size={24} />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <h2 className="text-lg font-semibold">{t('settings.mcp.editServer')}</h2>
+                            <p className="text-sm text-muted-foreground mt-0.5">{t('settings.mcp.editServerDesc')}</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                    <div className="px-6 py-4 space-y-5">
+                        {/* Basic Info Section */}
+                        <div className="space-y-4">
+                            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                <Settings2 size={14} />
+                                <span>Basic Information</span>
+                            </div>
+                            <div className="space-y-3 pl-5 border-l-2 border-muted">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="name" className="text-xs">
+                                        {t('settings.mcp.serverName')} <span className="text-destructive">*</span>
+                                    </Label>
+                                    <Input
+                                        id="name"
+                                        value={name}
+                                        onChange={e => setName(e.target.value)}
+                                        placeholder={t('settings.mcp.serverNamePlaceholder')}
+                                        className="h-9"
+                                    />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="description" className="text-xs text-muted-foreground">
+                                        {t('settings.mcp.serverDescription')}
+                                    </Label>
+                                    <Input
+                                        id="description"
+                                        value={description}
+                                        onChange={e => setDescription(e.target.value)}
+                                        placeholder={t('settings.mcp.serverDescriptionPlaceholder')}
+                                        className="h-9"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Command Section */}
+                        <div className="space-y-4">
+                            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                <Terminal size={14} />
+                                <span>Command Configuration</span>
+                            </div>
+                            <div className="space-y-3 pl-5 border-l-2 border-muted">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="command" className="text-xs">
+                                        {t('settings.mcp.command')} <span className="text-destructive">*</span>
+                                    </Label>
+                                    <Input
+                                        id="command"
+                                        value={command}
+                                        onChange={e => setCommand(e.target.value)}
+                                        placeholder="npx -y @modelcontextprotocol/server-..."
+                                        className="h-9 font-mono text-xs"
+                                    />
+                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.commandHint')}</p>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="args" className="text-xs text-muted-foreground">
+                                        {t('settings.mcp.arguments')}
+                                    </Label>
+                                    <Input
+                                        id="args"
+                                        value={args}
+                                        onChange={e => setArgs(e.target.value)}
+                                        placeholder={t('settings.mcp.argumentsPlaceholder')}
+                                        className="h-9 font-mono text-xs"
+                                    />
+                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.argumentsHint')}</p>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="env" className="text-xs text-muted-foreground">
+                                        {t('settings.mcp.envVars')}
+                                    </Label>
+                                    <Textarea
+                                        id="env"
+                                        value={env}
+                                        onChange={e => setEnv(e.target.value)}
+                                        placeholder={'KEY=value\nANOTHER_KEY=another_value'}
+                                        className="font-mono text-xs min-h-[72px] resize-none"
+                                    />
+                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.envVarsHint')}</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Error Display */}
+                        {error && (
+                            <div className="flex items-center gap-2 text-destructive text-sm bg-destructive/10 rounded-lg px-3 py-2">
+                                <AlertCircle size={16} className="shrink-0" />
+                                <span>{error}</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                <DialogFooter className="px-6 py-4 border-t bg-muted/30 shrink-0">
+                    <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSaving}>
+                        {t('common.cancel')}
+                    </Button>
+                    <Button onClick={handleSave} disabled={isSaving || !name.trim() || !command.trim()}>
+                        {isSaving ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Save size={16} className="mr-2" />}
+                        {t('common.save')}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}

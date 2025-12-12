@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('settingsWindow', {
         ipcRenderer.on('settings-change-tab', (_, tab) => callback(tab));
         return () => ipcRenderer.removeAllListeners('settings-change-tab');
     },
+    navigateToThread: (threadId: string) => ipcRenderer.invoke('settings-navigate-to-thread', threadId),
 });
 
 // Expose prompt app runner window API

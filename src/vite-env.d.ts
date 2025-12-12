@@ -22,4 +22,11 @@ interface Window {
         getPromptApp: () => Promise<unknown>;
         navigateToThread: (threadId: string) => Promise<string>;
     };
+    settingsWindow?: {
+        open: (initialTab?: string) => Promise<string>;
+        close: () => Promise<void>;
+        getInitialTab: () => Promise<string | null>;
+        onTabChange: (callback: (tab: string) => void) => () => void;
+        navigateToThread: (threadId: string) => Promise<string>;
+    };
 }
