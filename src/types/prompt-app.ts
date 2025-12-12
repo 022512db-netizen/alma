@@ -1,5 +1,5 @@
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
-import type { ToolSelectionMode } from '@/constants/tools';
+import type { ExtendedToolSelectionMode } from '@/constants/tools';
 
 export type PlaceholderType = 'text' | 'textarea' | 'select' | 'image' | 'file' | 'checkbox' | 'number' | 'date';
 
@@ -26,7 +26,7 @@ export interface PromptApp {
     promptTemplate: string;
     placeholders: PlaceholderConfig[];
     model?: string | null;
-    tools?: ToolSelectionMode | null;
+    tools?: ExtendedToolSelectionMode | null;
     reasoningEffort?: ReasoningEffort | null;
     expectsImageResult?: boolean;
     isIncognito?: boolean;
@@ -53,7 +53,7 @@ export interface CreatePromptAppInput {
     promptTemplate: string;
     placeholders?: PlaceholderConfig[];
     model?: string;
-    tools?: ToolSelectionMode;
+    tools?: ExtendedToolSelectionMode;
     reasoningEffort?: ReasoningEffort;
     expectsImageResult?: boolean;
     isIncognito?: boolean;
@@ -67,7 +67,7 @@ export interface UpdatePromptAppInput {
     promptTemplate?: string;
     placeholders?: PlaceholderConfig[];
     model?: string | null;
-    tools?: ToolSelectionMode | null;
+    tools?: ExtendedToolSelectionMode | null;
     reasoningEffort?: ReasoningEffort | null;
     expectsImageResult?: boolean;
     isIncognito?: boolean;

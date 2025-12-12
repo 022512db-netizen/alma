@@ -142,3 +142,5 @@ export const sortToolKeys = (keys: ToolKey[]): ToolKey[] => {
 // Special value for auto tool selection mode
 export const AUTO_TOOL_SELECTION = '__auto__' as const;
 export type ToolSelectionMode = ToolKey[] | typeof AUTO_TOOL_SELECTION;
+// Extended type that also supports MCP tools (format: serverName__toolName)
+export type ExtendedToolSelectionMode = (ToolKey | string)[] | typeof AUTO_TOOL_SELECTION;

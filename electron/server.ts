@@ -58,6 +58,7 @@ import {
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
+import { mcpClientManager } from './mcp-client';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 
@@ -354,7 +355,12 @@ export class APIServer {
         this.app.put('/api/mcp-servers/:id', this.updateMCPServer.bind(this));
         this.app.delete('/api/mcp-servers/:id', this.deleteMCPServer.bind(this));
         this.app.get('/api/mcp-marketplace', this.getMCPMarketplace.bind(this));
-        this.app.post('/api/mcp-servers/:id/install-via-agent', this.installMCPServerViaAgent.bind(this));
+        this.app.post('/api/mcp-servers/install-via-agent', this.installMCPServerViaAgent.bind(this));
+
+        // MCP Client routes (live server connections)
+        this.app.get('/api/mcp-client/status', this.getMCPClientStatus.bind(this));
+        this.app.get('/api/mcp-client/tools', this.getMCPClientTools.bind(this));
+        this.app.post('/api/mcp-client/refresh', this.refreshMCPClient.bind(this));
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -1110,31 +1116,57 @@ export class APIServer {
 
     // Removed provider-specific patching; normalization above is provider-agnostic.
 
-    private resolveToolSelection(toolKeys?: string[] | null, threadId?: string): Record<string, BuiltInToolSet[keyof BuiltInToolSet]> | undefined {
+    private resolveToolSelection(toolKeys?: string[] | null, threadId?: string): Record<string, any> | undefined {
         if (!Array.isArray(toolKeys) || toolKeys.length === 0) {
             return undefined;
         }
 
-        const entries = toolKeys
-            .filter((key): key is keyof BuiltInToolSet => typeof key === 'string' && key in builtInTools)
-            .map(key => [key, builtInTools[key]] as const);
+        // Separate built-in tools from MCP tools (MCP tools use serverName__toolName format)
+        const builtInToolKeys: (keyof BuiltInToolSet)[] = [];
+        const mcpToolKeys: string[] = [];
 
-        if (entries.length === 0) {
+        for (const key of toolKeys) {
+            if (typeof key !== 'string') continue;
+            if (key.includes('__')) {
+                // MCP tool format: serverName__toolName
+                mcpToolKeys.push(key);
+            } else if (key in builtInTools) {
+                builtInToolKeys.push(key as keyof BuiltInToolSet);
+            }
+        }
+
+        // Build tool entries
+        const toolEntries: [string, any][] = [];
+
+        // Add built-in tools
+        for (const key of builtInToolKeys) {
+            toolEntries.push([key, builtInTools[key]]);
+        }
+
+        // Add MCP tools
+        const mcpToolSet = mcpClientManager.getMCPToolSet();
+        for (const key of mcpToolKeys) {
+            if (mcpToolSet[key]) {
+                toolEntries.push([key, mcpToolSet[key]]);
+            }
+        }
+
+        if (toolEntries.length === 0) {
             return undefined;
         }
 
         // Auto-inject Recall tool if:
-        // 1. Tools are enabled (entries.length > 0)
+        // 1. Tools are enabled (toolEntries.length > 0)
         // 2. Memory feature is enabled
         // 3. Not in incognito mode (if threadId is provided)
         // 4. Recall is not already in the list
         const memorySettings = this.getMemorySettings();
         const isIncognito = threadId ? databaseService.getThreadById(threadId)?.isIncognito : false;
         if (memorySettings.enabled && !isIncognito && !toolKeys.includes('Recall')) {
-            entries.push(['Recall', builtInTools.Recall] as const);
+            toolEntries.push(['Recall', builtInTools.Recall]);
         }
 
-        return Object.fromEntries(entries) as Record<string, BuiltInToolSet[keyof BuiltInToolSet]>;
+        return Object.fromEntries(toolEntries);
     }
 
     private async chatCompletions(req: express.Request, res: express.Response) {
@@ -3902,6 +3934,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         // Initialize model capabilities cache from API
         await initializeCapabilitiesCache();
 
+        // Initialize MCP client manager
+        await mcpClientManager.initialize();
+
         // Find an available port before starting
         this.port = await this.findAvailablePort(this.port);
 
@@ -3941,6 +3976,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             });
             this.wss.close();
         }
+
+        // Stop MCP servers
+        await mcpClientManager.stopAll();
 
         // Close database
         databaseService.close();
@@ -4526,6 +4564,26 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         return result;
     }
 
+    // Get the MCP config file path
+    private getMCPConfigPath(): string {
+        const configDir = path.join(app.getPath('home'), '.config', 'alma');
+        return path.join(configDir, 'mcp.json');
+    }
+
+    // Read current MCP config
+    private readMCPConfig(): { mcpServers: Record<string, any> } {
+        const configPath = this.getMCPConfigPath();
+        try {
+            if (fs.existsSync(configPath)) {
+                const content = fs.readFileSync(configPath, 'utf-8');
+                return JSON.parse(content);
+            }
+        } catch (error) {
+            console.error('Error reading MCP config:', error);
+        }
+        return { mcpServers: {} };
+    }
+
     // Install MCP server via agent (creates a new thread for installation)
     private async installMCPServerViaAgent(req: express.Request, res: express.Response) {
         try {
@@ -4538,8 +4596,12 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             // Create a new thread for the installation
             const thread = databaseService.createThread(`Install MCP: ${registryServer.name}`);
 
+            // Read current MCP config
+            const currentConfig = this.readMCPConfig();
+            const configPath = this.getMCPConfigPath();
+
             // Build the installation prompt
-            const installPrompt = this.buildMCPInstallPrompt(registryServer, installationMethod, parameters);
+            const installPrompt = this.buildMCPInstallPrompt(registryServer, installationMethod, parameters, currentConfig, configPath);
 
             // Add the user message to start the installation
             const userMessage: UIMessage = {
@@ -4568,43 +4630,132 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         return `msg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     }
 
-    private buildMCPInstallPrompt(registryServer: any, installationMethod: any, parameters: Record<string, string>): string {
-        let prompt = `Please help me install the "${registryServer.name}" MCP server.\n\n`;
-        prompt += `**Server Description:** ${registryServer.description || 'No description provided'}\n\n`;
-        prompt += `**Installation Method:** ${installationMethod.name}\n`;
+    private buildMCPInstallPrompt(
+        registryServer: any,
+        installationMethod: any,
+        parameters: Record<string, string>,
+        currentConfig: { mcpServers: Record<string, any> },
+        configPath: string
+    ): string {
+        let prompt = `# MCP Server Installation Task\n\n`;
+        prompt += `Please help me install the **"${registryServer.name}"** MCP server and save the configuration.\n\n`;
 
+        prompt += `## Server Information\n`;
+        prompt += `- **Name:** ${registryServer.name}\n`;
+        prompt += `- **Description:** ${registryServer.description || 'No description provided'}\n`;
+        if (registryServer.url) {
+            prompt += `- **GitHub/Docs:** ${registryServer.url}\n`;
+        }
+        prompt += `\n`;
+
+        prompt += `## Installation Method: ${installationMethod.name}\n`;
         if (installationMethod.description) {
-            prompt += `**Method Description:** ${installationMethod.description}\n`;
+            prompt += `${installationMethod.description}\n`;
         }
+        prompt += `\n`;
 
-        prompt += `\n**Configuration:**\n`;
-        prompt += `- Command: \`${installationMethod.config?.command || 'N/A'}\`\n`;
-
-        if (installationMethod.config?.args) {
-            prompt += `- Arguments: ${installationMethod.config.args.map((a: string) => `\`${a}\``).join(', ')}\n`;
+        prompt += `## Server Configuration\n`;
+        prompt += `\`\`\`json\n`;
+        prompt += `{\n`;
+        prompt += `  "command": "${installationMethod.config?.command || ''}",\n`;
+        if (installationMethod.config?.args && installationMethod.config.args.length > 0) {
+            prompt += `  "args": ${JSON.stringify(installationMethod.config.args)},\n`;
         }
+        if (installationMethod.config?.env) {
+            prompt += `  "env": ${JSON.stringify(installationMethod.config.env)}\n`;
+        }
+        prompt += `}\n`;
+        prompt += `\`\`\`\n\n`;
 
         if (installationMethod.prerequisites && installationMethod.prerequisites.length > 0) {
-            prompt += `\n**Prerequisites:** ${installationMethod.prerequisites.join(', ')}\n`;
+            prompt += `## Prerequisites\n`;
+            installationMethod.prerequisites.forEach((prereq: string) => {
+                prompt += `- ${prereq}\n`;
+            });
+            prompt += `\n`;
         }
 
         if (Object.keys(parameters).length > 0) {
-            prompt += `\n**User-provided Parameters:**\n`;
+            prompt += `## User-provided Parameters\n`;
             for (const [key, value] of Object.entries(parameters)) {
-                prompt += `- ${key}: \`${value}\`\n`;
+                prompt += `- **${key}:** \`${value}\`\n`;
             }
+            prompt += `\n`;
         }
 
-        prompt += `\n---\n\n`;
-        prompt += `Please follow these steps:\n`;
-        prompt += `1. Check if the prerequisites are installed on my system\n`;
-        prompt += `2. Install any missing prerequisites if possible\n`;
-        prompt += `3. Test the MCP server command to ensure it works\n`;
-        prompt += `4. Report back with the final configuration that I should save\n\n`;
-        prompt += `Use tools like Bash to run commands and verify the installation. `;
-        prompt += `Replace any placeholder parameters (like \${VARIABLE}) with the actual values provided above.\n`;
+        prompt += `## MCP Configuration File\n`;
+        prompt += `- **Path:** \`${configPath}\`\n`;
+        prompt += `- **Current Content:**\n`;
+        prompt += `\`\`\`json\n`;
+        prompt += JSON.stringify(currentConfig, null, 2);
+        prompt += `\n\`\`\`\n\n`;
+
+        prompt += `## Installation Steps\n\n`;
+        prompt += `Please follow these steps carefully:\n\n`;
+        prompt += `1. **Check Prerequisites:** Verify that all prerequisites are installed on my system. If any are missing, install them.\n\n`;
+        prompt += `2. **Test the Command:** Run the MCP server command to verify it works correctly. Replace any placeholder parameters (like \`\${VARIABLE}\`) with the actual values provided above.\n\n`;
+        prompt += `3. **Update the Config File:** After successful verification, update the MCP configuration file at \`${configPath}\`. The file should have this structure:\n`;
+        prompt += `   \`\`\`json\n`;
+        prompt += `   {\n`;
+        prompt += `     "mcpServers": {\n`;
+        prompt += `       "${registryServer.name}": {\n`;
+        prompt += `         "command": "...",\n`;
+        prompt += `         "args": [...],\n`;
+        prompt += `         "env": {...}\n`;
+        prompt += `       }\n`;
+        prompt += `     }\n`;
+        prompt += `   }\n`;
+        prompt += `   \`\`\`\n\n`;
+        prompt += `4. **Merge with Existing Config:** If there are already other servers in the config file, make sure to preserve them and only add/update the new server entry.\n\n`;
+        prompt += `5. **Report Success:** After updating the config file, confirm the installation is complete and show the final configuration.\n\n`;
+
+        prompt += `## Important Notes\n`;
+        prompt += `- Use the Bash tool to run commands and verify the installation.\n`;
+        prompt += `- Make sure to create the config directory if it doesn't exist: \`mkdir -p ~/.config/alma\`\n`;
+        prompt += `- The server name in the config should be: \`${registryServer.name}\`\n`;
+        prompt += `- After saving the config, the user will need to restart the app for changes to take effect.\n`;
 
         return prompt;
+    }
+
+    // MCP Client API methods
+    private getMCPClientStatus(_req: express.Request, res: express.Response) {
+        try {
+            const status = mcpClientManager.getStatus();
+            res.json({ servers: status });
+        } catch (error) {
+            console.error('Error getting MCP client status:', error);
+            res.status(500).json({ error: 'Failed to get MCP client status' });
+        }
+    }
+
+    private getMCPClientTools(_req: express.Request, res: express.Response) {
+        try {
+            const allTools = mcpClientManager.getAllTools();
+            // Format for frontend consumption
+            const tools = allTools.map(({ serverName, tool }) => ({
+                id: `${serverName}__${tool.name}`,
+                serverName,
+                name: tool.name,
+                description: tool.description,
+                inputSchema: tool.inputSchema,
+            }));
+            res.json({ tools });
+        } catch (error) {
+            console.error('Error getting MCP client tools:', error);
+            res.status(500).json({ error: 'Failed to get MCP client tools' });
+        }
+    }
+
+    private async refreshMCPClient(_req: express.Request, res: express.Response) {
+        try {
+            await mcpClientManager.refresh();
+            const status = mcpClientManager.getStatus();
+            res.json({ success: true, servers: status });
+        } catch (error) {
+            console.error('Error refreshing MCP client:', error);
+            res.status(500).json({ error: 'Failed to refresh MCP client' });
+        }
     }
 
     getPort(): number {

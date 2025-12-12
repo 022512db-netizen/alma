@@ -34,7 +34,7 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { MCPSelectorAction } from '@/components/MCPSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
-import type { ToolSelectionMode } from '@/constants/tools';
+import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
 import { threadStates } from '@/lib/threadState';
@@ -161,7 +161,7 @@ export function Chat({
     const [localIsLoading, setLocalIsLoading] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
-    const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
+    const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
     const userHasModifiedToolsRef = useRef(false);
     const prevModelSupportedToolsRef = useRef(false);
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
@@ -256,7 +256,7 @@ export function Chat({
                 input: string;
                 isLoading: boolean;
                 attachedFiles: AttachmentDraft[];
-                selectedTools: ToolSelectionMode;
+                selectedTools: ExtendedToolSelectionMode;
                 selectedMCPServers: string[];
                 reasoningEffort: ReasoningEffort;
             }>
@@ -396,7 +396,7 @@ export function Chat({
     );
 
     const handleSelectedToolsChange = useCallback(
-        (tools: ToolSelectionMode) => {
+        (tools: ExtendedToolSelectionMode) => {
             userHasModifiedToolsRef.current = true;
             if (tools === AUTO_TOOL_SELECTION) {
                 setSelectedTools(AUTO_TOOL_SELECTION);
@@ -404,7 +404,10 @@ export function Chat({
                     saveThreadState(threadId, { selectedTools: AUTO_TOOL_SELECTION });
                 }
             } else {
-                const sorted = sortToolKeys(tools);
+                // Sort built-in tools, keep MCP tools at the end
+                const builtInTools = tools.filter(t => !t.includes('__')) as ToolKey[];
+                const mcpTools = tools.filter(t => t.includes('__'));
+                const sorted = [...sortToolKeys(builtInTools), ...mcpTools];
                 setSelectedTools(sorted);
                 if (threadId) {
                     saveThreadState(threadId, { selectedTools: sorted });

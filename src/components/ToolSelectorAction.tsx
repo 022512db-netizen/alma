@@ -25,6 +25,8 @@ import {
     StopCircleIcon,
     ZapIcon,
     SlashIcon,
+    ServerIcon,
+    PlugIcon,
     type LucideIcon,
 } from 'lucide-react';
 import { motion, LayoutGroup } from 'framer-motion';
@@ -34,8 +36,16 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { TOOL_GROUPS, ALL_TOOL_KEYS, sortToolKeys, AUTO_TOOL_SELECTION, type ToolKey, type ToolSelectionMode, type ToolGroupId } from '@/constants/tools';
-import { useI18n } from '@/hooks';
+import {
+    TOOL_GROUPS,
+    ALL_TOOL_KEYS,
+    sortToolKeys,
+    AUTO_TOOL_SELECTION,
+    type ToolKey,
+    type ToolGroupId,
+    type ExtendedToolSelectionMode,
+} from '@/constants/tools';
+import { useI18n, useMCPClientTools } from '@/hooks';
 import { cn } from '@/lib/utils';
 
 /** Map group IDs to their corresponding icons */
@@ -72,21 +82,34 @@ const TOOL_ICON_MAP: Record<ToolKey, LucideIcon> = {
 };
 
 type ToolSelectorActionProps = {
-    selectedTools: ToolSelectionMode;
-    onChange: (next: ToolSelectionMode) => void;
+    selectedTools: ExtendedToolSelectionMode;
+    onChange: (next: ExtendedToolSelectionMode) => void;
     disabled?: boolean;
 };
 
 export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSelectorActionProps) {
     const { t } = useI18n();
     const [isCompactView, setIsCompactView] = useState(false);
+    const { mcpTools } = useMCPClientTools();
 
     const isAutoMode = selectedTools === AUTO_TOOL_SELECTION;
     const toolsArray = useMemo(() => (isAutoMode ? [] : selectedTools), [isAutoMode, selectedTools]);
     const selectedCount = isAutoMode ? -1 : toolsArray.length;
 
+    // Group MCP tools by server
+    const mcpToolsByServer = useMemo(() => {
+        const grouped: Record<string, typeof mcpTools> = {};
+        for (const tool of mcpTools) {
+            if (!grouped[tool.serverName]) {
+                grouped[tool.serverName] = [];
+            }
+            grouped[tool.serverName].push(tool);
+        }
+        return grouped;
+    }, [mcpTools]);
+
     const handleToggle = useCallback(
-        (tool: ToolKey, value: boolean) => {
+        (tool: ToolKey | string, value: boolean) => {
             if (isAutoMode) {
                 // Switching from auto to manual mode with this tool
                 onChange(value ? [tool] : []);
@@ -98,15 +121,36 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
             if (!value && !toolsArray.includes(tool)) {
                 return;
             }
-            const next = value ? sortToolKeys([...toolsArray, tool]) : toolsArray.filter(item => item !== tool);
+            // Sort built-in tools, but keep MCP tools at the end
+            const builtInKeys = toolsArray.filter((k): k is ToolKey => !k.includes('__') && ALL_TOOL_KEYS.includes(k as ToolKey));
+            const mcpKeys = toolsArray.filter(k => k.includes('__'));
+            if (value) {
+                if (tool.includes('__')) {
+                    mcpKeys.push(tool);
+                } else {
+                    builtInKeys.push(tool as ToolKey);
+                }
+            } else {
+                const idx = tool.includes('__') ? mcpKeys.indexOf(tool) : builtInKeys.indexOf(tool as ToolKey);
+                if (idx !== -1) {
+                    if (tool.includes('__')) {
+                        mcpKeys.splice(idx, 1);
+                    } else {
+                        builtInKeys.splice(idx, 1);
+                    }
+                }
+            }
+            const next = [...sortToolKeys(builtInKeys), ...mcpKeys];
             onChange(next);
         },
         [onChange, toolsArray, isAutoMode]
     );
 
     const handleSelectAll = useCallback(() => {
-        onChange([...ALL_TOOL_KEYS]);
-    }, [onChange]);
+        // Include both built-in and MCP tools
+        const allMcpToolIds = mcpTools.map(t => t.id);
+        onChange([...ALL_TOOL_KEYS, ...allMcpToolIds]);
+    }, [onChange, mcpTools]);
 
     const handleClearAll = useCallback(() => {
         if (!isAutoMode && toolsArray.length === 0) return;
@@ -118,10 +162,12 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
     }, [onChange]);
 
     const handleSelectGroup = useCallback(
-        (groupKeys: ToolKey[]) => {
+        (groupKeys: (ToolKey | string)[]) => {
             if (isAutoMode) {
                 // Switch from auto to manual with this group
-                onChange(sortToolKeys([...groupKeys]));
+                const builtIn = groupKeys.filter((k): k is ToolKey => !k.includes('__'));
+                const mcp = groupKeys.filter(k => k.includes('__'));
+                onChange([...sortToolKeys(builtIn), ...mcp]);
                 return;
             }
             const existing = new Set(toolsArray);
@@ -133,13 +179,15 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                 }
             }
             if (!changed) return;
-            onChange(sortToolKeys(Array.from(existing)));
+            const builtIn = Array.from(existing).filter((k): k is ToolKey => !k.includes('__') && ALL_TOOL_KEYS.includes(k as ToolKey));
+            const mcp = Array.from(existing).filter(k => k.includes('__'));
+            onChange([...sortToolKeys(builtIn), ...mcp]);
         },
         [onChange, toolsArray, isAutoMode]
     );
 
     const handleClearGroup = useCallback(
-        (groupKeys: ToolKey[]) => {
+        (groupKeys: (ToolKey | string)[]) => {
             if (isAutoMode) return;
             const groupSet = new Set(groupKeys);
             const next = toolsArray.filter(key => !groupSet.has(key));
@@ -342,6 +390,145 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled }: ToolSe
                                     </motion.div>
                                 );
                             })}
+
+                            {/* MCP Tools Section */}
+                            {Object.keys(mcpToolsByServer).length > 0 && (
+                                <>
+                                    {Object.entries(mcpToolsByServer).map(([serverName, serverTools]) => {
+                                        const serverToolIds = serverTools.map(t => t.id);
+                                        const serverAllSelected = !isAutoMode && serverToolIds.every(id => toolsArray.includes(id));
+                                        const serverHasSelection = !isAutoMode && serverToolIds.some(id => toolsArray.includes(id));
+                                        const iconLabel = serverAllSelected ? t('chat.tools.clearGroup') : t('chat.tools.selectGroup');
+                                        const IconComponent = serverAllSelected ? SquareMinusIcon : CheckSquareIcon;
+                                        const handleServerIconClick = () => {
+                                            if (serverAllSelected && serverHasSelection) {
+                                                handleClearGroup(serverToolIds);
+                                                return;
+                                            }
+                                            handleSelectGroup(serverToolIds);
+                                        };
+
+                                        return (
+                                            <motion.div
+                                                key={`mcp-${serverName}`}
+                                                layout
+                                                className={cn(isCompactView ? 'mb-3 last:mb-0' : 'px-4 py-2')}
+                                                transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+                                            >
+                                                {/* MCP Server header */}
+                                                <motion.div
+                                                    layout
+                                                    className="flex items-center justify-between gap-2"
+                                                    transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+                                                >
+                                                    <motion.div layout className="flex items-center gap-1.5">
+                                                        <ServerIcon className={cn('text-muted-foreground', isCompactView ? 'size-3' : 'size-3.5')} />
+                                                        <p
+                                                            className={cn(
+                                                                'font-semibold uppercase tracking-wide text-muted-foreground',
+                                                                isCompactView ? 'text-[10px]' : 'text-xs'
+                                                            )}
+                                                        >
+                                                            {serverName}
+                                                        </p>
+                                                        <span className="text-[9px] px-1 py-0.5 rounded bg-primary/10 text-primary font-medium">MCP</span>
+                                                    </motion.div>
+                                                    {!isCompactView && (
+                                                        <motion.div
+                                                            initial={{ opacity: 0 }}
+                                                            animate={{ opacity: 1 }}
+                                                            transition={{ duration: 0.2, delay: 0.1 }}
+                                                        >
+                                                            <Button
+                                                                size="icon"
+                                                                variant="ghost"
+                                                                type="button"
+                                                                className="size-7"
+                                                                aria-label={iconLabel}
+                                                                disabled={disabled}
+                                                                onClick={handleServerIconClick}
+                                                            >
+                                                                <IconComponent className="size-4" />
+                                                            </Button>
+                                                        </motion.div>
+                                                    )}
+                                                </motion.div>
+
+                                                {/* MCP Tools container */}
+                                                <motion.div
+                                                    layout
+                                                    className={cn(isCompactView ? 'flex flex-wrap gap-2.5 mt-1.5' : 'mt-2 flex flex-col gap-2')}
+                                                    transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}
+                                                >
+                                                    {serverTools.map(mcpTool => {
+                                                        const checked = !isAutoMode && toolsArray.includes(mcpTool.id);
+                                                        const checkboxId = `tool-option-${mcpTool.id}`;
+
+                                                        return (
+                                                            <motion.div
+                                                                key={mcpTool.id}
+                                                                layout="position"
+                                                                className={cn(
+                                                                    'rounded-md',
+                                                                    isCompactView && 'transition-[background-color,color,box-shadow] duration-200',
+                                                                    isCompactView
+                                                                        ? cn(
+                                                                              'flex items-center justify-center size-8',
+                                                                              'hover:bg-primary/15 dark:hover:bg-primary/25',
+                                                                              checked
+                                                                                  ? 'bg-primary/20 text-primary ring-1 ring-primary/30'
+                                                                                  : 'text-muted-foreground'
+                                                                          )
+                                                                        : 'flex gap-3 -mx-2 px-2 py-1.5 hover:bg-primary/15 dark:hover:bg-primary/25'
+                                                                )}
+                                                                transition={{
+                                                                    layout: { duration: 0.3, ease: [0.4, 0, 0.2, 1] },
+                                                                }}
+                                                            >
+                                                                {isCompactView ? (
+                                                                    <Tooltip>
+                                                                        <TooltipTrigger asChild>
+                                                                            <button
+                                                                                type="button"
+                                                                                disabled={disabled}
+                                                                                onClick={() => handleToggle(mcpTool.id, !checked)}
+                                                                                className="flex items-center justify-center w-full h-full"
+                                                                            >
+                                                                                <PlugIcon className="size-4" />
+                                                                            </button>
+                                                                        </TooltipTrigger>
+                                                                        <TooltipContent side="bottom" className="max-w-48">
+                                                                            <p className="font-medium">{mcpTool.name}</p>
+                                                                            <p className="text-xs text-muted-foreground">{mcpTool.description || 'MCP tool'}</p>
+                                                                        </TooltipContent>
+                                                                    </Tooltip>
+                                                                ) : (
+                                                                    <>
+                                                                        <Checkbox
+                                                                            id={checkboxId}
+                                                                            checked={checked}
+                                                                            onCheckedChange={value => handleToggle(mcpTool.id, value === true)}
+                                                                            disabled={disabled}
+                                                                        />
+                                                                        <label htmlFor={checkboxId} className="flex-1 cursor-pointer select-none">
+                                                                            <span className="block text-sm font-medium leading-tight text-foreground">
+                                                                                {mcpTool.name}
+                                                                            </span>
+                                                                            <span className="block text-xs text-muted-foreground leading-snug">
+                                                                                {mcpTool.description || 'MCP tool'}
+                                                                            </span>
+                                                                        </label>
+                                                                    </>
+                                                                )}
+                                                            </motion.div>
+                                                        );
+                                                    })}
+                                                </motion.div>
+                                            </motion.div>
+                                        );
+                                    })}
+                                </>
+                            )}
                         </motion.div>
                         {!isCompactView && (
                             <motion.div

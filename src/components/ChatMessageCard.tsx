@@ -31,7 +31,7 @@ import { createPortal } from 'react-dom';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
-import type { ToolSelectionMode } from '@/constants/tools';
+import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 
@@ -939,7 +939,7 @@ interface ChatMessageProps {
     message: ChatMessage;
     isLoading: boolean;
     selectedModel?: string;
-    selectedTools?: ToolSelectionMode;
+    selectedTools?: ExtendedToolSelectionMode;
     reasoningEffort?: ReasoningEffort;
     autoSelectedTools?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;

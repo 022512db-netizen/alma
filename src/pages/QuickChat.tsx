@@ -21,7 +21,7 @@ import { keybindingManager } from '@/lib/keybindings';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
-import type { ToolSelectionMode } from '@/constants/tools';
+import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { PermissionDecisionAction } from '@/types/chat';
 
@@ -70,7 +70,7 @@ export function QuickChat() {
     const { settings } = useSettings();
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
-    const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>([]);
+    const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -229,11 +229,14 @@ export function QuickChat() {
         [recordModelUsage]
     );
 
-    const handleSelectedToolsChange = useCallback((tools: ToolSelectionMode) => {
+    const handleSelectedToolsChange = useCallback((tools: ExtendedToolSelectionMode) => {
         if (tools === AUTO_TOOL_SELECTION) {
             setSelectedTools(AUTO_TOOL_SELECTION);
         } else {
-            setSelectedTools(sortToolKeys(tools));
+            // Sort built-in tools, keep MCP tools at the end
+            const builtInTools = tools.filter(t => !t.includes('__')) as ToolKey[];
+            const mcpTools = tools.filter(t => t.includes('__'));
+            setSelectedTools([...sortToolKeys(builtInTools), ...mcpTools]);
         }
     }, []);
 

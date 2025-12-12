@@ -91,6 +91,35 @@ class MCPAPIClient {
             }),
         });
     }
+
+    // MCP Client (live server connections)
+    async getMCPClientStatus(): Promise<{
+        servers: Array<{ name: string; initialized: boolean; toolCount: number }>;
+    }> {
+        return this.request('/api/mcp-client/status');
+    }
+
+    async getMCPClientTools(): Promise<{
+        tools: Array<{
+            id: string;
+            serverName: string;
+            name: string;
+            description?: string;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            inputSchema: any;
+        }>;
+    }> {
+        return this.request('/api/mcp-client/tools');
+    }
+
+    async refreshMCPClient(): Promise<{
+        success: boolean;
+        servers: Array<{ name: string; initialized: boolean; toolCount: number }>;
+    }> {
+        return this.request('/api/mcp-client/refresh', {
+            method: 'POST',
+        });
+    }
 }
 
 export const mcpApiClient = new MCPAPIClient();

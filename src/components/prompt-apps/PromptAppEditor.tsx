@@ -15,7 +15,7 @@ import type { PromptApp, PlaceholderConfig, PlaceholderType, CreatePromptAppInpu
 import { v4 as uuidv4 } from 'uuid';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
-import type { ToolSelectionMode } from '@/constants/tools';
+import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { PromptInputModelCombobox } from '@/components/ai-elements/prompt-input';
 import EmojiPicker, { EmojiStyle } from 'emoji-picker-react';
@@ -80,7 +80,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
 
     // Model configuration
     const [selectedModel, setSelectedModel] = useState<string | null>(null);
-    const [selectedTools, setSelectedTools] = useState<ToolSelectionMode>(AUTO_TOOL_SELECTION);
+    const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
 
     // Check if selected model supports tools/reasoning

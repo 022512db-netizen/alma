@@ -1,12 +1,12 @@
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
-import type { ToolSelectionMode } from '@/constants/tools';
+import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
 
 export interface ThreadState {
     input: string;
     isLoading: boolean;
     attachedFiles: AttachmentDraft[];
-    selectedTools: ToolSelectionMode | undefined; // undefined means user hasn't set tools yet
+    selectedTools: ExtendedToolSelectionMode | undefined; // undefined means user hasn't set tools yet
     selectedMCPServers: string[];
     reasoningEffort: ReasoningEffort;
 }
