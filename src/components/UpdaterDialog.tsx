@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, ReactNode } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -15,31 +15,7 @@ import {
 import { useI18n } from '@/hooks';
 import { Download, CheckCircle2, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
 import type { AutoUpdateStatusPayload, UpdateInfoPayload } from '@/types';
-
-// Simple inline markdown parser for bold text
-function parseInlineMarkdown(text: string): ReactNode[] {
-    const parts: ReactNode[] = [];
-    const regex = /\*\*(.+?)\*\*/g;
-    let lastIndex = 0;
-    let match;
-
-    while ((match = regex.exec(text)) !== null) {
-        // Add text before the match
-        if (match.index > lastIndex) {
-            parts.push(text.slice(lastIndex, match.index));
-        }
-        // Add the bold text
-        parts.push(<strong key={match.index}>{match[1]}</strong>);
-        lastIndex = regex.lastIndex;
-    }
-
-    // Add remaining text after last match
-    if (lastIndex < text.length) {
-        parts.push(text.slice(lastIndex));
-    }
-
-    return parts.length > 0 ? parts : [text];
-}
+import Markdown from 'react-markdown';
 
 interface UpdaterDialogProps {
     open: boolean;
@@ -196,26 +172,24 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                         <div className="px-5 pb-4">
                             <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">{t('updater.changelog')}</div>
                             <div className="max-h-40 overflow-y-auto text-sm text-foreground/80 leading-relaxed">
-                                {releaseNotes.split('\n').map((line, i) => {
-                                    const trimmed = line.trim();
-                                    if (!trimmed) return null;
-                                    if (trimmed.startsWith('##')) {
-                                        return null; // Skip markdown headers
-                                    }
-                                    if (trimmed.startsWith('-')) {
-                                        return (
-                                            <div key={i} className="flex gap-2 py-0.5">
+                                <Markdown
+                                    components={{
+                                        h1: () => null,
+                                        h2: () => null,
+                                        h3: () => null,
+                                        p: ({ children }) => <p className="py-0.5">{children}</p>,
+                                        ul: ({ children }) => <ul className="list-none space-y-0.5">{children}</ul>,
+                                        li: ({ children }) => (
+                                            <li className="flex gap-2">
                                                 <span className="text-muted-foreground/60">•</span>
-                                                <span>{parseInlineMarkdown(trimmed.slice(1).trim())}</span>
-                                            </div>
-                                        );
-                                    }
-                                    return (
-                                        <p key={i} className="py-0.5">
-                                            {parseInlineMarkdown(trimmed)}
-                                        </p>
-                                    );
-                                })}
+                                                <span>{children}</span>
+                                            </li>
+                                        ),
+                                        strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                                    }}
+                                >
+                                    {releaseNotes}
+                                </Markdown>
                             </div>
                         </div>
                     )}
