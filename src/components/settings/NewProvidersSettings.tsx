@@ -13,6 +13,7 @@ import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink, Plus, Download, Loader2 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
+import { GithubCopilotSettings } from './GithubCopilotSettings';
 
 interface ProviderWithModels extends Omit<ProviderConfig, 'availableModels'> {
     availableModels: ProviderModel[];
@@ -128,6 +129,15 @@ const PREDEFINED_PROVIDERS = [
         description: 'Access hundreds of AI models through OpenRouter unified API',
         baseURL: 'https://openrouter.ai/api/v1',
         models: ['openai/gpt-4o', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5', 'meta-llama/llama-3.2-90b-instruct'],
+    },
+    {
+        id: 'copilot',
+        name: 'GitHub Copilot',
+        type: 'copilot' as const,
+        description: 'Access AI models through your GitHub Copilot subscription (requires OAuth)',
+        baseURL: 'https://api.githubcopilot.com',
+        models: ['gpt-4o', 'gpt-4o-mini', 'claude-3.5-sonnet', 'claude-sonnet-4', 'o1', 'o1-mini', 'o3-mini'],
+        isOAuth: true, // Special flag to indicate OAuth-based authentication
     },
 ] as const;
 
@@ -514,7 +524,7 @@ export function NewProvidersSettings() {
     const createPredefinedProvider = async (predefinedProvider: {
         id: string;
         name: string;
-        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'custom';
+        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'custom';
         baseURL: string;
     }) => {
         try {
@@ -779,37 +789,54 @@ export function NewProvidersSettings() {
                                         {provider && (
                                             <div className="flex-1 min-h-0 overflow-hidden">
                                                 <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
-                                                    <div>
-                                                        <label className="block text-sm font-medium mb-2">API Key</label>
-                                                        <div className="flex items-center gap-2">
-                                                            <Input
-                                                                type={showApiKey[provider.id] ? 'text' : 'password'}
-                                                                value={provider.apiKey}
-                                                                onChange={e => handleApiKeyChange(provider.id, e.target.value)}
-                                                                placeholder="Enter your API key"
-                                                                className="flex-1"
-                                                            />
-                                                            <Button variant="outline" size="sm" onClick={() => toggleApiKeyVisibility(provider.id)}>
-                                                                {showApiKey[provider.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                                                            </Button>
+                                                    {/* GitHub Copilot uses OAuth instead of API key */}
+                                                    {predefinedProvider.type === 'copilot' ? (
+                                                        <GithubCopilotSettings
+                                                            providerId={provider.id}
+                                                            isAuthed={!!provider.apiKey}
+                                                            onAuthSuccess={() => {
+                                                                // After successful auth, set a placeholder API key
+                                                                // The actual token is managed by copilotService
+                                                                handleApiKeyChange(provider.id, 'copilot-oauth-token');
+                                                                fetchProviderModels(provider.id);
+                                                            }}
+                                                            onLogout={() => {
+                                                                handleApiKeyChange(provider.id, '');
+                                                            }}
+                                                        />
+                                                    ) : (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">API Key</label>
+                                                            <div className="flex items-center gap-2">
+                                                                <Input
+                                                                    type={showApiKey[provider.id] ? 'text' : 'password'}
+                                                                    value={provider.apiKey}
+                                                                    onChange={e => handleApiKeyChange(provider.id, e.target.value)}
+                                                                    placeholder="Enter your API key"
+                                                                    className="flex-1"
+                                                                />
+                                                                <Button variant="outline" size="sm" onClick={() => toggleApiKeyVisibility(provider.id)}>
+                                                                    {showApiKey[provider.id] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                                                                </Button>
+                                                            </div>
+                                                            {PROVIDER_API_KEY_LINKS[predefinedProvider.id] && (
+                                                                <p className="text-xs text-muted-foreground mt-1.5">
+                                                                    Get your API key from{' '}
+                                                                    <a
+                                                                        href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
+                                                                        onClick={e => {
+                                                                            e.preventDefault();
+                                                                            window.systemFile?.openExternal(PROVIDER_API_KEY_LINKS[predefinedProvider.id].url);
+                                                                        }}
+                                                                        className="text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                                                    >
+                                                                        {PROVIDER_API_KEY_LINKS[predefinedProvider.id].label}
+                                                                        <ExternalLink className="h-3 w-3" />
+                                                                    </a>
+                                                                </p>
+                                                            )}
                                                         </div>
-                                                        {PROVIDER_API_KEY_LINKS[predefinedProvider.id] && (
-                                                            <p className="text-xs text-muted-foreground mt-1.5">
-                                                                Get your API key from{' '}
-                                                                <a
-                                                                    href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
-                                                                    onClick={e => {
-                                                                        e.preventDefault();
-                                                                        window.systemFile?.openExternal(PROVIDER_API_KEY_LINKS[predefinedProvider.id].url);
-                                                                    }}
-                                                                    className="text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-                                                                >
-                                                                    {PROVIDER_API_KEY_LINKS[predefinedProvider.id].label}
-                                                                    <ExternalLink className="h-3 w-3" />
-                                                                </a>
-                                                            </p>
-                                                        )}
-                                                    </div>
+                                                    )}
 
                                                     {(predefinedProvider.type === 'openai' ||
                                                         predefinedProvider.type === 'anthropic' ||

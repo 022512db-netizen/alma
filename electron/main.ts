@@ -7,6 +7,7 @@ import { APIServer } from './server';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
+import { copilotService } from './copilot-service';
 
 // Initialize Sentry as early as possible
 initSentry();
@@ -889,6 +890,35 @@ ipcMain.handle('select-directory', async () => {
         properties: ['openDirectory', 'createDirectory'],
     });
     return result.canceled ? null : result.filePaths[0];
+});
+
+// GitHub Copilot OAuth IPC handlers
+ipcMain.handle('copilot-get-auth-message', async (_, headers?: Record<string, string>) => {
+    return copilotService.getAuthMessage(headers);
+});
+
+ipcMain.handle('copilot-get-copilot-token', async (_, deviceCode: string, headers?: Record<string, string>) => {
+    return copilotService.getCopilotToken(deviceCode, headers);
+});
+
+ipcMain.handle('copilot-save-copilot-token', async (_, accessToken: string) => {
+    return copilotService.saveCopilotToken(accessToken);
+});
+
+ipcMain.handle('copilot-get-token', async (_, headers?: Record<string, string>) => {
+    return copilotService.getToken(headers);
+});
+
+ipcMain.handle('copilot-logout', async () => {
+    return copilotService.logout();
+});
+
+ipcMain.handle('copilot-get-user', async (_, accessToken: string) => {
+    return copilotService.getUser(accessToken);
+});
+
+ipcMain.handle('copilot-is-authenticated', async () => {
+    return copilotService.isAuthenticated();
 });
 
 // Open file in system's default application IPC handler

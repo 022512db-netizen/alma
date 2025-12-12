@@ -181,7 +181,7 @@ export class DatabaseService {
             CREATE TABLE IF NOT EXISTS providers (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
-                type TEXT NOT NULL CHECK (type IN ('openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'custom')),
+                type TEXT NOT NULL,
                 api_key TEXT NOT NULL,
                 models TEXT NOT NULL,
                 base_url TEXT,
@@ -426,9 +426,9 @@ export class DatabaseService {
         // Create FTS5 virtual table for full-text search on messages
         this.createFtsTable();
 
-        // Migration: Add 'deepseek' to providers type CHECK constraint
-        // SQLite doesn't support ALTER CHECK, so we need to recreate the table
-        this.migrateProvidersTableForDeepseek();
+        // Migration: Remove CHECK constraint from providers.type to allow any provider type
+        // This replaces the old deepseek/copilot specific migrations
+        this.migrateProvidersTableRemoveTypeConstraint();
 
         // Migration: Fix duplicate predefined providers
         // This handles the bug where modifying baseURL caused new providers to be created
@@ -438,40 +438,41 @@ export class DatabaseService {
         this.migrateProviderAvailableModels();
     }
 
-    private migrateProvidersTableForDeepseek(): void {
+    private migrateProvidersTableRemoveTypeConstraint(): void {
         if (!this.sqlite) return;
 
         try {
-            // Check if migration is needed by trying to insert and rollback a test deepseek provider
+            // Check if migration is needed by trying to insert a test provider with an arbitrary type
+            // If CHECK constraint exists, this will fail
             const testStmt = this.sqlite.prepare(`
                 INSERT INTO providers (id, name, type, api_key, models, enabled, created_at, updated_at)
-                VALUES ('__deepseek_migration_test__', 'test', 'deepseek', '', '[]', 0, '', '')
+                VALUES ('__type_constraint_test__', 'test', '__test_type__', '', '[]', 0, '', '')
             `);
 
             try {
                 testStmt.run();
-                // If successful, delete the test row and return - migration not needed
-                this.sqlite.prepare(`DELETE FROM providers WHERE id = '__deepseek_migration_test__'`).run();
+                // If successful, delete the test row and return - no CHECK constraint exists
+                this.sqlite.prepare(`DELETE FROM providers WHERE id = '__type_constraint_test__'`).run();
                 return;
             } catch (e: unknown) {
-                // Check constraint failed - need to migrate
+                // Check constraint failed - need to migrate to remove it
                 if (e instanceof Error && e.message.includes('CHECK constraint failed')) {
-                    console.log('Migrating providers table to support deepseek type...');
+                    console.log('Migrating providers table to remove type CHECK constraint...');
                 } else {
                     throw e;
                 }
             }
 
-            // SQLite doesn't support ALTER CHECK, so we need to recreate the table
+            // SQLite doesn't support ALTER CHECK, so we need to recreate the table without the constraint
             this.sqlite.exec('BEGIN TRANSACTION');
 
             try {
-                // 1. Create new table with updated CHECK constraint
+                // 1. Create new table without CHECK constraint on type
                 this.sqlite.exec(`
                     CREATE TABLE providers_new (
                         id TEXT PRIMARY KEY,
                         name TEXT NOT NULL,
-                        type TEXT NOT NULL CHECK (type IN ('openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'custom')),
+                        type TEXT NOT NULL,
                         api_key TEXT NOT NULL,
                         models TEXT NOT NULL,
                         base_url TEXT,
@@ -498,13 +499,13 @@ export class DatabaseService {
                 this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_providers_enabled ON providers(enabled)');
 
                 this.sqlite.exec('COMMIT');
-                console.log('Successfully migrated providers table to support deepseek type');
+                console.log('Successfully removed type CHECK constraint from providers table');
             } catch (e) {
                 this.sqlite.exec('ROLLBACK');
                 throw e;
             }
         } catch (e) {
-            console.error('Error during providers table migration for deepseek:', e);
+            console.error('Error during providers table migration to remove type constraint:', e);
         }
     }
 
@@ -1618,7 +1619,7 @@ export class DatabaseService {
 
     createProvider(
         name: string,
-        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'custom',
+        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'custom',
         apiKey: string,
         baseURL?: string,
         customId?: string

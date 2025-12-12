@@ -11,6 +11,7 @@ const getProviderLogoUrl = (providerType: ProviderType): string => {
         google: 'google',
         openrouter: 'openrouter',
         deepseek: 'deepseek',
+        copilot: 'github',
         custom: 'custom',
     };
     const logoName = logoMap[providerType];
@@ -18,7 +19,7 @@ const getProviderLogoUrl = (providerType: ProviderType): string => {
 };
 
 // Preload all provider logos on module load
-const PROVIDER_TYPES: ProviderType[] = ['openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'custom'];
+const PROVIDER_TYPES: ProviderType[] = ['openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'copilot', 'custom'];
 if (typeof window !== 'undefined') {
     PROVIDER_TYPES.forEach(type => {
         const link = document.createElement('link');

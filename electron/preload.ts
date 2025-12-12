@@ -162,3 +162,44 @@ contextBridge.exposeInMainWorld('playwright', {
 
 // Expose directory selection API
 contextBridge.exposeInMainWorld('selectDirectory', () => ipcRenderer.invoke('select-directory') as Promise<string | null>);
+
+// GitHub Copilot OAuth types
+export interface CopilotAuthResponse {
+    device_code: string;
+    user_code: string;
+    verification_uri: string;
+    expires_in: number;
+    interval: number;
+}
+
+export interface CopilotTokenResponse {
+    access_token?: string;
+    token_type?: string;
+    scope?: string;
+    error?: string;
+    error_description?: string;
+}
+
+export interface CopilotApiTokenResponse {
+    token: string;
+    expires_at: number;
+    refresh_in?: number;
+    error?: string;
+}
+
+export interface CopilotUserResponse {
+    login: string;
+    avatar: string;
+}
+
+// Expose GitHub Copilot OAuth API
+contextBridge.exposeInMainWorld('copilot', {
+    getAuthMessage: (headers?: Record<string, string>) => ipcRenderer.invoke('copilot-get-auth-message', headers) as Promise<CopilotAuthResponse>,
+    getCopilotToken: (deviceCode: string, headers?: Record<string, string>) =>
+        ipcRenderer.invoke('copilot-get-copilot-token', deviceCode, headers) as Promise<CopilotTokenResponse>,
+    saveCopilotToken: (accessToken: string) => ipcRenderer.invoke('copilot-save-copilot-token', accessToken) as Promise<void>,
+    getToken: (headers?: Record<string, string>) => ipcRenderer.invoke('copilot-get-token', headers) as Promise<CopilotApiTokenResponse>,
+    logout: () => ipcRenderer.invoke('copilot-logout') as Promise<void>,
+    getUser: (accessToken: string) => ipcRenderer.invoke('copilot-get-user', accessToken) as Promise<CopilotUserResponse>,
+    isAuthenticated: () => ipcRenderer.invoke('copilot-is-authenticated') as Promise<boolean>,
+});

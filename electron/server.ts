@@ -60,6 +60,7 @@ import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { mcpClientManager } from './mcp-client';
+import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 
@@ -856,6 +857,31 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'copilot': {
+                    // GitHub Copilot uses a fixed set of models, no API to fetch models
+                    // These models are available through the Copilot API
+                    const copilotModels = [
+                        { id: 'gpt-4o', name: 'GPT-4o' },
+                        { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+                        { id: 'gpt-4.1', name: 'GPT-4.1' },
+                        { id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini' },
+                        { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano' },
+                        { id: 'claude-3.5-sonnet', name: 'Claude 3.5 Sonnet' },
+                        { id: 'claude-sonnet-4', name: 'Claude Sonnet 4' },
+                        { id: 'o1', name: 'o1' },
+                        { id: 'o1-mini', name: 'o1 Mini' },
+                        { id: 'o3-mini', name: 'o3 Mini' },
+                        { id: 'gemini-2.0-flash-001', name: 'Gemini 2.0 Flash' },
+                    ];
+                    modelsWithCapabilities = await Promise.all(
+                        copilotModels.map(async model => ({
+                            id: model.id,
+                            name: model.name,
+                            capabilities: await getModelCapabilitiesForApi(model.id, 'copilot'),
+                        }))
+                    );
+                    break;
+                }
                 case 'custom': {
                     if (!provider.baseURL) {
                         return res.status(400).json({ error: 'Base URL is required for custom providers' });
@@ -1016,6 +1042,20 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 model = deepseek(modelId);
+                break;
+            }
+            case 'copilot': {
+                // GitHub Copilot uses OpenAI-compatible API with dynamic token
+                // The token is fetched from the copilotService which handles OAuth
+                const copilotToken = await copilotService.getToken();
+                const copilot = createOpenAICompatible({
+                    name: 'github-copilot',
+                    apiKey: copilotToken.token,
+                    baseURL: 'https://api.githubcopilot.com',
+                    headers: COPILOT_REQUEST_HEADERS,
+                    fetch: networkFetch,
+                });
+                model = copilot(modelId);
                 break;
             }
             case 'custom': {

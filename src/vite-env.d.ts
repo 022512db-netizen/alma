@@ -15,6 +15,34 @@ declare module '*.woff2' {
     export default src;
 }
 
+interface CopilotAuthResponse {
+    device_code: string;
+    user_code: string;
+    verification_uri: string;
+    expires_in: number;
+    interval: number;
+}
+
+interface CopilotTokenResponse {
+    access_token?: string;
+    token_type?: string;
+    scope?: string;
+    error?: string;
+    error_description?: string;
+}
+
+interface CopilotApiTokenResponse {
+    token: string;
+    expires_at: number;
+    refresh_in?: number;
+    error?: string;
+}
+
+interface CopilotUserResponse {
+    login: string;
+    avatar: string;
+}
+
 interface Window {
     promptAppRunner?: {
         open: (promptApp: unknown) => Promise<string>;
@@ -30,4 +58,13 @@ interface Window {
         navigateToThread: (threadId: string) => Promise<string>;
     };
     selectDirectory?: () => Promise<string | null>;
+    copilot?: {
+        getAuthMessage: (headers?: Record<string, string>) => Promise<CopilotAuthResponse>;
+        getCopilotToken: (deviceCode: string, headers?: Record<string, string>) => Promise<CopilotTokenResponse>;
+        saveCopilotToken: (accessToken: string) => Promise<void>;
+        getToken: (headers?: Record<string, string>) => Promise<CopilotApiTokenResponse>;
+        logout: () => Promise<void>;
+        getUser: (accessToken: string) => Promise<CopilotUserResponse>;
+        isAuthenticated: () => Promise<boolean>;
+    };
 }
