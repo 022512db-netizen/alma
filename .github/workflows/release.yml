@@ -17,16 +17,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: nscloud-macos-tahoe-arm64-6x14
+          - os: macos-latest
             platform: mac
             arch: arm64
           - os: macos-15-intel
             platform: mac
             arch: x64
-          - os: nscloud-windows-2022-amd64-4x8
+          - os: windows-latest
             platform: win
             arch: x64
-          - os: nscloud-ubuntu-22.04-amd64-4x8
+          - os: ubuntu-latest
             platform: linux
             arch: x64
 
@@ -188,7 +188,7 @@ jobs:
 
   publish:
     needs: build
-    runs-on: nscloud-ubuntu-22.04-amd64-4x8
+    runs-on: ubuntu-latest
     permissions:
       contents: write
 
