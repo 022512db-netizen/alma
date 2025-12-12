@@ -41,6 +41,7 @@
   "dependencies": {
     "@ai-sdk-tool/parser": "^2.1.7",
     "@ai-sdk/anthropic": "^2.0.4",
+    "@ai-sdk/azure": "^2.0.87",
     "@ai-sdk/deepseek": "^1.0.31",
     "@ai-sdk/google": "^2.0.6",
     "@ai-sdk/openai": "^2.0.15",

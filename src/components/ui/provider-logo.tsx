@@ -6,6 +6,7 @@ import GeminiMono from '@lobehub/icons/es/Gemini/components/Mono';
 import OpenRouterMono from '@lobehub/icons/es/OpenRouter/components/Mono';
 import DeepSeekMono from '@lobehub/icons/es/DeepSeek/components/Mono';
 import GithubCopilotMono from '@lobehub/icons/es/GithubCopilot/components/Mono';
+import AzureAIMono from '@lobehub/icons/es/AzureAI/components/Mono';
 import type { ProviderConfig } from '@/services';
 
 type ProviderType = ProviderConfig['type'];
@@ -33,6 +34,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <DeepSeekMono className={iconClassName} />;
         case 'copilot':
             return <GithubCopilotMono className={iconClassName} />;
+        case 'azure':
+            return <AzureAIMono className={iconClassName} />;
         case 'custom':
         default:
             return <Blocks className={iconClassName} />;

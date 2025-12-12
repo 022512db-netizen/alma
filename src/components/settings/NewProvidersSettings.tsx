@@ -131,6 +131,15 @@ const PREDEFINED_PROVIDERS = [
         models: ['openai/gpt-4o', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5', 'meta-llama/llama-3.2-90b-instruct'],
     },
     {
+        id: 'azure',
+        name: 'Azure OpenAI',
+        type: 'azure' as const,
+        description: 'Microsoft Azure OpenAI Service with enterprise features',
+        baseURL: '', // User needs to provide their Azure resource endpoint
+        models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4', 'gpt-4-turbo', 'gpt-35-turbo'],
+        requiresBaseURL: true, // Azure requires the resource endpoint URL
+    },
+    {
         id: 'copilot',
         name: 'GitHub Copilot',
         type: 'copilot' as const,
@@ -152,6 +161,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     gemini: { url: 'https://aistudio.google.com/apikey', label: 'Google AI Studio' },
     deepseek: { url: 'https://platform.deepseek.com/api_keys', label: 'DeepSeek Platform' },
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
+    azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
 };
 
 // Virtualized models list component for better performance
@@ -524,7 +534,7 @@ export function NewProvidersSettings() {
     const createPredefinedProvider = async (predefinedProvider: {
         id: string;
         name: string;
-        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'custom';
+        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'custom';
         baseURL: string;
     }) => {
         try {

@@ -1619,7 +1619,7 @@ export class DatabaseService {
 
     createProvider(
         name: string,
-        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'custom',
+        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'custom',
         apiKey: string,
         baseURL?: string,
         customId?: string

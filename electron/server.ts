@@ -11,6 +11,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
+import { createAzure } from '@ai-sdk/azure';
 import {
     streamText,
     generateText,
@@ -882,6 +883,27 @@ export class APIServer {
                     );
                     break;
                 }
+                case 'azure': {
+                    // Azure OpenAI uses deployment names which are custom per resource
+                    // We provide common deployment name suggestions, users should add their actual deployment names
+                    const azureModels = [
+                        { id: 'gpt-4o', name: 'GPT-4o' },
+                        { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+                        { id: 'gpt-4', name: 'GPT-4' },
+                        { id: 'gpt-4-turbo', name: 'GPT-4 Turbo' },
+                        { id: 'gpt-35-turbo', name: 'GPT-3.5 Turbo' },
+                        { id: 'o1-preview', name: 'o1 Preview' },
+                        { id: 'o1-mini', name: 'o1 Mini' },
+                    ];
+                    modelsWithCapabilities = await Promise.all(
+                        azureModels.map(async model => ({
+                            id: model.id,
+                            name: model.name,
+                            capabilities: await getModelCapabilitiesForApi(model.id, 'azure'),
+                        }))
+                    );
+                    break;
+                }
                 case 'custom': {
                     if (!provider.baseURL) {
                         return res.status(400).json({ error: 'Base URL is required for custom providers' });
@@ -1056,6 +1078,20 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 model = copilot(modelId);
+                break;
+            }
+            case 'azure': {
+                // Azure OpenAI requires resource name from baseURL and API key
+                // baseURL should be like: https://<resource-name>.openai.azure.com
+                if (!provider.baseURL) {
+                    throw new Error('Base URL (Azure resource endpoint) is required for Azure provider');
+                }
+                const azure = createAzure({
+                    resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
+                    apiKey: provider.apiKey,
+                    fetch: networkFetch,
+                });
+                model = azure(modelId);
                 break;
             }
             case 'custom': {
