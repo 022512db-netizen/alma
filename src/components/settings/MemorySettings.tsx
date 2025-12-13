@@ -67,6 +67,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const [searchError, setSearchError] = useState<string | null>(null);
     const [newMemoryContent, setNewMemoryContent] = useState('');
     const [isAddingMemory, setIsAddingMemory] = useState(false);
+    const [addMemoryError, setAddMemoryError] = useState<string | null>(null);
     const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
     const [editingContent, setEditingContent] = useState('');
     const [baseURL, setBaseURL] = useState<string | null>(null);
@@ -349,6 +350,7 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
     const handleAddMemory = async () => {
         if (!baseURL || !newMemoryContent.trim()) return;
         setIsAddingMemory(true);
+        setAddMemoryError(null);
         try {
             const response = await fetch(`${baseURL}/api/memories`, {
                 method: 'POST',
@@ -366,9 +368,15 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                 setNewMemoryContent('');
                 fetchMemories();
                 fetchStats();
+            } else {
+                const errorData = await response.json().catch(() => ({ error: response.statusText }));
+                const errorMessage = errorData.error || errorData.message || `Failed to add memory: ${response.status}`;
+                const details = errorData.details ? `: ${errorData.details}` : '';
+                setAddMemoryError(`${errorMessage}${details}`);
             }
         } catch (error) {
             console.error('Failed to add memory:', error);
+            setAddMemoryError(error instanceof Error ? error.message : 'Failed to add memory');
         } finally {
             setIsAddingMemory(false);
         }
@@ -671,6 +679,14 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                                 placeholder={t('settings.memory.addMemoryPlaceholder')}
                                 className="min-h-[100px]"
                             />
+                            {addMemoryError && (
+                                <div className="p-3 rounded-lg border border-red-500/30 bg-red-500/10">
+                                    <div className="flex items-start gap-2">
+                                        <AlertTriangle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                                        <p className="text-sm text-red-600 dark:text-red-400">{addMemoryError}</p>
+                                    </div>
+                                </div>
+                            )}
                             <Button onClick={handleAddMemory} disabled={isAddingMemory || !newMemoryContent.trim()} className="w-full">
                                 <Plus className="w-4 h-4 mr-2" />
                                 {isAddingMemory ? t('settings.memory.adding') : t('settings.memory.addMemoryButton')}
