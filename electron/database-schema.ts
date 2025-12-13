@@ -158,6 +158,7 @@ export const providers = sqliteTable('providers', {
     availableModels: text('available_models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull().default([]), // All available models (fetched + manual)
     apiKey: text('api_key').notNull(),
     baseURL: text('base_url'),
+    apiVersion: text('api_version'), // API version for Azure OpenAI
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

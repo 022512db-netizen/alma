@@ -1089,6 +1089,8 @@ export class APIServer {
                 const azure = createAzure({
                     resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
                     apiKey: provider.apiKey,
+                    // Default to a stable API version if not specified
+                    apiVersion: provider.apiVersion || '2024-08-01-preview',
                     fetch: networkFetch,
                 });
                 model = azure(modelId);

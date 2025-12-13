@@ -185,6 +185,7 @@ export class DatabaseService {
                 api_key TEXT NOT NULL,
                 models TEXT NOT NULL,
                 base_url TEXT,
+                api_version TEXT,
                 enabled BOOLEAN NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -413,6 +414,10 @@ export class DatabaseService {
         // Migration: Add workspace_id column to chat_threads
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL');
+        } catch {}
+        // Migration: Add api_version column to providers for Azure OpenAI
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN api_version TEXT');
         } catch {}
 
         // Create indexes that depend on migrated columns

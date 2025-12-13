@@ -478,6 +478,14 @@ export function NewProvidersSettings() {
         }
     };
 
+    const handleApiVersionChange = async (providerId: string, apiVersion: string) => {
+        try {
+            await apiClient.updateProvider(providerId, { apiVersion: apiVersion || null });
+        } catch (error) {
+            console.error('Failed to update API version:', error);
+        }
+    };
+
     const handleProviderNameChange = async (providerId: string, name: string) => {
         try {
             await apiClient.updateProvider(providerId, { name });
@@ -874,6 +882,29 @@ export function NewProvidersSettings() {
                                                                 API endpoint
                                                             </p>
                                                         </div>
+                                                    )}
+
+                                                    {predefinedProvider.type === 'azure' && (
+                                                        <>
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">API Host</label>
+                                                                <DebouncedInput
+                                                                    value={provider.baseURL || ''}
+                                                                    onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                    placeholder="https://your-resource-name.openai.azure.com"
+                                                                />
+                                                                <p className="text-xs text-gray-500 mt-1">Your Azure OpenAI resource endpoint URL</p>
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">API Version</label>
+                                                                <DebouncedInput
+                                                                    value={provider.apiVersion || ''}
+                                                                    onChange={value => handleApiVersionChange(provider.id, value)}
+                                                                    placeholder="2024-08-01-preview"
+                                                                />
+                                                                <p className="text-xs text-gray-500 mt-1">Leave empty to use default (2024-08-01-preview)</p>
+                                                            </div>
+                                                        </>
                                                     )}
 
                                                     {provider.apiKey && (

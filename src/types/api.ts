@@ -38,6 +38,7 @@ export interface ProviderConfig {
     type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'custom';
     apiKey: string;
     baseURL?: string | null;
+    apiVersion?: string | null; // API version for Azure OpenAI
     models: ProviderModel[];
     availableModels?: ProviderModel[]; // All available models (fetched + manual)
     enabled: boolean;
