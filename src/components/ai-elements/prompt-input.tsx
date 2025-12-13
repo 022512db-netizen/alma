@@ -718,7 +718,7 @@ export const PromptInputModelCombobox = ({
                     className={cn(
                         'border-none !bg-transparent font-medium !text-muted-foreground shadow-none transition-colors dark:text-foreground',
                         'hover:!bg-primary/15 dark:hover:!bg-primary/25 hover:!text-foreground dark:hover:text-foreground',
-                        '!px-2.5 !text-xs !h-9 justify-between gap-1.5',
+                        '!px-2.5 !text-xs !h-9 justify-between gap-2',
                         className
                     )}
                 >
