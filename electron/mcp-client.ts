@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { app } from 'electron';
 import { EventEmitter } from 'events';
+import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 
 // MCP Protocol Types
 interface MCPTool {
@@ -18,11 +19,8 @@ interface MCPTool {
     };
 }
 
-interface MCPServerConfig {
-    command: string;
-    args?: string[];
-    env?: Record<string, string>;
-}
+// Re-use types from database-schema (exported as MCPServerConfigData)
+type MCPServerConfig = MCPServerConfigData;
 
 interface MCPConfig {
     mcpServers: Record<string, MCPServerConfig>;
@@ -46,16 +44,30 @@ interface JSONRPCResponse {
     };
 }
 
-interface MCPServerInstance {
+// Base interface for all MCP server instances
+interface MCPServerInstanceBase {
     name: string;
     config: MCPServerConfig;
-    process: ChildProcess | null;
     tools: MCPTool[];
     initialized: boolean;
     pendingRequests: Map<number, { resolve: (value: any) => void; reject: (error: any) => void }>;
     requestId: number;
+}
+
+// Stdio transport instance (command-based)
+interface MCPStdioServerInstance extends MCPServerInstanceBase {
+    transportType: 'stdio';
+    process: ChildProcess | null;
     buffer: string;
 }
+
+// Remote transport instance (HTTP-based)
+interface MCPRemoteServerInstance extends MCPServerInstanceBase {
+    transportType: 'remote';
+    sessionId?: string;
+}
+
+type MCPServerInstance = MCPStdioServerInstance | MCPRemoteServerInstance;
 
 class MCPClientManager extends EventEmitter {
     private servers: Map<string, MCPServerInstance> = new Map();
@@ -126,7 +138,18 @@ class MCPClientManager extends EventEmitter {
     private async startServer(name: string, config: MCPServerConfig): Promise<void> {
         console.log(`[MCP] Starting server: ${name}`);
 
-        const instance: MCPServerInstance = {
+        if (isMCPStdioConfig(config)) {
+            await this.startStdioServer(name, config);
+        } else if (isMCPRemoteConfig(config)) {
+            await this.startRemoteServer(name, config);
+        } else {
+            console.error(`[MCP:${name}] Unknown config type`);
+        }
+    }
+
+    private async startStdioServer(name: string, config: MCPStdioConfigData): Promise<void> {
+        const instance: MCPStdioServerInstance = {
+            transportType: 'stdio',
             name,
             config,
             process: null,
@@ -174,10 +197,10 @@ class MCPClientManager extends EventEmitter {
             });
 
             // Initialize the MCP connection
-            await this.initializeMCPConnection(instance);
+            await this.initializeStdioConnection(instance);
 
             // Discover tools
-            await this.discoverTools(instance);
+            await this.discoverStdioTools(instance);
 
             instance.initialized = true;
             console.log(`[MCP:${name}] Server initialized with ${instance.tools.length} tools`);
@@ -187,7 +210,35 @@ class MCPClientManager extends EventEmitter {
         }
     }
 
-    private handleStdout(instance: MCPServerInstance, data: Buffer): void {
+    private async startRemoteServer(name: string, config: MCPRemoteConfigData): Promise<void> {
+        const instance: MCPRemoteServerInstance = {
+            transportType: 'remote',
+            name,
+            config,
+            tools: [],
+            initialized: false,
+            pendingRequests: new Map(),
+            requestId: 0,
+        };
+
+        this.servers.set(name, instance);
+
+        try {
+            // Initialize the MCP connection via HTTP
+            await this.initializeRemoteConnection(instance);
+
+            // Discover tools
+            await this.discoverRemoteTools(instance);
+
+            instance.initialized = true;
+            console.log(`[MCP:${name}] Remote server initialized with ${instance.tools.length} tools`);
+        } catch (error) {
+            console.error(`[MCP:${name}] Failed to start remote server:`, error);
+            this.stopServer(name);
+        }
+    }
+
+    private handleStdout(instance: MCPStdioServerInstance, data: Buffer): void {
         instance.buffer += data.toString();
 
         // Process complete JSON-RPC messages (newline delimited)
@@ -219,7 +270,8 @@ class MCPClientManager extends EventEmitter {
         }
     }
 
-    private sendRequest(instance: MCPServerInstance, method: string, params?: any): Promise<any> {
+    // Stdio transport: send request via stdin
+    private sendStdioRequest(instance: MCPStdioServerInstance, method: string, params?: any): Promise<any> {
         return new Promise((resolve, reject) => {
             if (!instance.process?.stdin) {
                 reject(new Error('Server not running'));
@@ -254,8 +306,105 @@ class MCPClientManager extends EventEmitter {
         });
     }
 
-    private async initializeMCPConnection(instance: MCPServerInstance): Promise<void> {
-        const result = await this.sendRequest(instance, 'initialize', {
+    // Remote transport: send request via HTTP POST
+    private async sendRemoteRequest(instance: MCPRemoteServerInstance, method: string, params?: any): Promise<any> {
+        const config = instance.config as MCPRemoteConfigData;
+        const id = ++instance.requestId;
+        const request: JSONRPCRequest = {
+            jsonrpc: '2.0',
+            id,
+            method,
+            params,
+        };
+
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Accept: 'application/json, text/event-stream',
+            ...config.headers,
+        };
+
+        // Add session ID if we have one
+        if (instance.sessionId) {
+            headers['Mcp-Session-Id'] = instance.sessionId;
+        }
+
+        const response = await fetch(config.url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(request),
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP error: ${response.status} ${response.statusText}`);
+        }
+
+        // Check for session ID in response headers
+        const sessionId = response.headers.get('Mcp-Session-Id');
+        if (sessionId) {
+            instance.sessionId = sessionId;
+        }
+
+        const contentType = response.headers.get('Content-Type') || '';
+
+        // Handle SSE (Server-Sent Events) response
+        if (contentType.includes('text/event-stream')) {
+            return this.parseSSEResponse(response, instance);
+        }
+
+        // Handle JSON response
+        const result = (await response.json()) as JSONRPCResponse;
+        if (result.error) {
+            throw new Error(result.error.message);
+        }
+        return result.result;
+    }
+
+    // Parse SSE response for streamable-http transport
+    private async parseSSEResponse(response: Response, instance: MCPRemoteServerInstance): Promise<any> {
+        const reader = response.body?.getReader();
+        if (!reader) {
+            throw new Error('No response body');
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let result: any = null;
+        let done = false;
+
+        while (!done) {
+            const readResult = await reader.read();
+            done = readResult.done;
+            const value = readResult.value;
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+
+            // Process SSE events
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || ''; // Keep incomplete line in buffer
+
+            for (const line of lines) {
+                if (line.startsWith('data: ')) {
+                    const data = line.slice(6);
+                    try {
+                        const parsed = JSON.parse(data) as JSONRPCResponse;
+                        if (parsed.error) {
+                            throw new Error(parsed.error.message);
+                        }
+                        result = parsed.result;
+                    } catch (e) {
+                        // Ignore parse errors for incomplete data
+                        console.error(`[MCP:${instance.name}] SSE parse error:`, e);
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private async initializeStdioConnection(instance: MCPStdioServerInstance): Promise<void> {
+        const result = await this.sendStdioRequest(instance, 'initialize', {
             protocolVersion: '2024-11-05',
             capabilities: {
                 tools: {},
@@ -279,11 +428,79 @@ class MCPClientManager extends EventEmitter {
         }
     }
 
-    private async discoverTools(instance: MCPServerInstance): Promise<void> {
-        const result = await this.sendRequest(instance, 'tools/list', {});
+    // Send a notification (no response expected) for remote transport
+    private async sendRemoteNotification(instance: MCPRemoteServerInstance, method: string, params?: any): Promise<void> {
+        const config = instance.config as MCPRemoteConfigData;
+        const notification = {
+            jsonrpc: '2.0',
+            method,
+            params,
+        };
+
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            ...config.headers,
+        };
+
+        if (instance.sessionId) {
+            headers['Mcp-Session-Id'] = instance.sessionId;
+        }
+
+        try {
+            const response = await fetch(config.url, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(notification),
+            });
+
+            // Check for session ID in response headers
+            const sessionId = response.headers.get('Mcp-Session-Id');
+            if (sessionId) {
+                instance.sessionId = sessionId;
+            }
+
+            // Notifications may return 200/202/204 or even error - we don't require success
+            if (!response.ok) {
+                console.warn(`[MCP:${instance.name}] Notification ${method} returned ${response.status}, continuing...`);
+            }
+        } catch (error) {
+            // Notifications are best-effort, log but don't fail
+            console.warn(`[MCP:${instance.name}] Failed to send notification ${method}:`, error);
+        }
+    }
+
+    private async initializeRemoteConnection(instance: MCPRemoteServerInstance): Promise<void> {
+        const result = await this.sendRemoteRequest(instance, 'initialize', {
+            protocolVersion: '2024-11-05',
+            capabilities: {
+                tools: {},
+            },
+            clientInfo: {
+                name: 'alma',
+                version: '1.0.0',
+            },
+        });
+
+        console.log(`[MCP:${instance.name}] Remote initialize response:`, result);
+
+        // Send initialized notification (best-effort, don't fail if it errors)
+        await this.sendRemoteNotification(instance, 'notifications/initialized', {});
+    }
+
+    private async discoverStdioTools(instance: MCPStdioServerInstance): Promise<void> {
+        const result = await this.sendStdioRequest(instance, 'tools/list', {});
         instance.tools = result.tools || [];
         console.log(
             `[MCP:${instance.name}] Discovered tools:`,
+            instance.tools.map((t: MCPTool) => t.name)
+        );
+    }
+
+    private async discoverRemoteTools(instance: MCPRemoteServerInstance): Promise<void> {
+        const result = await this.sendRemoteRequest(instance, 'tools/list', {});
+        instance.tools = result.tools || [];
+        console.log(
+            `[MCP:${instance.name}] Discovered remote tools:`,
             instance.tools.map((t: MCPTool) => t.name)
         );
     }
@@ -294,20 +511,26 @@ class MCPClientManager extends EventEmitter {
             throw new Error(`MCP server not available: ${serverName}`);
         }
 
-        const result = await this.sendRequest(instance, 'tools/call', {
-            name: toolName,
-            arguments: args,
-        });
-
-        return result;
+        if (instance.transportType === 'stdio') {
+            return this.sendStdioRequest(instance, 'tools/call', {
+                name: toolName,
+                arguments: args,
+            });
+        } else {
+            return this.sendRemoteRequest(instance, 'tools/call', {
+                name: toolName,
+                arguments: args,
+            });
+        }
     }
 
     private stopServer(name: string): void {
         const instance = this.servers.get(name);
-        if (instance?.process) {
+        if (instance && instance.transportType === 'stdio' && instance.process) {
             instance.process.kill();
             instance.process = null;
         }
+        // Remote instances don't have processes to kill, just remove from map
         this.servers.delete(name);
     }
 

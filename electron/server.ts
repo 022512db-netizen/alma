@@ -42,7 +42,8 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
-import type { MemoryMetadata, MemoryDurability } from './database-schema';
+import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
+import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { runWithWorkspaceAsync } from './tools/utils';
@@ -4562,8 +4563,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         try {
             const { name, config: serverConfig } = req.body;
 
-            if (!name || !serverConfig || !serverConfig.command) {
-                return res.status(400).json({ error: 'Missing required fields: name and config.command are required' });
+            // Validate config - must have either command (stdio) or url (remote)
+            if (!name || !serverConfig || (!serverConfig.command && !serverConfig.url)) {
+                return res.status(400).json({ error: 'Missing required fields: name and config (with command or url) are required' });
             }
 
             const mcpConfig = mcpClientManager.getConfig();
@@ -4573,12 +4575,23 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 return res.status(409).json({ error: 'MCP server with this name already exists' });
             }
 
-            // Add to config
-            mcpConfig.mcpServers[name] = {
-                command: serverConfig.command,
-                args: serverConfig.args,
-                env: serverConfig.env,
-            };
+            // Add to config - support both stdio and remote types
+            let newConfig: MCPServerConfigData;
+            if (serverConfig.command) {
+                // Stdio transport
+                newConfig = {
+                    command: serverConfig.command,
+                    args: serverConfig.args,
+                    env: serverConfig.env,
+                };
+            } else {
+                // Remote transport
+                newConfig = {
+                    url: serverConfig.url,
+                    headers: serverConfig.headers,
+                };
+            }
+            mcpConfig.mcpServers[name] = newConfig;
 
             // Save config
             mcpClientManager.saveConfig(mcpConfig);
@@ -4615,13 +4628,28 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 return res.status(404).json({ error: 'MCP server not found' });
             }
 
-            // Update config
+            // Update config - handle both stdio and remote types
             if (updates.config) {
-                mcpConfig.mcpServers[id] = {
-                    command: updates.config.command || mcpConfig.mcpServers[id].command,
-                    args: updates.config.args ?? mcpConfig.mcpServers[id].args,
-                    env: updates.config.env ?? mcpConfig.mcpServers[id].env,
-                };
+                const existingConfig = mcpConfig.mcpServers[id];
+                const newConfig = updates.config;
+
+                // Determine the type of config based on existing or new config
+                if (newConfig.url || isMCPRemoteConfig(existingConfig)) {
+                    // Remote transport
+                    const existing = isMCPRemoteConfig(existingConfig) ? existingConfig : { url: '', headers: undefined };
+                    mcpConfig.mcpServers[id] = {
+                        url: newConfig.url || existing.url,
+                        headers: newConfig.headers ?? existing.headers,
+                    };
+                } else {
+                    // Stdio transport
+                    const existing = isMCPStdioConfig(existingConfig) ? existingConfig : { command: '', args: undefined, env: undefined };
+                    mcpConfig.mcpServers[id] = {
+                        command: newConfig.command || existing.command,
+                        args: newConfig.args ?? existing.args,
+                        env: newConfig.env ?? existing.env,
+                    };
+                }
             }
 
             // Handle name change (rename)

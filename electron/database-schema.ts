@@ -295,11 +295,27 @@ export const providerModelsCache = sqliteTable('provider_models_cache', {
 export type ProviderModelsCache = InferSelectModel<typeof providerModelsCache>;
 export type NewProviderModelsCache = InferInsertModel<typeof providerModelsCache>;
 
-// MCP Server configuration schema
-export interface MCPServerConfigData {
+// MCP Server configuration schema - supports both stdio and remote transports
+export interface MCPStdioConfigData {
     command: string;
     args?: string[];
     env?: Record<string, string>;
+}
+
+export interface MCPRemoteConfigData {
+    url: string;
+    headers?: Record<string, string>;
+}
+
+export type MCPServerConfigData = MCPStdioConfigData | MCPRemoteConfigData;
+
+// Type guards for MCP server config
+export function isMCPStdioConfig(config: MCPServerConfigData): config is MCPStdioConfigData {
+    return 'command' in config;
+}
+
+export function isMCPRemoteConfig(config: MCPServerConfigData): config is MCPRemoteConfigData {
+    return 'url' in config;
 }
 
 export type MCPServerStatus = 'disconnected' | 'connecting' | 'connected' | 'error';

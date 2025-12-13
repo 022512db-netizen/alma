@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Server, Trash2, Settings, Plus, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import type { MCPInstalledServer } from '@/types/mcp';
+import { isStdioConfig, isRemoteConfig } from '@/types/mcp';
 import { MCPServerEditDialog } from './MCPServerEditDialog';
 import { MCPAddServerDialog } from './MCPAddServerDialog';
 
@@ -123,10 +124,16 @@ export function MCPInstalledServers() {
                                 <CardContent className="pt-0">
                                     <div className="flex items-center justify-between">
                                         <code className="text-xs bg-muted px-2 py-1 rounded">
-                                            {server.config.command}
-                                            {server.config.args && server.config.args.length > 0 && (
-                                                <span className="text-muted-foreground"> {server.config.args.join(' ')}</span>
-                                            )}
+                                            {isStdioConfig(server.config) ? (
+                                                <>
+                                                    {server.config.command}
+                                                    {server.config.args && server.config.args.length > 0 && (
+                                                        <span className="text-muted-foreground"> {server.config.args.join(' ')}</span>
+                                                    )}
+                                                </>
+                                            ) : isRemoteConfig(server.config) ? (
+                                                <span className="text-muted-foreground">{server.config.url}</span>
+                                            ) : null}
                                         </code>
                                         <div className="flex items-center gap-1">
                                             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setServerToEdit(server)}>

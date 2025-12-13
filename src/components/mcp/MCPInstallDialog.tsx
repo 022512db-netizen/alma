@@ -6,7 +6,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { useI18n, useMCPServers } from '@/hooks';
-import type { MCPRegistryServer, MCPInstallationMethod, MCPServerConfig } from '@/types/mcp';
+import type { MCPRegistryServer, MCPInstallationMethod, MCPServerConfig, MCPStdioConfig, MCPRemoteConfig } from '@/types/mcp';
+import { isStdioConfig, isRemoteConfig } from '@/types/mcp';
 import { Loader2, AlertCircle, Download, Server, CheckCircle, ExternalLink } from 'lucide-react';
 
 // Helper to parse config which can be either a string or object in the registry
@@ -50,39 +51,68 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
     // Parse the config from the selected method (can be string or object in registry)
     const parsedConfig = useMemo(() => parseConfig(selectedMethod?.config as string | MCPServerConfig | undefined), [selectedMethod?.config]);
 
+    // Check if config is valid (has either command for stdio or url for remote)
+    const isConfigValid = parsedConfig && (isStdioConfig(parsedConfig) || isRemoteConfig(parsedConfig));
+
     const handleInstall = async () => {
-        if (!parsedConfig?.command) return;
+        if (!parsedConfig || !isConfigValid) return;
 
         setIsInstalling(true);
         setError(null);
 
         try {
-            // Build the final config with parameters replaced
-            let command = parsedConfig.command;
-            let args = parsedConfig.args ? [...parsedConfig.args] : [];
-            const env = parsedConfig.env ? { ...parsedConfig.env } : undefined;
+            let finalConfig: MCPServerConfig;
 
-            // Replace parameters in command, args, and env
-            for (const [key, value] of Object.entries(parameters)) {
-                const placeholder = `\${${key}}`;
-                command = command.replace(placeholder, value);
-                args = args.map(arg => arg.replace(placeholder, value));
-                if (env) {
-                    for (const envKey of Object.keys(env)) {
-                        env[envKey] = env[envKey].replace(placeholder, value);
+            if (isStdioConfig(parsedConfig)) {
+                // Handle stdio transport (command-based)
+                let command = parsedConfig.command;
+                let args = parsedConfig.args ? [...parsedConfig.args] : [];
+                const env = parsedConfig.env ? { ...parsedConfig.env } : undefined;
+
+                // Replace parameters in command, args, and env
+                for (const [key, value] of Object.entries(parameters)) {
+                    const placeholder = `\${${key}}`;
+                    command = command.replace(placeholder, value);
+                    args = args.map(arg => arg.replace(placeholder, value));
+                    if (env) {
+                        for (const envKey of Object.keys(env)) {
+                            env[envKey] = env[envKey].replace(placeholder, value);
+                        }
                     }
                 }
+
+                finalConfig = {
+                    command,
+                    args: args.length > 0 ? args : undefined,
+                    env,
+                } as MCPStdioConfig;
+            } else {
+                // Handle remote transport (HTTP-based)
+                let url = (parsedConfig as MCPRemoteConfig).url;
+                const headers = (parsedConfig as MCPRemoteConfig).headers ? { ...(parsedConfig as MCPRemoteConfig).headers } : undefined;
+
+                // Replace parameters in url and headers
+                for (const [key, value] of Object.entries(parameters)) {
+                    const placeholder = `\${${key}}`;
+                    url = url.replace(placeholder, value);
+                    if (headers) {
+                        for (const headerKey of Object.keys(headers)) {
+                            headers[headerKey] = headers[headerKey].replace(placeholder, value);
+                        }
+                    }
+                }
+
+                finalConfig = {
+                    url,
+                    headers,
+                } as MCPRemoteConfig;
             }
 
             await createMCPServer({
                 registryId: server.id,
                 name: server.name,
                 description: server.description,
-                config: {
-                    command,
-                    args: args.length > 0 ? args : undefined,
-                    env,
-                },
+                config: finalConfig,
                 enabled: true,
             });
 
@@ -231,7 +261,7 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
                     <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isInstalling}>
                         {t('common.cancel')}
                     </Button>
-                    <Button onClick={handleInstall} disabled={isInstalling || !parsedConfig?.command || !allParamsFilled}>
+                    <Button onClick={handleInstall} disabled={isInstalling || !isConfigValid || !allParamsFilled}>
                         {isInstalling ? (
                             <>
                                 <Loader2 size={16} className="mr-2 animate-spin" />

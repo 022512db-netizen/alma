@@ -5,8 +5,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useMCPServers, useI18n } from '@/hooks';
-import type { MCPInstalledServer } from '@/types/mcp';
-import { Loader2, Server, Terminal, Settings2, AlertCircle, Save } from 'lucide-react';
+import type { MCPInstalledServer, MCPServerConfig } from '@/types/mcp';
+import { isStdioConfig, isRemoteConfig } from '@/types/mcp';
+import { Loader2, Server, Terminal, Settings2, AlertCircle, Save, Globe } from 'lucide-react';
 
 interface MCPServerEditDialogProps {
     server: MCPInstalledServer;
@@ -18,22 +19,70 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
     const { t } = useI18n();
     const { updateMCPServer } = useMCPServers();
 
+    // Determine if this is a stdio or remote config
+    const isStdio = isStdioConfig(server.config);
+
+    // Get initial values based on config type
+    const getStdioDefaults = () => {
+        if (isStdioConfig(server.config)) {
+            return {
+                command: server.config.command,
+                args: server.config.args?.join(' ') || '',
+                env: server.config.env
+                    ? Object.entries(server.config.env)
+                          .map(([k, v]) => `${k}=${v}`)
+                          .join('\n')
+                    : '',
+            };
+        }
+        return { command: '', args: '', env: '' };
+    };
+
+    const getRemoteDefaults = () => {
+        if (isRemoteConfig(server.config)) {
+            return {
+                url: server.config.url,
+                headers: server.config.headers
+                    ? Object.entries(server.config.headers)
+                          .map(([k, v]) => `${k}: ${v}`)
+                          .join('\n')
+                    : '',
+            };
+        }
+        return { url: '', headers: '' };
+    };
+
+    const stdioDefaults = getStdioDefaults();
+    const remoteDefaults = getRemoteDefaults();
+
     const [name, setName] = useState(server.name);
     const [description, setDescription] = useState(server.description || '');
-    const [command, setCommand] = useState(server.config.command);
-    const [args, setArgs] = useState(server.config.args?.join(' ') || '');
-    const [env, setEnv] = useState(
-        server.config.env
-            ? Object.entries(server.config.env)
-                  .map(([k, v]) => `${k}=${v}`)
-                  .join('\n')
-            : ''
-    );
+
+    // Stdio config fields
+    const [command, setCommand] = useState(stdioDefaults.command);
+    const [args, setArgs] = useState(stdioDefaults.args);
+    const [env, setEnv] = useState(stdioDefaults.env);
+
+    // Remote config fields
+    const [url, setUrl] = useState(remoteDefaults.url);
+    const [headers, setHeaders] = useState(remoteDefaults.headers);
+
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const handleSave = async () => {
-        if (!name.trim() || !command.trim()) {
+        // Validate based on config type
+        if (!name.trim()) {
+            setError(t('settings.mcp.requiredFieldsError'));
+            return;
+        }
+
+        if (isStdio && !command.trim()) {
+            setError(t('settings.mcp.requiredFieldsError'));
+            return;
+        }
+
+        if (!isStdio && !url.trim()) {
             setError(t('settings.mcp.requiredFieldsError'));
             return;
         }
@@ -42,25 +91,51 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
         setError(null);
 
         try {
-            // Parse environment variables
-            const envObj: Record<string, string> = {};
-            if (env.trim()) {
-                env.split('\n').forEach(line => {
-                    const [key, ...valueParts] = line.split('=');
-                    if (key && valueParts.length > 0) {
-                        envObj[key.trim()] = valueParts.join('=').trim();
-                    }
-                });
+            let config: MCPServerConfig;
+
+            if (isStdio) {
+                // Parse environment variables
+                const envObj: Record<string, string> = {};
+                if (env.trim()) {
+                    env.split('\n').forEach(line => {
+                        const [key, ...valueParts] = line.split('=');
+                        if (key && valueParts.length > 0) {
+                            envObj[key.trim()] = valueParts.join('=').trim();
+                        }
+                    });
+                }
+
+                config = {
+                    command: command.trim(),
+                    args: args.trim() ? args.trim().split(/\s+/) : undefined,
+                    env: Object.keys(envObj).length > 0 ? envObj : undefined,
+                };
+            } else {
+                // Parse headers
+                const headersObj: Record<string, string> = {};
+                if (headers.trim()) {
+                    headers.split('\n').forEach(line => {
+                        const colonIndex = line.indexOf(':');
+                        if (colonIndex > 0) {
+                            const key = line.slice(0, colonIndex).trim();
+                            const value = line.slice(colonIndex + 1).trim();
+                            if (key && value) {
+                                headersObj[key] = value;
+                            }
+                        }
+                    });
+                }
+
+                config = {
+                    url: url.trim(),
+                    headers: Object.keys(headersObj).length > 0 ? headersObj : undefined,
+                };
             }
 
             await updateMCPServer(server.id, {
                 name: name.trim(),
                 description: description.trim() || undefined,
-                config: {
-                    command: command.trim(),
-                    args: args.trim() ? args.trim().split(/\s+/) : undefined,
-                    env: Object.keys(envObj).length > 0 ? envObj : undefined,
-                },
+                config,
             });
 
             onOpenChange(false);
@@ -70,6 +145,8 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
             setIsSaving(false);
         }
     };
+
+    const isValid = name.trim() && (isStdio ? command.trim() : url.trim());
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -124,56 +201,94 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                             </div>
                         </div>
 
-                        {/* Command Section */}
-                        <div className="space-y-4">
-                            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                                <Terminal size={14} />
-                                <span>Command Configuration</span>
-                            </div>
-                            <div className="space-y-3 pl-5 border-l-2 border-muted">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="command" className="text-xs">
-                                        {t('settings.mcp.command')} <span className="text-destructive">*</span>
-                                    </Label>
-                                    <Input
-                                        id="command"
-                                        value={command}
-                                        onChange={e => setCommand(e.target.value)}
-                                        placeholder="npx -y @modelcontextprotocol/server-..."
-                                        className="h-9 font-mono text-xs"
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.commandHint')}</p>
+                        {/* Configuration Section - different for stdio vs remote */}
+                        {isStdio ? (
+                            <div className="space-y-4">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Terminal size={14} />
+                                    <span>Command Configuration</span>
                                 </div>
+                                <div className="space-y-3 pl-5 border-l-2 border-muted">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="command" className="text-xs">
+                                            {t('settings.mcp.command')} <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Input
+                                            id="command"
+                                            value={command}
+                                            onChange={e => setCommand(e.target.value)}
+                                            placeholder="npx -y @modelcontextprotocol/server-..."
+                                            className="h-9 font-mono text-xs"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.commandHint')}</p>
+                                    </div>
 
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="args" className="text-xs text-muted-foreground">
-                                        {t('settings.mcp.arguments')}
-                                    </Label>
-                                    <Input
-                                        id="args"
-                                        value={args}
-                                        onChange={e => setArgs(e.target.value)}
-                                        placeholder={t('settings.mcp.argumentsPlaceholder')}
-                                        className="h-9 font-mono text-xs"
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.argumentsHint')}</p>
-                                </div>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="args" className="text-xs text-muted-foreground">
+                                            {t('settings.mcp.arguments')}
+                                        </Label>
+                                        <Input
+                                            id="args"
+                                            value={args}
+                                            onChange={e => setArgs(e.target.value)}
+                                            placeholder={t('settings.mcp.argumentsPlaceholder')}
+                                            className="h-9 font-mono text-xs"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.argumentsHint')}</p>
+                                    </div>
 
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="env" className="text-xs text-muted-foreground">
-                                        {t('settings.mcp.envVars')}
-                                    </Label>
-                                    <Textarea
-                                        id="env"
-                                        value={env}
-                                        onChange={e => setEnv(e.target.value)}
-                                        placeholder={'KEY=value\nANOTHER_KEY=another_value'}
-                                        className="font-mono text-xs min-h-[72px] resize-none"
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.envVarsHint')}</p>
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="env" className="text-xs text-muted-foreground">
+                                            {t('settings.mcp.envVars')}
+                                        </Label>
+                                        <Textarea
+                                            id="env"
+                                            value={env}
+                                            onChange={e => setEnv(e.target.value)}
+                                            placeholder={'KEY=value\nANOTHER_KEY=another_value'}
+                                            className="font-mono text-xs min-h-[72px] resize-none"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.envVarsHint')}</p>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        ) : (
+                            <div className="space-y-4">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Globe size={14} />
+                                    <span>Remote Configuration</span>
+                                </div>
+                                <div className="space-y-3 pl-5 border-l-2 border-muted">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="url" className="text-xs">
+                                            URL <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Input
+                                            id="url"
+                                            value={url}
+                                            onChange={e => setUrl(e.target.value)}
+                                            placeholder="https://api.example.com/mcp/"
+                                            className="h-9 font-mono text-xs"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">The HTTP endpoint URL for the MCP server</p>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="headers" className="text-xs text-muted-foreground">
+                                            Headers
+                                        </Label>
+                                        <Textarea
+                                            id="headers"
+                                            value={headers}
+                                            onChange={e => setHeaders(e.target.value)}
+                                            placeholder={'Authorization: Bearer token\nContent-Type: application/json'}
+                                            className="font-mono text-xs min-h-[72px] resize-none"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">HTTP headers in &quot;Key: Value&quot; format, one per line</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Error Display */}
                         {error && (
@@ -189,7 +304,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                     <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isSaving}>
                         {t('common.cancel')}
                     </Button>
-                    <Button onClick={handleSave} disabled={isSaving || !name.trim() || !command.trim()}>
+                    <Button onClick={handleSave} disabled={isSaving || !isValid}>
                         {isSaving ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Save size={16} className="mr-2" />}
                         {t('common.save')}
                     </Button>

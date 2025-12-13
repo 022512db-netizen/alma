@@ -45,11 +45,29 @@ export interface MCPRegistryServer {
     installations: MCPInstallationMethod[];
 }
 
-// Installed MCP server configuration stored locally
-export interface MCPServerConfig {
+// Stdio transport configuration (command-based)
+export interface MCPStdioConfig {
     command: string;
     args?: string[];
     env?: Record<string, string>;
+}
+
+// Remote transport configuration (HTTP-based)
+export interface MCPRemoteConfig {
+    url: string;
+    headers?: Record<string, string>;
+}
+
+// Installed MCP server configuration stored locally (supports both stdio and remote transports)
+export type MCPServerConfig = MCPStdioConfig | MCPRemoteConfig;
+
+// Type guards for server config
+export function isStdioConfig(config: MCPServerConfig): config is MCPStdioConfig {
+    return 'command' in config;
+}
+
+export function isRemoteConfig(config: MCPServerConfig): config is MCPRemoteConfig {
+    return 'url' in config;
 }
 
 // Installed MCP server record
