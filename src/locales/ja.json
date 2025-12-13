@@ -740,7 +740,11 @@
             "argumentsHint": "スペースで区切られたコマンド引数",
             "envVars": "環境変数",
             "envVarsHint": "1行に1つ、KEY=value形式で",
-            "requiredFieldsError": "名前とコマンドは必須です",
+            "transportType": "トランスポートタイプ",
+            "urlHint": "MCPサーバーのHTTPエンドポイントURL",
+            "headers": "ヘッダー",
+            "headersHint": "HTTPヘッダーを「Key: Value」形式で、1行に1つ",
+            "requiredFieldsError": "名前とコマンド/URLは必須です",
             "fromClipboard": "クリップボードから",
             "invalidClipboardJson": "クリップボードのMCPサーバーJSONが無効です"
         }

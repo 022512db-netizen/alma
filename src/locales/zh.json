@@ -745,7 +745,11 @@
             "argumentsHint": "以空格分隔的命令参数",
             "envVars": "环境变量",
             "envVarsHint": "每行一个，格式为 KEY=value",
-            "requiredFieldsError": "名称和命令为必填项",
+            "transportType": "传输类型",
+            "urlHint": "MCP 服务器的 HTTP 端点 URL",
+            "headers": "请求头",
+            "headersHint": "HTTP 请求头，格式为 \"Key: Value\"，每行一个",
+            "requiredFieldsError": "名称和命令/URL 为必填项",
             "fromClipboard": "从剪贴板导入",
             "invalidClipboardJson": "剪贴板中的 MCP 服务器 JSON 格式无效"
         }

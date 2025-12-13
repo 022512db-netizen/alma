@@ -745,7 +745,11 @@
             "argumentsHint": "Space-separated arguments for the command",
             "envVars": "Environment Variables",
             "envVarsHint": "One per line in KEY=value format",
-            "requiredFieldsError": "Name and command are required",
+            "transportType": "Transport Type",
+            "urlHint": "The HTTP endpoint URL for the MCP server",
+            "headers": "Headers",
+            "headersHint": "HTTP headers in \"Key: Value\" format, one per line",
+            "requiredFieldsError": "Name and command/URL are required",
             "fromClipboard": "From Clipboard",
             "invalidClipboardJson": "Invalid MCP server JSON in clipboard"
         }

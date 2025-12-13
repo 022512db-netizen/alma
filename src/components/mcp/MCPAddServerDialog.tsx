@@ -5,7 +5,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useMCPServers, useI18n } from '@/hooks';
-import { Loader2, Plus, Server, Terminal, Settings2, AlertCircle, ClipboardPaste } from 'lucide-react';
+import { Loader2, Plus, Server, Terminal, Settings2, AlertCircle, ClipboardPaste, Globe } from 'lucide-react';
+import type { MCPServerConfig } from '@/types/mcp';
+
+type TransportType = 'stdio' | 'remote';
 
 interface MCPAddServerDialogProps {
     open: boolean;
@@ -16,21 +19,29 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
     const { t } = useI18n();
     const { createMCPServer } = useMCPServers();
 
+    const [transportType, setTransportType] = useState<TransportType>('stdio');
     const [name, setName] = useState('');
     const [description, setDescription] = useState('');
+    // Stdio fields
     const [command, setCommand] = useState('');
     const [args, setArgs] = useState('');
     const [env, setEnv] = useState('');
+    // Remote fields
+    const [url, setUrl] = useState('');
+    const [headers, setHeaders] = useState('');
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [clipboardError, setClipboardError] = useState<string | null>(null);
 
     const resetForm = () => {
+        setTransportType('stdio');
         setName('');
         setDescription('');
         setCommand('');
         setArgs('');
         setEnv('');
+        setUrl('');
+        setHeaders('');
         setError(null);
         setClipboardError(null);
     };
@@ -40,6 +51,37 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
             const clipboardText = await navigator.clipboard.readText();
             const json = JSON.parse(clipboardText);
 
+            // Helper to apply stdio config
+            const applyStdioConfig = (serverName: string, serverConfig: Record<string, unknown>) => {
+                setTransportType('stdio');
+                setName(serverName);
+                if (serverConfig.command) setCommand(serverConfig.command as string);
+                if (serverConfig.args && Array.isArray(serverConfig.args)) {
+                    setArgs(serverConfig.args.join(' '));
+                }
+                if (serverConfig.env && typeof serverConfig.env === 'object') {
+                    setEnv(
+                        Object.entries(serverConfig.env as Record<string, string>)
+                            .map(([k, v]) => `${k}=${v}`)
+                            .join('\n')
+                    );
+                }
+            };
+
+            // Helper to apply remote config
+            const applyRemoteConfig = (serverName: string, serverConfig: Record<string, unknown>) => {
+                setTransportType('remote');
+                setName(serverName);
+                if (serverConfig.url) setUrl(serverConfig.url as string);
+                if (serverConfig.headers && typeof serverConfig.headers === 'object') {
+                    setHeaders(
+                        Object.entries(serverConfig.headers as Record<string, string>)
+                            .map(([k, v]) => `${k}: ${v}`)
+                            .join('\n')
+                    );
+                }
+            };
+
             // Handle Claude Desktop format: { "mcpServers": { "server-name": { ... } } }
             if (json.mcpServers && typeof json.mcpServers === 'object') {
                 const serverNames = Object.keys(json.mcpServers);
@@ -47,37 +89,25 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                     const serverName = serverNames[0];
                     const serverConfig = json.mcpServers[serverName];
 
-                    setName(serverName);
-                    if (serverConfig.command) setCommand(serverConfig.command);
-                    if (serverConfig.args && Array.isArray(serverConfig.args)) {
-                        setArgs(serverConfig.args.join(' '));
-                    }
-                    if (serverConfig.env && typeof serverConfig.env === 'object') {
-                        setEnv(
-                            Object.entries(serverConfig.env)
-                                .map(([k, v]) => `${k}=${v}`)
-                                .join('\n')
-                        );
+                    if (serverConfig.url) {
+                        applyRemoteConfig(serverName, serverConfig);
+                    } else if (serverConfig.command) {
+                        applyStdioConfig(serverName, serverConfig);
                     }
                     setClipboardError(null);
                     return;
                 }
             }
 
-            // Handle simple format: { "command": "...", "args": [...], "env": {...} }
+            // Handle simple format: { "command": "...", ... } or { "url": "...", ... }
+            if (json.url) {
+                applyRemoteConfig(name || 'MCP Server', json);
+                setClipboardError(null);
+                return;
+            }
+
             if (json.command) {
-                if (!name) setName('MCP Server');
-                setCommand(json.command);
-                if (json.args && Array.isArray(json.args)) {
-                    setArgs(json.args.join(' '));
-                }
-                if (json.env && typeof json.env === 'object') {
-                    setEnv(
-                        Object.entries(json.env)
-                            .map(([k, v]) => `${k}=${v}`)
-                            .join('\n')
-                    );
-                }
+                applyStdioConfig(name || 'MCP Server', json);
                 setClipboardError(null);
                 return;
             }
@@ -89,7 +119,18 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
     };
 
     const handleSave = async () => {
-        if (!name.trim() || !command.trim()) {
+        // Validate based on transport type
+        if (!name.trim()) {
+            setError(t('settings.mcp.requiredFieldsError'));
+            return;
+        }
+
+        if (transportType === 'stdio' && !command.trim()) {
+            setError(t('settings.mcp.requiredFieldsError'));
+            return;
+        }
+
+        if (transportType === 'remote' && !url.trim()) {
             setError(t('settings.mcp.requiredFieldsError'));
             return;
         }
@@ -98,25 +139,51 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
         setError(null);
 
         try {
-            // Parse environment variables
-            const envObj: Record<string, string> = {};
-            if (env.trim()) {
-                env.split('\n').forEach(line => {
-                    const [key, ...valueParts] = line.split('=');
-                    if (key && valueParts.length > 0) {
-                        envObj[key.trim()] = valueParts.join('=').trim();
-                    }
-                });
+            let config: MCPServerConfig;
+
+            if (transportType === 'stdio') {
+                // Parse environment variables
+                const envObj: Record<string, string> = {};
+                if (env.trim()) {
+                    env.split('\n').forEach(line => {
+                        const [key, ...valueParts] = line.split('=');
+                        if (key && valueParts.length > 0) {
+                            envObj[key.trim()] = valueParts.join('=').trim();
+                        }
+                    });
+                }
+
+                config = {
+                    command: command.trim(),
+                    args: args.trim() ? args.trim().split(/\s+/) : undefined,
+                    env: Object.keys(envObj).length > 0 ? envObj : undefined,
+                };
+            } else {
+                // Parse headers
+                const headersObj: Record<string, string> = {};
+                if (headers.trim()) {
+                    headers.split('\n').forEach(line => {
+                        const colonIndex = line.indexOf(':');
+                        if (colonIndex > 0) {
+                            const key = line.slice(0, colonIndex).trim();
+                            const value = line.slice(colonIndex + 1).trim();
+                            if (key && value) {
+                                headersObj[key] = value;
+                            }
+                        }
+                    });
+                }
+
+                config = {
+                    url: url.trim(),
+                    headers: Object.keys(headersObj).length > 0 ? headersObj : undefined,
+                };
             }
 
             await createMCPServer({
                 name: name.trim(),
                 description: description.trim() || undefined,
-                config: {
-                    command: command.trim(),
-                    args: args.trim() ? args.trim().split(/\s+/) : undefined,
-                    env: Object.keys(envObj).length > 0 ? envObj : undefined,
-                },
+                config,
                 enabled: true,
             });
 
@@ -128,6 +195,8 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
             setIsSaving(false);
         }
     };
+
+    const isValid = name.trim() && (transportType === 'stdio' ? command.trim() : url.trim());
 
     const handleOpenChange = (open: boolean) => {
         if (!open) {
@@ -194,56 +263,121 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                             </div>
                         </div>
 
-                        {/* Command Section */}
-                        <div className="space-y-4">
-                            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-                                <Terminal size={14} />
-                                <span>Command Configuration</span>
-                            </div>
-                            <div className="space-y-3 pl-5 border-l-2 border-muted">
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="command" className="text-xs">
-                                        {t('settings.mcp.command')} <span className="text-destructive">*</span>
-                                    </Label>
-                                    <Input
-                                        id="command"
-                                        value={command}
-                                        onChange={e => setCommand(e.target.value)}
-                                        placeholder="npx -y @modelcontextprotocol/server-..."
-                                        className="h-9 font-mono text-xs"
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.commandHint')}</p>
-                                </div>
-
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="args" className="text-xs text-muted-foreground">
-                                        {t('settings.mcp.arguments')}
-                                    </Label>
-                                    <Input
-                                        id="args"
-                                        value={args}
-                                        onChange={e => setArgs(e.target.value)}
-                                        placeholder={t('settings.mcp.argumentsPlaceholder')}
-                                        className="h-9 font-mono text-xs"
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.argumentsHint')}</p>
-                                </div>
-
-                                <div className="space-y-1.5">
-                                    <Label htmlFor="env" className="text-xs text-muted-foreground">
-                                        {t('settings.mcp.envVars')}
-                                    </Label>
-                                    <Textarea
-                                        id="env"
-                                        value={env}
-                                        onChange={e => setEnv(e.target.value)}
-                                        placeholder={'KEY=value\nANOTHER_KEY=another_value'}
-                                        className="font-mono text-xs min-h-[72px] resize-none"
-                                    />
-                                    <p className="text-[11px] text-muted-foreground">{t('settings.mcp.envVarsHint')}</p>
-                                </div>
+                        {/* Transport Type Selection */}
+                        <div className="space-y-3">
+                            <Label className="text-xs text-muted-foreground">{t('settings.mcp.transportType')}</Label>
+                            <div className="flex gap-2">
+                                <Button
+                                    type="button"
+                                    variant={transportType === 'stdio' ? 'default' : 'outline'}
+                                    size="sm"
+                                    className="flex-1 h-9"
+                                    onClick={() => setTransportType('stdio')}
+                                >
+                                    <Terminal size={14} className="mr-2" />
+                                    Stdio
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant={transportType === 'remote' ? 'default' : 'outline'}
+                                    size="sm"
+                                    className="flex-1 h-9"
+                                    onClick={() => setTransportType('remote')}
+                                >
+                                    <Globe size={14} className="mr-2" />
+                                    Remote
+                                </Button>
                             </div>
                         </div>
+
+                        {/* Configuration Section - different for stdio vs remote */}
+                        {transportType === 'stdio' ? (
+                            <div className="space-y-4">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Terminal size={14} />
+                                    <span>Command Configuration</span>
+                                </div>
+                                <div className="space-y-3 pl-5 border-l-2 border-muted">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="command" className="text-xs">
+                                            {t('settings.mcp.command')} <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Input
+                                            id="command"
+                                            value={command}
+                                            onChange={e => setCommand(e.target.value)}
+                                            placeholder="npx -y @modelcontextprotocol/server-..."
+                                            className="h-9 font-mono text-xs"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.commandHint')}</p>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="args" className="text-xs text-muted-foreground">
+                                            {t('settings.mcp.arguments')}
+                                        </Label>
+                                        <Input
+                                            id="args"
+                                            value={args}
+                                            onChange={e => setArgs(e.target.value)}
+                                            placeholder={t('settings.mcp.argumentsPlaceholder')}
+                                            className="h-9 font-mono text-xs"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.argumentsHint')}</p>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="env" className="text-xs text-muted-foreground">
+                                            {t('settings.mcp.envVars')}
+                                        </Label>
+                                        <Textarea
+                                            id="env"
+                                            value={env}
+                                            onChange={e => setEnv(e.target.value)}
+                                            placeholder={'KEY=value\nANOTHER_KEY=another_value'}
+                                            className="font-mono text-xs min-h-[72px] resize-none"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.envVarsHint')}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="space-y-4">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Globe size={14} />
+                                    <span>Remote Configuration</span>
+                                </div>
+                                <div className="space-y-3 pl-5 border-l-2 border-muted">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="url" className="text-xs">
+                                            URL <span className="text-destructive">*</span>
+                                        </Label>
+                                        <Input
+                                            id="url"
+                                            value={url}
+                                            onChange={e => setUrl(e.target.value)}
+                                            placeholder="https://api.example.com/mcp/"
+                                            className="h-9 font-mono text-xs"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.urlHint')}</p>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="headers" className="text-xs text-muted-foreground">
+                                            {t('settings.mcp.headers')}
+                                        </Label>
+                                        <Textarea
+                                            id="headers"
+                                            value={headers}
+                                            onChange={e => setHeaders(e.target.value)}
+                                            placeholder={'Authorization: Bearer your-token\nContent-Type: application/json'}
+                                            className="font-mono text-xs min-h-[72px] resize-none"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.headersHint')}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Error Display */}
                         {error && (
@@ -259,7 +393,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                     <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={isSaving}>
                         {t('common.cancel')}
                     </Button>
-                    <Button onClick={handleSave} disabled={isSaving || !name.trim() || !command.trim()}>
+                    <Button onClick={handleSave} disabled={isSaving || !isValid}>
                         {isSaving ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Plus size={16} className="mr-2" />}
                         {t('common.add')}
                     </Button>
