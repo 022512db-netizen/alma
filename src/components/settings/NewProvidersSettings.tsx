@@ -910,33 +910,93 @@ export function NewProvidersSettings() {
                                                     {provider.apiKey && (
                                                         <div>
                                                             <div className="flex items-center justify-between mb-3">
-                                                                <label className="block text-sm font-medium">Models</label>
-                                                                <Button
-                                                                    variant="outline"
-                                                                    size="sm"
-                                                                    onClick={() => fetchProviderModels(provider.id)}
-                                                                    disabled={provider.isLoadingModels}
-                                                                >
-                                                                    {provider.isLoadingModels ? (
-                                                                        <Loader2 className="h-4 w-4 animate-spin" />
-                                                                    ) : (
-                                                                        <Download className="h-4 w-4" />
-                                                                    )}
-                                                                    Fetch
-                                                                </Button>
+                                                                <label className="block text-sm font-medium">
+                                                                    {predefinedProvider.type === 'azure' ? 'Deployments' : 'Models'}
+                                                                </label>
+                                                                {predefinedProvider.type !== 'azure' && (
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        onClick={() => fetchProviderModels(provider.id)}
+                                                                        disabled={provider.isLoadingModels}
+                                                                    >
+                                                                        {provider.isLoadingModels ? (
+                                                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                                                        ) : (
+                                                                            <Download className="h-4 w-4" />
+                                                                        )}
+                                                                        Fetch
+                                                                    </Button>
+                                                                )}
                                                             </div>
 
-                                                            <div className="mb-3">
-                                                                <div className="relative">
-                                                                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
-                                                                    <Input
-                                                                        placeholder="Search models..."
-                                                                        value={searchQuery}
-                                                                        onChange={e => setSearchQuery(e.target.value)}
-                                                                        className="pl-10"
-                                                                    />
+                                                            {/* Manual deployment/model input for Azure */}
+                                                            {predefinedProvider.type === 'azure' && (
+                                                                <div className="mb-3">
+                                                                    <div className="flex gap-2">
+                                                                        <Input
+                                                                            placeholder="Deployment name (e.g., gpt-4o)"
+                                                                            value={manualModelInput[provider.id]?.id || ''}
+                                                                            onChange={e =>
+                                                                                setManualModelInput(prev => ({
+                                                                                    ...prev,
+                                                                                    [provider.id]: { ...prev[provider.id], id: e.target.value },
+                                                                                }))
+                                                                            }
+                                                                            onKeyDown={e => {
+                                                                                if (e.key === 'Enter') {
+                                                                                    handleAddManualModel(provider.id);
+                                                                                }
+                                                                            }}
+                                                                            className="flex-1"
+                                                                        />
+                                                                        <Input
+                                                                            placeholder="Display Name (optional)"
+                                                                            value={manualModelInput[provider.id]?.name || ''}
+                                                                            onChange={e =>
+                                                                                setManualModelInput(prev => ({
+                                                                                    ...prev,
+                                                                                    [provider.id]: { ...prev[provider.id], name: e.target.value },
+                                                                                }))
+                                                                            }
+                                                                            onKeyDown={e => {
+                                                                                if (e.key === 'Enter') {
+                                                                                    handleAddManualModel(provider.id);
+                                                                                }
+                                                                            }}
+                                                                            className="flex-1"
+                                                                        />
+                                                                        <Button
+                                                                            variant="outline"
+                                                                            size="sm"
+                                                                            onClick={() => handleAddManualModel(provider.id)}
+                                                                            disabled={!manualModelInput[provider.id]?.id?.trim()}
+                                                                        >
+                                                                            <Plus className="h-4 w-4" />
+                                                                            Add
+                                                                        </Button>
+                                                                    </div>
+                                                                    <p className="text-xs text-gray-500 mt-1">Add your Azure OpenAI deployment names</p>
                                                                 </div>
-                                                            </div>
+                                                            )}
+
+                                                            {(provider.availableModels.length > 0 || provider.models.length > 0) && (
+                                                                <div className="mb-3">
+                                                                    <div className="relative">
+                                                                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                                                                        <Input
+                                                                            placeholder={
+                                                                                predefinedProvider.type === 'azure'
+                                                                                    ? 'Search deployments...'
+                                                                                    : 'Search models...'
+                                                                            }
+                                                                            value={searchQuery}
+                                                                            onChange={e => setSearchQuery(e.target.value)}
+                                                                            className="pl-10"
+                                                                        />
+                                                                    </div>
+                                                                </div>
+                                                            )}
 
                                                             {provider.isLoadingModels && (
                                                                 <div className="flex items-center justify-center py-8">
@@ -960,8 +1020,8 @@ export function NewProvidersSettings() {
                                                                 (provider.availableModels.length > 0 || provider.models.length > 0) && (
                                                                     <div className="space-y-2">
                                                                         <p className="text-xs text-gray-500">
-                                                                            Showing {filteredModels(provider.availableModels, provider.models).length} models
-                                                                            (enabled models shown first)
+                                                                            Showing {filteredModels(provider.availableModels, provider.models).length}{' '}
+                                                                            {predefinedProvider.type === 'azure' ? 'deployments' : 'models'} (enabled first)
                                                                         </p>
                                                                         <TooltipProvider>
                                                                             <VirtualModelsList
@@ -980,7 +1040,8 @@ export function NewProvidersSettings() {
                                                             {!provider.isLoadingModels &&
                                                                 provider.availableModels.length === 0 &&
                                                                 provider.models.length === 0 &&
-                                                                !provider.modelsError && (
+                                                                !provider.modelsError &&
+                                                                predefinedProvider.type !== 'azure' && (
                                                                     <div className="text-center py-8 text-gray-500">
                                                                         <p>No models available</p>
                                                                         <p className="text-xs mt-1">Please check your API key and try refreshing</p>

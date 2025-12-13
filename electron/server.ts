@@ -1091,6 +1091,8 @@ export class APIServer {
                     apiKey: provider.apiKey,
                     // Default to a stable API version if not specified
                     apiVersion: provider.apiVersion || '2024-08-01-preview',
+                    // Use deployment-based URLs: {baseURL}/openai/deployments/{modelId}{path}?api-version={apiVersion}
+                    useDeploymentBasedUrls: true,
                     fetch: networkFetch,
                 });
                 model = azure(modelId);
