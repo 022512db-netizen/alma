@@ -81,12 +81,14 @@ export function useSettings() {
         return JSON.stringify(settings, null, 2);
     };
 
-    const importSettings = async (settingsJson: string): Promise<void> => {
+    const importSettings = async (settingsJson: string): Promise<AppSettings> => {
         try {
             const importedSettings = JSON.parse(settingsJson);
             // Save imported settings
             const savedSettings = await settingsApiService.saveSettings(importedSettings);
-            mutate(savedSettings, false);
+            // Force revalidation to ensure all components update
+            await mutate();
+            return savedSettings;
         } catch (error) {
             console.error('Failed to import settings:', error);
             throw new Error('Invalid settings file format');

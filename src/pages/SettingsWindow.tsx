@@ -188,7 +188,9 @@ export function SettingsWindow() {
 
             try {
                 const text = await file.text();
-                await importSettings(text);
+                const importedSettings = await importSettings(text);
+                // Manually update localSettings to ensure UI updates immediately
+                setLocalSettings(importedSettings);
                 setHasUnsavedChanges(false);
             } catch (error) {
                 console.error('Failed to import settings:', error);
