@@ -76,6 +76,14 @@ export function getPostHogConfig() {
             capture_pageleave: false,
             disable_session_recording: false,
             persistence: 'localStorage' as const,
+            loaded: (posthogInstance: typeof posthog) => {
+                // Register app version as a super property so it's included in all events
+                getAppVersion().then(version => {
+                    posthogInstance.register({
+                        app_version: version,
+                    });
+                });
+            },
         },
     };
 }
