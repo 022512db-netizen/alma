@@ -125,6 +125,8 @@ const pendingPromptApps: Map<number, unknown> = new Map(); // webContentsId -> p
 let apiServer: APIServer;
 let currentQuickChatShortcut: string | null = null;
 let pendingSettingsTab: string | null = null;
+// Map of promptAppId -> registered shortcut for prompt app global shortcuts
+const promptAppShortcuts: Map<string, string> = new Map();
 
 function createWindow() {
     win = new BrowserWindow({
@@ -837,6 +839,142 @@ ipcMain.handle('initialize-quick-chat-shortcut', (_, shortcut?: string) => {
     return true;
 });
 
+// Prompt app shortcut management
+function registerPromptAppShortcut(promptAppId: string, promptAppData: { name: string; shortcut: string }): boolean {
+    const { name, shortcut } = promptAppData;
+
+    // Unregister existing shortcut for this prompt app if any
+    const existingShortcut = promptAppShortcuts.get(promptAppId);
+    if (existingShortcut) {
+        try {
+            globalShortcut.unregister(existingShortcut);
+        } catch (error) {
+            console.error(`Error unregistering existing shortcut for prompt app ${promptAppId}:`, error);
+        }
+        promptAppShortcuts.delete(promptAppId);
+    }
+
+    if (!shortcut) {
+        return true; // No shortcut to register
+    }
+
+    // Register new shortcut
+    try {
+        const success = globalShortcut.register(shortcut, () => {
+            // Open prompt app runner window
+            openPromptAppRunnerFromShortcut(promptAppId, name);
+        });
+
+        if (success) {
+            promptAppShortcuts.set(promptAppId, shortcut);
+            console.log(`Registered prompt app shortcut: ${shortcut} for ${name}`);
+            return true;
+        } else {
+            console.error(`Failed to register shortcut ${shortcut} for prompt app ${name}`);
+            return false;
+        }
+    } catch (error) {
+        console.error(`Error registering shortcut ${shortcut} for prompt app ${name}:`, error);
+        return false;
+    }
+}
+
+function unregisterPromptAppShortcut(promptAppId: string): boolean {
+    const existingShortcut = promptAppShortcuts.get(promptAppId);
+    if (existingShortcut) {
+        try {
+            globalShortcut.unregister(existingShortcut);
+            promptAppShortcuts.delete(promptAppId);
+            console.log(`Unregistered prompt app shortcut for ${promptAppId}`);
+            return true;
+        } catch (error) {
+            console.error(`Error unregistering shortcut for prompt app ${promptAppId}:`, error);
+            return false;
+        }
+    }
+    return true;
+}
+
+function openPromptAppRunnerFromShortcut(promptAppId: string, name: string) {
+    // Fetch the full prompt app data from the API server
+    const promptApp = apiServer?.getPromptAppById(promptAppId);
+    if (!promptApp) {
+        console.error(`Prompt app ${promptAppId} not found`);
+        return;
+    }
+
+    // Generate unique window ID
+    const windowId = `${promptAppId}-${Date.now()}`;
+
+    const promptAppWin = new BrowserWindow({
+        width: 520,
+        height: 680,
+        minWidth: 400,
+        minHeight: 500,
+        title: name || 'Prompt App',
+        transparent: true,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+        },
+    });
+
+    const webContentsId = promptAppWin.webContents.id;
+    pendingPromptApps.set(webContentsId, promptApp);
+
+    promptAppRunnerWindows.set(windowId, promptAppWin);
+
+    // Load prompt app runner page
+    if (VITE_DEV_SERVER_URL) {
+        promptAppWin.loadURL(VITE_DEV_SERVER_URL + '/prompt-app-runner.html');
+    } else {
+        promptAppWin.loadFile(path.join(RENDERER_DIST, 'prompt-app-runner.html'));
+    }
+
+    // Apply liquid glass effect after page loads
+    promptAppWin.webContents.once('did-finish-load', () => {
+        if (promptAppWin && !promptAppWin.isDestroyed()) {
+            applyLiquidGlassEffect(promptAppWin);
+        }
+    });
+
+    // Clean up reference when window is closed
+    promptAppWin.on('closed', () => {
+        promptAppRunnerWindows.delete(windowId);
+        pendingPromptApps.delete(webContentsId);
+    });
+}
+
+async function initializePromptAppShortcuts() {
+    // Get all enabled prompt apps with shortcuts from the database
+    const promptApps = apiServer?.getAllPromptApps();
+    if (!promptApps) {
+        console.log('No prompt apps found or API server not ready');
+        return;
+    }
+
+    for (const app of promptApps) {
+        if (app.enabled && app.shortcut) {
+            registerPromptAppShortcut(app.id, { name: app.name, shortcut: app.shortcut });
+        }
+    }
+}
+
+// IPC handler for registering prompt app shortcut
+ipcMain.handle('register-prompt-app-shortcut', (_, promptAppId: string, promptAppData: { name: string; shortcut: string }) => {
+    return registerPromptAppShortcut(promptAppId, promptAppData);
+});
+
+// IPC handler for unregistering prompt app shortcut
+ipcMain.handle('unregister-prompt-app-shortcut', (_, promptAppId: string) => {
+    return unregisterPromptAppShortcut(promptAppId);
+});
+
 // IPC handler for setting auto-start (login item)
 ipcMain.handle('set-auto-start', (_, enabled: boolean) => {
     try {
@@ -995,6 +1133,9 @@ app.whenReady().then(async () => {
     // Register default quick chat shortcut
     const defaultShortcut = getDefaultQuickChatShortcut();
     registerQuickChatShortcut(defaultShortcut);
+
+    // Initialize prompt app shortcuts from database
+    initializePromptAppShortcuts();
 
     initializeAutoUpdater();
 

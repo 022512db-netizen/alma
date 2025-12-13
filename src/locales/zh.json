@@ -907,7 +907,10 @@
             "templateHint": "使用 {{placeholder_name}} 语法添加动态占位符，用户可以在运行时填写。",
             "placeholders": "占位符",
             "addPlaceholder": "添加",
-            "noPlaceholders": "尚未配置占位符。添加一个使您的提示词更灵活。"
+            "noPlaceholders": "尚未配置占位符。添加一个使您的提示词更灵活。",
+            "shortcut": "全局快捷键",
+            "shortcutPlaceholder": "点击设置",
+            "shortcutHint": "设置全局快捷键以快速启动此应用。按 Backspace 清除。"
         },
         "placeholder": {
             "name": "变量名",

@@ -907,7 +907,10 @@
             "templateHint": "Use {{placeholder_name}} syntax to add dynamic placeholders that users can fill in.",
             "placeholders": "Placeholders",
             "addPlaceholder": "Add",
-            "noPlaceholders": "No placeholders configured. Add one to make your prompt dynamic."
+            "noPlaceholders": "No placeholders configured. Add one to make your prompt dynamic.",
+            "shortcut": "Global Shortcut",
+            "shortcutPlaceholder": "Click to set",
+            "shortcutHint": "Set a global keyboard shortcut to quickly launch this app. Press Backspace to clear."
         },
         "placeholder": {
             "name": "Variable Name",

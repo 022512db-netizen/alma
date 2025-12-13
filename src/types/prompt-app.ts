@@ -31,6 +31,7 @@ export interface PromptApp {
     expectsImageResult?: boolean;
     isIncognito?: boolean;
     enabled: boolean;
+    shortcut?: string | null;
     sortOrder: number;
     createdAt: string;
     updatedAt: string;
@@ -58,6 +59,7 @@ export interface CreatePromptAppInput {
     expectsImageResult?: boolean;
     isIncognito?: boolean;
     enabled?: boolean;
+    shortcut?: string;
 }
 
 export interface UpdatePromptAppInput {
@@ -72,6 +74,7 @@ export interface UpdatePromptAppInput {
     expectsImageResult?: boolean;
     isIncognito?: boolean;
     enabled?: boolean;
+    shortcut?: string | null;
     sortOrder?: number;
 }
 

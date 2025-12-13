@@ -49,6 +49,8 @@ interface Window {
         close: () => Promise<void>;
         getPromptApp: () => Promise<unknown>;
         navigateToThread: (threadId: string) => Promise<string>;
+        registerShortcut: (promptAppId: string, promptAppData: { name: string; shortcut: string }) => Promise<boolean>;
+        unregisterShortcut: (promptAppId: string) => Promise<boolean>;
     };
     settingsWindow?: {
         open: (initialTab?: string) => Promise<string>;

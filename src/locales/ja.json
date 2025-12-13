@@ -902,7 +902,10 @@
             "templateHint": "{{placeholder_name}} 構文を使用して、ユーザーが入力できる動的プレースホルダーを追加します。",
             "placeholders": "プレースホルダー",
             "addPlaceholder": "追加",
-            "noPlaceholders": "プレースホルダーが設定されていません。追加してプロンプトを動的にしましょう。"
+            "noPlaceholders": "プレースホルダーが設定されていません。追加してプロンプトを動的にしましょう。",
+            "shortcut": "グローバルショートカット",
+            "shortcutPlaceholder": "クリックして設定",
+            "shortcutHint": "このアプリを素早く起動するためのグローバルショートカットを設定します。Backspaceでクリア。"
         },
         "placeholder": {
             "name": "変数名",

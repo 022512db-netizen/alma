@@ -78,6 +78,10 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     const [expandedPlaceholder, setExpandedPlaceholder] = useState<string | null>(null);
     const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
 
+    // Shortcut configuration
+    const [shortcut, setShortcut] = useState('');
+    const [isRecordingShortcut, setIsRecordingShortcut] = useState(false);
+
     // Model configuration
     const [selectedModel, setSelectedModel] = useState<string | null>(null);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
@@ -111,6 +115,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setSelectedModel(promptApp.model || null);
                 setSelectedTools(promptApp.tools || AUTO_TOOL_SELECTION);
                 setReasoningEffort(promptApp.reasoningEffort || 'medium');
+                setShortcut(promptApp.shortcut || '');
             } else {
                 setName('');
                 setDescription('');
@@ -123,8 +128,10 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setSelectedModel(null);
                 setSelectedTools(AUTO_TOOL_SELECTION);
                 setReasoningEffort('medium');
+                setShortcut('');
             }
             setExpandedPlaceholder(null);
+            setIsRecordingShortcut(false);
         }
     }, [open, promptApp]);
 
@@ -188,6 +195,55 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
         setPromptTemplate(prev => prev + syntax);
     }, []);
 
+    // Handle shortcut key recording
+    const handleShortcutKeyDown = useCallback(
+        (event: React.KeyboardEvent) => {
+            if (!isRecordingShortcut) return;
+
+            event.preventDefault();
+            event.stopPropagation();
+
+            // Handle Escape key to cancel recording
+            if (event.key === 'Escape') {
+                setIsRecordingShortcut(false);
+                return;
+            }
+
+            // Handle Backspace/Delete to clear shortcut
+            if (event.key === 'Backspace' || event.key === 'Delete') {
+                setShortcut('');
+                setIsRecordingShortcut(false);
+                return;
+            }
+
+            const modifiers = [];
+            if (event.metaKey) modifiers.push('Cmd');
+            if (event.ctrlKey) modifiers.push('Ctrl');
+            if (event.altKey) modifiers.push('Alt');
+            if (event.shiftKey) modifiers.push('Shift');
+
+            // Normalize key names
+            let key = event.key;
+            if (key === ' ') key = 'Space';
+            else if (key.length === 1) key = key.toUpperCase();
+
+            // Don't record modifier keys alone
+            if (['Meta', 'Control', 'Alt', 'Shift'].includes(key)) return;
+
+            // Require at least one modifier for global shortcuts
+            if (modifiers.length === 0) return;
+
+            const keybinding = `${modifiers.join('+')}+${key}`;
+            setShortcut(keybinding);
+            setIsRecordingShortcut(false);
+        },
+        [isRecordingShortcut]
+    );
+
+    const handleClearShortcut = useCallback(() => {
+        setShortcut('');
+    }, []);
+
     const handleSave = useCallback(async () => {
         if (!name.trim() || !promptTemplate.trim()) {
             return;
@@ -195,9 +251,12 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
 
         setIsSaving(true);
         try {
+            let savedAppId: string;
+            const savedName = name.trim();
+
             if (isEditing && promptApp) {
                 const updateData: UpdatePromptAppInput = {
-                    name: name.trim(),
+                    name: savedName,
                     description: description.trim() || null,
                     icon: icon || null,
                     promptTemplate: promptTemplate.trim(),
@@ -208,11 +267,13 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     model: selectedModel || null,
                     tools: selectedModel && selectedModelSupportsTools ? selectedTools : null,
                     reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : null,
+                    shortcut: shortcut || null,
                 };
                 await updatePromptApp(promptApp.id, updateData);
+                savedAppId = promptApp.id;
             } else {
                 const createData: CreatePromptAppInput = {
-                    name: name.trim(),
+                    name: savedName,
                     description: description.trim() || undefined,
                     icon: icon || undefined,
                     promptTemplate: promptTemplate.trim(),
@@ -223,8 +284,10 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     model: selectedModel || undefined,
                     tools: selectedModel && selectedModelSupportsTools ? selectedTools : undefined,
                     reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                    shortcut: shortcut || undefined,
                 };
                 const created = await createPromptApp(createData);
+                savedAppId = created.id;
 
                 // Track prompt app created
                 track(AnalyticsEvents.PROMPT_APP_CREATED, {
@@ -232,6 +295,16 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     promptAppName: created.name,
                 });
             }
+
+            // Register or unregister the global shortcut
+            if (window.promptAppRunner) {
+                if (shortcut) {
+                    await window.promptAppRunner.registerShortcut(savedAppId, { name: savedName, shortcut });
+                } else {
+                    await window.promptAppRunner.unregisterShortcut(savedAppId);
+                }
+            }
+
             onOpenChange(false);
         } catch (error) {
             console.error('Failed to save prompt app:', error);
@@ -250,6 +323,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
         selectedModel,
         selectedTools,
         reasoningEffort,
+        shortcut,
         selectedModelSupportsTools,
         selectedModelSupportsReasoning,
         isEditing,
@@ -348,6 +422,30 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                                     {t('promptApps.editor.incognitoHint') || 'Disable memory features for threads created by this app'}
                                 </span>
                             </div>
+                        </div>
+
+                        {/* Global Shortcut */}
+                        <div className="space-y-2">
+                            <Label>{t('promptApps.editor.shortcut') || 'Global Shortcut'}</Label>
+                            <div className="flex items-center gap-2">
+                                <Input
+                                    value={isRecordingShortcut ? t('settings.keybindings.pressKeys') || 'Press keys...' : shortcut}
+                                    readOnly
+                                    onClick={() => setIsRecordingShortcut(true)}
+                                    onKeyDown={handleShortcutKeyDown}
+                                    onBlur={() => setIsRecordingShortcut(false)}
+                                    className={`w-40 text-center cursor-pointer ${isRecordingShortcut ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20' : ''}`}
+                                    placeholder={t('promptApps.editor.shortcutPlaceholder') || 'Click to set'}
+                                />
+                                {shortcut && (
+                                    <Button variant="ghost" size="sm" onClick={handleClearShortcut} className="text-muted-foreground hover:text-foreground">
+                                        <Trash2 size={14} />
+                                    </Button>
+                                )}
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                                {t('promptApps.editor.shortcutHint') || 'Set a global keyboard shortcut to quickly launch this app. Press Backspace to clear.'}
+                            </p>
                         </div>
                     </div>
 

@@ -223,6 +223,7 @@ export class DatabaseService {
                 placeholders TEXT NOT NULL DEFAULT '[]',
                 model TEXT,
                 enabled INTEGER NOT NULL DEFAULT 1,
+                shortcut TEXT,
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -398,6 +399,10 @@ export class DatabaseService {
         // Migration: Add is_incognito column to prompt_apps
         try {
             this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN is_incognito INTEGER NOT NULL DEFAULT 0');
+        } catch {}
+        // Migration: Add shortcut column to prompt_apps for global hotkey
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN shortcut TEXT');
         } catch {}
         // Migration: Add tools column to chat_threads
         try {
@@ -2106,6 +2111,7 @@ export class DatabaseService {
         expectsImageResult?: boolean;
         isIncognito?: boolean;
         enabled?: boolean;
+        shortcut?: string;
     }): PromptApp {
         if (!this.db) {
             throw new Error('Database not initialized');
@@ -2131,6 +2137,7 @@ export class DatabaseService {
             expectsImageResult: data.expectsImageResult ?? false,
             isIncognito: data.isIncognito ?? false,
             enabled: data.enabled ?? true,
+            shortcut: data.shortcut || null,
             sortOrder,
             createdAt: now,
             updatedAt: now,

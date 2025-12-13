@@ -4320,7 +4320,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     private async createPromptApp(req: express.Request, res: express.Response) {
         try {
-            const { name, description, icon, promptTemplate, placeholders, model, tools, reasoningEffort, expectsImageResult, isIncognito, enabled } = req.body;
+            const { name, description, icon, promptTemplate, placeholders, model, tools, reasoningEffort, expectsImageResult, isIncognito, enabled, shortcut } =
+                req.body;
 
             if (!name || !promptTemplate) {
                 return res.status(400).json({ error: 'Missing required fields: name and promptTemplate' });
@@ -4338,6 +4339,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 expectsImageResult,
                 isIncognito,
                 enabled,
+                shortcut,
             });
 
             res.status(201).json(newApp);
@@ -4873,5 +4875,14 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     getPort(): number {
         return this.port;
+    }
+
+    // Public methods for accessing prompt apps from main process
+    getAllPromptApps() {
+        return databaseService.getAllPromptApps();
+    }
+
+    getPromptAppById(id: string) {
+        return databaseService.getPromptAppById(id);
     }
 }
