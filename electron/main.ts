@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import fixPath from 'fix-path';
 import { APIServer } from './server';
 import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateInfo, downloadUpdate, quitAndInstall } from './auto-updater';
 import { initSentry } from './observability';
@@ -11,6 +12,9 @@ import { copilotService } from './copilot-service';
 
 // Initialize Sentry as early as possible
 initSentry();
+
+// Fix PATH for GUI apps on macOS (to include /opt/homebrew/bin, etc.)
+fixPath();
 
 // Use createRequire for CommonJS modules that need require()
 const _require = createRequire(import.meta.url);
