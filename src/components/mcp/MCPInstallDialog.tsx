@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,6 +37,14 @@ export function MCPInstallDialog({ server, open, onOpenChange }: MCPInstallDialo
     const [parameters, setParameters] = useState<Record<string, string>>({});
     const [isInstalling, setIsInstalling] = useState(false);
     const [error, setError] = useState<string | null>(null);
+
+    // Reset state when server changes to prevent parameters from carrying over between different MCP servers
+    useEffect(() => {
+        setSelectedMethod(server.installations?.[0] || null);
+        setParameters({});
+        setError(null);
+        setIsInstalling(false);
+    }, [server]);
 
     const handleMethodChange = (methodName: string) => {
         const method = server.installations?.find(m => m.name === methodName);
