@@ -729,6 +729,7 @@
             "statusConnecting": "Connecting",
             "statusError": "Error",
             "statusDisconnected": "Disconnected",
+            "connect": "Connect",
             "deleteConfirmTitle": "Delete MCP Server",
             "deleteConfirmDesc": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
             "editServer": "Edit MCP Server",

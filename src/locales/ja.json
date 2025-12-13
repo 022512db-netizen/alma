@@ -724,6 +724,7 @@
             "statusConnecting": "接続中",
             "statusError": "エラー",
             "statusDisconnected": "未接続",
+            "connect": "接続",
             "deleteConfirmTitle": "MCPサーバーを削除",
             "deleteConfirmDesc": "「{{name}}」を削除してもよろしいですか？この操作は元に戻せません。",
             "editServer": "MCPサーバーを編集",

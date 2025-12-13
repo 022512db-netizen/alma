@@ -376,6 +376,7 @@ export class APIServer {
         this.app.get('/api/mcp-client/status', this.getMCPClientStatus.bind(this));
         this.app.get('/api/mcp-client/tools', this.getMCPClientTools.bind(this));
         this.app.post('/api/mcp-client/refresh', this.refreshMCPClient.bind(this));
+        this.app.post('/api/mcp-client/reconnect/:name', this.reconnectMCPServer.bind(this));
 
         // Workspace routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
@@ -4519,6 +4520,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     config: serverConfig,
                     enabled: true, // If in config, it's enabled
                     status: status?.initialized ? 'connected' : 'disconnected',
+                    lastError: status?.lastError,
                     installedAt: new Date().toISOString(),
                     updatedAt: new Date().toISOString(),
                 };
@@ -4898,6 +4900,23 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         } catch (error) {
             console.error('Error refreshing MCP client:', error);
             res.status(500).json({ error: 'Failed to refresh MCP client' });
+        }
+    }
+
+    private async reconnectMCPServer(req: express.Request, res: express.Response) {
+        try {
+            const { name } = req.params;
+            const result = await mcpClientManager.reconnectServer(name);
+
+            if (result.success) {
+                const status = mcpClientManager.getStatus();
+                res.json({ success: true, servers: status });
+            } else {
+                res.status(400).json({ success: false, error: result.error });
+            }
+        } catch (error) {
+            console.error('Error reconnecting MCP server:', error);
+            res.status(500).json({ error: 'Failed to reconnect MCP server' });
         }
     }
 

@@ -52,6 +52,7 @@ interface MCPServerInstanceBase {
     initialized: boolean;
     pendingRequests: Map<number, { resolve: (value: any) => void; reject: (error: any) => void }>;
     requestId: number;
+    lastError?: string;
 }
 
 // Stdio transport instance (command-based)
@@ -77,6 +78,24 @@ class MCPClientManager extends EventEmitter {
     constructor() {
         super();
         this.configPath = path.join(app.getPath('home'), '.config', 'alma', 'mcp.json');
+    }
+
+    private formatErrorMessage(error: unknown): string {
+        if (!(error instanceof Error)) {
+            return String(error);
+        }
+
+        let message = error.message;
+
+        // Include cause if available
+        const cause = (error as Error & { cause?: unknown }).cause;
+        if (cause instanceof Error) {
+            message += ` (${cause.message})`;
+        } else if (cause) {
+            message += ` (${String(cause)})`;
+        }
+
+        return message;
     }
 
     private readConfig(): MCPConfig {
@@ -203,10 +222,11 @@ class MCPClientManager extends EventEmitter {
             await this.discoverStdioTools(instance);
 
             instance.initialized = true;
+            instance.lastError = undefined;
             console.log(`[MCP:${name}] Server initialized with ${instance.tools.length} tools`);
         } catch (error) {
             console.error(`[MCP:${name}] Failed to start server:`, error);
-            this.stopServer(name);
+            instance.lastError = this.formatErrorMessage(error);
         }
     }
 
@@ -231,10 +251,11 @@ class MCPClientManager extends EventEmitter {
             await this.discoverRemoteTools(instance);
 
             instance.initialized = true;
+            instance.lastError = undefined;
             console.log(`[MCP:${name}] Remote server initialized with ${instance.tools.length} tools`);
         } catch (error) {
             console.error(`[MCP:${name}] Failed to start remote server:`, error);
-            this.stopServer(name);
+            instance.lastError = this.formatErrorMessage(error);
         }
     }
 
@@ -648,12 +669,35 @@ class MCPClientManager extends EventEmitter {
         }
     }
 
-    getStatus(): { name: string; initialized: boolean; toolCount: number }[] {
+    getStatus(): { name: string; initialized: boolean; toolCount: number; lastError?: string }[] {
         return Array.from(this.servers.entries()).map(([name, instance]) => ({
             name,
             initialized: instance.initialized,
             toolCount: instance.tools.length,
+            lastError: instance.lastError,
         }));
+    }
+
+    async reconnectServer(name: string): Promise<{ success: boolean; error?: string }> {
+        const config = this.readConfig();
+        const serverConfig = config.mcpServers[name];
+
+        if (!serverConfig) {
+            return { success: false, error: `Server "${name}" not found in config` };
+        }
+
+        // Stop existing server if running
+        this.stopServer(name);
+
+        // Start the server again
+        await this.startServer(name, serverConfig);
+
+        const instance = this.servers.get(name);
+        if (instance?.initialized) {
+            return { success: true };
+        } else {
+            return { success: false, error: instance?.lastError || 'Failed to connect' };
+        }
     }
 
     getServerTools(serverName: string): MCPTool[] {

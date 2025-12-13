@@ -1,5 +1,5 @@
 import useSWR from 'swr';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import type { MCPInstalledServer, CreateMCPServerInput, UpdateMCPServerInput } from '@/types/mcp';
 import { mcpApiClient } from '@/services/mcpApiClient';
 
@@ -9,6 +9,7 @@ export function useMCPServers() {
     const { data, error, isLoading, mutate } = useSWR<MCPInstalledServer[]>(MCP_SERVERS_KEY, () => mcpApiClient.getMCPServers(), {
         revalidateOnFocus: false,
     });
+    const [reconnectingServers, setReconnectingServers] = useState<Set<string>>(new Set());
 
     const createMCPServer = useCallback(
         async (input: CreateMCPServerInput) => {
@@ -45,6 +46,25 @@ export function useMCPServers() {
         [mutate]
     );
 
+    const reconnectMCPServer = useCallback(
+        async (name: string) => {
+            setReconnectingServers(prev => new Set(prev).add(name));
+            try {
+                const result = await mcpApiClient.reconnectMCPServer(name);
+                return result;
+            } finally {
+                // Always revalidate the server list to get updated status (including lastError)
+                await mutate();
+                setReconnectingServers(prev => {
+                    const next = new Set(prev);
+                    next.delete(name);
+                    return next;
+                });
+            }
+        },
+        [mutate]
+    );
+
     const enabledServers = data?.filter(server => server.enabled) ?? [];
 
     return {
@@ -57,6 +77,8 @@ export function useMCPServers() {
         updateMCPServer,
         deleteMCPServer,
         toggleMCPServer,
+        reconnectMCPServer,
+        reconnectingServers,
     };
 }
 

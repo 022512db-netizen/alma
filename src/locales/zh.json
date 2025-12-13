@@ -729,6 +729,7 @@
             "statusConnecting": "连接中",
             "statusError": "错误",
             "statusDisconnected": "未连接",
+            "connect": "连接",
             "deleteConfirmTitle": "删除 MCP 服务器",
             "deleteConfirmDesc": "确定要删除 \"{{name}}\" 吗？此操作无法撤销。",
             "editServer": "编辑 MCP 服务器",

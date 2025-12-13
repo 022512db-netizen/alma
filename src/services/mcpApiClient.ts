@@ -104,6 +104,16 @@ class MCPAPIClient {
             method: 'POST',
         });
     }
+
+    async reconnectMCPServer(name: string): Promise<{
+        success: boolean;
+        error?: string;
+        servers?: Array<{ name: string; initialized: boolean; toolCount: number; lastError?: string }>;
+    }> {
+        return this.request(`/api/mcp-client/reconnect/${encodeURIComponent(name)}`, {
+            method: 'POST',
+        });
+    }
 }
 
 export const mcpApiClient = new MCPAPIClient();

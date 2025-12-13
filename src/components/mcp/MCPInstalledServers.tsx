@@ -14,7 +14,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Server, Trash2, Settings, Plus, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import { Server, Trash2, Settings, Plus, AlertCircle, CheckCircle, Loader2, PlugZap } from 'lucide-react';
 import type { MCPInstalledServer } from '@/types/mcp';
 import { isStdioConfig, isRemoteConfig } from '@/types/mcp';
 import { MCPServerEditDialog } from './MCPServerEditDialog';
@@ -22,7 +22,7 @@ import { MCPAddServerDialog } from './MCPAddServerDialog';
 
 export function MCPInstalledServers() {
     const { t } = useI18n();
-    const { mcpServers, isLoading, deleteMCPServer } = useMCPServers();
+    const { mcpServers, isLoading, deleteMCPServer, reconnectMCPServer, reconnectingServers } = useMCPServers();
 
     const [serverToDelete, setServerToDelete] = useState<MCPInstalledServer | null>(null);
     const [serverToEdit, setServerToEdit] = useState<MCPInstalledServer | null>(null);
@@ -123,7 +123,7 @@ export function MCPInstalledServers() {
                                 </CardHeader>
                                 <CardContent className="pt-0">
                                     <div className="flex items-center justify-between">
-                                        <code className="text-xs bg-muted px-2 py-1 rounded">
+                                        <code className="text-xs bg-muted px-2 py-1 rounded max-w-[60%] truncate">
                                             {isStdioConfig(server.config) ? (
                                                 <>
                                                     {server.config.command}
@@ -136,6 +136,22 @@ export function MCPInstalledServers() {
                                             ) : null}
                                         </code>
                                         <div className="flex items-center gap-1">
+                                            {server.status !== 'connected' && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8"
+                                                    onClick={() => reconnectMCPServer(server.name).catch(() => {})}
+                                                    disabled={reconnectingServers.has(server.name)}
+                                                    title={t('settings.mcp.connect')}
+                                                >
+                                                    {reconnectingServers.has(server.name) ? (
+                                                        <Loader2 size={14} className="animate-spin" />
+                                                    ) : (
+                                                        <PlugZap size={14} />
+                                                    )}
+                                                </Button>
+                                            )}
                                             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setServerToEdit(server)}>
                                                 <Settings size={14} />
                                             </Button>
@@ -149,7 +165,14 @@ export function MCPInstalledServers() {
                                             </Button>
                                         </div>
                                     </div>
-                                    {server.lastError && <p className="text-xs text-red-500 mt-2">{server.lastError}</p>}
+                                    {server.lastError && (
+                                        <div className="mt-2 p-2 bg-red-500/10 border border-red-500/20 rounded text-xs text-red-500">
+                                            <div className="flex items-start gap-1.5">
+                                                <AlertCircle size={12} className="mt-0.5 shrink-0" />
+                                                <span className="break-all">{server.lastError}</span>
+                                            </div>
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
                         ))}
