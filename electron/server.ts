@@ -859,21 +859,8 @@ export class APIServer {
                     break;
                 }
                 case 'copilot': {
-                    // GitHub Copilot uses a fixed set of models, no API to fetch models
-                    // These models are available through the Copilot API
-                    const copilotModels = [
-                        { id: 'gpt-4o', name: 'GPT-4o' },
-                        { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
-                        { id: 'gpt-4.1', name: 'GPT-4.1' },
-                        { id: 'gpt-4.1-mini', name: 'GPT-4.1 Mini' },
-                        { id: 'gpt-4.1-nano', name: 'GPT-4.1 Nano' },
-                        { id: 'claude-3.5-sonnet', name: 'Claude 3.5 Sonnet' },
-                        { id: 'claude-sonnet-4', name: 'Claude Sonnet 4' },
-                        { id: 'o1', name: 'o1' },
-                        { id: 'o1-mini', name: 'o1 Mini' },
-                        { id: 'o3-mini', name: 'o3 Mini' },
-                        { id: 'gemini-2.0-flash-001', name: 'Gemini 2.0 Flash' },
-                    ];
+                    // GitHub Copilot - dynamically fetch models from API
+                    const copilotModels = await copilotService.getModels();
                     modelsWithCapabilities = await Promise.all(
                         copilotModels.map(async model => ({
                             id: model.id,

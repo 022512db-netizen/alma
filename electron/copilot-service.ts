@@ -10,6 +10,7 @@ const CONFIG = {
         GITHUB_ACCESS_TOKEN: 'https://github.com/login/oauth/access_token',
         GITHUB_USER: 'https://api.github.com/user',
         COPILOT_TOKEN: 'https://api.github.com/copilot_internal/v2/token',
+        COPILOT_MODELS: 'https://api.githubcopilot.com/models',
     },
     TOKEN_FILE_NAME: '.copilot_token',
     POLLING: {
@@ -64,6 +65,41 @@ export interface CopilotTokenResponse {
 export interface UserResponse {
     login: string;
     avatar: string;
+}
+
+export interface CopilotModel {
+    id: string;
+    name: string;
+    tokenizer?: string;
+    maxInputTokens?: number;
+    maxOutputTokens?: number;
+    streaming?: boolean;
+    tools?: boolean;
+    useResponses?: boolean;
+}
+
+// Raw model response from Copilot API
+interface CopilotModelApiResponse {
+    id: string;
+    name: string;
+    version: number;
+    capabilities: {
+        type: string;
+        tokenizer?: string;
+        limits: {
+            max_prompt_tokens?: number;
+            max_output_tokens?: number;
+        };
+        supports: {
+            streaming?: boolean;
+            tool_calls?: boolean;
+        };
+    };
+    model_picker_enabled: boolean;
+    supported_endpoints?: string[];
+    policy?: {
+        state: string;
+    };
 }
 
 class CopilotServiceError extends Error {
@@ -359,6 +395,64 @@ class CopilotService {
         } catch (error) {
             console.error('Failed to logout:', error);
             throw new CopilotServiceError('Failed to logout', error);
+        }
+    }
+
+    /**
+     * Get available Copilot models from the API
+     * Fetches models from https://api.githubcopilot.com/models and filters for chat-enabled models
+     */
+    async getModels(): Promise<CopilotModel[]> {
+        try {
+            const copilotToken = await this.getToken();
+
+            const response = await net.fetch(CONFIG.API_URLS.COPILOT_MODELS, {
+                method: 'GET',
+                headers: {
+                    ...COPILOT_REQUEST_HEADERS,
+                    Authorization: `Bearer ${copilotToken.token}`,
+                },
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP error: ${response.status}`);
+            }
+
+            const data = (await response.json()) as { data: CopilotModelApiResponse[] };
+
+            // Filter models: only chat-capable and model_picker_enabled
+            const filteredModels = data.data.filter(model => model.capabilities.type === 'chat' && model.model_picker_enabled);
+
+            // Group by name and keep the highest version
+            const nameMap = new Map<string, CopilotModelApiResponse>();
+            for (const model of filteredModels) {
+                const existing = nameMap.get(model.name);
+                if (!existing || model.version > existing.version) {
+                    nameMap.set(model.name, model);
+                }
+            }
+
+            // Transform to CopilotModel format
+            const models: CopilotModel[] = Array.from(nameMap.values()).map(model => {
+                const supportedEndpoints = model.supported_endpoints || [];
+                const useResponses = supportedEndpoints.includes('/responses');
+
+                return {
+                    id: model.id,
+                    name: model.name,
+                    tokenizer: model.capabilities.tokenizer,
+                    maxInputTokens: model.capabilities.limits.max_prompt_tokens,
+                    maxOutputTokens: model.capabilities.limits.max_output_tokens,
+                    streaming: model.capabilities.supports.streaming,
+                    tools: model.capabilities.supports.tool_calls,
+                    useResponses,
+                };
+            });
+
+            return models;
+        } catch (error) {
+            console.error('Failed to get Copilot models:', error);
+            throw new CopilotServiceError('Failed to get Copilot models', error);
         }
     }
 }
