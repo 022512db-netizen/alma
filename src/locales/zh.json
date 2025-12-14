@@ -715,6 +715,25 @@
             "resetDataConfirm": "确定要重置应用程序数据吗？这将清除所有设置和缓存，但保留提供商配置和聊天历史。",
             "devToolsNotImplemented": "开发者工具功能待实现"
         },
+        "whisper": {
+            "title": "语音",
+            "description": "使用本地 Whisper 模型启用语音转文字输入",
+            "enableWhisper": "启用语音输入",
+            "enableWhisperDesc": "启用后，您可以通过点击麦克风按钮在聊天中使用语音输入。",
+            "modelSelection": "模型设置",
+            "selectedModel": "当前模型",
+            "selectModel": "选择模型",
+            "noModelsDownloaded": "未下载任何模型",
+            "downloadModelFirst": "请至少下载一个模型以启用语音输入。",
+            "language": "识别语言",
+            "languageDesc": "选择语音识别的语言。如果您使用多种语言，请选择「自动检测」。",
+            "availableModels": "可用模型",
+            "availableModelsDesc": "下载 Whisper 模型以进行本地语音识别。较大的模型更准确，但需要更多存储空间和处理能力。",
+            "download": "下载",
+            "deleteConfirm": "确定要删除此模型吗？",
+            "remaining": "剩余",
+            "calculating": "计算中..."
+        },
         "mcp": {
             "title": "MCP 服务器",
             "description": "管理模型上下文协议 (MCP) 服务器以扩展 AI 能力",
@@ -780,6 +799,14 @@
     },
     "languageSwitcher": {
         "placeholder": "语言"
+    },
+    "speech": {
+        "button": "语音输入",
+        "startRecording": "点击开始语音输入",
+        "stopRecording": "点击停止录音",
+        "processing": "正在处理语音...",
+        "modelNotDownloaded": "语音模型未下载，请前往 设置 > 语音 下载。",
+        "noAudioData": "未捕获到音频数据"
     },
     "titlebar": {
         "minimize": "最小化",

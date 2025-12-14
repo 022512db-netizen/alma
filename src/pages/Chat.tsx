@@ -34,6 +34,7 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { MCPSelectorAction } from '@/components/MCPSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
+import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
@@ -1190,6 +1191,13 @@ export function Chat({
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
                             <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
+                            <SpeechInputAction
+                                onTranscript={text => {
+                                    // Append transcribed text to input
+                                    setInput(prev => (prev ? `${prev} ${text}` : text));
+                                }}
+                                disabled={localIsLoading}
+                            />
                             <PromptInputModelCombobox
                                 value={selectedModel}
                                 onValueChange={value => {

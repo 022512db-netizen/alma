@@ -94,6 +94,11 @@ const defaultSettings: AppSettings = {
     onboarding: {
         dismissed: false,
     },
+    whisper: {
+        enabled: false,
+        model: 'base',
+        language: 'auto',
+    },
 };
 
 export class SettingsAPIService {

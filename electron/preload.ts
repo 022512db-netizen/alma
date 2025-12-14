@@ -208,3 +208,24 @@ contextBridge.exposeInMainWorld('copilot', {
     getUser: (accessToken: string) => ipcRenderer.invoke('copilot-get-user', accessToken) as Promise<CopilotUserResponse>,
     isAuthenticated: () => ipcRenderer.invoke('copilot-is-authenticated') as Promise<boolean>,
 });
+
+// Whisper speech-to-text types
+export interface WhisperStatus {
+    initialized: boolean;
+    currentModel: string | null;
+    downloadedModels: string[];
+}
+
+export interface WhisperTranscribeResult {
+    text: string;
+    error?: string;
+}
+
+// Expose Whisper speech-to-text API
+contextBridge.exposeInMainWorld('whisper', {
+    getStatus: () => ipcRenderer.invoke('whisper-get-status') as Promise<WhisperStatus>,
+    initialize: (modelId: string, language?: string) =>
+        ipcRenderer.invoke('whisper-initialize', modelId, language) as Promise<{ success: boolean; error?: string }>,
+    transcribe: (audioData: Float32Array) => ipcRenderer.invoke('whisper-transcribe', audioData) as Promise<WhisperTranscribeResult>,
+    dispose: () => ipcRenderer.invoke('whisper-dispose') as Promise<void>,
+});

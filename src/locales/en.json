@@ -715,6 +715,25 @@
             "resetDataConfirm": "Are you sure you want to reset application data? This will clear all settings and cache but keep provider configurations and chat history.",
             "devToolsNotImplemented": "Developer tools feature is pending implementation"
         },
+        "whisper": {
+            "title": "Speech",
+            "description": "Enable speech-to-text input using local Whisper models",
+            "enableWhisper": "Enable Speech Input",
+            "enableWhisperDesc": "When enabled, you can use voice input in the chat by clicking the microphone button.",
+            "modelSelection": "Model Settings",
+            "selectedModel": "Active Model",
+            "selectModel": "Select a model",
+            "noModelsDownloaded": "No models downloaded",
+            "downloadModelFirst": "Please download at least one model to enable speech input.",
+            "language": "Recognition Language",
+            "languageDesc": "Select the language for speech recognition. Use 'Auto Detect' if you speak multiple languages.",
+            "availableModels": "Available Models",
+            "availableModelsDesc": "Download Whisper models for local speech recognition. Larger models are more accurate but require more storage and processing power.",
+            "download": "Download",
+            "deleteConfirm": "Are you sure you want to delete this model?",
+            "remaining": "remaining",
+            "calculating": "Calculating..."
+        },
         "mcp": {
             "title": "MCP Servers",
             "description": "Manage Model Context Protocol (MCP) servers for extended AI capabilities",
@@ -780,6 +799,14 @@
     },
     "languageSwitcher": {
         "placeholder": "Language"
+    },
+    "speech": {
+        "button": "Voice Input",
+        "startRecording": "Click to start voice input",
+        "stopRecording": "Click to stop recording",
+        "processing": "Processing speech...",
+        "modelNotDownloaded": "Speech model not downloaded. Go to Settings > Speech to download.",
+        "noAudioData": "No audio data captured"
     },
     "titlebar": {
         "minimize": "Minimize",

@@ -9,6 +9,7 @@ import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateIn
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { copilotService } from './copilot-service';
+import { whisperService } from './whisper-service';
 
 // Initialize Sentry as early as possible
 initSentry();
@@ -1143,6 +1144,39 @@ ipcMain.handle('copilot-get-user', async (_, accessToken: string) => {
 
 ipcMain.handle('copilot-is-authenticated', async () => {
     return copilotService.isAuthenticated();
+});
+
+// Whisper speech-to-text IPC handlers
+ipcMain.handle('whisper-get-status', async () => {
+    return {
+        initialized: whisperService.isInitialized(),
+        currentModel: whisperService.getCurrentModel(),
+        downloadedModels: whisperService.getDownloadedModels(),
+    };
+});
+
+ipcMain.handle('whisper-initialize', async (_, modelId: string, language?: string) => {
+    try {
+        await whisperService.initialize(modelId, language || 'auto');
+        return { success: true };
+    } catch (error) {
+        console.error('Failed to initialize whisper:', error);
+        return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+    }
+});
+
+ipcMain.handle('whisper-transcribe', async (_, audioData: Float32Array) => {
+    try {
+        const text = await whisperService.transcribe(audioData);
+        return { text };
+    } catch (error) {
+        console.error('Failed to transcribe audio:', error);
+        return { text: '', error: error instanceof Error ? error.message : 'Unknown error' };
+    }
+});
+
+ipcMain.handle('whisper-dispose', async () => {
+    whisperService.dispose();
 });
 
 // Open file in system's default application IPC handler

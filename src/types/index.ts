@@ -116,6 +116,13 @@ export interface AppSettings {
     onboarding?: {
         dismissed: boolean;
     };
+
+    // Whisper settings (for speech-to-text)
+    whisper: {
+        enabled: boolean; // Master toggle for whisper features
+        model: string; // Selected model name (e.g., 'base', 'small', 'medium')
+        language: string; // Language code (e.g., 'en', 'zh', 'auto')
+    };
 }
 
 // Re-export API types

@@ -134,12 +134,29 @@ export class APIServer {
     private memorySyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
     private galleryCacheDir: string;
+    private whisperModelsDir: string;
+    private whisperDownloads = new Map<
+        string,
+        {
+            progress: number;
+            abortController: AbortController;
+            downloadedBytes: number;
+            totalBytes: number;
+            startTime: number;
+            speed: number; // bytes per second
+        }
+    >();
 
     constructor(port: number = 23001) {
         this.port = port;
         this.app = express();
         const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
         this.galleryCacheDir = path.join(userDataPath, 'gallery_cache');
+        this.whisperModelsDir = path.join(userDataPath, 'whisper_models');
+        // Ensure whisper models directory exists
+        if (!fs.existsSync(this.whisperModelsDir)) {
+            fs.mkdirSync(this.whisperModelsDir, { recursive: true });
+        }
         this.setupMiddleware();
         this.setupRoutes();
         this.setupPermissionManager();
@@ -392,6 +409,11 @@ export class APIServer {
         this.app.post('/api/workspaces', this.createWorkspace.bind(this));
         this.app.put('/api/workspaces/:id', this.updateWorkspace.bind(this));
         this.app.delete('/api/workspaces/:id', this.deleteWorkspace.bind(this));
+
+        // Whisper model routes
+        this.app.get('/api/whisper/models', this.getWhisperModels.bind(this));
+        this.app.post('/api/whisper/models/:modelId/download', this.downloadWhisperModel.bind(this));
+        this.app.delete('/api/whisper/models/:modelId', this.deleteWhisperModel.bind(this));
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -5050,5 +5072,244 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     updatePromptAppWindowSize(id: string, width: number, height: number) {
         return databaseService.updatePromptAppWindowSize(id, width, height);
+    }
+
+    // Whisper model management
+    private getWhisperModelPath(modelId: string): string {
+        return path.join(this.whisperModelsDir, `ggml-${modelId}.bin`);
+    }
+
+    private getWhisperModelUrl(modelId: string): string {
+        return `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${modelId}.bin`;
+    }
+
+    private async getWhisperModels(_req: express.Request, res: express.Response) {
+        try {
+            // List all downloaded models
+            const files = fs.readdirSync(this.whisperModelsDir);
+            const downloadedModels = files.filter(f => f.startsWith('ggml-') && f.endsWith('.bin')).map(f => f.replace('ggml-', '').replace('.bin', ''));
+
+            // Build downloading models map with detailed progress info
+            const downloadingModels: Record<
+                string,
+                {
+                    progress: number;
+                    downloadedBytes: number;
+                    totalBytes: number;
+                    speed: number;
+                    eta: number; // estimated time remaining in seconds
+                }
+            > = {};
+            for (const [modelId, data] of this.whisperDownloads) {
+                const remainingBytes = data.totalBytes - data.downloadedBytes;
+                const eta = data.speed > 0 ? remainingBytes / data.speed : 0;
+                downloadingModels[modelId] = {
+                    progress: data.progress,
+                    downloadedBytes: data.downloadedBytes,
+                    totalBytes: data.totalBytes,
+                    speed: data.speed,
+                    eta,
+                };
+            }
+
+            res.json({
+                downloadedModels,
+                downloadingModels,
+                modelsDir: this.whisperModelsDir,
+            });
+        } catch (error) {
+            console.error('Error getting whisper models:', error);
+            res.status(500).json({ error: 'Failed to get whisper models' });
+        }
+    }
+
+    private async downloadWhisperModel(req: express.Request, res: express.Response) {
+        try {
+            const { modelId } = req.params;
+
+            // Validate model ID
+            const validModels = [
+                'tiny',
+                'tiny.en',
+                'base',
+                'base.en',
+                'small',
+                'small.en',
+                'medium',
+                'medium.en',
+                'large-v1',
+                'large-v2',
+                'large-v3',
+                'large-v3-turbo',
+            ];
+
+            if (!validModels.includes(modelId)) {
+                return res.status(400).json({ error: `Invalid model ID: ${modelId}` });
+            }
+
+            const modelPath = this.getWhisperModelPath(modelId);
+
+            // Check if already downloaded
+            if (fs.existsSync(modelPath)) {
+                return res.json({ success: true, message: 'Model already downloaded', modelPath });
+            }
+
+            // Check if already downloading
+            if (this.whisperDownloads.has(modelId)) {
+                return res.json({ success: true, message: 'Download already in progress' });
+            }
+
+            const modelUrl = this.getWhisperModelUrl(modelId);
+            const abortController = new AbortController();
+
+            this.whisperDownloads.set(modelId, {
+                progress: 0,
+                abortController,
+                downloadedBytes: 0,
+                totalBytes: 0,
+                startTime: Date.now(),
+                speed: 0,
+            });
+
+            // Start download in background
+            this.performWhisperModelDownload(modelId, modelUrl, modelPath, abortController.signal).catch(error => {
+                console.error(`Failed to download whisper model ${modelId}:`, error);
+                this.whisperDownloads.delete(modelId);
+            });
+
+            res.json({ success: true, message: 'Download started' });
+        } catch (error) {
+            console.error('Error starting whisper model download:', error);
+            res.status(500).json({ error: 'Failed to start download' });
+        }
+    }
+
+    private async performWhisperModelDownload(modelId: string, url: string, destPath: string, signal: AbortSignal): Promise<void> {
+        const tempPath = destPath + '.tmp';
+
+        try {
+            const response = await networkFetch(url, {
+                signal,
+                headers: {
+                    'User-Agent': 'Alma-Desktop-App',
+                },
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+
+            const contentLength = response.headers.get('content-length');
+            const totalSize = contentLength ? parseInt(contentLength, 10) : 0;
+
+            // Update total size in download info
+            const downloadInfo = this.whisperDownloads.get(modelId);
+            if (downloadInfo) {
+                downloadInfo.totalBytes = totalSize;
+            }
+
+            const fileStream = fs.createWriteStream(tempPath);
+            const reader = response.body?.getReader();
+
+            if (!reader) {
+                throw new Error('No response body');
+            }
+
+            let downloadedSize = 0;
+            let lastSpeedCalcTime = Date.now();
+            let lastSpeedCalcBytes = 0;
+            const SPEED_CALC_INTERVAL = 500; // Calculate speed every 500ms
+
+            // eslint-disable-next-line no-constant-condition
+            while (true) {
+                const { done, value } = await reader.read();
+
+                if (done) break;
+
+                if (signal.aborted) {
+                    reader.cancel();
+                    fileStream.close();
+                    if (fs.existsSync(tempPath)) {
+                        fs.unlinkSync(tempPath);
+                    }
+                    throw new Error('Download aborted');
+                }
+
+                fileStream.write(Buffer.from(value));
+                downloadedSize += value.length;
+
+                const currentInfo = this.whisperDownloads.get(modelId);
+                if (currentInfo) {
+                    // Update downloaded bytes
+                    currentInfo.downloadedBytes = downloadedSize;
+
+                    // Calculate progress
+                    if (totalSize > 0) {
+                        currentInfo.progress = (downloadedSize / totalSize) * 100;
+                    }
+
+                    // Calculate speed periodically
+                    const now = Date.now();
+                    const timeDiff = now - lastSpeedCalcTime;
+                    if (timeDiff >= SPEED_CALC_INTERVAL) {
+                        const bytesDiff = downloadedSize - lastSpeedCalcBytes;
+                        currentInfo.speed = (bytesDiff / timeDiff) * 1000; // bytes per second
+                        lastSpeedCalcTime = now;
+                        lastSpeedCalcBytes = downloadedSize;
+                    }
+                }
+            }
+
+            fileStream.close();
+
+            // Wait for file stream to close
+            await new Promise<void>((resolve, reject) => {
+                fileStream.on('close', resolve);
+                fileStream.on('error', reject);
+            });
+
+            // Rename temp file to final path
+            fs.renameSync(tempPath, destPath);
+
+            console.log(`Whisper model ${modelId} downloaded successfully to ${destPath}`);
+        } catch (error) {
+            // Clean up temp file on error
+            if (fs.existsSync(tempPath)) {
+                fs.unlinkSync(tempPath);
+            }
+            throw error;
+        } finally {
+            this.whisperDownloads.delete(modelId);
+        }
+    }
+
+    private async deleteWhisperModel(req: express.Request, res: express.Response) {
+        try {
+            const { modelId } = req.params;
+            const modelPath = this.getWhisperModelPath(modelId);
+
+            // Cancel if currently downloading
+            const downloadInfo = this.whisperDownloads.get(modelId);
+            if (downloadInfo) {
+                downloadInfo.abortController.abort();
+                this.whisperDownloads.delete(modelId);
+            }
+
+            // Delete the file if it exists
+            if (fs.existsSync(modelPath)) {
+                fs.unlinkSync(modelPath);
+                res.json({ success: true, message: 'Model deleted' });
+            } else {
+                res.status(404).json({ error: 'Model not found' });
+            }
+        } catch (error) {
+            console.error('Error deleting whisper model:', error);
+            res.status(500).json({ error: 'Failed to delete model' });
+        }
+    }
+
+    // Public method to get whisper models directory
+    getWhisperModelsDir(): string {
+        return this.whisperModelsDir;
     }
 }

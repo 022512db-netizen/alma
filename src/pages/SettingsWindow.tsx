@@ -12,7 +12,8 @@ import { MemorySettings } from '@/components/settings/MemorySettings';
 import { WorkspaceSettings } from '@/components/settings/WorkspaceSettings';
 import { MCPSettings } from '@/components/mcp';
 import { PromptsSettings } from '@/components/settings/PromptsSettings';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles } from 'lucide-react';
+import { WhisperSettings } from '@/components/settings/WhisperSettings';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -67,6 +68,12 @@ export function SettingsWindow() {
             name: t('workspace.title'),
             icon: <FolderOpen size={18} strokeWidth={1.6} />,
             component: WorkspaceSettings as unknown as SettingsTab['component'],
+        },
+        {
+            id: 'whisper',
+            name: t('settings.whisper.title'),
+            icon: <Mic size={18} strokeWidth={1.6} />,
+            component: WhisperSettings,
         },
         {
             id: 'ui',

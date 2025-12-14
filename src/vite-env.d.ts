@@ -43,6 +43,17 @@ interface CopilotUserResponse {
     avatar: string;
 }
 
+interface WhisperStatus {
+    initialized: boolean;
+    currentModel: string | null;
+    downloadedModels: string[];
+}
+
+interface WhisperTranscribeResult {
+    text: string;
+    error?: string;
+}
+
 interface Window {
     promptAppRunner?: {
         open: (promptApp: unknown) => Promise<string>;
@@ -69,5 +80,11 @@ interface Window {
         logout: () => Promise<void>;
         getUser: (accessToken: string) => Promise<CopilotUserResponse>;
         isAuthenticated: () => Promise<boolean>;
+    };
+    whisper?: {
+        getStatus: () => Promise<WhisperStatus>;
+        initialize: (modelId: string, language?: string) => Promise<{ success: boolean; error?: string }>;
+        transcribe: (audioData: Float32Array) => Promise<WhisperTranscribeResult>;
+        dispose: () => Promise<void>;
     };
 }

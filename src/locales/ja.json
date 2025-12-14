@@ -710,6 +710,25 @@
             "resetDataConfirm": "アプリケーションデータをリセットしますか？すべての設定とキャッシュがクリアされますが、プロバイダー設定とチャット履歴は保持されます。",
             "devToolsNotImplemented": "開発者ツール機能は実装待ちです"
         },
+        "whisper": {
+            "title": "音声",
+            "description": "ローカルWhisperモデルを使用して音声テキスト入力を有効化",
+            "enableWhisper": "音声入力を有効化",
+            "enableWhisperDesc": "有効にすると、マイクボタンをクリックしてチャットで音声入力を使用できます。",
+            "modelSelection": "モデル設定",
+            "selectedModel": "使用中のモデル",
+            "selectModel": "モデルを選択",
+            "noModelsDownloaded": "モデルがダウンロードされていません",
+            "downloadModelFirst": "音声入力を有効にするには、少なくとも1つのモデルをダウンロードしてください。",
+            "language": "認識言語",
+            "languageDesc": "音声認識の言語を選択します。複数の言語を話す場合は「自動検出」を選択してください。",
+            "availableModels": "利用可能なモデル",
+            "availableModelsDesc": "ローカル音声認識用のWhisperモデルをダウンロードします。大きいモデルはより正確ですが、より多くのストレージと処理能力が必要です。",
+            "download": "ダウンロード",
+            "deleteConfirm": "このモデルを削除してもよろしいですか？",
+            "remaining": "残り",
+            "calculating": "計算中..."
+        },
         "mcp": {
             "title": "MCPサーバー",
             "description": "モデルコンテキストプロトコル（MCP）サーバーを管理してAI機能を拡張",
@@ -775,6 +794,14 @@
     },
     "languageSwitcher": {
         "placeholder": "言語"
+    },
+    "speech": {
+        "button": "音声入力",
+        "startRecording": "クリックして音声入力を開始",
+        "stopRecording": "クリックして録音を停止",
+        "processing": "音声を処理中...",
+        "modelNotDownloaded": "音声モデルがダウンロードされていません。設定 > 音声 でダウンロードしてください。",
+        "noAudioData": "音声データがキャプチャされませんでした"
     },
     "titlebar": {
         "minimize": "最小化",
