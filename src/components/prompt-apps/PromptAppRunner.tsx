@@ -147,7 +147,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
 
     // Form state
     const [inputValues, setInputValues] = useState<InputValues>({});
-    const [imageFiles, setImageFiles] = useState<File[]>([]);
+    const [imageFilesMap, setImageFilesMap] = useState<Record<string, File[]>>({});
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
     // Generation state
@@ -169,11 +169,6 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
     const imageFoundRef = useRef<boolean>(false);
     const retryCountRef = useRef<number>(0);
 
-    // Check if there's an image placeholder
-    const hasImagePlaceholder = useMemo(() => {
-        return promptApp.placeholders.some(p => p.type === 'image');
-    }, [promptApp.placeholders]);
-
     // Has result to show
     const hasResult = resultMessage || generationError;
 
@@ -181,11 +176,15 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
     useEffect(() => {
         if (open && promptApp) {
             const initialValues: InputValues = {};
+            const initialImageFilesMap: Record<string, File[]> = {};
             for (const placeholder of promptApp.placeholders) {
                 initialValues[placeholder.name] = getDefaultValue(placeholder);
+                if (placeholder.type === 'image') {
+                    initialImageFilesMap[placeholder.id] = [];
+                }
             }
             setInputValues(initialValues);
-            setImageFiles([]);
+            setImageFilesMap(initialImageFilesMap);
             setIsGenerating(false);
             setGeneratedThreadId(null);
             setResultMessage(null);
@@ -290,9 +289,14 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         return () => unsubscribe();
     }, [generatedThreadId, t, promptApp.expectsImageResult]);
 
-    // Handle paste at dialog level for image placeholders
+    // Get all image placeholders for paste handling
+    const imagePlaceholders = useMemo(() => {
+        return promptApp.placeholders.filter(p => p.type === 'image');
+    }, [promptApp.placeholders]);
+
+    // Handle paste at dialog level for image placeholders (targets first empty image placeholder)
     useEffect(() => {
-        if (!open || !hasImagePlaceholder) return;
+        if (!open || imagePlaceholders.length === 0) return;
 
         const handlePaste = (e: ClipboardEvent) => {
             const activeElement = document.activeElement;
@@ -318,13 +322,35 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
 
             if (pastedImages.length > 0) {
                 e.preventDefault();
-                setImageFiles(prev => [...prev, ...pastedImages]);
+
+                setImageFilesMap(prev => {
+                    // Find the first empty image placeholder, or first multiple placeholder if all have images
+                    let targetPlaceholder = imagePlaceholders.find(p => (prev[p.id] || []).length === 0);
+
+                    // If all have images, find first multiple placeholder to append to
+                    if (!targetPlaceholder) {
+                        targetPlaceholder = imagePlaceholders.find(p => p.multiple);
+                    }
+
+                    // If still no target (all single placeholders are filled), use the first one to replace
+                    if (!targetPlaceholder) {
+                        targetPlaceholder = imagePlaceholders[0];
+                    }
+
+                    const placeholderId = targetPlaceholder.id;
+                    const isMultiple = targetPlaceholder.multiple;
+
+                    return {
+                        ...prev,
+                        [placeholderId]: isMultiple ? [...(prev[placeholderId] || []), ...pastedImages] : pastedImages.slice(0, 1),
+                    };
+                });
             }
         };
 
         document.addEventListener('paste', handlePaste);
         return () => document.removeEventListener('paste', handlePaste);
-    }, [open, hasImagePlaceholder]);
+    }, [open, imagePlaceholders]);
 
     const handleValueChange = useCallback((name: string, value: unknown) => {
         setInputValues(prev => ({ ...prev, [name]: value }));
@@ -334,7 +360,8 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         for (const placeholder of promptApp.placeholders) {
             if (placeholder.required) {
                 if (placeholder.type === 'image') {
-                    if (imageFiles.length === 0) {
+                    const files = imageFilesMap[placeholder.id] || [];
+                    if (files.length === 0) {
                         return false;
                     }
                 } else {
@@ -346,7 +373,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             }
         }
         return true;
-    }, [promptApp.placeholders, inputValues, imageFiles]);
+    }, [promptApp.placeholders, inputValues, imageFilesMap]);
 
     const handleGenerate = useCallback(async () => {
         if (!isValid) return;
@@ -357,11 +384,14 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
         retryCountRef.current = 0;
         setRetryCount(0);
 
+        // Collect all image files from the map
+        const allImageFiles = Object.values(imageFilesMap).flat();
+
         try {
             // Execute the prompt app via API - this creates the thread on the server
             const executeInput: ExecutePromptAppInput = {
                 inputValues,
-                attachmentCount: imageFiles.length,
+                attachmentCount: allImageFiles.length,
             };
 
             const result = await promptAppsApiClient.executePromptApp(promptApp.id, executeInput);
@@ -372,7 +402,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             const parts: (TextUIPart | FileUIPart)[] = [{ type: 'text', text: result.generatedPrompt }];
 
             // Convert file attachments to data URLs and add as FileUIParts
-            for (const file of imageFiles) {
+            for (const file of allImageFiles) {
                 const dataUrl = await fileToDataUrl(file);
                 const mediaType = file.type || 'application/octet-stream';
                 parts.push({
@@ -414,7 +444,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             setGenerationError(error instanceof Error ? error.message : 'Generation failed');
             setIsGenerating(false);
         }
-    }, [isValid, inputValues, imageFiles, promptApp, settings]);
+    }, [isValid, inputValues, imageFilesMap, promptApp, settings]);
 
     const handleStop = useCallback(async () => {
         if (!generatedThreadId) return;
@@ -694,7 +724,17 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
                                             {placeholder.label || placeholder.name}
                                             {placeholder.required && <span className="text-destructive">*</span>}
                                         </Label>
-                                        <ImageUploader files={imageFiles} onChange={setImageFiles} t={t} />
+                                        <ImageUploader
+                                            files={imageFilesMap[placeholder.id] || []}
+                                            onChange={files =>
+                                                setImageFilesMap(prev => ({
+                                                    ...prev,
+                                                    [placeholder.id]: files,
+                                                }))
+                                            }
+                                            multiple={placeholder.multiple}
+                                            t={t}
+                                        />
                                     </div>
                                 ) : (
                                     <PlaceholderInput
@@ -864,10 +904,11 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
 interface ImageUploaderProps {
     files: File[];
     onChange: (files: File[]) => void;
+    multiple?: boolean;
     t: (key: string) => string;
 }
 
-function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
+function ImageUploader({ files, onChange, multiple = false, t }: ImageUploaderProps) {
     const inputRef = useRef<HTMLInputElement>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [previews, setPreviews] = useState<Map<string, string>>(new Map());
@@ -887,7 +928,12 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
     const handleClick = () => inputRef.current?.click();
 
     const handleFiles = (newFiles: File[]) => {
-        onChange([...files, ...newFiles]);
+        if (multiple) {
+            onChange([...files, ...newFiles]);
+        } else {
+            // Single mode: replace with new file (only take first one)
+            onChange(newFiles.slice(0, 1));
+        }
     };
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -911,7 +957,7 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
 
     return (
         <div className="space-y-2">
-            <input ref={inputRef} type="file" accept="image/*" multiple onChange={handleInputChange} className="hidden" />
+            <input ref={inputRef} type="file" accept="image/*" multiple={multiple} onChange={handleInputChange} className="hidden" />
 
             {files.length === 0 ? (
                 <div
@@ -945,11 +991,23 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
                 </div>
             ) : (
                 <div className="space-y-2">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className={cn('grid gap-2', multiple ? 'grid-cols-3' : 'grid-cols-1')}>
                         {files.map((file, index) => (
-                            <div key={file.name + file.size + index} className="relative group aspect-square rounded-lg overflow-hidden bg-muted border">
+                            <div
+                                key={file.name + file.size + index}
+                                className={cn(
+                                    'relative group rounded-lg overflow-hidden bg-muted border',
+                                    multiple ? 'aspect-square' : 'max-h-48',
+                                    !multiple && 'cursor-pointer'
+                                )}
+                                onClick={!multiple ? handleClick : undefined}
+                            >
                                 {previews.get(file.name + file.size) ? (
-                                    <img src={previews.get(file.name + file.size)} alt={file.name} className="w-full h-full object-cover" />
+                                    <img
+                                        src={previews.get(file.name + file.size)}
+                                        alt={file.name}
+                                        className={cn('w-full h-full', multiple ? 'object-cover' : 'object-contain')}
+                                    />
                                 ) : (
                                     <div className="w-full h-full flex items-center justify-center">
                                         <ImageIcon className="w-8 h-8 text-muted-foreground" />
@@ -969,32 +1027,39 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
                                 </div>
                             </div>
                         ))}
-                        {/* Add more button */}
-                        <div
-                            onClick={handleClick}
-                            onDragOver={e => {
-                                e.preventDefault();
-                                setIsDragging(true);
-                            }}
-                            onDragLeave={e => {
-                                e.preventDefault();
-                                setIsDragging(false);
-                            }}
-                            onDrop={handleDrop}
-                            className={cn(
-                                'aspect-square rounded-lg border-2 border-dashed cursor-pointer transition-colors',
-                                'flex flex-col items-center justify-center gap-1',
-                                'hover:border-primary/50 hover:bg-muted/50',
-                                isDragging ? 'border-primary bg-primary/5' : 'border-muted-foreground/25'
-                            )}
-                        >
-                            <Upload className="w-5 h-5 text-muted-foreground" />
-                            <span className="text-xs text-muted-foreground">{t('promptApps.runner.addMore') || 'Add'}</span>
-                        </div>
+                        {/* Add more button - only show in multiple mode */}
+                        {multiple && (
+                            <div
+                                onClick={handleClick}
+                                onDragOver={e => {
+                                    e.preventDefault();
+                                    setIsDragging(true);
+                                }}
+                                onDragLeave={e => {
+                                    e.preventDefault();
+                                    setIsDragging(false);
+                                }}
+                                onDrop={handleDrop}
+                                className={cn(
+                                    'aspect-square rounded-lg border-2 border-dashed cursor-pointer transition-colors',
+                                    'flex flex-col items-center justify-center gap-1',
+                                    'hover:border-primary/50 hover:bg-muted/50',
+                                    isDragging ? 'border-primary bg-primary/5' : 'border-muted-foreground/25'
+                                )}
+                            >
+                                <Upload className="w-5 h-5 text-muted-foreground" />
+                                <span className="text-xs text-muted-foreground">{t('promptApps.runner.addMore') || 'Add'}</span>
+                            </div>
+                        )}
                     </div>
-                    <p className="text-xs text-muted-foreground text-center">
-                        {t('promptApps.runner.pasteToAdd') || 'Paste from clipboard to add more images'}
-                    </p>
+                    {multiple && (
+                        <p className="text-xs text-muted-foreground text-center">
+                            {t('promptApps.runner.pasteToAdd') || 'Paste from clipboard to add more images'}
+                        </p>
+                    )}
+                    {!multiple && (
+                        <p className="text-xs text-muted-foreground text-center">{t('promptApps.runner.clickToReplace') || 'Click image to replace'}</p>
+                    )}
                 </div>
             )}
         </div>

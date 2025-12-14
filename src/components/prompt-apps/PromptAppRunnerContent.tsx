@@ -184,7 +184,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     const { track } = useAnalytics();
 
     const [inputValues, setInputValues] = useState<InputValues>({});
-    const [imageFiles, setImageFiles] = useState<File[]>([]);
+    const [imageFilesMap, setImageFilesMap] = useState<Record<string, File[]>>({});
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
     const [isGenerating, setIsGenerating] = useState(false);
     const [generatedThreadId, setGeneratedThreadId] = useState<string | null>(null);
@@ -201,19 +201,20 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     const imageFoundRef = useRef<boolean>(false);
     const retryCountRef = useRef<number>(0);
 
-    const hasImagePlaceholder = useMemo(() => {
-        return promptApp.placeholders.some(p => p.type === 'image');
-    }, [promptApp.placeholders]);
-
     const hasResult = resultMessage || generationError;
 
     // Initialize form values and track runner opened
     useEffect(() => {
         const initialValues: InputValues = {};
+        const initialImageFilesMap: Record<string, File[]> = {};
         for (const placeholder of promptApp.placeholders) {
             initialValues[placeholder.name] = getDefaultValue(placeholder);
+            if (placeholder.type === 'image') {
+                initialImageFilesMap[placeholder.id] = [];
+            }
         }
         setInputValues(initialValues);
+        setImageFilesMap(initialImageFilesMap);
 
         // Track prompt app runner opened
         track(AnalyticsEvents.PROMPT_APP_RUNNER_OPENED, {
@@ -313,9 +314,14 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         return () => unsubscribe();
     }, [generatedThreadId, t, promptApp.expectsImageResult]);
 
-    // Handle paste for image placeholders
+    // Get all image placeholders for paste handling
+    const imagePlaceholders = useMemo(() => {
+        return promptApp.placeholders.filter(p => p.type === 'image');
+    }, [promptApp.placeholders]);
+
+    // Handle paste for image placeholders (targets first empty image placeholder)
     useEffect(() => {
-        if (!hasImagePlaceholder) return;
+        if (imagePlaceholders.length === 0) return;
 
         const handlePaste = (e: ClipboardEvent) => {
             const activeElement = document.activeElement;
@@ -341,13 +347,35 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
 
             if (pastedImages.length > 0) {
                 e.preventDefault();
-                setImageFiles(prev => [...prev, ...pastedImages]);
+
+                setImageFilesMap(prev => {
+                    // Find the first empty image placeholder, or first multiple placeholder if all have images
+                    let targetPlaceholder = imagePlaceholders.find(p => (prev[p.id] || []).length === 0);
+
+                    // If all have images, find first multiple placeholder to append to
+                    if (!targetPlaceholder) {
+                        targetPlaceholder = imagePlaceholders.find(p => p.multiple);
+                    }
+
+                    // If still no target (all single placeholders are filled), use the first one to replace
+                    if (!targetPlaceholder) {
+                        targetPlaceholder = imagePlaceholders[0];
+                    }
+
+                    const placeholderId = targetPlaceholder.id;
+                    const isMultiple = targetPlaceholder.multiple;
+
+                    return {
+                        ...prev,
+                        [placeholderId]: isMultiple ? [...(prev[placeholderId] || []), ...pastedImages] : pastedImages.slice(0, 1),
+                    };
+                });
             }
         };
 
         document.addEventListener('paste', handlePaste);
         return () => document.removeEventListener('paste', handlePaste);
-    }, [hasImagePlaceholder]);
+    }, [imagePlaceholders]);
 
     const handleValueChange = useCallback((name: string, value: unknown) => {
         setInputValues(prev => ({ ...prev, [name]: value }));
@@ -357,7 +385,8 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         for (const placeholder of promptApp.placeholders) {
             if (placeholder.required) {
                 if (placeholder.type === 'image') {
-                    if (imageFiles.length === 0) return false;
+                    const files = imageFilesMap[placeholder.id] || [];
+                    if (files.length === 0) return false;
                 } else {
                     const value = inputValues[placeholder.name];
                     if (value === undefined || value === null || value === '') return false;
@@ -365,7 +394,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             }
         }
         return true;
-    }, [promptApp.placeholders, inputValues, imageFiles]);
+    }, [promptApp.placeholders, inputValues, imageFilesMap]);
 
     const handleGenerate = useCallback(async () => {
         if (!isValid) return;
@@ -384,10 +413,13 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         retryCountRef.current = 0;
         setRetryCount(0);
 
+        // Collect all image files from the map
+        const allImageFiles = Object.values(imageFilesMap).flat();
+
         try {
             const executeInput: ExecutePromptAppInput = {
                 inputValues,
-                attachmentCount: imageFiles.length,
+                attachmentCount: allImageFiles.length,
             };
 
             const result = await promptAppsApiClient.executePromptApp(promptApp.id, executeInput);
@@ -396,7 +428,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
 
             const parts: (TextUIPart | FileUIPart)[] = [{ type: 'text', text: result.generatedPrompt }];
 
-            for (const file of imageFiles) {
+            for (const file of allImageFiles) {
                 const dataUrl = await fileToDataUrl(file);
                 const mediaType = file.type || 'application/octet-stream';
                 parts.push({
@@ -433,7 +465,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             setGenerationError(error instanceof Error ? error.message : 'Generation failed');
             setIsGenerating(false);
         }
-    }, [isValid, inputValues, imageFiles, promptApp, settings, track]);
+    }, [isValid, inputValues, imageFilesMap, promptApp, settings, track]);
 
     const handleStop = useCallback(async () => {
         if (!generatedThreadId) return;
@@ -664,126 +696,136 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     return (
         <>
             <div className="flex flex-col h-full">
-                {/* Form inputs */}
-                <div className="p-4 space-y-4 shrink-0">
-                    {promptApp.placeholders.length === 0 ? (
-                        <div className="text-sm text-muted-foreground text-center py-4">
-                            {t('promptApps.runner.noPlaceholders') || 'This prompt app has no input fields.'}
-                        </div>
-                    ) : (
-                        promptApp.placeholders.map(placeholder =>
-                            placeholder.type === 'image' ? (
-                                <div key={placeholder.id} className="space-y-2">
-                                    <Label className="flex items-center gap-1">
-                                        {placeholder.label || placeholder.name}
-                                        {placeholder.required && <span className="text-muted-foreground">*</span>}
-                                    </Label>
-                                    <ImageUploader files={imageFiles} onChange={setImageFiles} t={t} />
-                                </div>
-                            ) : (
-                                <PlaceholderInput
-                                    key={placeholder.id}
-                                    placeholder={placeholder}
-                                    value={inputValues[placeholder.name]}
-                                    onChange={value => handleValueChange(placeholder.name, value)}
-                                    t={t}
-                                />
-                            )
-                        )
-                    )}
-                </div>
-
-                {/* Spacer when no result */}
-                {!(isGenerating || hasResult) && <div className="flex-1" />}
-
-                {/* Result area */}
-                {(isGenerating || hasResult) && (
-                    <div className="flex-1 flex flex-col min-h-0 px-4">
-                        <div className="flex items-center gap-2 mb-3 shrink-0">
-                            <div className="text-sm font-medium flex items-center gap-2">
-                                {isGenerating ? (
-                                    <>
-                                        <div className="flex items-center gap-1">
-                                            <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
-                                            <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
-                                            <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
-                                        </div>
-                                        <span>
-                                            {retryCount > 0
-                                                ? t('promptApps.runner.retrying', { count: retryCount, max: MAX_IMAGE_RETRIES }) ||
-                                                  `Retrying for image (${retryCount}/${MAX_IMAGE_RETRIES})...`
-                                                : t('promptApps.runner.generating') || 'Generating...'}
-                                        </span>
-                                    </>
+                {/* Scrollable content area */}
+                <div className="flex-1 overflow-y-auto min-h-0">
+                    {/* Form inputs */}
+                    <div className="p-4 space-y-4">
+                        {promptApp.placeholders.length === 0 ? (
+                            <div className="text-sm text-muted-foreground text-center py-4">
+                                {t('promptApps.runner.noPlaceholders') || 'This prompt app has no input fields.'}
+                            </div>
+                        ) : (
+                            promptApp.placeholders.map(placeholder =>
+                                placeholder.type === 'image' ? (
+                                    <div key={placeholder.id} className="space-y-2">
+                                        <Label className="flex items-center gap-1">
+                                            {placeholder.label || placeholder.name}
+                                            {placeholder.required && <span className="text-muted-foreground">*</span>}
+                                        </Label>
+                                        <ImageUploader
+                                            files={imageFilesMap[placeholder.id] || []}
+                                            onChange={files =>
+                                                setImageFilesMap(prev => ({
+                                                    ...prev,
+                                                    [placeholder.id]: files,
+                                                }))
+                                            }
+                                            multiple={placeholder.multiple}
+                                            t={t}
+                                        />
+                                    </div>
                                 ) : (
-                                    <span>{t('promptApps.runner.result') || 'Result'}</span>
+                                    <PlaceholderInput
+                                        key={placeholder.id}
+                                        placeholder={placeholder}
+                                        value={inputValues[placeholder.name]}
+                                        onChange={value => handleValueChange(placeholder.name, value)}
+                                        t={t}
+                                    />
+                                )
+                            )
+                        )}
+                    </div>
+
+                    {/* Result area */}
+                    {(isGenerating || hasResult) && (
+                        <div className="px-4 pb-4">
+                            <div className="flex items-center gap-2 mb-3">
+                                <div className="text-sm font-medium flex items-center gap-2">
+                                    {isGenerating ? (
+                                        <>
+                                            <div className="flex items-center gap-1">
+                                                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.3s]" />
+                                                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.15s]" />
+                                                <div className="w-1.5 h-1.5 rounded-full bg-primary animate-bounce" />
+                                            </div>
+                                            <span>
+                                                {retryCount > 0
+                                                    ? t('promptApps.runner.retrying', { count: retryCount, max: MAX_IMAGE_RETRIES }) ||
+                                                      `Retrying for image (${retryCount}/${MAX_IMAGE_RETRIES})...`
+                                                    : t('promptApps.runner.generating') || 'Generating...'}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <span>{t('promptApps.runner.result') || 'Result'}</span>
+                                    )}
+                                </div>
+                                <div className="flex-1" />
+                                {isGenerating ? (
+                                    <Button variant="ghost" size="sm" onClick={handleStop} className="gap-1 h-7 text-xs">
+                                        <StopCircle size={12} />
+                                        {t('common.stop') || 'Stop'}
+                                    </Button>
+                                ) : (
+                                    resultMessage && (
+                                        <div className="flex items-center gap-1">
+                                            <Button variant="ghost" size="sm" onClick={handleCopy} className="gap-1 h-7 text-xs">
+                                                {copied ? <Check size={12} /> : <Copy size={12} />}
+                                                {copied ? t('common.copied') || 'Copied' : t('common.copy') || 'Copy'}
+                                            </Button>
+                                            <Button variant="ghost" size="sm" onClick={handleOpenThread} className="gap-1 h-7 text-xs">
+                                                <ExternalLink size={12} />
+                                                {t('promptApps.runner.openThread') || 'Open'}
+                                            </Button>
+                                            <Button variant="ghost" size="sm" onClick={handleClear} className="gap-1 h-7 text-xs">
+                                                <X size={12} />
+                                            </Button>
+                                        </div>
+                                    )
                                 )}
                             </div>
-                            <div className="flex-1" />
-                            {isGenerating ? (
-                                <Button variant="ghost" size="sm" onClick={handleStop} className="gap-1 h-7 text-xs">
-                                    <StopCircle size={12} />
-                                    {t('common.stop') || 'Stop'}
-                                </Button>
-                            ) : (
-                                resultMessage && (
-                                    <div className="flex items-center gap-1">
-                                        <Button variant="ghost" size="sm" onClick={handleCopy} className="gap-1 h-7 text-xs">
-                                            {copied ? <Check size={12} /> : <Copy size={12} />}
-                                            {copied ? t('common.copied') || 'Copied' : t('common.copy') || 'Copy'}
-                                        </Button>
-                                        <Button variant="ghost" size="sm" onClick={handleOpenThread} className="gap-1 h-7 text-xs">
-                                            <ExternalLink size={12} />
-                                            {t('promptApps.runner.openThread') || 'Open'}
-                                        </Button>
-                                        <Button variant="ghost" size="sm" onClick={handleClear} className="gap-1 h-7 text-xs">
-                                            <X size={12} />
-                                        </Button>
-                                    </div>
-                                )
-                            )}
-                        </div>
 
-                        <div className="bg-muted/30 rounded-lg p-4 flex-1 overflow-y-auto">
-                            {generationError ? (
-                                <div className="text-sm text-destructive">{generationError}</div>
-                            ) : resultMessage ? (
-                                <>
-                                    {extractTextFromParts(resultMessage.message.parts) && (
-                                        <Response className="text-sm">{extractTextFromParts(resultMessage.message.parts)}</Response>
-                                    )}
-                                    {extractUniqueFileParts(resultMessage.message.parts).length > 0 && (
-                                        <div className="flex flex-wrap gap-2 mt-2">
-                                            {extractUniqueFileParts(resultMessage.message.parts).map((filePart, index) =>
-                                                filePart.mediaType?.startsWith('image/') ? (
-                                                    <OptimizedImage
-                                                        key={index}
-                                                        src={filePart.url}
-                                                        alt={filePart.filename || 'Generated image'}
-                                                        className="max-h-48 w-auto rounded-lg border border-black/10 dark:border-white/10 object-contain cursor-pointer hover:opacity-90 transition-opacity"
-                                                        onClick={() => openImageInLightbox(filePart.url, filePart.filename)}
-                                                        onContextMenu={event => handleImageContextMenu(event, filePart.url, filePart.filename)}
-                                                    />
-                                                ) : (
-                                                    <div
-                                                        key={index}
-                                                        className="rounded-md border border-dashed border-black/20 dark:border-white/20 bg-black/5 dark:bg-white/5 px-3 py-2 text-xs text-muted-foreground"
-                                                    >
-                                                        {filePart.filename || 'attachment'} ({filePart.mediaType || 'file'})
-                                                    </div>
-                                                )
-                                            )}
-                                        </div>
-                                    )}
-                                </>
-                            ) : isGenerating ? (
-                                <div className="text-sm text-muted-foreground">
-                                    {t('promptApps.runner.pleaseWait') || 'Please wait while AI processes your request...'}
-                                </div>
-                            ) : null}
+                            <div className="bg-muted/30 rounded-lg p-4">
+                                {generationError ? (
+                                    <div className="text-sm text-destructive">{generationError}</div>
+                                ) : resultMessage ? (
+                                    <>
+                                        {extractTextFromParts(resultMessage.message.parts) && (
+                                            <Response className="text-sm">{extractTextFromParts(resultMessage.message.parts)}</Response>
+                                        )}
+                                        {extractUniqueFileParts(resultMessage.message.parts).length > 0 && (
+                                            <div className="flex flex-wrap gap-2 mt-2">
+                                                {extractUniqueFileParts(resultMessage.message.parts).map((filePart, index) =>
+                                                    filePart.mediaType?.startsWith('image/') ? (
+                                                        <OptimizedImage
+                                                            key={index}
+                                                            src={filePart.url}
+                                                            alt={filePart.filename || 'Generated image'}
+                                                            className="max-h-48 w-auto rounded-lg border border-black/10 dark:border-white/10 object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                                                            onClick={() => openImageInLightbox(filePart.url, filePart.filename)}
+                                                            onContextMenu={event => handleImageContextMenu(event, filePart.url, filePart.filename)}
+                                                        />
+                                                    ) : (
+                                                        <div
+                                                            key={index}
+                                                            className="rounded-md border border-dashed border-black/20 dark:border-white/20 bg-black/5 dark:bg-white/5 px-3 py-2 text-xs text-muted-foreground"
+                                                        >
+                                                            {filePart.filename || 'attachment'} ({filePart.mediaType || 'file'})
+                                                        </div>
+                                                    )
+                                                )}
+                                            </div>
+                                        )}
+                                    </>
+                                ) : isGenerating ? (
+                                    <div className="text-sm text-muted-foreground">
+                                        {t('promptApps.runner.pleaseWait') || 'Please wait while AI processes your request...'}
+                                    </div>
+                                ) : null}
+                            </div>
                         </div>
-                    </div>
-                )}
+                    )}
+                </div>
 
                 {/* Footer */}
                 <div className="flex items-center justify-between gap-2 p-4 shrink-0">
@@ -834,10 +876,11 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
 interface ImageUploaderProps {
     files: File[];
     onChange: (files: File[]) => void;
+    multiple?: boolean;
     t: (key: string) => string;
 }
 
-function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
+function ImageUploader({ files, onChange, multiple = false, t }: ImageUploaderProps) {
     const inputRef = useRef<HTMLInputElement>(null);
     const [isDragging, setIsDragging] = useState(false);
     const [previews, setPreviews] = useState<Map<string, string>>(new Map());
@@ -854,7 +897,15 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
     }, [files]);
 
     const handleClick = () => inputRef.current?.click();
-    const handleFiles = (newFiles: File[]) => onChange([...files, ...newFiles]);
+
+    const handleFiles = (newFiles: File[]) => {
+        if (multiple) {
+            onChange([...files, ...newFiles]);
+        } else {
+            // Single mode: replace with new file (only take first one)
+            onChange(newFiles.slice(0, 1));
+        }
+    };
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files?.length) {
@@ -875,7 +926,7 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
 
     return (
         <div className="space-y-2">
-            <input ref={inputRef} type="file" accept="image/*" multiple onChange={handleInputChange} className="hidden" />
+            <input ref={inputRef} type="file" accept="image/*" multiple={multiple} onChange={handleInputChange} className="hidden" />
 
             {files.length === 0 ? (
                 <div
@@ -909,11 +960,23 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
                 </div>
             ) : (
                 <div className="space-y-2">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className={cn('grid gap-2', multiple ? 'grid-cols-3' : 'grid-cols-1')}>
                         {files.map((file, index) => (
-                            <div key={file.name + file.size + index} className="relative group aspect-square rounded-lg overflow-hidden bg-muted border">
+                            <div
+                                key={file.name + file.size + index}
+                                className={cn(
+                                    'relative group rounded-lg overflow-hidden bg-muted border',
+                                    multiple ? 'aspect-square' : 'max-h-48',
+                                    !multiple && 'cursor-pointer'
+                                )}
+                                onClick={!multiple ? handleClick : undefined}
+                            >
                                 {previews.get(file.name + file.size) ? (
-                                    <img src={previews.get(file.name + file.size)} alt={file.name} className="w-full h-full object-cover" />
+                                    <img
+                                        src={previews.get(file.name + file.size)}
+                                        alt={file.name}
+                                        className={cn('w-full h-full', multiple ? 'object-cover' : 'object-contain')}
+                                    />
                                 ) : (
                                     <div className="w-full h-full flex items-center justify-center">
                                         <ImageIcon className="w-8 h-8 text-muted-foreground" />
@@ -933,31 +996,39 @@ function ImageUploader({ files, onChange, t }: ImageUploaderProps) {
                                 </div>
                             </div>
                         ))}
-                        <div
-                            onClick={handleClick}
-                            onDragOver={e => {
-                                e.preventDefault();
-                                setIsDragging(true);
-                            }}
-                            onDragLeave={e => {
-                                e.preventDefault();
-                                setIsDragging(false);
-                            }}
-                            onDrop={handleDrop}
-                            className={cn(
-                                'aspect-square rounded-lg border-2 border-dashed cursor-pointer transition-colors',
-                                'flex flex-col items-center justify-center gap-1',
-                                'hover:border-primary/50 hover:bg-muted/50',
-                                isDragging ? 'border-primary bg-primary/5' : 'border-muted-foreground/25'
-                            )}
-                        >
-                            <Upload className="w-5 h-5 text-muted-foreground" />
-                            <span className="text-xs text-muted-foreground">{t('promptApps.runner.addMore') || 'Add'}</span>
-                        </div>
+                        {/* Add more button - only show in multiple mode */}
+                        {multiple && (
+                            <div
+                                onClick={handleClick}
+                                onDragOver={e => {
+                                    e.preventDefault();
+                                    setIsDragging(true);
+                                }}
+                                onDragLeave={e => {
+                                    e.preventDefault();
+                                    setIsDragging(false);
+                                }}
+                                onDrop={handleDrop}
+                                className={cn(
+                                    'aspect-square rounded-lg border-2 border-dashed cursor-pointer transition-colors',
+                                    'flex flex-col items-center justify-center gap-1',
+                                    'hover:border-primary/50 hover:bg-muted/50',
+                                    isDragging ? 'border-primary bg-primary/5' : 'border-muted-foreground/25'
+                                )}
+                            >
+                                <Upload className="w-5 h-5 text-muted-foreground" />
+                                <span className="text-xs text-muted-foreground">{t('promptApps.runner.addMore') || 'Add'}</span>
+                            </div>
+                        )}
                     </div>
-                    <p className="text-xs text-muted-foreground text-center">
-                        {t('promptApps.runner.pasteToAdd') || 'Paste from clipboard to add more images'}
-                    </p>
+                    {multiple && (
+                        <p className="text-xs text-muted-foreground text-center">
+                            {t('promptApps.runner.pasteToAdd') || 'Paste from clipboard to add more images'}
+                        </p>
+                    )}
+                    {!multiple && (
+                        <p className="text-xs text-muted-foreground text-center">{t('promptApps.runner.clickToReplace') || 'Click image to replace'}</p>
+                    )}
                 </div>
             )}
         </div>
