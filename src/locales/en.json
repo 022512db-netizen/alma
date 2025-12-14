@@ -1014,6 +1014,7 @@
             "addMore": "Add more",
             "pasteHint": "PNG, JPG, GIF, WebP • Paste from clipboard supported",
             "pasteToAdd": "Paste from clipboard to add more images",
+            "clickToReplace": "Click image to replace",
             "retrying": "Retrying for image ({{count}}/{{max}})...",
             "maxRetriesReached": "No image generated after maximum retries"
         },

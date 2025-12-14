@@ -1009,6 +1009,7 @@
             "addMore": "追加",
             "pasteHint": "PNG, JPG, GIF, WebP • クリップボードからの貼り付けに対応",
             "pasteToAdd": "クリップボードから貼り付けて画像を追加",
+            "clickToReplace": "クリックして画像を置換",
             "retrying": "画像取得をリトライ中 ({{count}}/{{max}})...",
             "maxRetriesReached": "最大リトライ回数に達しましたが画像が生成されませんでした"
         },

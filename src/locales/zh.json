@@ -1014,6 +1014,7 @@
             "addMore": "添加更多",
             "pasteHint": "PNG, JPG, GIF, WebP • 支持从剪贴板粘贴",
             "pasteToAdd": "从剪贴板粘贴以添加更多图片",
+            "clickToReplace": "点击图片以替换",
             "retrying": "正在重试获取图片 ({{count}}/{{max}})...",
             "maxRetriesReached": "达到最大重试次数后仍未生成图片"
         },
