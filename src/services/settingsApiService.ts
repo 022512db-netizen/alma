@@ -30,6 +30,7 @@ const defaultSettings: AppSettings = {
         historyRetentionDays: 30,
         showTokenUsage: true,
         enableMarkdown: true,
+        singleDollarTextMath: false,
         modelUsageHistory: {},
         soundEffects: {
             enabled: false,

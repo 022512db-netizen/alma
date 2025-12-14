@@ -1,10 +1,11 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useRef } from 'react';
-import { Streamdown } from 'streamdown';
+import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Streamdown, defaultRemarkPlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
+import remarkMath from 'remark-math';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -221,11 +222,30 @@ export const Response = memo(
             ...components,
         };
 
+        // Track singleDollarTextMath with local state to ensure re-render when settings change
+        const [singleDollarTextMath, setSingleDollarTextMath] = useState(settings?.chat.singleDollarTextMath ?? false);
+        useEffect(() => {
+            setSingleDollarTextMath(settings?.chat.singleDollarTextMath ?? false);
+        }, [settings?.chat.singleDollarTextMath]);
+
+        // Build remarkPlugins with singleDollarTextMath setting
+        const remarkPlugins = useMemo(() => {
+            // Replace the default math plugin with our configured version
+            return Object.entries(defaultRemarkPlugins).map(([key, plugin]) => {
+                if (key === 'math') {
+                    return [remarkMath, { singleDollarTextMath }] as const;
+                }
+                return plugin;
+            }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
+        }, [singleDollarTextMath]);
+
         return (
             <div ref={containerRef} className="relative">
                 <Streamdown
+                    key={`streamdown-${singleDollarTextMath}`}
                     className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
                     components={mergedComponents}
+                    remarkPlugins={remarkPlugins}
                     {...props}
                 />
             </div>

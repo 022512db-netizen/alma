@@ -22,6 +22,7 @@ export interface AppSettings {
         historyRetentionDays: number;
         showTokenUsage: boolean;
         enableMarkdown: boolean;
+        singleDollarTextMath: boolean; // Enable single dollar sign LaTeX rendering (e.g., $x = y$)
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
         soundEffects: {
             enabled: boolean;

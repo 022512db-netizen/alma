@@ -527,6 +527,8 @@
             "showTokenUsageDesc": "Display token consumption statistics for each conversation in the chat interface",
             "streamingResponseDesc": "When enabled, AI replies will be displayed in real-time, otherwise wait for complete reply before displaying all at once",
             "markdownRenderingDesc": "Automatically render Markdown formatted content in replies",
+            "singleDollarTextMath": "Render Single Dollar Sign Math",
+            "singleDollarTextMathDesc": "Enable rendering of inline math with single dollar signs (e.g., $x = y$). Disabled by default to avoid conflicts with regular dollar signs. See https://github.com/vercel/streamdown/issues/108",
             "historyRetentionDays": "History Retention Days",
             "historyRetentionDaysDesc": "Chat records older than the specified days will be automatically deleted (1-365 days)"
         },

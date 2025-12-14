@@ -109,6 +109,19 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                         <span className="text-sm font-medium">{t('settings.enableMarkdownRendering')}</span>
                     </label>
                     <p className="text-xs text-gray-500 ml-7">{t('settings.chat.markdownRenderingDesc')}</p>
+
+                    {settings.chat.enableMarkdown && (
+                        <>
+                            <label className="flex items-center gap-3 ml-4">
+                                <Checkbox
+                                    checked={settings.chat.singleDollarTextMath}
+                                    onCheckedChange={checked => handleChatUpdate('singleDollarTextMath', checked)}
+                                />
+                                <span className="text-sm font-medium">{t('settings.chat.singleDollarTextMath')}</span>
+                            </label>
+                            <p className="text-xs text-gray-500 ml-11">{t('settings.chat.singleDollarTextMathDesc')}</p>
+                        </>
+                    )}
                 </div>
             </Card>
 

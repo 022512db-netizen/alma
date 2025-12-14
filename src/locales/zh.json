@@ -527,6 +527,8 @@
             "showTokenUsageDesc": "在聊天界面中显示每次对话的令牌消耗统计",
             "streamingResponseDesc": "启用后，AI 回复将实时显示，否则等待完整回复后一次性显示",
             "markdownRenderingDesc": "自动渲染回复中的 Markdown 格式内容",
+            "singleDollarTextMath": "渲染单美元符号数学公式",
+            "singleDollarTextMathDesc": "启用单美元符号内联数学公式渲染（例如 $x = y$）。默认关闭以避免与普通美元符号冲突。详见 https://github.com/vercel/streamdown/issues/108",
             "historyRetentionDays": "历史记录保留天数",
             "historyRetentionDaysDesc": "超过指定天数的聊天记录将被自动删除 (1-365 天)"
         },
