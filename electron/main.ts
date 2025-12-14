@@ -128,10 +128,61 @@ let pendingSettingsTab: string | null = null;
 // Map of promptAppId -> registered shortcut for prompt app global shortcuts
 const promptAppShortcuts: Map<string, string> = new Map();
 
+// Window state management
+interface WindowState {
+    width: number;
+    height: number;
+    x?: number;
+    y?: number;
+    isMaximized?: boolean;
+}
+
+const WINDOW_STATE_FILE = 'window-state.json';
+
+function getWindowStatePath(): string {
+    return path.join(app.getPath('userData'), WINDOW_STATE_FILE);
+}
+
+function loadWindowState(): WindowState | null {
+    try {
+        const statePath = getWindowStatePath();
+        if (fs.existsSync(statePath)) {
+            const data = fs.readFileSync(statePath, 'utf-8');
+            return JSON.parse(data) as WindowState;
+        }
+    } catch (error) {
+        console.error('Failed to load window state:', error);
+    }
+    return null;
+}
+
+function saveWindowState(window: BrowserWindow): void {
+    try {
+        const bounds = window.getBounds();
+        const state: WindowState = {
+            width: bounds.width,
+            height: bounds.height,
+            x: bounds.x,
+            y: bounds.y,
+            isMaximized: window.isMaximized(),
+        };
+        fs.writeFileSync(getWindowStatePath(), JSON.stringify(state, null, 2));
+    } catch (error) {
+        console.error('Failed to save window state:', error);
+    }
+}
+
 function createWindow() {
+    // Load saved window state
+    const savedState = loadWindowState();
+    const defaultWidth = 1200;
+    const defaultHeight = 800;
+
     win = new BrowserWindow({
-        width: 1200,
-        height: 800,
+        width: savedState?.width || defaultWidth,
+        height: savedState?.height || defaultHeight,
+        x: savedState?.x,
+        y: savedState?.y,
         minWidth: 800,
         minHeight: 600,
         transparent: true,
@@ -154,6 +205,11 @@ function createWindow() {
             devTools: !app.isPackaged,
         },
     });
+
+    // Restore maximized state if needed
+    if (savedState?.isMaximized) {
+        win.maximize();
+    }
 
     // Test active push message to Renderer-process.
     win.webContents.on('did-finish-load', () => {
@@ -185,6 +241,13 @@ function createWindow() {
     win.on('blur', () => {
         if (win && !win.isDestroyed()) {
             win.webContents.send('window-focus-changed', false);
+        }
+    });
+
+    // Save window state before closing
+    win.on('close', () => {
+        if (win && !win.isDestroyed()) {
+            saveWindowState(win);
         }
     });
 }
