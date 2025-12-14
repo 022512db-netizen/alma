@@ -19,6 +19,7 @@ interface WhisperModel {
     size: string;
     sizeBytes: number;
     description: string;
+    recommended?: boolean;
 }
 
 interface ModelStatus {
@@ -59,16 +60,23 @@ function formatEta(seconds: number): string {
 }
 
 const WHISPER_MODELS: WhisperModel[] = [
+    {
+        id: 'large-v3-turbo',
+        name: 'Large V3 Turbo',
+        size: '1.6 GB',
+        sizeBytes: 1600 * 1024 * 1024,
+        description: 'Fast and accurate, best choice',
+        recommended: true,
+    },
     { id: 'tiny', name: 'Tiny', size: '75 MB', sizeBytes: 75 * 1024 * 1024, description: 'Fastest, lowest accuracy' },
     { id: 'tiny.en', name: 'Tiny (English)', size: '75 MB', sizeBytes: 75 * 1024 * 1024, description: 'English only, fastest' },
     { id: 'base', name: 'Base', size: '142 MB', sizeBytes: 142 * 1024 * 1024, description: 'Good balance for daily use' },
     { id: 'base.en', name: 'Base (English)', size: '142 MB', sizeBytes: 142 * 1024 * 1024, description: 'English only, balanced' },
-    { id: 'small', name: 'Small', size: '466 MB', sizeBytes: 466 * 1024 * 1024, description: 'Recommended for most users' },
-    { id: 'small.en', name: 'Small (English)', size: '466 MB', sizeBytes: 466 * 1024 * 1024, description: 'English only, recommended' },
+    { id: 'small', name: 'Small', size: '466 MB', sizeBytes: 466 * 1024 * 1024, description: 'Good for most users' },
+    { id: 'small.en', name: 'Small (English)', size: '466 MB', sizeBytes: 466 * 1024 * 1024, description: 'English only, good accuracy' },
     { id: 'medium', name: 'Medium', size: '1.5 GB', sizeBytes: 1536 * 1024 * 1024, description: 'High accuracy' },
     { id: 'medium.en', name: 'Medium (English)', size: '1.5 GB', sizeBytes: 1536 * 1024 * 1024, description: 'English only, high accuracy' },
     { id: 'large-v3', name: 'Large V3', size: '3.1 GB', sizeBytes: 3100 * 1024 * 1024, description: 'Best accuracy, slowest' },
-    { id: 'large-v3-turbo', name: 'Large V3 Turbo', size: '1.6 GB', sizeBytes: 1600 * 1024 * 1024, description: 'Fast and accurate' },
 ];
 
 const WHISPER_LANGUAGES = [
@@ -238,7 +246,14 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
                                         ) : (
                                             downloadedModels.map(model => (
                                                 <SelectItem key={model.id} value={model.id}>
-                                                    {model.name} ({model.size})
+                                                    <span className="flex items-center gap-2">
+                                                        {model.name} ({model.size})
+                                                        {model.recommended && (
+                                                            <span className="px-1 py-0.5 text-[10px] font-medium bg-primary/10 text-primary rounded">
+                                                                Recommended
+                                                            </span>
+                                                        )}
+                                                    </span>
                                                 </SelectItem>
                                             ))
                                         )}
@@ -286,6 +301,11 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
                                                 <div className="flex items-center gap-2">
                                                     <span className="font-medium text-sm">{model.name}</span>
                                                     <span className="text-xs text-gray-500">({model.size})</span>
+                                                    {model.recommended && (
+                                                        <span className="px-1.5 py-0.5 text-[10px] font-medium bg-primary/10 text-primary rounded">
+                                                            Recommended
+                                                        </span>
+                                                    )}
                                                     {status.downloaded && <Check className="w-4 h-4 text-green-500" />}
                                                 </div>
                                                 <p className="text-xs text-gray-500 mt-0.5">{model.description}</p>
@@ -326,7 +346,7 @@ export function WhisperSettings({ settings, onUpdate }: WhisperSettingsProps) {
                                                         variant="ghost"
                                                         size="sm"
                                                         onClick={() => handleDeleteModel(model.id)}
-                                                        className="text-red-500 hover:text-red-600"
+                                                        className="text-muted-foreground hover:text-destructive"
                                                     >
                                                         <Trash2 className="w-4 h-4" />
                                                     </Button>
