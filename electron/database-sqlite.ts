@@ -19,6 +19,7 @@ import {
     promptAppExecutions,
     mcpServers,
     workspaces,
+    prompts,
     type ChatThread,
     type NewChatThread,
     type ChatMessage,
@@ -46,6 +47,8 @@ import {
     type MCPServerStatus,
     type Workspace,
     type NewWorkspace,
+    type Prompt,
+    type NewPrompt,
     ChatMessageMetadata,
 } from './database-schema';
 import { UIMessage } from 'ai';
@@ -83,6 +86,7 @@ export type {
     MCPServerConfigData,
     MCPServerStatus,
     Workspace,
+    Prompt,
 };
 
 export interface ThreadSearchResult {
@@ -293,6 +297,18 @@ export class DatabaseService {
             )
         `;
 
+        // Quick Prompts table for simple reusable prompts
+        const createPromptsTable = `
+            CREATE TABLE IF NOT EXISTS prompts (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                content TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Base indexes that don't depend on migrations
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
@@ -315,6 +331,8 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_mcp_servers_registry_id ON mcp_servers(registry_id)',
             'CREATE INDEX IF NOT EXISTS idx_workspaces_is_temporary ON workspaces(is_temporary)',
             'CREATE INDEX IF NOT EXISTS idx_workspaces_show_in_list ON workspaces(show_in_list)',
+            'CREATE INDEX IF NOT EXISTS idx_prompts_sort_order ON prompts(sort_order)',
+            'CREATE INDEX IF NOT EXISTS idx_prompts_name ON prompts(name)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -328,6 +346,7 @@ export class DatabaseService {
         this.sqlite.exec(createGalleryImagesTable);
         this.sqlite.exec(createMCPServersTable);
         this.sqlite.exec(createWorkspacesTable);
+        this.sqlite.exec(createPromptsTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)
@@ -2599,6 +2618,92 @@ export class DatabaseService {
         }
 
         return this.db.select().from(chatThreads).where(eq(chatThreads.workspaceId, workspaceId)).orderBy(desc(chatThreads.updatedAt)).all();
+    }
+
+    // Quick Prompts CRUD
+    getAllPrompts(): Prompt[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(prompts).orderBy(asc(prompts.sortOrder), desc(prompts.createdAt)).all();
+    }
+
+    getPromptById(id: string): Prompt | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(prompts).where(eq(prompts.id, id)).get();
+    }
+
+    getPromptByName(name: string): Prompt | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(prompts).where(eq(prompts.name, name)).get();
+    }
+
+    createPrompt(data: { name: string; content: string }): Prompt {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        // Get max sort order
+        const maxSortOrder = this.db.select({ maxSort: prompts.sortOrder }).from(prompts).orderBy(desc(prompts.sortOrder)).limit(1).get();
+        const sortOrder = (maxSortOrder?.maxSort ?? -1) + 1;
+
+        const newPrompt: NewPrompt = {
+            id,
+            name: data.name,
+            content: data.content,
+            sortOrder,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(prompts).values(newPrompt).returning().get();
+    }
+
+    updatePrompt(id: string, updates: Partial<Omit<Prompt, 'id' | 'createdAt'>>): Prompt | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateData: Partial<NewPrompt> = {
+            ...updates,
+            updatedAt: now,
+        };
+
+        return this.db.update(prompts).set(updateData).where(eq(prompts.id, id)).returning().get();
+    }
+
+    deletePrompt(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(prompts).where(eq(prompts.id, id)).run();
+        return result.changes > 0;
+    }
+
+    reorderPrompts(orderedIds: string[]): void {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateStmt = this.sqlite.prepare('UPDATE prompts SET sort_order = ?, updated_at = ? WHERE id = ?');
+
+        const transaction = this.sqlite.transaction(() => {
+            orderedIds.forEach((id, index) => {
+                updateStmt.run(index, now, id);
+            });
+        });
+
+        transaction();
     }
 }
 

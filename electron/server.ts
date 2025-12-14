@@ -361,6 +361,14 @@ export class APIServer {
         // Prompt App Executions routes
         this.app.get('/api/prompt-apps/:id/executions', this.getPromptAppExecutions.bind(this));
         this.app.post('/api/prompt-apps/:id/execute', this.executePromptApp.bind(this));
+
+        // Quick Prompts routes
+        this.app.get('/api/prompts', this.getPrompts.bind(this));
+        this.app.post('/api/prompts', this.createPrompt.bind(this));
+        this.app.put('/api/prompts/reorder', this.reorderPrompts.bind(this)); // Must be before :id routes
+        this.app.get('/api/prompts/:id', this.getPrompt.bind(this));
+        this.app.put('/api/prompts/:id', this.updatePrompt.bind(this));
+        this.app.delete('/api/prompts/:id', this.deletePrompt.bind(this));
         this.app.get('/api/prompt-app-executions/:id', this.getPromptAppExecution.bind(this));
         this.app.delete('/api/prompt-app-executions/:id', this.deletePromptAppExecution.bind(this));
 
@@ -4398,6 +4406,113 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         } catch (error) {
             console.error('Error reordering prompt apps:', error);
             res.status(500).json({ error: 'Failed to reorder prompt apps' });
+        }
+    }
+
+    // Quick Prompts API
+    private async getPrompts(_req: express.Request, res: express.Response) {
+        try {
+            const promptsList = databaseService.getAllPrompts();
+            res.json(promptsList);
+        } catch (error) {
+            console.error('Error getting prompts:', error);
+            res.status(500).json({ error: 'Failed to get prompts' });
+        }
+    }
+
+    private async getPrompt(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const prompt = databaseService.getPromptById(id);
+
+            if (!prompt) {
+                return res.status(404).json({ error: 'Prompt not found' });
+            }
+
+            res.json(prompt);
+        } catch (error) {
+            console.error('Error getting prompt:', error);
+            res.status(500).json({ error: 'Failed to get prompt' });
+        }
+    }
+
+    private async createPrompt(req: express.Request, res: express.Response) {
+        try {
+            const { name, content } = req.body;
+
+            if (!name || !content) {
+                return res.status(400).json({ error: 'Missing required fields: name and content' });
+            }
+
+            // Check for duplicate name
+            const existing = databaseService.getPromptByName(name);
+            if (existing) {
+                return res.status(400).json({ error: 'A prompt with this name already exists' });
+            }
+
+            const newPrompt = databaseService.createPrompt({ name, content });
+            res.status(201).json(newPrompt);
+        } catch (error) {
+            console.error('Error creating prompt:', error);
+            res.status(500).json({ error: 'Failed to create prompt' });
+        }
+    }
+
+    private async updatePrompt(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            // If name is being updated, check for duplicates
+            if (updates.name) {
+                const existing = databaseService.getPromptByName(updates.name);
+                if (existing && existing.id !== id) {
+                    return res.status(400).json({ error: 'A prompt with this name already exists' });
+                }
+            }
+
+            const updatedPrompt = databaseService.updatePrompt(id, updates);
+
+            if (!updatedPrompt) {
+                return res.status(404).json({ error: 'Prompt not found' });
+            }
+
+            res.json(updatedPrompt);
+        } catch (error) {
+            console.error('Error updating prompt:', error);
+            res.status(500).json({ error: 'Failed to update prompt' });
+        }
+    }
+
+    private async deletePrompt(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deletePrompt(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Prompt not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting prompt:', error);
+            res.status(500).json({ error: 'Failed to delete prompt' });
+        }
+    }
+
+    private async reorderPrompts(req: express.Request, res: express.Response) {
+        try {
+            const { orderedIds } = req.body;
+
+            if (!Array.isArray(orderedIds)) {
+                return res.status(400).json({ error: 'orderedIds must be an array' });
+            }
+
+            databaseService.reorderPrompts(orderedIds);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error reordering prompts:', error);
+            res.status(500).json({ error: 'Failed to reorder prompts' });
         }
     }
 

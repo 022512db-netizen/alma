@@ -15,3 +15,4 @@ export { useAnalytics, AnalyticsEvents } from './useAnalytics';
 export { useMCPServers, useMCPServer } from './useMCPServers';
 export { useMCPMarketplace } from './useMCPMarketplace';
 export { useMCPClientTools, useMCPClientStatus } from './useMCPClientTools';
+export { usePrompts } from './usePrompts';

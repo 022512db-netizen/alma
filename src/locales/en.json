@@ -443,6 +443,24 @@
             "fromChat": "From chat",
             "viewMessage": "View message"
         },
+        "prompts": {
+            "title": "Prompts",
+            "description": "Create quick prompts that can be triggered by typing / in the chat",
+            "add": "Add Prompt",
+            "edit": "Edit Prompt",
+            "delete": "Delete Prompt",
+            "deleteConfirm": "Are you sure you want to delete this prompt?",
+            "name": "Name",
+            "namePlaceholder": "e.g., commit, review, explain",
+            "nameHint": "Trigger with /prompts:{name}. Only letters, numbers, hyphens, and underscores allowed.",
+            "nameRequired": "Name is required",
+            "nameFormatError": "Name can only contain letters, numbers, hyphens, and underscores",
+            "content": "Content",
+            "contentPlaceholder": "Enter the prompt content...",
+            "contentRequired": "Content is required",
+            "noPrompts": "No prompts yet",
+            "addFirst": "Add your first prompt to get started"
+        },
         "general": {
             "title": "General"
         },

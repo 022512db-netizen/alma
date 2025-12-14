@@ -82,6 +82,16 @@ export const promptApps = sqliteTable('prompt_apps', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Quick Prompts - simple reusable prompt templates with name and content
+export const prompts = sqliteTable('prompts', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(), // Unique trigger name (e.g., "commit")
+    content: text('content').notNull(), // The prompt content to submit
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
 // Workspaces - directories for tool execution context
 export const workspaces = sqliteTable('workspaces', {
     id: text('id').primaryKey(),
@@ -236,6 +246,8 @@ export type PromptAppExecution = InferSelectModel<typeof promptAppExecutions>;
 export type NewPromptAppExecution = InferInsertModel<typeof promptAppExecutions>;
 export type Workspace = InferSelectModel<typeof workspaces>;
 export type NewWorkspace = InferInsertModel<typeof workspaces>;
+export type Prompt = InferSelectModel<typeof prompts>;
+export type NewPrompt = InferInsertModel<typeof prompts>;
 
 export interface ChatThreadWithMessages extends ChatThread {
     messages: ChatMessage[];

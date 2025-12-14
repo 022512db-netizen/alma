@@ -11,7 +11,7 @@ import type {
     PermissionDecisionAction,
     ToolPermissionRequest,
 } from '@/types/chat';
-import { useI18n, useSettings } from '@/hooks';
+import { useI18n, useSettings, usePrompts } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon } from 'lucide-react';
@@ -39,6 +39,8 @@ import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
 import { threadStates } from '@/lib/threadState';
+import { PromptsPicker } from '@/components/PromptsPicker';
+import type { Prompt } from '@/types/prompt';
 
 const extractResponseBodyError = (responseBodyJson: string): string | null => {
     // Fix invalid JSON escape sequences (e.g., \` which is not valid in JSON)
@@ -191,6 +193,12 @@ export function Chat({
     const [followBottom, setFollowBottom] = useState(true);
     const followBottomRef = useRef(followBottom);
     followBottomRef.current = followBottom;
+    // Prompts picker state
+    const [promptsPickerOpen, setPromptsPickerOpen] = useState(false);
+    const [promptsSearchValue, setPromptsSearchValue] = useState('');
+    const { prompts } = usePrompts();
+    // Ref to store pending prompt content for immediate submission (bypasses async state update)
+    const pendingPromptContentRef = useRef<string | null>(null);
     const sanitizedGenerationError = useMemo(() => {
         if (!generationError) return null;
         return sanitizeGenerationError(generationError, t('errors.generationError'));
@@ -343,8 +351,44 @@ export function Chat({
             if (threadId) {
                 saveThreadState(threadId, { input: value });
             }
+
+            // Detect "/" trigger for prompts picker
+            // Only trigger when "/" is at start or after whitespace, and there are prompts available
+            const match = value.match(/(?:^|\s)\/(\S*)$/);
+            if (match && prompts.length > 0) {
+                setPromptsSearchValue(match[1] || '');
+                setPromptsPickerOpen(true);
+            } else {
+                setPromptsPickerOpen(false);
+                setPromptsSearchValue('');
+            }
         },
-        [threadId, saveThreadState]
+        [threadId, saveThreadState, prompts.length]
+    );
+
+    // Handle prompt selection from picker - auto-submit the prompt content
+    const handlePromptSelect = useCallback(
+        (prompt: Prompt) => {
+            // Remove the "/" trigger text and replace with prompt content
+            const newInput = input.replace(/(?:^|\s)\/\S*$/, '').trim();
+            const finalContent = newInput ? `${newInput} ${prompt.content}` : prompt.content;
+
+            // Store the content in ref for immediate use by sendMessage
+            pendingPromptContentRef.current = finalContent;
+            setInput(finalContent);
+            setPromptsPickerOpen(false);
+            setPromptsSearchValue('');
+
+            // Auto-submit after a short delay to ensure UI updates
+            setTimeout(() => {
+                // Find the form and submit it
+                const form = document.querySelector('form[data-slot="prompt-input"]');
+                if (form) {
+                    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                }
+            }, 50);
+        },
+        [input]
     );
 
     const handleBranchRequest = useCallback(
@@ -719,15 +763,19 @@ export function Chat({
             }
         }
 
-        if ((!input.trim() && attachedFiles.length === 0) || !selectedModel) return;
+        // Use pending prompt content if available (from prompt picker), otherwise use input state
+        const messageContent = pendingPromptContentRef.current ?? input;
+        pendingPromptContentRef.current = null; // Clear the ref after use
+
+        if ((!messageContent.trim() && attachedFiles.length === 0) || !selectedModel) return;
 
         // Create content parts for text and images
         const contentParts: Array<TextUIPart | FileUIPart> = [];
 
-        if (input.trim()) {
+        if (messageContent.trim()) {
             contentParts.push({
                 type: 'text',
-                text: input.trim(),
+                text: messageContent.trim(),
             });
         }
 
@@ -1165,6 +1213,13 @@ export function Chat({
                             disabled={!selectedModel || (!localIsLoading && !input.trim() && attachedFiles.length === 0)}
                         />
                     </PromptInputToolbar>
+                    {/* Prompts Picker */}
+                    <PromptsPicker
+                        open={promptsPickerOpen}
+                        onOpenChange={setPromptsPickerOpen}
+                        onSelect={handlePromptSelect}
+                        searchValue={promptsSearchValue}
+                    />
                 </PromptInput>
             </div>
         </div>

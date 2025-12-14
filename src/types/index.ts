@@ -164,3 +164,6 @@ export type {
     MCPInstallRequest,
     MCPMarketplaceResponse,
 } from './mcp';
+
+// Re-export Prompt types
+export type { Prompt, CreatePromptInput, UpdatePromptInput } from './prompt';

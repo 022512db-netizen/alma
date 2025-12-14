@@ -443,6 +443,24 @@
             "fromChat": "来自对话",
             "viewMessage": "查看消息"
         },
+        "prompts": {
+            "title": "快捷提示",
+            "description": "创建可以在聊天中通过输入 / 触发的快捷提示",
+            "add": "添加提示",
+            "edit": "编辑提示",
+            "delete": "删除提示",
+            "deleteConfirm": "确定要删除此提示吗？",
+            "name": "名称",
+            "namePlaceholder": "例如：commit、review、explain",
+            "nameHint": "通过 /prompts:{name} 触发。只允许字母、数字、连字符和下划线。",
+            "nameRequired": "名称为必填项",
+            "nameFormatError": "名称只能包含字母、数字、连字符和下划线",
+            "content": "内容",
+            "contentPlaceholder": "输入提示内容...",
+            "contentRequired": "内容为必填项",
+            "noPrompts": "暂无提示",
+            "addFirst": "添加您的第一个提示以开始使用"
+        },
         "general": {
             "title": "通用"
         },

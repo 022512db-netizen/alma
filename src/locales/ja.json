@@ -438,6 +438,24 @@
             "fromChat": "チャットから",
             "viewMessage": "メッセージを見る"
         },
+        "prompts": {
+            "title": "プロンプト",
+            "description": "チャットで / を入力して呼び出せるクイックプロンプトを作成します",
+            "add": "プロンプトを追加",
+            "edit": "プロンプトを編集",
+            "delete": "プロンプトを削除",
+            "deleteConfirm": "このプロンプトを削除してもよろしいですか？",
+            "name": "名前",
+            "namePlaceholder": "例：commit、review、explain",
+            "nameHint": "/prompts:{name} で呼び出します。英数字、ハイフン、アンダースコアのみ使用できます。",
+            "nameRequired": "名前は必須です",
+            "nameFormatError": "名前には英数字、ハイフン、アンダースコアのみ使用できます",
+            "content": "内容",
+            "contentPlaceholder": "プロンプトの内容を入力...",
+            "contentRequired": "内容は必須です",
+            "noPrompts": "プロンプトがありません",
+            "addFirst": "最初のプロンプトを追加して始めましょう"
+        },
         "general": {
             "title": "一般"
         },

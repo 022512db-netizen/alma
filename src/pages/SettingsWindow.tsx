@@ -11,7 +11,8 @@ import { AboutSettings } from '@/components/settings/AboutSettings';
 import { MemorySettings } from '@/components/settings/MemorySettings';
 import { WorkspaceSettings } from '@/components/settings/WorkspaceSettings';
 import { MCPSettings } from '@/components/mcp';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen } from 'lucide-react';
+import { PromptsSettings } from '@/components/settings/PromptsSettings';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -42,6 +43,12 @@ export function SettingsWindow() {
             name: t('settings.chat.title'),
             icon: <MessageCircleMore size={18} strokeWidth={1.6} />,
             component: ChatSettings,
+        },
+        {
+            id: 'prompts',
+            name: t('settings.prompts.title'),
+            icon: <Sparkles size={18} strokeWidth={1.6} />,
+            component: PromptsSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'memory',
