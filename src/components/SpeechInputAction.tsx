@@ -13,34 +13,39 @@ type SpeechInputActionProps = {
 // Calculate RMS (Root Mean Square) from time domain data
 const calculateRMS = (data: Uint8Array) => {
     let sumSquares = 0;
+    let maxAmplitude = 0;
     for (let i = 0; i < data.length; i++) {
         const normalizedValue = (data[i] - 128) / 128;
         sumSquares += normalizedValue * normalizedValue;
+        maxAmplitude = Math.max(maxAmplitude, Math.abs(normalizedValue));
     }
-    return Math.sqrt(sumSquares / data.length);
+    const rms = Math.sqrt(sumSquares / data.length);
+    // Use a mix of RMS and peak for more responsive visualization
+    return rms * 0.7 + maxAmplitude * 0.3;
 };
 
-// Normalize RMS to 0-1 range with some scaling
+// Normalize RMS to 0-1 range with aggressive scaling for better responsiveness
 const normalizeRMS = (rms: number) => {
-    rms = rms * 10;
-    const exp = 1.5;
-    const scaledRMS = Math.pow(rms, exp);
-    return Math.min(1.0, Math.max(0.01, scaledRMS));
+    // More aggressive scaling for better sensitivity
+    const scaled = rms * 15;
+    const exp = 1.2; // Lower exponent for more linear response
+    const scaledRMS = Math.pow(scaled, exp);
+    return Math.min(1.0, Math.max(0.02, scaledRMS));
 };
 
-// Sound wave visualization component
+// Sound wave visualization component - no CSS transitions for instant response
 function SoundWave({ level }: { level: number }) {
     // Generate 5 bars with slight variation based on the level
-    const bars = [0.7, 1.0, 0.8, 0.9, 0.6].map(factor => level * factor);
+    const bars = [0.6, 1.0, 0.75, 0.9, 0.5].map(factor => level * factor);
 
     return (
-        <div className="flex items-center gap-[3px] h-6 mr-1.5">
+        <div className="flex items-center gap-[2px] h-6 mr-1.5">
             {bars.map((barLevel, i) => (
                 <div
                     key={i}
-                    className="w-[3px] bg-red-500 rounded-full transition-all duration-75"
+                    className="w-[3px] bg-primary rounded-full"
                     style={{
-                        height: `${Math.max(6, Math.min(24, 6 + barLevel * 18))}px`,
+                        height: `${Math.max(4, Math.min(22, 4 + barLevel * 18))}px`,
                     }}
                 />
             ))}
@@ -128,8 +133,10 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
         sourceRef.current = source;
 
         const analyser = audioContext.createAnalyser();
-        analyser.minDecibels = -45;
+        analyser.minDecibels = -60; // Lower threshold to capture quieter sounds
+        analyser.maxDecibels = -10;
         analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.3; // Lower = more responsive (0-1, default is 0.8)
         analyserRef.current = analyser;
 
         // Connect source to analyser (no need to connect to destination for visualization)
@@ -377,7 +384,7 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
                 disabled={disabled || isLoading}
                 onClick={handleClick}
                 className={cn(
-                    isRecording && 'bg-red-500/20 text-red-500 hover:text-red-500 focus-visible:text-red-500',
+                    isRecording && 'bg-primary/20 text-primary hover:text-primary focus-visible:text-primary',
                     error && 'text-destructive',
                     !isRecording && !error && 'text-muted-foreground'
                 )}
