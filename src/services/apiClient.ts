@@ -72,6 +72,12 @@ class APIClient {
         });
     }
 
+    async testProvider(id: string): Promise<ProviderTestResult> {
+        return this.request<ProviderTestResult>(`/api/providers/${id}/test`, {
+            method: 'POST',
+        });
+    }
+
     // Models
     async getModels(): Promise<{ data: Array<ModelWithProvider> }> {
         return this.request<{ data: Array<ModelWithProvider> }>('/api/models');
@@ -252,6 +258,12 @@ export interface ToolModelTestResult {
         tokensPerSecond?: number | null;
     };
     model?: string;
+}
+
+export interface ProviderTestResult {
+    success: boolean;
+    error?: string;
+    latencyMs?: number;
 }
 
 export const apiClient = new APIClient();

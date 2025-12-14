@@ -303,6 +303,7 @@ export class APIServer {
         this.app.post('/api/providers', this.createProvider.bind(this));
         this.app.put('/api/providers/:id', this.updateProvider.bind(this));
         this.app.delete('/api/providers/:id', this.deleteProvider.bind(this));
+        this.app.post('/api/providers/:id/test', this.testProvider.bind(this));
 
         // Chat thread routes
         this.app.get('/api/threads', this.getThreads.bind(this));
@@ -524,6 +525,230 @@ export class APIServer {
         } catch (error) {
             console.error('Error deleting provider:', error);
             res.status(500).json({ error: 'Failed to delete provider' });
+        }
+    }
+
+    // Test provider connection by making a simple API call
+    private async testProvider(req: express.Request, res: express.Response) {
+        try {
+            const providerId = req.params.id;
+            const provider = databaseService.getProviderById(providerId);
+
+            if (!provider) {
+                return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            if (!provider.apiKey) {
+                return res.status(400).json({ error: 'API key is required' });
+            }
+
+            const startTime = Date.now();
+            let testResult: { success: boolean; error?: string; latencyMs?: number } = { success: false };
+
+            switch (provider.type) {
+                case 'openai':
+                case 'deepseek':
+                case 'openrouter':
+                case 'custom': {
+                    const baseURL =
+                        provider.baseURL ||
+                        (provider.type === 'openai'
+                            ? 'https://api.openai.com/v1'
+                            : provider.type === 'deepseek'
+                              ? 'https://api.deepseek.com'
+                              : provider.type === 'openrouter'
+                                ? 'https://openrouter.ai/api/v1'
+                                : '');
+
+                    if (!baseURL) {
+                        return res.status(400).json({ error: 'Base URL is required for custom providers' });
+                    }
+
+                    try {
+                        const response = await networkFetch(`${baseURL}/models`, {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            testResult = { success: true, latencyMs: Date.now() - startTime };
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            testResult = {
+                                success: false,
+                                error: `HTTP ${response.status}: ${errorText}`,
+                                latencyMs: Date.now() - startTime,
+                            };
+                        }
+                    } catch (error) {
+                        testResult = {
+                            success: false,
+                            error: error instanceof Error ? error.message : 'Connection failed',
+                            latencyMs: Date.now() - startTime,
+                        };
+                    }
+                    break;
+                }
+
+                case 'anthropic': {
+                    const baseURL = provider.baseURL || 'https://api.anthropic.com/v1';
+                    try {
+                        const response = await networkFetch(`${baseURL}/models`, {
+                            headers: {
+                                'x-api-key': provider.apiKey,
+                                'anthropic-version': '2023-06-01',
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            testResult = { success: true, latencyMs: Date.now() - startTime };
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            testResult = {
+                                success: false,
+                                error: `HTTP ${response.status}: ${errorText}`,
+                                latencyMs: Date.now() - startTime,
+                            };
+                        }
+                    } catch (error) {
+                        testResult = {
+                            success: false,
+                            error: error instanceof Error ? error.message : 'Connection failed',
+                            latencyMs: Date.now() - startTime,
+                        };
+                    }
+                    break;
+                }
+
+                case 'google': {
+                    const baseURL = provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta';
+                    try {
+                        const response = await networkFetch(`${baseURL}/models?key=${provider.apiKey}`);
+
+                        if (response.ok) {
+                            testResult = { success: true, latencyMs: Date.now() - startTime };
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            testResult = {
+                                success: false,
+                                error: `HTTP ${response.status}: ${errorText}`,
+                                latencyMs: Date.now() - startTime,
+                            };
+                        }
+                    } catch (error) {
+                        testResult = {
+                            success: false,
+                            error: error instanceof Error ? error.message : 'Connection failed',
+                            latencyMs: Date.now() - startTime,
+                        };
+                    }
+                    break;
+                }
+
+                case 'azure': {
+                    if (!provider.baseURL) {
+                        return res.status(400).json({ error: 'API Host is required for Azure OpenAI' });
+                    }
+
+                    // Get configured deployments from availableModels or models
+                    const deployments = provider.availableModels?.length ? provider.availableModels : provider.models?.length ? provider.models : null;
+
+                    if (!deployments || deployments.length === 0) {
+                        return res.status(400).json({
+                            error: 'Please add at least one deployment to test the connection',
+                        });
+                    }
+
+                    const deploymentName = deployments[0].id;
+                    const apiVersion = provider.apiVersion || '2024-08-01-preview';
+
+                    try {
+                        // Test Azure OpenAI connection by sending a minimal chat completion request
+                        const response = await networkFetch(
+                            `${provider.baseURL}/openai/deployments/${deploymentName}/chat/completions?api-version=${apiVersion}`,
+                            {
+                                method: 'POST',
+                                headers: {
+                                    'api-key': provider.apiKey,
+                                    'Content-Type': 'application/json',
+                                },
+                                body: JSON.stringify({
+                                    messages: [{ role: 'user', content: 'Hi' }],
+                                    max_tokens: 1,
+                                }),
+                            }
+                        );
+
+                        if (response.ok) {
+                            testResult = { success: true, latencyMs: Date.now() - startTime };
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            // Parse error to get a cleaner message
+                            let errorMessage = `HTTP ${response.status}`;
+                            try {
+                                const errorJson = JSON.parse(errorText);
+                                errorMessage = errorJson.error?.message || errorMessage;
+                            } catch {
+                                errorMessage = errorText || errorMessage;
+                            }
+                            testResult = {
+                                success: false,
+                                error: errorMessage,
+                                latencyMs: Date.now() - startTime,
+                            };
+                        }
+                    } catch (error) {
+                        testResult = {
+                            success: false,
+                            error: error instanceof Error ? error.message : 'Connection failed',
+                            latencyMs: Date.now() - startTime,
+                        };
+                    }
+                    break;
+                }
+
+                case 'copilot': {
+                    // For GitHub Copilot, we need to get the real token from copilotService
+                    try {
+                        const copilotToken = await copilotService.getToken();
+                        const response = await networkFetch('https://api.githubcopilot.com/models', {
+                            headers: {
+                                ...COPILOT_REQUEST_HEADERS,
+                                Authorization: `Bearer ${copilotToken.token}`,
+                            },
+                        });
+
+                        if (response.ok) {
+                            testResult = { success: true, latencyMs: Date.now() - startTime };
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            testResult = {
+                                success: false,
+                                error: `HTTP ${response.status}: ${errorText}`,
+                                latencyMs: Date.now() - startTime,
+                            };
+                        }
+                    } catch (error) {
+                        testResult = {
+                            success: false,
+                            error: error instanceof Error ? error.message : 'Connection failed',
+                            latencyMs: Date.now() - startTime,
+                        };
+                    }
+                    break;
+                }
+
+                default:
+                    return res.status(400).json({ error: `Unknown provider type: ${provider.type}` });
+            }
+
+            res.json(testResult);
+        } catch (error) {
+            console.error('Error testing provider:', error);
+            res.status(500).json({ error: 'Failed to test provider connection' });
         }
     }
 

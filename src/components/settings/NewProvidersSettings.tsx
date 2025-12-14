@@ -10,7 +10,24 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
-import { Search, Trash2, RefreshCw, Eye, EyeOff, ImageIcon, Wrench, Brain, MessageSquare, ExternalLink, Plus, Download, Loader2 } from 'lucide-react';
+import {
+    Search,
+    Trash2,
+    RefreshCw,
+    Eye,
+    EyeOff,
+    ImageIcon,
+    Wrench,
+    Brain,
+    MessageSquare,
+    ExternalLink,
+    Plus,
+    Download,
+    Loader2,
+    CheckCircle2,
+    XCircle,
+    Zap,
+} from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
@@ -621,6 +638,8 @@ export function NewProvidersSettings() {
 
     const [showApiKey, setShowApiKey] = useState<Record<string, boolean>>({});
     const [manualModelInput, setManualModelInput] = useState<Record<string, { id: string; name: string }>>({});
+    const [testingProvider, setTestingProvider] = useState<Record<string, boolean>>({});
+    const [testResult, setTestResult] = useState<Record<string, { success: boolean; error?: string; latencyMs?: number } | null>>({});
 
     const handleAddManualModel = async (providerId: string) => {
         const input = manualModelInput[providerId];
@@ -719,6 +738,26 @@ export function NewProvidersSettings() {
         setShowApiKey(prev => ({ ...prev, [providerId]: !prev[providerId] }));
     };
 
+    const handleTestProvider = async (providerId: string) => {
+        setTestingProvider(prev => ({ ...prev, [providerId]: true }));
+        setTestResult(prev => ({ ...prev, [providerId]: null }));
+
+        try {
+            const result = await apiClient.testProvider(providerId);
+            setTestResult(prev => ({ ...prev, [providerId]: result }));
+        } catch (error) {
+            setTestResult(prev => ({
+                ...prev,
+                [providerId]: {
+                    success: false,
+                    error: error instanceof Error ? error.message : 'Test failed',
+                },
+            }));
+        } finally {
+            setTestingProvider(prev => ({ ...prev, [providerId]: false }));
+        }
+    };
+
     return (
         <div className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden pl-1 pt-1">
             <div className="mb-6 flex items-center gap-3 flex-shrink-0">
@@ -791,15 +830,49 @@ export function NewProvidersSettings() {
                                                     </Badge>
                                                 </h3>
                                                 <p className="mt-1 text-sm text-gray-600">{predefinedProvider.description}</p>
+                                                {provider && testResult[provider.id] && (
+                                                    <p className={`mt-2 text-sm ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}>
+                                                        {testResult[provider.id]?.success
+                                                            ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
+                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}
+                                                    </p>
+                                                )}
                                             </div>
                                             <div className="flex items-center gap-2 pt-1">
                                                 {!provider ? (
                                                     <Button onClick={() => createPredefinedProvider(predefinedProvider)}>Enable Provider</Button>
                                                 ) : (
-                                                    <Switch
-                                                        checked={provider.enabled}
-                                                        onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)}
-                                                    />
+                                                    <>
+                                                        <TooltipProvider>
+                                                            <Tooltip>
+                                                                <TooltipTrigger asChild>
+                                                                    <Button
+                                                                        variant="outline"
+                                                                        size="sm"
+                                                                        onClick={() => handleTestProvider(provider.id)}
+                                                                        disabled={!provider.apiKey || testingProvider[provider.id]}
+                                                                    >
+                                                                        {testingProvider[provider.id] ? (
+                                                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                                                        ) : testResult[provider.id]?.success ? (
+                                                                            <CheckCircle2 className="h-4 w-4 text-emerald-600/70" />
+                                                                        ) : testResult[provider.id]?.success === false ? (
+                                                                            <XCircle className="h-4 w-4 text-red-500" />
+                                                                        ) : (
+                                                                            <Zap className="h-4 w-4" />
+                                                                        )}
+                                                                    </Button>
+                                                                </TooltipTrigger>
+                                                                <TooltipContent>
+                                                                    <p>{t('providers.testConnection')}</p>
+                                                                </TooltipContent>
+                                                            </Tooltip>
+                                                        </TooltipProvider>
+                                                        <Switch
+                                                            checked={provider.enabled}
+                                                            onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)}
+                                                        />
+                                                    </>
                                                 )}
                                             </div>
                                         </div>
@@ -1083,6 +1156,13 @@ export function NewProvidersSettings() {
                                                 <p className="mt-1 text-sm text-gray-600 truncate" title={provider.baseURL || undefined}>
                                                     {provider.baseURL}
                                                 </p>
+                                                {testResult[provider.id] && (
+                                                    <p className={`mt-2 text-sm ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}>
+                                                        {testResult[provider.id]?.success
+                                                            ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
+                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}
+                                                    </p>
+                                                )}
                                             </div>
                                             <div className="flex items-center gap-2 flex-shrink-0">
                                                 <Button
@@ -1093,6 +1173,31 @@ export function NewProvidersSettings() {
                                                 >
                                                     <Trash2 className="h-4 w-4" />
                                                 </Button>
+                                                <TooltipProvider>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => handleTestProvider(provider.id)}
+                                                                disabled={!provider.apiKey || !provider.baseURL || testingProvider[provider.id]}
+                                                            >
+                                                                {testingProvider[provider.id] ? (
+                                                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                                                ) : testResult[provider.id]?.success ? (
+                                                                    <CheckCircle2 className="h-4 w-4 text-emerald-600/70" />
+                                                                ) : testResult[provider.id]?.success === false ? (
+                                                                    <XCircle className="h-4 w-4 text-red-500" />
+                                                                ) : (
+                                                                    <Zap className="h-4 w-4" />
+                                                                )}
+                                                            </Button>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent>
+                                                            <p>{t('providers.testConnection')}</p>
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                </TooltipProvider>
                                                 <Switch checked={provider.enabled} onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)} />
                                             </div>
                                         </div>
