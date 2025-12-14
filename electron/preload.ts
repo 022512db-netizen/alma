@@ -226,6 +226,13 @@ contextBridge.exposeInMainWorld('whisper', {
     getStatus: () => ipcRenderer.invoke('whisper-get-status') as Promise<WhisperStatus>,
     initialize: (modelId: string, language?: string) =>
         ipcRenderer.invoke('whisper-initialize', modelId, language) as Promise<{ success: boolean; error?: string }>,
-    transcribe: (audioData: Float32Array) => ipcRenderer.invoke('whisper-transcribe', audioData) as Promise<WhisperTranscribeResult>,
+    transcribe: (audioData: Float32Array, sampleRate: number) => {
+        // Convert Float32Array to regular array for IPC serialization
+        const audioArray = Array.from(audioData);
+        return ipcRenderer.invoke('whisper-transcribe', audioArray, sampleRate) as Promise<WhisperTranscribeResult>;
+    },
     dispose: () => ipcRenderer.invoke('whisper-dispose') as Promise<void>,
+    getMicrophoneStatus: () => ipcRenderer.invoke('get-microphone-status') as Promise<string>,
+    requestMicrophonePermission: () => ipcRenderer.invoke('request-microphone-permission') as Promise<{ granted: boolean; status?: string }>,
+    openMicrophoneSettings: () => ipcRenderer.invoke('open-microphone-settings') as Promise<void>,
 });

@@ -32,9 +32,12 @@ importers:
       '@anthropic-ai/claude-code':
         specifier: 0.2.97
         version: 0.2.97
-      '@kutalia/whisper-node-addon':
-        specifier: ^1.1.0
-        version: 1.1.0
+      '@fugood/node-whisper-darwin-arm64':
+        specifier: ^1.0.11
+        version: 1.0.11
+      '@fugood/whisper.node':
+        specifier: ^1.0.11
+        version: 1.0.11
       '@lobehub/icons':
         specifier: ^2.45.0
         version: 2.45.0(@babel/core@7.28.3)(@types/mdast@4.0.4)(@types/react-dom@18.3.7(@types/react@18.3.23))(@types/react@18.3.23)(antd@5.29.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(framer-motion@12.23.26(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -1335,6 +1338,75 @@ packages:
   '@floating-ui/utils@0.2.10':
     resolution: {integrity: sha512-aGTxbpbg8/b5JfU1HXSrbH3wXZuLPJcNEcZQFMxLs3oSzgtVu6nFPkbbGGUvBcUjKV2YyB9Wxxabo+HEH9tcRQ==}
 
+  '@fugood/node-whisper-darwin-arm64@1.0.11':
+    resolution: {integrity: sha512-2PGuSORBYlEyqzUl8P8apIcH/Nt6bOe0+pZXPE/uYLxgULXi4pRTRMzXdlRl8q1dFBDWCLuNlMOi3PJr/C2CgQ==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@fugood/node-whisper-darwin-x64@1.0.11':
+    resolution: {integrity: sha512-CRaEZjk9x5tQI6KVn1Auund6BvIm13124l/qc0Twjm7qrZH/y6JjN1BfcZWMkQpfZ1QgBDsd13SzFFSpI4/lhw==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@fugood/node-whisper-linux-arm64-cuda@1.0.11':
+    resolution: {integrity: sha512-InYpPxx0H6GiBumlNeQhREIIFFzXhIS4wZHIQioIVOmIA37P4TgBxd0UGa9C/3ga5Tx0hc/Dnnrz87+XcFR3Yw==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@fugood/node-whisper-linux-arm64-vulkan@1.0.11':
+    resolution: {integrity: sha512-+0fpx0gCivHzIQuXq0qM0iCLvcF12qNmtDP/skVdt6Z3QVlItZHjvefKrHRSi+i1uCW4YnYGCFsykQE+Wcz9vw==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@fugood/node-whisper-linux-arm64@1.0.11':
+    resolution: {integrity: sha512-4SB7FwhZMkCsAxsj5YYNZZP41yv08A72HY17u6RngBe9vdzifhPvZYJSDDGvU1mWHt49kfYzO4eqdtqTQ5Dhdg==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@fugood/node-whisper-linux-x64-cuda@1.0.11':
+    resolution: {integrity: sha512-RW79gNi3NA7Yg96GTl/XIuHVXP7eNiXMpPBe55QFGMU/UTBjBZAhXue/MaL4oWIaBbIsoBHXL8x0KxSaO43V2Q==}
+    cpu: [x64]
+    os: [linux]
+
+  '@fugood/node-whisper-linux-x64-vulkan@1.0.11':
+    resolution: {integrity: sha512-NibKzxCaEifEsWamAMrXep664zb6gqV0k05hurRshKH9pY4qYb9iI/ZJFLDJIQYiXU8aCC7jWMRm2SppSePWKA==}
+    cpu: [x64]
+    os: [linux]
+
+  '@fugood/node-whisper-linux-x64@1.0.11':
+    resolution: {integrity: sha512-PmmgWSrBGJSWmKovRuopLL2KoGuGCiX74/AG+cJXVDEM95RblFmUJhD9d6rHPwn6wnY+rT0o2o35vxWIH64UKw==}
+    cpu: [x64]
+    os: [linux]
+
+  '@fugood/node-whisper-win32-arm64-vulkan@1.0.11':
+    resolution: {integrity: sha512-lEYkvwOrCch/DW3CuKqvaJKHUv23iDe1OqsCfdf1cB/7R/5acfxqP06CT06GmY2Bg5YQtrNpNyT8nNAwLqD9Jg==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@fugood/node-whisper-win32-arm64@1.0.11':
+    resolution: {integrity: sha512-gylOxzqPe7ZYWpX7htQG/2Xu9HwQYGWEFHwH94L507LITYk8oFnMdoe5MoPzPgDrH56nRAZquFpL2Bhr57lQOw==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@fugood/node-whisper-win32-x64-cuda@1.0.11':
+    resolution: {integrity: sha512-SXnh51+elKqWEBR1tPt2dLXbqJ6LUF7SpZtVwC8jZVef+og8uyTVHKuuHRz+Myhp+M4aVkpN2APnlA0Q+S65Qw==}
+    cpu: [x64]
+    os: [win32]
+
+  '@fugood/node-whisper-win32-x64-vulkan@1.0.11':
+    resolution: {integrity: sha512-oc9vquKHHzJOr8URc1Ka1vQZEuI9ySDO6595gmg+hwpMHmrRjeIEiLM37ggd6+nLqE5wyxTs17/Kyh7R+2DQMw==}
+    cpu: [x64]
+    os: [win32]
+
+  '@fugood/node-whisper-win32-x64@1.0.11':
+    resolution: {integrity: sha512-8akEwdpQssF1jz0NX7/w3zxvBhnKDJ3A53Fco1NtB04yljdhxhlLqV9jlmgaj0sZIE8ejDvmRWDhovGllGahAQ==}
+    cpu: [x64]
+    os: [win32]
+
+  '@fugood/whisper.node@1.0.11':
+    resolution: {integrity: sha512-S1WgF5KoA4KqEK33udZaw7H0it5eQQ+NPn78tYt8Ws0/9FSLckwjLmHkRl/puP22mF0XAt48+wSa9R84lwn/xQ==}
+    engines: {node: '>=16.0.0'}
+
   '@gar/promisify@1.1.3':
     resolution: {integrity: sha512-k2Ty1JcVojjJFwrg/ThKi2ujJ7XNLYaFGNB/bWT9wGR+oSMJHMa5w+CUq6p/pVrKeNNgA7pCqEcjSnHVoqJQFw==}
 
@@ -1436,9 +1508,6 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.30':
     resolution: {integrity: sha512-GQ7Nw5G2lTu/BtHTKfXhKHok2WGetd4XYcVKGx00SjAk8GMwgJM3zr6zORiPGuOE+/vkc90KtTosSSvaCjKb2Q==}
-
-  '@kutalia/whisper-node-addon@1.1.0':
-    resolution: {integrity: sha512-tfTQcvllmgO+X5Vmk+a+iF/dXj0LCS/oJgbLALPA2T8JKOQ2LhCozj5wjFZyEZ8JqivNhlewSpTSFlV/A/ofbA==}
 
   '@lit-labs/ssr-dom-shim@1.4.0':
     resolution: {integrity: sha512-ficsEARKnmmW5njugNYKipTm4SFnbik7CXtoencDZzmzo/dQ+2Q0bgkzJuoJP20Aj0F+izzJjOqsnkd6F/o1bw==}
@@ -8625,6 +8694,60 @@ snapshots:
 
   '@floating-ui/utils@0.2.10': {}
 
+  '@fugood/node-whisper-darwin-arm64@1.0.11': {}
+
+  '@fugood/node-whisper-darwin-x64@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-linux-arm64-cuda@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-linux-arm64-vulkan@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-linux-arm64@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-linux-x64-cuda@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-linux-x64-vulkan@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-linux-x64@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-win32-arm64-vulkan@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-win32-arm64@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-win32-x64-cuda@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-win32-x64-vulkan@1.0.11':
+    optional: true
+
+  '@fugood/node-whisper-win32-x64@1.0.11':
+    optional: true
+
+  '@fugood/whisper.node@1.0.11':
+    optionalDependencies:
+      '@fugood/node-whisper-darwin-arm64': 1.0.11
+      '@fugood/node-whisper-darwin-x64': 1.0.11
+      '@fugood/node-whisper-linux-arm64': 1.0.11
+      '@fugood/node-whisper-linux-arm64-cuda': 1.0.11
+      '@fugood/node-whisper-linux-arm64-vulkan': 1.0.11
+      '@fugood/node-whisper-linux-x64': 1.0.11
+      '@fugood/node-whisper-linux-x64-cuda': 1.0.11
+      '@fugood/node-whisper-linux-x64-vulkan': 1.0.11
+      '@fugood/node-whisper-win32-arm64': 1.0.11
+      '@fugood/node-whisper-win32-arm64-vulkan': 1.0.11
+      '@fugood/node-whisper-win32-x64': 1.0.11
+      '@fugood/node-whisper-win32-x64-cuda': 1.0.11
+      '@fugood/node-whisper-win32-x64-vulkan': 1.0.11
+
   '@gar/promisify@1.1.3': {}
 
   '@giscus/react@3.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
@@ -8722,11 +8845,6 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
-
-  '@kutalia/whisper-node-addon@1.1.0':
-    dependencies:
-      node-abi: 3.75.0
-      node-addon-api: 8.5.0
 
   '@lit-labs/ssr-dom-shim@1.4.0': {}
 

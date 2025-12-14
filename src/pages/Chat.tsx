@@ -1191,13 +1191,6 @@ export function Chat({
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
                             <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
-                            <SpeechInputAction
-                                onTranscript={text => {
-                                    // Append transcribed text to input
-                                    setInput(prev => (prev ? `${prev} ${text}` : text));
-                                }}
-                                disabled={localIsLoading}
-                            />
                             <PromptInputModelCombobox
                                 value={selectedModel}
                                 onValueChange={value => {
@@ -1215,11 +1208,20 @@ export function Chat({
                                 }
                             />
                         </PromptInputTools>
-                        <PromptInputSubmit
-                            className="prompt-submit-button absolute right-1.5 bottom-1.5 rounded-md"
-                            status={generationError ? 'error' : localIsLoading ? 'streaming' : 'ready'}
-                            disabled={!selectedModel || (!localIsLoading && !input.trim() && attachedFiles.length === 0)}
-                        />
+                        <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
+                            <SpeechInputAction
+                                onTranscript={text => {
+                                    // Append transcribed text to input
+                                    setInput(prev => (prev ? `${prev} ${text}` : text));
+                                }}
+                                disabled={localIsLoading}
+                            />
+                            <PromptInputSubmit
+                                className="prompt-submit-button rounded-md"
+                                status={generationError ? 'error' : localIsLoading ? 'streaming' : 'ready'}
+                                disabled={!selectedModel || (!localIsLoading && !input.trim() && attachedFiles.length === 0)}
+                            />
+                        </div>
                     </PromptInputToolbar>
                     {/* Prompts Picker */}
                     <PromptsPicker

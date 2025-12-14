@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, systemPreferences, session } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
@@ -1146,6 +1146,46 @@ ipcMain.handle('copilot-is-authenticated', async () => {
     return copilotService.isAuthenticated();
 });
 
+// Microphone permission IPC handlers
+ipcMain.handle('get-microphone-status', async () => {
+    if (process.platform === 'darwin') {
+        const status = systemPreferences.getMediaAccessStatus('microphone');
+        console.log('[Permissions] Microphone status:', status);
+        return status; // 'not-determined', 'granted', 'denied', 'restricted', 'unknown'
+    }
+    return 'granted';
+});
+
+ipcMain.handle('request-microphone-permission', async () => {
+    if (process.platform === 'darwin') {
+        const status = systemPreferences.getMediaAccessStatus('microphone');
+        console.log('[Permissions] Microphone access status:', status);
+
+        if (status === 'granted') {
+            return { granted: true };
+        }
+
+        if (status === 'denied' || status === 'restricted') {
+            console.log('[Permissions] Microphone access denied/restricted, need to open System Preferences');
+            return { granted: false, status };
+        }
+
+        // Status is 'not-determined' or 'unknown', request permission
+        console.log('[Permissions] Requesting microphone access...');
+        const granted = await systemPreferences.askForMediaAccess('microphone');
+        console.log('[Permissions] Microphone access granted:', granted);
+        return { granted };
+    }
+    // On other platforms, assume granted (browser will handle it)
+    return { granted: true };
+});
+
+ipcMain.handle('open-microphone-settings', async () => {
+    if (process.platform === 'darwin') {
+        await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
+    }
+});
+
 // Whisper speech-to-text IPC handlers
 ipcMain.handle('whisper-get-status', async () => {
     return {
@@ -1165,9 +1205,11 @@ ipcMain.handle('whisper-initialize', async (_, modelId: string, language?: strin
     }
 });
 
-ipcMain.handle('whisper-transcribe', async (_, audioData: Float32Array) => {
+ipcMain.handle('whisper-transcribe', async (_, audioArray: number[], sampleRate: number) => {
     try {
-        const text = await whisperService.transcribe(audioData);
+        // Reconstruct Float32Array from the serialized array
+        const audioData = new Float32Array(audioArray);
+        const text = await whisperService.transcribe(audioData, sampleRate);
         return { text };
     } catch (error) {
         console.error('Failed to transcribe audio:', error);
@@ -1225,6 +1267,16 @@ ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
 });
 
 app.whenReady().then(async () => {
+    // Set up permission handler for media access (microphone, camera)
+    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+        const allowedPermissions = ['media', 'microphone', 'audio'];
+        if (allowedPermissions.includes(permission)) {
+            callback(true);
+        } else {
+            callback(false);
+        }
+    });
+
     // Start API server
     apiServer = new APIServer();
     try {

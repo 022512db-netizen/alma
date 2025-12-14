@@ -801,7 +801,9 @@
         "stopRecording": "クリックして録音を停止",
         "processing": "音声を処理中...",
         "modelNotDownloaded": "音声モデルがダウンロードされていません。設定 > 音声 でダウンロードしてください。",
-        "noAudioData": "音声データがキャプチャされませんでした"
+        "noAudioData": "音声データがキャプチャされませんでした",
+        "microphoneDenied": "マイクへのアクセスが拒否されました。システム設定 > プライバシーとセキュリティ > マイク で有効にしてください。",
+        "microphonePermissionRequired": "音声入力にはマイクの許可が必要です。"
     },
     "titlebar": {
         "minimize": "最小化",

@@ -10,9 +10,43 @@ type SpeechInputActionProps = {
     disabled?: boolean;
 };
 
-// Audio processing constants
-const SAMPLE_RATE = 16000; // Whisper expects 16kHz
-const BUFFER_SIZE = 4096;
+// Calculate RMS (Root Mean Square) from time domain data
+const calculateRMS = (data: Uint8Array) => {
+    let sumSquares = 0;
+    for (let i = 0; i < data.length; i++) {
+        const normalizedValue = (data[i] - 128) / 128;
+        sumSquares += normalizedValue * normalizedValue;
+    }
+    return Math.sqrt(sumSquares / data.length);
+};
+
+// Normalize RMS to 0-1 range with some scaling
+const normalizeRMS = (rms: number) => {
+    rms = rms * 10;
+    const exp = 1.5;
+    const scaledRMS = Math.pow(rms, exp);
+    return Math.min(1.0, Math.max(0.01, scaledRMS));
+};
+
+// Sound wave visualization component
+function SoundWave({ level }: { level: number }) {
+    // Generate 5 bars with slight variation based on the level
+    const bars = [0.7, 1.0, 0.8, 0.9, 0.6].map(factor => level * factor);
+
+    return (
+        <div className="flex items-center gap-[3px] h-6 mr-1.5">
+            {bars.map((barLevel, i) => (
+                <div
+                    key={i}
+                    className="w-[3px] bg-red-500 rounded-full transition-all duration-75"
+                    style={{
+                        height: `${Math.max(6, Math.min(24, 6 + barLevel * 18))}px`,
+                    }}
+                />
+            ))}
+        </div>
+    );
+}
 
 export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionProps) {
     const { t } = useI18n();
@@ -22,13 +56,15 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
     const [isProcessing, setIsProcessing] = useState(false);
     const [isInitializing, setIsInitializing] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [audioLevel, setAudioLevel] = useState(0);
 
-    const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-    const audioContextRef = useRef<AudioContext | null>(null);
-    const audioChunksRef = useRef<Float32Array[]>([]);
     const streamRef = useRef<MediaStream | null>(null);
-    const processorRef = useRef<ScriptProcessorNode | null>(null);
+    const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+    const audioChunksRef = useRef<Blob[]>([]);
+    const audioContextRef = useRef<AudioContext | null>(null);
+    const analyserRef = useRef<AnalyserNode | null>(null);
     const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+    const animationFrameRef = useRef<number | null>(null);
 
     // Check if whisper is enabled
     const whisperEnabled = settings?.whisper?.enabled ?? false;
@@ -37,7 +73,9 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
 
     // Initialize whisper when needed
     const initializeWhisper = useCallback(async () => {
+        console.log('[SpeechInput] initializeWhisper called');
         if (!window.whisper) {
+            console.log('[SpeechInput] window.whisper not available');
             setError('Whisper not available');
             return false;
         }
@@ -46,26 +84,33 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
             setIsInitializing(true);
             setError(null);
 
+            console.log('[SpeechInput] Getting whisper status...');
             const status = await window.whisper.getStatus();
+            console.log('[SpeechInput] Whisper status:', status);
 
             // Check if model is downloaded
             if (!status.downloadedModels.includes(whisperModel)) {
+                console.log('[SpeechInput] Model not downloaded:', whisperModel);
                 setError(t('speech.modelNotDownloaded'));
                 return false;
             }
 
             // Initialize if not already initialized with the correct model
             if (!status.initialized || status.currentModel !== whisperModel) {
+                console.log('[SpeechInput] Initializing whisper model:', whisperModel);
                 const result = await window.whisper.initialize(whisperModel, whisperLanguage);
+                console.log('[SpeechInput] Initialize result:', result);
                 if (!result.success) {
                     setError(result.error || 'Failed to initialize whisper');
                     return false;
                 }
+            } else {
+                console.log('[SpeechInput] Whisper already initialized with model:', whisperModel);
             }
 
             return true;
         } catch (err) {
-            console.error('Failed to initialize whisper:', err);
+            console.error('[SpeechInput] Failed to initialize whisper:', err);
             setError(err instanceof Error ? err.message : 'Initialization failed');
             return false;
         } finally {
@@ -73,147 +118,247 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
         }
     }, [whisperModel, whisperLanguage, t]);
 
-    // Clean up audio resources
-    const cleanupAudio = useCallback(() => {
-        if (processorRef.current) {
-            processorRef.current.disconnect();
-            processorRef.current = null;
+    // Start audio level visualization
+    const startVisualization = useCallback((stream: MediaStream) => {
+        // Create a separate AudioContext for visualization (use default sample rate)
+        const audioContext = new AudioContext();
+        audioContextRef.current = audioContext;
+
+        const source = audioContext.createMediaStreamSource(stream);
+        sourceRef.current = source;
+
+        const analyser = audioContext.createAnalyser();
+        analyser.minDecibels = -45;
+        analyser.fftSize = 256;
+        analyserRef.current = analyser;
+
+        // Connect source to analyser (no need to connect to destination for visualization)
+        source.connect(analyser);
+
+        const timeDomainData = new Uint8Array(analyser.fftSize);
+
+        const updateLevel = () => {
+            if (!analyserRef.current) return;
+
+            analyserRef.current.getByteTimeDomainData(timeDomainData);
+            const rmsLevel = calculateRMS(timeDomainData);
+            const normalized = normalizeRMS(rmsLevel);
+
+            setAudioLevel(normalized);
+            animationFrameRef.current = requestAnimationFrame(updateLevel);
+        };
+
+        updateLevel();
+        console.log('[SpeechInput] Visualization started');
+    }, []);
+
+    // Stop visualization
+    const stopVisualization = useCallback(() => {
+        if (animationFrameRef.current) {
+            cancelAnimationFrame(animationFrameRef.current);
+            animationFrameRef.current = null;
         }
         if (sourceRef.current) {
             sourceRef.current.disconnect();
             sourceRef.current = null;
         }
+        if (analyserRef.current) {
+            analyserRef.current = null;
+        }
         if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
             audioContextRef.current.close();
             audioContextRef.current = null;
         }
+        setAudioLevel(0);
+    }, []);
+
+    // Clean up all resources
+    const cleanup = useCallback(() => {
+        stopVisualization();
+
+        if (mediaRecorderRef.current) {
+            if (mediaRecorderRef.current.state !== 'inactive') {
+                mediaRecorderRef.current.stop();
+            }
+            mediaRecorderRef.current = null;
+        }
+
         if (streamRef.current) {
             streamRef.current.getTracks().forEach(track => track.stop());
             streamRef.current = null;
         }
-        if (mediaRecorderRef.current) {
-            mediaRecorderRef.current = null;
-        }
-    }, []);
+
+        audioChunksRef.current = [];
+    }, [stopVisualization]);
 
     // Cleanup on unmount
     useEffect(() => {
         return () => {
-            cleanupAudio();
+            cleanup();
         };
-    }, [cleanupAudio]);
+    }, [cleanup]);
+
+    // Convert blob to Float32Array PCM data
+    const blobToFloat32Array = useCallback(async (blob: Blob): Promise<{ data: Float32Array; sampleRate: number }> => {
+        const arrayBuffer = await blob.arrayBuffer();
+        const audioContext = new AudioContext();
+        const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+
+        // Get the first channel's data
+        const channelData = audioBuffer.getChannelData(0);
+        const sampleRate = audioBuffer.sampleRate;
+
+        await audioContext.close();
+
+        return { data: channelData, sampleRate };
+    }, []);
 
     // Start recording
     const startRecording = useCallback(async () => {
         try {
             setError(null);
+            console.log('[SpeechInput] Starting recording...');
 
-            // Initialize whisper first
-            const initialized = await initializeWhisper();
-            if (!initialized) {
-                return;
+            // Request microphone permission first (macOS system level)
+            if (window.whisper?.requestMicrophonePermission) {
+                console.log('[SpeechInput] Requesting microphone permission...');
+                const permResult = await window.whisper.requestMicrophonePermission();
+                console.log('[SpeechInput] Permission result:', permResult);
+                if (!permResult.granted) {
+                    if (permResult.status === 'denied' || permResult.status === 'restricted') {
+                        setError(t('speech.microphoneDenied'));
+                        // Open system preferences so user can enable microphone access
+                        if (window.whisper?.openMicrophoneSettings) {
+                            await window.whisper.openMicrophoneSettings();
+                        }
+                    } else {
+                        setError(t('speech.microphonePermissionRequired'));
+                    }
+                    return;
+                }
             }
 
+            // Initialize whisper
+            const initialized = await initializeWhisper();
+            if (!initialized) {
+                console.log('[SpeechInput] Whisper initialization failed');
+                return;
+            }
+            console.log('[SpeechInput] Whisper initialized');
+
             // Request microphone access
+            console.log('[SpeechInput] Requesting microphone access...');
             const stream = await navigator.mediaDevices.getUserMedia({
                 audio: {
-                    channelCount: 1,
-                    sampleRate: SAMPLE_RATE,
-                    echoCancellation: true,
-                    noiseSuppression: true,
+                    deviceId: 'default',
                 },
+                video: false,
             });
+            console.log('[SpeechInput] Microphone access granted');
 
             streamRef.current = stream;
-
-            // Create audio context for processing
-            audioContextRef.current = new AudioContext({ sampleRate: SAMPLE_RATE });
-            sourceRef.current = audioContextRef.current.createMediaStreamSource(stream);
-
-            // Create script processor for capturing PCM data
-            processorRef.current = audioContextRef.current.createScriptProcessor(BUFFER_SIZE, 1, 1);
-
-            // Clear previous chunks
             audioChunksRef.current = [];
 
-            processorRef.current.onaudioprocess = (e: AudioProcessingEvent) => {
-                const inputData = e.inputBuffer.getChannelData(0);
-                // Copy the data to avoid reference issues
-                audioChunksRef.current.push(new Float32Array(inputData));
+            // Create MediaRecorder
+            const mediaRecorder = new MediaRecorder(stream, {
+                audioBitsPerSecond: 128000,
+            });
+            mediaRecorderRef.current = mediaRecorder;
+
+            mediaRecorder.ondataavailable = event => {
+                if (event.data.size > 0) {
+                    audioChunksRef.current.push(event.data);
+                }
             };
 
-            // Connect the nodes
-            sourceRef.current.connect(processorRef.current);
-            processorRef.current.connect(audioContextRef.current.destination);
+            mediaRecorder.onstart = () => {
+                console.log('[SpeechInput] MediaRecorder started');
+                startVisualization(stream);
+                setIsRecording(true);
+            };
 
-            setIsRecording(true);
+            mediaRecorder.start();
+            console.log('[SpeechInput] Recording started');
         } catch (err) {
-            console.error('Failed to start recording:', err);
+            console.error('[SpeechInput] Failed to start recording:', err);
             setError(err instanceof Error ? err.message : 'Failed to start recording');
-            cleanupAudio();
+            cleanup();
         }
-    }, [initializeWhisper, cleanupAudio]);
+    }, [initializeWhisper, cleanup, startVisualization, t]);
 
     // Stop recording and transcribe
     const stopRecording = useCallback(async () => {
-        if (!isRecording) return;
+        if (!isRecording || !mediaRecorderRef.current) return;
 
+        console.log('[SpeechInput] Stopping recording...');
         setIsRecording(false);
         setIsProcessing(true);
 
         try {
-            // Stop capturing
-            if (processorRef.current) {
-                processorRef.current.onaudioprocess = null;
+            // Stop visualization first
+            stopVisualization();
+
+            // Create a promise that resolves when mediaRecorder stops
+            const recordingBlob = await new Promise<Blob>(resolve => {
+                const mediaRecorder = mediaRecorderRef.current!;
+
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(audioChunksRef.current, { type: mediaRecorder.mimeType });
+                    console.log('[SpeechInput] Recording stopped, blob size:', blob.size, 'type:', blob.type);
+                    resolve(blob);
+                };
+
+                mediaRecorder.stop();
+            });
+
+            // Stop all tracks
+            if (streamRef.current) {
+                streamRef.current.getTracks().forEach(track => track.stop());
+                streamRef.current = null;
             }
 
-            // Combine all audio chunks
-            const totalLength = audioChunksRef.current.reduce((acc, chunk) => acc + chunk.length, 0);
-            const audioData = new Float32Array(totalLength);
-
-            let offset = 0;
-            for (const chunk of audioChunksRef.current) {
-                audioData.set(chunk, offset);
-                offset += chunk.length;
-            }
-
-            // Clear chunks
+            // Clear refs
+            mediaRecorderRef.current = null;
             audioChunksRef.current = [];
 
-            // Clean up audio resources
-            cleanupAudio();
-
-            // Skip if no audio data
-            if (audioData.length === 0) {
+            // Convert blob to PCM
+            if (recordingBlob.size === 0) {
                 setError(t('speech.noAudioData'));
                 return;
             }
 
+            console.log('[SpeechInput] Converting blob to PCM...');
+            const { data: audioData, sampleRate } = await blobToFloat32Array(recordingBlob);
+            console.log('[SpeechInput] Converted to PCM, samples:', audioData.length, 'sampleRate:', sampleRate);
+
             // Transcribe
             if (window.whisper) {
-                const result = await window.whisper.transcribe(audioData);
+                console.log('[SpeechInput] Sending audio for transcription...');
+                const result = await window.whisper.transcribe(audioData, sampleRate);
                 if (result.error) {
                     setError(result.error);
                 } else if (result.text) {
+                    console.log('[SpeechInput] Transcription result:', result.text);
                     onTranscript(result.text);
                 }
             }
         } catch (err) {
-            console.error('Failed to transcribe:', err);
+            console.error('[SpeechInput] Failed to transcribe:', err);
             setError(err instanceof Error ? err.message : 'Transcription failed');
         } finally {
             setIsProcessing(false);
         }
-    }, [isRecording, cleanupAudio, onTranscript, t]);
+    }, [isRecording, stopVisualization, blobToFloat32Array, onTranscript, t]);
 
     // Toggle recording
     const handleClick = useCallback(() => {
+        console.log('[SpeechInput] Button clicked, isRecording:', isRecording, 'isInitializing:', isInitializing, 'isProcessing:', isProcessing);
         if (isRecording) {
             stopRecording();
         } else {
             startRecording();
         }
-    }, [isRecording, startRecording, stopRecording]);
+    }, [isRecording, isInitializing, isProcessing, startRecording, stopRecording]);
 
     // Don't render if whisper is not enabled
     if (!whisperEnabled) {
@@ -224,18 +369,21 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
     const tooltip = isRecording ? t('speech.stopRecording') : isProcessing ? t('speech.processing') : error ? error : t('speech.startRecording');
 
     return (
-        <Action
-            tooltip={tooltip}
-            label={t('speech.button')}
-            disabled={disabled || isLoading}
-            onClick={handleClick}
-            className={cn(
-                isRecording && 'bg-red-500/20 text-red-500 hover:text-red-500 focus-visible:text-red-500 animate-pulse',
-                error && 'text-destructive',
-                !isRecording && !error && 'text-muted-foreground'
-            )}
-        >
-            {isLoading ? <Loader2 className="size-4 animate-spin" /> : isRecording ? <MicOff className="size-4" /> : <Mic className="size-4" />}
-        </Action>
+        <div className="flex items-center">
+            {isRecording && <SoundWave level={audioLevel} />}
+            <Action
+                tooltip={tooltip}
+                label={t('speech.button')}
+                disabled={disabled || isLoading}
+                onClick={handleClick}
+                className={cn(
+                    isRecording && 'bg-red-500/20 text-red-500 hover:text-red-500 focus-visible:text-red-500',
+                    error && 'text-destructive',
+                    !isRecording && !error && 'text-muted-foreground'
+                )}
+            >
+                {isLoading ? <Loader2 className="size-4 animate-spin" /> : isRecording ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            </Action>
+        </div>
     );
 }

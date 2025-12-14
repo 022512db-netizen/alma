@@ -84,7 +84,10 @@ interface Window {
     whisper?: {
         getStatus: () => Promise<WhisperStatus>;
         initialize: (modelId: string, language?: string) => Promise<{ success: boolean; error?: string }>;
-        transcribe: (audioData: Float32Array) => Promise<WhisperTranscribeResult>;
+        transcribe: (audioData: Float32Array, sampleRate: number) => Promise<WhisperTranscribeResult>;
         dispose: () => Promise<void>;
+        getMicrophoneStatus: () => Promise<string>;
+        requestMicrophonePermission: () => Promise<{ granted: boolean; status?: string }>;
+        openMicrophoneSettings: () => Promise<void>;
     };
 }
