@@ -82,6 +82,7 @@ const defaultSettings: AppSettings = {
         sendMessage: 'Enter',
         openSettings: 'Ctrl+,',
         toggleSidebar: 'Ctrl+B',
+        toggleWhisper: 'Ctrl+Shift+V',
     },
     memory: {
         enabled: true,

@@ -92,6 +92,7 @@ export interface AppSettings {
         sendMessage: string;
         openSettings: string;
         toggleSidebar: string;
+        toggleWhisper: string;
     };
 
     // Memory settings (for semantic memory/RAG)

@@ -116,6 +116,13 @@ class KeybindingManager {
                 window.dispatchEvent(new CustomEvent('app:toggleSidebar'));
             });
         }
+
+        // Register toggle whisper (speech input) shortcut
+        if (keybindings.toggleWhisper) {
+            this.register(keybindings.toggleWhisper, () => {
+                window.dispatchEvent(new CustomEvent('app:toggleWhisper'));
+            });
+        }
     }
 
     // Update keybindings when settings change

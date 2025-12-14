@@ -71,6 +71,12 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             description: t('settings.keybindings.toggleSidebar.description'),
             defaultValue: platform === 'darwin' ? 'Cmd+B' : 'Ctrl+B',
         },
+        {
+            id: 'toggleWhisper',
+            label: t('settings.keybindings.toggleWhisper.label'),
+            description: t('settings.keybindings.toggleWhisper.description'),
+            defaultValue: platform === 'darwin' ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
+        },
     ];
 
     const handleKeybindingUpdate = async (key: keyof AppSettings['keybindings'], value: string) => {
@@ -143,6 +149,7 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                 sendMessage: 'Enter',
                 openSettings: platform === 'darwin' ? 'Cmd+,' : 'Ctrl+,',
                 toggleSidebar: platform === 'darwin' ? 'Cmd+B' : 'Ctrl+B',
+                toggleWhisper: platform === 'darwin' ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
             };
             onUpdate({ keybindings: defaultKeybindings });
         }

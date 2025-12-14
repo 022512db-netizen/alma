@@ -665,6 +665,10 @@
                 "label": "Toggle Sidebar",
                 "description": "Show or hide the sidebar"
             },
+            "toggleWhisper": {
+                "label": "Toggle Voice Input",
+                "description": "Start or stop voice recording"
+            },
             "pressKeys": "Press keys...",
             "clickToRecord": "Click to record",
             "resetKeybindingConfirm": "Reset all keybindings to default values?",

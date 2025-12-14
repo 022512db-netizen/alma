@@ -10,5 +10,6 @@ export const getPlatformDefaultKeybindings = (platform?: string): AppSettings['k
         sendMessage: 'Enter',
         openSettings: isMac ? 'Cmd+,' : 'Ctrl+,',
         toggleSidebar: isMac ? 'Cmd+B' : 'Ctrl+B',
+        toggleWhisper: isMac ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
     };
 };

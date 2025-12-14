@@ -33,6 +33,17 @@ const normalizeRMS = (rms: number) => {
     return Math.min(1.0, Math.max(0.02, scaledRMS));
 };
 
+// Format keybinding for display (e.g., "Cmd+Shift+V" -> "⌘⇧V")
+const formatKeybinding = (keybinding: string | undefined): string => {
+    if (!keybinding) return '';
+    return keybinding
+        .replace(/Cmd\+/g, '⌘')
+        .replace(/Ctrl\+/g, '⌃')
+        .replace(/Alt\+/g, '⌥')
+        .replace(/Shift\+/g, '⇧')
+        .replace(/\+/g, '');
+};
+
 // Sound wave visualization component - no CSS transitions for instant response
 function SoundWave({ level }: { level: number }) {
     // Generate 5 bars with slight variation based on the level
@@ -367,13 +378,28 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
         }
     }, [isRecording, isInitializing, isProcessing, startRecording, stopRecording]);
 
+    // Listen for keyboard shortcut event
+    useEffect(() => {
+        const handleToggleWhisper = () => {
+            if (disabled || isInitializing || isProcessing) return;
+            handleClick();
+        };
+
+        window.addEventListener('app:toggleWhisper', handleToggleWhisper);
+        return () => {
+            window.removeEventListener('app:toggleWhisper', handleToggleWhisper);
+        };
+    }, [disabled, isInitializing, isProcessing, handleClick]);
+
     // Don't render if whisper is not enabled
     if (!whisperEnabled) {
         return null;
     }
 
     const isLoading = isInitializing || isProcessing;
-    const tooltip = isRecording ? t('speech.stopRecording') : isProcessing ? t('speech.processing') : error ? error : t('speech.startRecording');
+    const shortcut = formatKeybinding(settings?.keybindings?.toggleWhisper);
+    const baseTooltip = isRecording ? t('speech.stopRecording') : isProcessing ? t('speech.processing') : error ? error : t('speech.startRecording');
+    const tooltip = shortcut && !error ? `${baseTooltip} (${shortcut})` : baseTooltip;
 
     return (
         <div className="flex items-center">
