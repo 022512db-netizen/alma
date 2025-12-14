@@ -379,14 +379,18 @@ ipcMain.handle('settings-navigate-to-thread', (_, threadId: string) => {
 
 // Prompt app runner window management
 ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
-    const appData = promptApp as { id: string; name: string };
+    const appData = promptApp as { id: string; name: string; windowWidth?: number | null; windowHeight?: number | null };
 
     // Generate unique window ID to allow multiple instances of the same prompt app
     const windowId = `${appData.id}-${Date.now()}`;
 
+    // Use stored window size or defaults
+    const windowWidth = appData.windowWidth || 520;
+    const windowHeight = appData.windowHeight || 680;
+
     const promptAppWin = new BrowserWindow({
-        width: 520,
-        height: 680,
+        width: windowWidth,
+        height: windowHeight,
         minWidth: 400,
         minHeight: 500,
         title: appData.name || 'Prompt App',
@@ -458,6 +462,17 @@ ipcMain.handle('prompt-app-runner-navigate-to-thread', (_, threadId: string) => 
         return 'navigated';
     }
     return 'failed';
+});
+
+// Save prompt app window size
+ipcMain.handle('prompt-app-save-window-size', async (_, promptAppId: string, width: number, height: number) => {
+    try {
+        await apiServer?.updatePromptAppWindowSize(promptAppId, width, height);
+        return true;
+    } catch (error) {
+        console.error('Failed to save prompt app window size:', error);
+        return false;
+    }
 });
 
 // Quick chat window management
@@ -906,9 +921,13 @@ function openPromptAppRunnerFromShortcut(promptAppId: string, name: string) {
     // Generate unique window ID
     const windowId = `${promptAppId}-${Date.now()}`;
 
+    // Use stored window size or defaults
+    const windowWidth = promptApp.windowWidth || 520;
+    const windowHeight = promptApp.windowHeight || 680;
+
     const promptAppWin = new BrowserWindow({
-        width: 520,
-        height: 680,
+        width: windowWidth,
+        height: windowHeight,
         minWidth: 400,
         minHeight: 500,
         title: name || 'Prompt App',

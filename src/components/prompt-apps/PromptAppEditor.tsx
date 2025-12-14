@@ -82,6 +82,9 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     const [shortcut, setShortcut] = useState('');
     const [isRecordingShortcut, setIsRecordingShortcut] = useState(false);
 
+    // Font size configuration
+    const [fontSize, setFontSize] = useState<number | null>(null);
+
     // Model configuration
     const [selectedModel, setSelectedModel] = useState<string | null>(null);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
@@ -116,6 +119,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setSelectedTools(promptApp.tools || AUTO_TOOL_SELECTION);
                 setReasoningEffort(promptApp.reasoningEffort || 'medium');
                 setShortcut(promptApp.shortcut || '');
+                setFontSize(promptApp.fontSize ?? null);
             } else {
                 setName('');
                 setDescription('');
@@ -129,6 +133,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                 setSelectedTools(AUTO_TOOL_SELECTION);
                 setReasoningEffort('medium');
                 setShortcut('');
+                setFontSize(null);
             }
             setExpandedPlaceholder(null);
             setIsRecordingShortcut(false);
@@ -268,6 +273,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     tools: selectedModel && selectedModelSupportsTools ? selectedTools : null,
                     reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : null,
                     shortcut: shortcut || null,
+                    fontSize: fontSize ?? null,
                 };
                 await updatePromptApp(promptApp.id, updateData);
                 savedAppId = promptApp.id;
@@ -285,6 +291,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                     tools: selectedModel && selectedModelSupportsTools ? selectedTools : undefined,
                     reasoningEffort: selectedModel && selectedModelSupportsReasoning ? reasoningEffort : undefined,
                     shortcut: shortcut || undefined,
+                    fontSize: fontSize ?? undefined,
                 };
                 const created = await createPromptApp(createData);
                 savedAppId = created.id;
@@ -324,6 +331,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
         selectedTools,
         reasoningEffort,
         shortcut,
+        fontSize,
         selectedModelSupportsTools,
         selectedModelSupportsReasoning,
         isEditing,
@@ -445,6 +453,29 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                             </div>
                             <p className="text-xs text-muted-foreground">
                                 {t('promptApps.editor.shortcutHint') || 'Set a global keyboard shortcut to quickly launch this app. Press Backspace to clear.'}
+                            </p>
+                        </div>
+
+                        {/* Font Size */}
+                        <div className="space-y-2">
+                            <Label>{t('promptApps.editor.fontSize') || 'Font Size'}</Label>
+                            <Select value={fontSize?.toString() ?? 'default'} onValueChange={v => setFontSize(v === 'default' ? null : parseInt(v, 10))}>
+                                <SelectTrigger className="w-32">
+                                    <SelectValue placeholder={t('promptApps.editor.fontSizeDefault') || 'Default'} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="default">{t('promptApps.editor.fontSizeDefault') || 'Default'}</SelectItem>
+                                    <SelectItem value="12">12px</SelectItem>
+                                    <SelectItem value="13">13px</SelectItem>
+                                    <SelectItem value="14">14px</SelectItem>
+                                    <SelectItem value="15">15px</SelectItem>
+                                    <SelectItem value="16">16px</SelectItem>
+                                    <SelectItem value="18">18px</SelectItem>
+                                    <SelectItem value="20">20px</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <p className="text-xs text-muted-foreground">
+                                {t('promptApps.editor.fontSizeHint') || 'Set a custom font size for this prompt app window.'}
                             </p>
                         </div>
                     </div>

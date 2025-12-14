@@ -915,7 +915,10 @@
             "noPlaceholders": "No placeholders configured. Add one to make your prompt dynamic.",
             "shortcut": "Global Shortcut",
             "shortcutPlaceholder": "Click to set",
-            "shortcutHint": "Set a global keyboard shortcut to quickly launch this app. Press Backspace to clear."
+            "shortcutHint": "Set a global keyboard shortcut to quickly launch this app. Press Backspace to clear.",
+            "fontSize": "Font Size",
+            "fontSizeDefault": "Default",
+            "fontSizeHint": "Set a custom font size for this prompt app window."
         },
         "placeholder": {
             "name": "Variable Name",

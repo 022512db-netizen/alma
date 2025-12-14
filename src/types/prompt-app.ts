@@ -32,6 +32,9 @@ export interface PromptApp {
     isIncognito?: boolean;
     enabled: boolean;
     shortcut?: string | null;
+    windowWidth?: number | null;
+    windowHeight?: number | null;
+    fontSize?: number | null;
     sortOrder: number;
     createdAt: string;
     updatedAt: string;
@@ -60,6 +63,7 @@ export interface CreatePromptAppInput {
     isIncognito?: boolean;
     enabled?: boolean;
     shortcut?: string;
+    fontSize?: number;
 }
 
 export interface UpdatePromptAppInput {
@@ -75,6 +79,9 @@ export interface UpdatePromptAppInput {
     isIncognito?: boolean;
     enabled?: boolean;
     shortcut?: string | null;
+    windowWidth?: number | null;
+    windowHeight?: number | null;
+    fontSize?: number | null;
     sortOrder?: number;
 }
 

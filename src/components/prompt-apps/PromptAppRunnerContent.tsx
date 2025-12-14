@@ -21,6 +21,7 @@ import { Response } from '@/components/ai-elements/response';
 interface PromptAppRunnerContentProps {
     promptApp: PromptApp;
     onClose?: () => void;
+    fontSize?: number;
 }
 
 type InputValues = Record<string, unknown>;

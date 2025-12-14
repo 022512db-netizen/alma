@@ -49,6 +49,7 @@ interface Window {
         close: () => Promise<void>;
         getPromptApp: () => Promise<unknown>;
         navigateToThread: (threadId: string) => Promise<string>;
+        saveWindowSize: (promptAppId: string, width: number, height: number) => Promise<boolean>;
         registerShortcut: (promptAppId: string, promptAppData: { name: string; shortcut: string }) => Promise<boolean>;
         unregisterShortcut: (promptAppId: string) => Promise<boolean>;
     };

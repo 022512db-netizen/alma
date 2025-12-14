@@ -915,7 +915,10 @@
             "noPlaceholders": "尚未配置占位符。添加一个使您的提示词更灵活。",
             "shortcut": "全局快捷键",
             "shortcutPlaceholder": "点击设置",
-            "shortcutHint": "设置全局快捷键以快速启动此应用。按 Backspace 清除。"
+            "shortcutHint": "设置全局快捷键以快速启动此应用。按 Backspace 清除。",
+            "fontSize": "字体大小",
+            "fontSizeDefault": "默认",
+            "fontSizeHint": "为此提示词应用窗口设置自定义字体大小。"
         },
         "placeholder": {
             "name": "变量名",

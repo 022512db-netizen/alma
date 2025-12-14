@@ -910,7 +910,10 @@
             "noPlaceholders": "プレースホルダーが設定されていません。追加してプロンプトを動的にしましょう。",
             "shortcut": "グローバルショートカット",
             "shortcutPlaceholder": "クリックして設定",
-            "shortcutHint": "このアプリを素早く起動するためのグローバルショートカットを設定します。Backspaceでクリア。"
+            "shortcutHint": "このアプリを素早く起動するためのグローバルショートカットを設定します。Backspaceでクリア。",
+            "fontSize": "フォントサイズ",
+            "fontSizeDefault": "デフォルト",
+            "fontSizeHint": "このプロンプトアプリウィンドウのカスタムフォントサイズを設定します。"
         },
         "placeholder": {
             "name": "変数名",

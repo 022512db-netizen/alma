@@ -74,6 +74,9 @@ export const promptApps = sqliteTable('prompt_apps', {
     isIncognito: integer('is_incognito', { mode: 'boolean' }).notNull().default(false), // Incognito mode for threads created by this app
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     shortcut: text('shortcut'), // Global shortcut to launch this prompt app, e.g. "Cmd+Shift+1"
+    windowWidth: integer('window_width'), // Custom window width
+    windowHeight: integer('window_height'), // Custom window height
+    fontSize: integer('font_size'), // Custom font size for this prompt app
     sortOrder: integer('sort_order').notNull().default(0),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

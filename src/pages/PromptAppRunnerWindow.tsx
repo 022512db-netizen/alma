@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useI18n } from '@/hooks';
 import { PromptAppRunnerContent } from '@/components/prompt-apps/PromptAppRunnerContent';
 import { TwemojiIcon } from '@/components/TwemojiIcon';
@@ -66,6 +66,36 @@ export function PromptAppRunnerWindow() {
         }
     }, [promptApp]);
 
+    // Debounced window resize handler to save window size
+    const resizeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const saveWindowSize = useCallback(
+        (width: number, height: number) => {
+            if (promptApp && window.promptAppRunner?.saveWindowSize) {
+                window.promptAppRunner.saveWindowSize(promptApp.id, width, height);
+            }
+        },
+        [promptApp]
+    );
+
+    useEffect(() => {
+        const handleResize = () => {
+            if (resizeTimeoutRef.current) {
+                clearTimeout(resizeTimeoutRef.current);
+            }
+            resizeTimeoutRef.current = setTimeout(() => {
+                saveWindowSize(window.innerWidth, window.innerHeight);
+            }, 500);
+        };
+
+        window.addEventListener('resize', handleResize);
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            if (resizeTimeoutRef.current) {
+                clearTimeout(resizeTimeoutRef.current);
+            }
+        };
+    }, [saveWindowSize]);
+
     const handleClose = () => {
         if (window.promptAppRunner?.close) {
             window.promptAppRunner.close();
@@ -117,7 +147,7 @@ export function PromptAppRunnerWindow() {
             </div>
 
             {/* Content */}
-            <div className="flex-1 overflow-hidden">
+            <div className="flex-1 overflow-hidden" style={promptApp.fontSize ? { fontSize: `${promptApp.fontSize}px` } : undefined}>
                 <PromptAppRunnerContent promptApp={promptApp} onClose={handleClose} />
             </div>
         </div>

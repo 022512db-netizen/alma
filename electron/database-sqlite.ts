@@ -404,6 +404,16 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN shortcut TEXT');
         } catch {}
+        // Migration: Add window size and font size columns to prompt_apps
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN window_width INTEGER');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN window_height INTEGER');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE prompt_apps ADD COLUMN font_size INTEGER');
+        } catch {}
         // Migration: Add tools column to chat_threads
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN tools TEXT');
@@ -2158,6 +2168,24 @@ export class DatabaseService {
         };
 
         return this.db.update(promptApps).set(updateData).where(eq(promptApps.id, id)).returning().get();
+    }
+
+    updatePromptAppWindowSize(id: string, width: number, height: number): PromptApp | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        return this.db
+            .update(promptApps)
+            .set({
+                windowWidth: width,
+                windowHeight: height,
+                updatedAt: now,
+            })
+            .where(eq(promptApps.id, id))
+            .returning()
+            .get();
     }
 
     deletePromptApp(id: string): boolean {

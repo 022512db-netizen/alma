@@ -65,6 +65,8 @@ contextBridge.exposeInMainWorld('promptAppRunner', {
     close: () => ipcRenderer.invoke('prompt-app-runner-close'),
     getPromptApp: () => ipcRenderer.invoke('prompt-app-runner-get-prompt-app'),
     navigateToThread: (threadId: string) => ipcRenderer.invoke('prompt-app-runner-navigate-to-thread', threadId),
+    saveWindowSize: (promptAppId: string, width: number, height: number) =>
+        ipcRenderer.invoke('prompt-app-save-window-size', promptAppId, width, height) as Promise<boolean>,
     registerShortcut: (promptAppId: string, promptAppData: { name: string; shortcut: string }) =>
         ipcRenderer.invoke('register-prompt-app-shortcut', promptAppId, promptAppData) as Promise<boolean>,
     unregisterShortcut: (promptAppId: string) => ipcRenderer.invoke('unregister-prompt-app-shortcut', promptAppId) as Promise<boolean>,

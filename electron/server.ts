@@ -4932,4 +4932,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
     getPromptAppById(id: string) {
         return databaseService.getPromptAppById(id);
     }
+
+    updatePromptAppWindowSize(id: string, width: number, height: number) {
+        return databaseService.updatePromptAppWindowSize(id, width, height);
+    }
 }
