@@ -123,8 +123,8 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
                     <div>
                         <Action disabled label={t('workspace.locked')} className="bg-primary/10 text-primary opacity-70">
                             <FolderOpenIcon className="size-4" />
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] font-semibold leading-none min-w-3.5 h-3.5 flex items-center justify-center font-serif">
-                                {isDefaultWorkspace ? <CheckIcon className="size-2.5" /> : currentWorkspace.name.charAt(0).toUpperCase()}
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
+                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
                             </span>
                         </Action>
                     </div>
@@ -153,8 +153,8 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
                     >
                         <FolderOpenIcon className="size-4" />
                         {hasWorkspace && currentWorkspace && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[8px] font-semibold leading-none min-w-3.5 h-3.5 flex items-center justify-center font-serif">
-                                {isDefaultWorkspace ? <CheckIcon className="size-2.5" /> : currentWorkspace.name.charAt(0).toUpperCase()}
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
+                                {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
                             </span>
                         )}
                     </Action>

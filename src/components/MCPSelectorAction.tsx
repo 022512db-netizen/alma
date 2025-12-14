@@ -91,7 +91,7 @@ export function MCPSelectorAction({ selectedMCPServers, onChange, disabled }: MC
                     >
                         <Plug className="size-4" />
                         {selectedCount > 0 && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary text-primary-foreground text-[9px] leading-none min-w-3.5 h-3.5 flex items-center justify-center">
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[8px] leading-none min-w-3 h-3 flex items-center justify-center">
                                 {selectedCount}
                             </span>
                         )}
