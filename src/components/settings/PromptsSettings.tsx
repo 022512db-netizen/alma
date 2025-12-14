@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -6,11 +6,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { useI18n, usePrompts } from '@/hooks';
 import { Plus, Pencil, Trash2, GripVertical } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import type { Prompt } from '@/types/prompt';
 
 export function PromptsSettings() {
     const { t } = useI18n();
-    const { prompts, createPrompt, updatePrompt, deletePrompt, isLoading } = usePrompts();
+    const { prompts, createPrompt, updatePrompt, deletePrompt, reorderPrompts, isLoading } = usePrompts();
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editingPrompt, setEditingPrompt] = useState<Prompt | null>(null);
@@ -18,6 +19,19 @@ export function PromptsSettings() {
     const [content, setContent] = useState('');
     const [error, setError] = useState('');
     const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+
+    // Drag and drop state
+    const [draggedId, setDraggedId] = useState<string | null>(null);
+    const [localPrompts, setLocalPrompts] = useState<Prompt[]>([]);
+    const isDraggingRef = useRef(false);
+    const initialOrderRef = useRef<string[]>([]);
+
+    // Sync local state with remote data
+    useEffect(() => {
+        if (!isDraggingRef.current) {
+            setLocalPrompts(prompts);
+        }
+    }, [prompts]);
 
     const resetForm = () => {
         setName('');
@@ -79,6 +93,69 @@ export function PromptsSettings() {
         }
     };
 
+    // Drag handlers
+    const handleDragStart = useCallback(
+        (e: React.DragEvent, prompt: Prompt) => {
+            isDraggingRef.current = true;
+            initialOrderRef.current = localPrompts.map(p => p.id);
+            setDraggedId(prompt.id);
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', prompt.id);
+        },
+        [localPrompts]
+    );
+
+    const handleDragOver = useCallback(
+        (e: React.DragEvent, targetIndex: number) => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+
+            if (!draggedId) return;
+
+            const currentIndex = localPrompts.findIndex(p => p.id === draggedId);
+            if (currentIndex === -1 || currentIndex === targetIndex) return;
+
+            setLocalPrompts(prev => {
+                const newOrder = [...prev];
+                const [removed] = newOrder.splice(currentIndex, 1);
+                newOrder.splice(targetIndex, 0, removed);
+                return newOrder;
+            });
+        },
+        [draggedId, localPrompts]
+    );
+
+    const handleDrop = useCallback(
+        (e: React.DragEvent) => {
+            e.preventDefault();
+
+            const newOrder = localPrompts.map(p => p.id);
+            const orderChanged = initialOrderRef.current.some((id, index) => newOrder[index] !== id);
+
+            if (orderChanged) {
+                reorderPrompts(newOrder);
+            }
+
+            isDraggingRef.current = false;
+            initialOrderRef.current = [];
+            setDraggedId(null);
+        },
+        [localPrompts, reorderPrompts]
+    );
+
+    const handleDragEnd = useCallback(() => {
+        const newOrder = localPrompts.map(p => p.id);
+        const orderChanged = initialOrderRef.current.some((id, index) => newOrder[index] !== id);
+
+        if (orderChanged) {
+            reorderPrompts(newOrder);
+        }
+
+        isDraggingRef.current = false;
+        initialOrderRef.current = [];
+        setDraggedId(null);
+    }, [localPrompts, reorderPrompts]);
+
     if (isLoading) {
         return (
             <div className="flex items-center justify-center py-8">
@@ -101,19 +178,27 @@ export function PromptsSettings() {
                     </Button>
                 </div>
 
-                {prompts.length === 0 ? (
+                {localPrompts.length === 0 ? (
                     <div className="text-center py-8 text-gray-500">
                         <p className="text-sm">{t('settings.prompts.noPrompts')}</p>
                         <p className="text-xs mt-1">{t('settings.prompts.addFirst')}</p>
                     </div>
                 ) : (
                     <div className="space-y-2">
-                        {prompts.map(prompt => (
+                        {localPrompts.map((prompt, index) => (
                             <div
                                 key={prompt.id}
-                                className="flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-neutral-700 hover:bg-gray-50 dark:hover:bg-neutral-800/50 transition-colors"
+                                draggable
+                                onDragStart={e => handleDragStart(e, prompt)}
+                                onDragOver={e => handleDragOver(e, index)}
+                                onDrop={handleDrop}
+                                onDragEnd={handleDragEnd}
+                                className={cn(
+                                    'flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-neutral-700 hover:bg-gray-50 dark:hover:bg-neutral-800/50 transition-colors',
+                                    draggedId === prompt.id && 'opacity-50 bg-gray-100 dark:bg-neutral-800'
+                                )}
                             >
-                                <div className="flex-shrink-0 pt-0.5 text-gray-400 cursor-grab">
+                                <div className="flex-shrink-0 pt-0.5 text-gray-400 cursor-grab active:cursor-grabbing hover:text-gray-600 dark:hover:text-gray-300 transition-colors">
                                     <GripVertical size={16} />
                                 </div>
                                 <div className="flex-1 min-w-0">

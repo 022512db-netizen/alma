@@ -7,7 +7,7 @@ const PROMPTS_KEY = '/api/prompts';
 
 export function usePrompts() {
     const { data, error, isLoading, mutate } = useSWR<Prompt[]>(PROMPTS_KEY, () => promptsApiClient.getPrompts(), {
-        revalidateOnFocus: false,
+        revalidateOnFocus: true,
     });
 
     const createPrompt = useCallback(
@@ -52,8 +52,9 @@ export function usePrompts() {
                 },
                 { revalidate: false }
             );
-            // Then save to server
+            // Save to server then revalidate to sync with other windows
             await promptsApiClient.reorderPrompts(orderedIds);
+            mutate();
         },
         [mutate]
     );
