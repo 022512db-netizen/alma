@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
+import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
 
 interface GalleryImage {
     id: string;
@@ -347,47 +348,11 @@ export function LightboxWindow() {
     const handleCopy = async () => {
         if (!imageUrl) return;
         try {
-            const response = await fetch(imageUrl);
-            const blob = await response.blob();
-
-            const objectUrl = URL.createObjectURL(blob);
-            const pngBlob = await new Promise<Blob>((resolve, reject) => {
-                const img = new Image();
-                img.onload = () => {
-                    URL.revokeObjectURL(objectUrl);
-                    const canvas = document.createElement('canvas');
-                    canvas.width = img.naturalWidth;
-                    canvas.height = img.naturalHeight;
-                    const ctx = canvas.getContext('2d');
-                    if (!ctx) {
-                        reject(new Error('Failed to get canvas context'));
-                        return;
-                    }
-                    ctx.drawImage(img, 0, 0);
-                    canvas.toBlob(
-                        result => {
-                            if (result) {
-                                resolve(result);
-                            } else {
-                                reject(new Error('Failed to convert image to PNG'));
-                            }
-                        },
-                        'image/png',
-                        1.0
-                    );
-                };
-                img.onerror = () => {
-                    URL.revokeObjectURL(objectUrl);
-                    reject(new Error('Failed to load image'));
-                };
-                img.src = objectUrl;
-            });
-
-            const clipboardItem = new ClipboardItem({ 'image/png': pngBlob });
-            await navigator.clipboard.write([clipboardItem]);
-
-            setCopySuccess(true);
-            setTimeout(() => setCopySuccess(false), 1500);
+            const success = await copyImageFromUrlToClipboard(imageUrl);
+            if (success) {
+                setCopySuccess(true);
+                setTimeout(() => setCopySuccess(false), 1500);
+            }
         } catch (error) {
             console.error('Copy failed:', error);
         }
