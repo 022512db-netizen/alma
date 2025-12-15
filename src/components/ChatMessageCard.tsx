@@ -670,6 +670,13 @@ function ChatMessageContent({
         return parts.some(isReasoningPart);
     }, [message.message.parts]);
 
+    // Memoize grouped parts to avoid recalculating on every render
+    const groupedParts = useMemo(() => {
+        const parts = message.message.parts;
+        if (!parts) return null;
+        return groupPartsForRendering(parts);
+    }, [message.message.parts]);
+
     // Show tools/memories indicator for assistant messages without reasoning
     const showToolsMemoriesIndicator =
         message.message.role === 'assistant' &&
@@ -743,13 +750,8 @@ function ChatMessageContent({
                             )}
                         </div>
                     )}
-                    {(() => {
-                        const parts = message.message.parts;
-                        if (!parts) return null;
-
-                        const groupedParts = groupPartsForRendering(parts);
-
-                        return groupedParts.map((group, groupIdx) => {
+                    {groupedParts &&
+                        groupedParts.map((group, groupIdx) => {
                             const isLastGroup = groupIdx === groupedParts.length - 1;
                             if (group.type === 'reasoning-with-images') {
                                 const { reasoningPart, imageParts, startIndex } = group;
@@ -900,8 +902,7 @@ function ChatMessageContent({
                                 default:
                                     return null;
                             }
-                        });
-                    })()}
+                        })}
                 </MessageContent>
             </Message>
             {imageMenuPortal}
@@ -1845,4 +1846,96 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             {memoryDetailPortal}
         </div>
     );
-});
+}, chatMessageCardPropsAreEqual);
+
+// Custom comparison function for ChatMessageCard memo
+function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
+    // Always re-render if message ID changes
+    if (prevProps.message.id !== nextProps.message.id) {
+        return false;
+    }
+
+    // Check if message content changed by comparing updatedAt
+    if (prevProps.message.updatedAt !== nextProps.message.updatedAt) {
+        return false;
+    }
+
+    // Check if message parts reference changed (for streaming updates)
+    if (prevProps.message.message.parts !== nextProps.message.message.parts) {
+        return false;
+    }
+
+    // Check loading state
+    if (prevProps.isLoading !== nextProps.isLoading) {
+        return false;
+    }
+
+    // Check deleting state
+    if (prevProps.isDeleting !== nextProps.isDeleting) {
+        return false;
+    }
+
+    // Check thread-related properties that affect rendering
+    // Only compare what's actually used: id, model, and messages length (for isLastMessage calculation)
+    if (prevProps.currentThread.id !== nextProps.currentThread.id) {
+        return false;
+    }
+    if (prevProps.currentThread.model !== nextProps.currentThread.model) {
+        return false;
+    }
+    if (prevProps.currentThread.messages.length !== nextProps.currentThread.messages.length) {
+        return false;
+    }
+
+    // Check if the message is still the last message (important for streaming indicator)
+    const prevIsLast = prevProps.currentThread.messages[prevProps.currentThread.messages.length - 1]?.id === prevProps.message.id;
+    const nextIsLast = nextProps.currentThread.messages[nextProps.currentThread.messages.length - 1]?.id === nextProps.message.id;
+    if (prevIsLast !== nextIsLast) {
+        return false;
+    }
+
+    // Check selected model
+    if (prevProps.selectedModel !== nextProps.selectedModel) {
+        return false;
+    }
+
+    // Check reasoning effort
+    if (prevProps.reasoningEffort !== nextProps.reasoningEffort) {
+        return false;
+    }
+
+    // Check arrays by reference (these are typically stable or undefined)
+    if (prevProps.autoSelectedTools !== nextProps.autoSelectedTools) {
+        return false;
+    }
+    if (prevProps.retrievedMemories !== nextProps.retrievedMemories) {
+        return false;
+    }
+    if (prevProps.selectedTools !== nextProps.selectedTools) {
+        return false;
+    }
+    if (prevProps.selectedMCPServers !== nextProps.selectedMCPServers) {
+        return false;
+    }
+
+    // Check pending permission requests (Map reference)
+    if (prevProps.pendingPermissionRequests !== nextProps.pendingPermissionRequests) {
+        return false;
+    }
+
+    // Callbacks are typically stable due to useCallback, but check reference anyway
+    if (prevProps.onEditRequest !== nextProps.onEditRequest) {
+        return false;
+    }
+    if (prevProps.onBranchRequest !== nextProps.onBranchRequest) {
+        return false;
+    }
+    if (prevProps.onRetryStart !== nextProps.onRetryStart) {
+        return false;
+    }
+    if (prevProps.onPermissionDecision !== nextProps.onPermissionDecision) {
+        return false;
+    }
+
+    return true;
+}
