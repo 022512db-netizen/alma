@@ -1,3 +1,4 @@
+import { memo, useCallback } from 'react';
 import { Code2, FileCode, FileText, GitBranch, Image, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Artifact, ArtifactType } from '@/types/artifact';
@@ -26,13 +27,13 @@ const typeLabels: Record<ArtifactType, string> = {
     svg: 'SVG',
 };
 
-export function ArtifactIndicator({ artifact, className }: ArtifactIndicatorProps) {
+export const ArtifactIndicator = memo(function ArtifactIndicator({ artifact, className }: ArtifactIndicatorProps) {
     const { openArtifact } = useArtifactPanelContext();
     const Icon = typeIcons[artifact.type] || Code2;
 
-    const handleClick = () => {
+    const handleClick = useCallback(() => {
         openArtifact(artifact);
-    };
+    }, [openArtifact, artifact]);
 
     return (
         <button
@@ -51,7 +52,7 @@ export function ArtifactIndicator({ artifact, className }: ArtifactIndicatorProp
             <ExternalLink className="size-3 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </button>
     );
-}
+});
 
 interface ArtifactIndicatorListProps {
     artifacts: Artifact[];

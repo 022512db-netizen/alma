@@ -1,4 +1,4 @@
-import { Suspense, lazy, memo } from 'react';
+import { Suspense, lazy, memo, useState, useEffect } from 'react';
 import type { Artifact, ArtifactViewMode } from '@/types/artifact';
 import { CodeRenderer } from './renderers/CodeRenderer';
 import { Loader2 } from 'lucide-react';
@@ -39,15 +39,27 @@ const PreviewRenderer = memo(function PreviewRenderer({ artifact }: { artifact: 
 });
 
 export function ArtifactContent({ artifact, viewMode }: ArtifactContentProps) {
-    // Render both views but hide one with CSS to avoid remounting on switch
+    // Track if preview has been shown at least once (for lazy mounting)
+    const [hasShownPreview, setHasShownPreview] = useState(false);
+
+    useEffect(() => {
+        if (viewMode === 'preview' && !hasShownPreview) {
+            setHasShownPreview(true);
+        }
+    }, [viewMode, hasShownPreview]);
+
+    // Code view is always rendered (fast)
+    // Preview view is only rendered after it's been requested at least once
     return (
         <>
             <div className={cn('h-full', viewMode === 'code' ? 'block' : 'hidden')}>
                 <CodeRenderer artifact={artifact} />
             </div>
-            <div className={cn('h-full', viewMode === 'preview' ? 'block' : 'hidden')}>
-                <PreviewRenderer artifact={artifact} />
-            </div>
+            {(viewMode === 'preview' || hasShownPreview) && (
+                <div className={cn('h-full', viewMode === 'preview' ? 'block' : 'hidden')}>
+                    <PreviewRenderer artifact={artifact} />
+                </div>
+            )}
         </>
     );
 }
