@@ -583,10 +583,13 @@ export class DatabaseService {
                         if (dup.id === predefinedId) continue;
 
                         // If duplicate has better config (apiKey set), merge it first
+                        // Note: Don't overwrite enabled state - preserve the correct provider's enabled state
+                        // or keep enabled if either provider was enabled (to not lose user intent)
                         if (dup.api_key && !correctProvider.api_key) {
+                            const shouldBeEnabled = correctProvider.enabled || dup.enabled ? 1 : 0;
                             this.sqlite
                                 .prepare('UPDATE providers SET api_key = ?, base_url = ?, models = ?, enabled = ? WHERE id = ?')
-                                .run(dup.api_key, dup.base_url, dup.models, dup.enabled ? 1 : 0, predefinedId);
+                                .run(dup.api_key, dup.base_url, dup.models, shouldBeEnabled, predefinedId);
                             console.log(`Merged config from duplicate ${dup.id} into ${predefinedId}`);
                         }
 
@@ -610,13 +613,15 @@ export class DatabaseService {
                         if (dup.id === canonicalProvider.id) continue;
 
                         // If duplicate has apiKey and canonical doesn't, merge the config
+                        // Note: Don't overwrite enabled state - keep enabled if either provider was enabled
                         if (dup.api_key) {
                             const canonical = this.sqlite.prepare('SELECT * FROM providers WHERE id = ?').get(predefinedId) as any;
 
                             if (!canonical.api_key) {
+                                const shouldBeEnabled = canonical.enabled || dup.enabled ? 1 : 0;
                                 this.sqlite
                                     .prepare('UPDATE providers SET api_key = ?, base_url = ?, models = ?, enabled = ? WHERE id = ?')
-                                    .run(dup.api_key, dup.base_url, dup.models, dup.enabled ? 1 : 0, predefinedId);
+                                    .run(dup.api_key, dup.base_url, dup.models, shouldBeEnabled, predefinedId);
                                 console.log(`Merged config from duplicate ${dup.id} into ${predefinedId}`);
                             }
                         }
