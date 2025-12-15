@@ -33,6 +33,8 @@ mac:
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: "Alma needs access to the microphone for speech-to-text transcription using Whisper."
   target:
     - dmg
     - zip
