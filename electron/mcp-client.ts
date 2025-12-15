@@ -42,6 +42,17 @@ interface MCPServerInstance {
     lastError?: string;
 }
 
+/**
+ * Convert a string to DNS-compatible format (lowercase letters, numbers, hyphens only)
+ */
+export function toDnsFormat(name: string): string {
+    return name
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '-') // Replace non-alphanumeric chars with hyphens
+        .replace(/-+/g, '-') // Collapse multiple hyphens into one
+        .replace(/^-|-$/g, ''); // Remove leading/trailing hyphens
+}
+
 class MCPClientManager extends EventEmitter {
     private servers: Map<string, MCPServerInstance> = new Map();
     private configPath: string;
@@ -270,7 +281,7 @@ class MCPClientManager extends EventEmitter {
             if (!instance.initialized) continue;
 
             for (const mcpTool of instance.tools) {
-                const toolId = `${serverName}__${mcpTool.name}`;
+                const toolId = `${toDnsFormat(serverName)}__${mcpTool.name}`;
 
                 // Convert MCP inputSchema to Zod schema
                 const zodProperties: Record<string, z.ZodTypeAny> = {};

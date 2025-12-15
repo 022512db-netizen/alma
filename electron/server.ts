@@ -61,7 +61,7 @@ import {
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
-import { mcpClientManager } from './mcp-client';
+import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -3303,11 +3303,13 @@ ${memoryList}`;
                         // Get MCP tools from enabled servers for auto-selection
                         const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
                         const enabledServerIdSet = new Set(enabledMCPServerIds);
+                        // Also create a DNS-format set for matching tool IDs
+                        const enabledServerIdDnsSet = new Set(enabledMCPServerIds.map(toDnsFormat));
                         const allMcpTools = mcpClientManager.getAllTools();
                         const mcpToolsForAnalysis = allMcpTools
                             .filter(t => enabledServerIdSet.has(t.serverName))
                             .map(t => ({
-                                id: `${t.serverName}__${t.tool.name}`,
+                                id: `${toDnsFormat(t.serverName)}__${t.tool.name}`,
                                 name: t.tool.name,
                                 description: t.tool.description || t.tool.name,
                                 serverName: t.serverName,
@@ -3351,11 +3353,11 @@ ${memoryList}`;
                                         if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
                                             accumulatedBuiltInTools.add(tool as AnalyzableToolKey);
                                         } else if (tool.includes('__')) {
-                                            // MCP tool format: serverName__toolName
-                                            const serverName = tool.split('__')[0];
-                                            if (enabledServerIdSet.has(serverName)) {
+                                            // MCP tool format: dnsServerName__toolName
+                                            const dnsServerName = tool.split('__')[0];
+                                            if (enabledServerIdDnsSet.has(dnsServerName)) {
                                                 // Add server to selected servers so all its tools get included
-                                                selectedMcpServerNames.add(serverName);
+                                                selectedMcpServerNames.add(dnsServerName);
                                             }
                                         }
                                     }
@@ -3364,7 +3366,7 @@ ${memoryList}`;
 
                             // Expand accumulated MCP tools to include all tools from selected servers
                             for (const mcpTool of mcpToolsForAnalysis) {
-                                if (selectedMcpServerNames.has(mcpTool.serverName)) {
+                                if (selectedMcpServerNames.has(toDnsFormat(mcpTool.serverName))) {
                                     accumulatedMcpTools.add(mcpTool.id);
                                 }
                             }
@@ -5253,7 +5255,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             const allTools = mcpClientManager.getAllTools();
             // Format for frontend consumption
             const tools = allTools.map(({ serverName, tool }) => ({
-                id: `${serverName}__${tool.name}`,
+                id: `${toDnsFormat(serverName)}__${tool.name}`,
                 serverName,
                 name: tool.name,
                 description: tool.description,
