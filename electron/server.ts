@@ -4193,7 +4193,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
         // Helper to map provider type to EmbeddingProvider type
         const mapProviderType = (type: string): 'openai' | 'google' | 'custom' => {
-            if (type === 'openai') return 'openai';
+            if (type === 'openai' || type === 'aihubmix' || type === 'openrouter') return 'openai'; // AiHubMix/OpenRouter are OpenAI-compatible
             if (type === 'google') return 'google';
             return 'custom';
         };
@@ -4220,6 +4220,31 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             return {
                 type: 'openai',
                 apiKey: openaiProvider.apiKey,
+                baseURL,
+                model: embeddingModel,
+            };
+        }
+
+        // Try AiHubMix provider (OpenAI-compatible)
+        const aihubmixProvider = providers.find(p => p.type === 'aihubmix' && p.enabled && p.apiKey);
+        if (aihubmixProvider) {
+            const baseURL = aihubmixProvider.baseURL && this.isValidUrl(aihubmixProvider.baseURL) ? aihubmixProvider.baseURL : 'https://aihubmix.com/v1';
+            return {
+                type: 'openai', // AiHubMix uses OpenAI-compatible API
+                apiKey: aihubmixProvider.apiKey,
+                baseURL,
+                model: embeddingModel,
+            };
+        }
+
+        // Try OpenRouter provider (OpenAI-compatible)
+        const openrouterProvider = providers.find(p => p.type === 'openrouter' && p.enabled && p.apiKey);
+        if (openrouterProvider) {
+            const baseURL =
+                openrouterProvider.baseURL && this.isValidUrl(openrouterProvider.baseURL) ? openrouterProvider.baseURL : 'https://openrouter.ai/api/v1';
+            return {
+                type: 'openai', // OpenRouter uses OpenAI-compatible API
+                apiKey: openrouterProvider.apiKey,
                 baseURL,
                 model: embeddingModel,
             };
