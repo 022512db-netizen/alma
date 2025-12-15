@@ -39,6 +39,7 @@ export interface ProviderConfig {
     apiKey: string;
     baseURL?: string | null;
     apiVersion?: string | null; // API version for Azure OpenAI
+    isResponseAPI?: boolean | null; // Use Azure OpenAI Responses API instead of Chat Completions API
     models: ProviderModel[];
     availableModels?: ProviderModel[]; // All available models (fetched + manual)
     enabled: boolean;

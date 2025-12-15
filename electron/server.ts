@@ -663,24 +663,37 @@ export class APIServer {
                     }
 
                     const deploymentName = deployments[0].id;
-                    const apiVersion = provider.apiVersion || '2024-08-01-preview';
 
                     try {
-                        // Test Azure OpenAI connection by sending a minimal chat completion request
-                        const response = await networkFetch(
-                            `${provider.baseURL}/openai/deployments/${deploymentName}/chat/completions?api-version=${apiVersion}`,
-                            {
-                                method: 'POST',
-                                headers: {
-                                    'api-key': provider.apiKey,
-                                    'Content-Type': 'application/json',
-                                },
-                                body: JSON.stringify({
-                                    messages: [{ role: 'user', content: 'Hi' }],
-                                    max_tokens: 1,
-                                }),
-                            }
-                        );
+                        let testUrl: string;
+                        let testBody: object;
+
+                        if (provider.isResponseAPI) {
+                            // Test using Azure OpenAI Responses API
+                            testUrl = `${provider.baseURL}/openai/v1/responses`;
+                            testBody = {
+                                model: deploymentName,
+                                input: 'Hi',
+                                max_output_tokens: 16,
+                            };
+                        } else {
+                            // Test using Azure OpenAI Chat Completions API
+                            const apiVersion = provider.apiVersion || '2024-08-01-preview';
+                            testUrl = `${provider.baseURL}/openai/deployments/${deploymentName}/chat/completions?api-version=${apiVersion}`;
+                            testBody = {
+                                messages: [{ role: 'user', content: 'Hi' }],
+                                max_tokens: 1,
+                            };
+                        }
+
+                        const response = await networkFetch(testUrl, {
+                            method: 'POST',
+                            headers: {
+                                'api-key': provider.apiKey,
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify(testBody),
+                        });
 
                         if (response.ok) {
                             testResult = { success: true, latencyMs: Date.now() - startTime };
@@ -1333,13 +1346,14 @@ export class APIServer {
                 const azure = createAzure({
                     resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
                     apiKey: provider.apiKey,
-                    // Default to a stable API version if not specified
-                    apiVersion: provider.apiVersion || '2024-08-01-preview',
+                    // Default to a stable API version if not specified (only used for non-responses API)
+                    apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
                     // Use deployment-based URLs: {baseURL}/openai/deployments/{modelId}{path}?api-version={apiVersion}
-                    useDeploymentBasedUrls: true,
+                    useDeploymentBasedUrls: !provider.isResponseAPI,
                     fetch: networkFetch,
                 });
-                model = azure(modelId);
+                // Use responses API or chat completions API based on provider setting
+                model = provider.isResponseAPI ? azure.responses(modelId) : azure(modelId);
                 break;
             }
             case 'custom': {

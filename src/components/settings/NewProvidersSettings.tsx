@@ -503,6 +503,14 @@ export function NewProvidersSettings() {
         }
     };
 
+    const handleIsResponseAPIChange = async (providerId: string, isResponseAPI: boolean) => {
+        try {
+            await apiClient.updateProvider(providerId, { isResponseAPI });
+        } catch (error) {
+            console.error('Failed to update Response API setting:', error);
+        }
+    };
+
     const handleProviderNameChange = async (providerId: string, name: string) => {
         try {
             await apiClient.updateProvider(providerId, { name });
@@ -968,15 +976,31 @@ export function NewProvidersSettings() {
                                                                 />
                                                                 <p className="text-xs text-gray-500 mt-1">Your Azure OpenAI resource endpoint URL</p>
                                                             </div>
-                                                            <div>
-                                                                <label className="block text-sm font-medium mb-2">API Version</label>
-                                                                <DebouncedInput
-                                                                    value={provider.apiVersion || ''}
-                                                                    onChange={value => handleApiVersionChange(provider.id, value)}
-                                                                    placeholder="2024-08-01-preview"
+                                                            <div className="flex items-center justify-between py-2">
+                                                                <div>
+                                                                    <label className="block text-sm font-medium">Response API</label>
+                                                                    <p className="text-xs text-gray-500 mt-0.5">
+                                                                        Use Azure OpenAI Responses API instead of Chat Completions API
+                                                                    </p>
+                                                                </div>
+                                                                <Switch
+                                                                    checked={provider.isResponseAPI || false}
+                                                                    onCheckedChange={checked => handleIsResponseAPIChange(provider.id, checked)}
                                                                 />
-                                                                <p className="text-xs text-gray-500 mt-1">Leave empty to use default (2024-08-01-preview)</p>
                                                             </div>
+                                                            {!provider.isResponseAPI && (
+                                                                <div>
+                                                                    <label className="block text-sm font-medium mb-2">API Version</label>
+                                                                    <DebouncedInput
+                                                                        value={provider.apiVersion || ''}
+                                                                        onChange={value => handleApiVersionChange(provider.id, value)}
+                                                                        placeholder="2024-08-01-preview"
+                                                                    />
+                                                                    <p className="text-xs text-gray-500 mt-1">
+                                                                        Leave empty to use default (2024-08-01-preview)
+                                                                    </p>
+                                                                </div>
+                                                            )}
                                                         </>
                                                     )}
 

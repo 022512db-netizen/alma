@@ -453,6 +453,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN api_version TEXT');
         } catch {}
+        // Migration: Add is_response_api column to providers for Azure OpenAI Responses API
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN is_response_api INTEGER DEFAULT 0');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {

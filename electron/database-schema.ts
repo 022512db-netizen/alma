@@ -173,6 +173,7 @@ export const providers = sqliteTable('providers', {
     apiKey: text('api_key').notNull(),
     baseURL: text('base_url'),
     apiVersion: text('api_version'), // API version for Azure OpenAI
+    isResponseAPI: integer('is_response_api', { mode: 'boolean' }).default(false), // Use Azure OpenAI Responses API instead of Chat Completions API
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
