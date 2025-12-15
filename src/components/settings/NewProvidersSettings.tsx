@@ -132,20 +132,20 @@ const PREDEFINED_PROVIDERS = [
         models: ['gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.0-pro'],
     },
     {
-        id: 'deepseek',
-        name: 'DeepSeek',
-        type: 'deepseek' as const,
-        description: 'DeepSeek AI models with reasoning capabilities',
-        baseURL: 'https://api.deepseek.com',
-        models: ['deepseek-chat', 'deepseek-reasoner'],
-    },
-    {
         id: 'aihubmix',
         name: 'AiHubMix',
         type: 'aihubmix' as const,
         descriptionKey: 'providers.aihubmix.description',
         baseURL: 'https://aihubmix.com/v1',
         models: ['gpt-4o', 'gpt-4o-mini', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'],
+    },
+    {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        type: 'deepseek' as const,
+        description: 'DeepSeek AI models with reasoning capabilities',
+        baseURL: 'https://api.deepseek.com',
+        models: ['deepseek-chat', 'deepseek-reasoner'],
     },
     {
         id: 'openrouter',
