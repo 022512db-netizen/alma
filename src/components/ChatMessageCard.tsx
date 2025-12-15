@@ -56,24 +56,57 @@ function isImageFilePart(part: unknown): part is FileUIPart {
     return isFilePart(part) && part.mediaType.includes('image');
 }
 
-// Convert data URL to Blob for better performance
-function dataUrlToBlob(dataUrl: string): Blob | null {
+// Global cache for Blob URLs to avoid repeated Base64 conversions
+// Key: hash of data URL (first 100 chars + length), Value: blob URL
+const blobUrlCache = new Map<string, string>();
+const blobUrlRefCounts = new Map<string, number>();
+
+function getDataUrlCacheKey(dataUrl: string): string {
+    // Use prefix + length as cache key to avoid storing huge data URLs as keys
+    return `${dataUrl.slice(0, 100)}_${dataUrl.length}`;
+}
+
+// Convert data URL to Blob URL asynchronously with caching
+async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
+    const cacheKey = getDataUrlCacheKey(dataUrl);
+
+    // Check cache first
+    const cached = blobUrlCache.get(cacheKey);
+    if (cached) {
+        blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
+        return cached;
+    }
+
     try {
-        const [header, base64Data] = dataUrl.split(',');
-        if (!header || !base64Data) return null;
+        // Use fetch to convert data URL to blob - this is async and doesn't block UI
+        const response = await fetch(dataUrl);
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
 
-        const mimeMatch = header.match(/data:([^;]+)/);
-        const mimeType = mimeMatch ? mimeMatch[1] : 'image/png';
+        // Cache the result
+        blobUrlCache.set(cacheKey, blobUrl);
+        blobUrlRefCounts.set(cacheKey, 1);
 
-        const byteCharacters = atob(base64Data);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let i = 0; i < byteCharacters.length; i++) {
-            byteNumbers[i] = byteCharacters.charCodeAt(i);
-        }
-        const byteArray = new Uint8Array(byteNumbers);
-        return new Blob([byteArray], { type: mimeType });
+        return blobUrl;
     } catch {
         return null;
+    }
+}
+
+// Release a cached blob URL (decrement ref count, revoke if zero)
+function releaseBlobUrl(dataUrl: string): void {
+    const cacheKey = getDataUrlCacheKey(dataUrl);
+    const refCount = blobUrlRefCounts.get(cacheKey) || 0;
+
+    if (refCount <= 1) {
+        const blobUrl = blobUrlCache.get(cacheKey);
+        if (blobUrl) {
+            URL.revokeObjectURL(blobUrl);
+            blobUrlCache.delete(cacheKey);
+            blobUrlRefCounts.delete(cacheKey);
+        }
+    } else {
+        blobUrlRefCounts.set(cacheKey, refCount - 1);
     }
 }
 
@@ -84,64 +117,43 @@ const OptimizedImage = ({
     className,
     onClick,
     onContextMenu,
+    loading = 'lazy',
 }: {
     src: string;
     alt: string;
     className?: string;
     onClick?: () => void;
     onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
+    loading?: 'lazy' | 'eager';
 }) => {
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
-    const blobUrlRef = useRef<string | null>(null);
+    const srcRef = useRef<string>(src);
     const isDataUrl = src.startsWith('data:');
 
     useEffect(() => {
         if (!isDataUrl) return;
 
         let cancelled = false;
+        srcRef.current = src;
 
-        // Convert data URL to blob URL in background
-        const blob = dataUrlToBlob(src);
-        if (blob) {
-            const url = URL.createObjectURL(blob);
-
-            // Preload to ensure it works
-            const img = new Image();
-            img.onload = () => {
-                if (!cancelled) {
-                    blobUrlRef.current = url;
-                    setBlobUrl(url);
-                }
-            };
-            img.onerror = () => {
-                URL.revokeObjectURL(url);
-            };
-            img.src = url;
-
-            return () => {
-                cancelled = true;
-                // Only revoke if we haven't set it to state yet
-                if (blobUrlRef.current !== url) {
-                    URL.revokeObjectURL(url);
-                }
-            };
-        }
-    }, [src, isDataUrl]);
-
-    // Clean up blob URL on unmount or when src changes
-    useEffect(() => {
-        return () => {
-            if (blobUrlRef.current) {
-                URL.revokeObjectURL(blobUrlRef.current);
-                blobUrlRef.current = null;
+        // Convert data URL to blob URL asynchronously with caching
+        dataUrlToBlobUrlAsync(src).then(url => {
+            if (!cancelled && url && srcRef.current === src) {
+                setBlobUrl(url);
             }
+        });
+
+        return () => {
+            cancelled = true;
+            // Release the cached blob URL when unmounting or src changes
+            releaseBlobUrl(src);
         };
-    }, [src]);
+    }, [src, isDataUrl]);
 
     // Use blob URL if ready, otherwise use original src (data URL or regular URL)
     const displaySrc = blobUrl || src;
 
-    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} />;
+    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} loading={loading} />;
 };
 
 /**
