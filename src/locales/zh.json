@@ -59,6 +59,13 @@
             "name": "自定义",
             "description": "自定义 OpenAI 兼容 API"
         },
+        "aihubmix": {
+            "name": "AiHubMix",
+            "description": "安全便宜快速，可以使用支付宝支付",
+            "affiliateNoteBefore": "通过",
+            "affiliateLinkText": "此链接",
+            "affiliateNoteAfter": "注册可以帮助 Alma 获得一点收益以持续开发，感谢您的支持！"
+        },
         "baseUrlOptional": "（可选，留空使用默认值）",
         "baseUrlOptionalDescription": "可选，留空使用官方 API 地址",
         "modelPlaceholder": "例如：gpt-4o, claude-sonnet-4",

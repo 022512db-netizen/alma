@@ -9,6 +9,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
@@ -592,6 +593,45 @@ export class APIServer {
                     break;
                 }
 
+                case 'aihubmix': {
+                    // AiHubMix's /models endpoint doesn't require authentication,
+                    // so we need to make a chat completion request to verify the API key
+                    const baseURL = provider.baseURL || 'https://aihubmix.com/v1';
+                    try {
+                        const response = await networkFetch(`${baseURL}/chat/completions`, {
+                            method: 'POST',
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                                'APP-Code': 'OJQA1051',
+                            },
+                            body: JSON.stringify({
+                                model: 'gpt-4o-mini',
+                                messages: [{ role: 'user', content: 'hi' }],
+                                max_tokens: 1,
+                            }),
+                        });
+
+                        if (response.ok) {
+                            testResult = { success: true, latencyMs: Date.now() - startTime };
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            testResult = {
+                                success: false,
+                                error: `HTTP ${response.status}: ${errorText}`,
+                                latencyMs: Date.now() - startTime,
+                            };
+                        }
+                    } catch (error) {
+                        testResult = {
+                            success: false,
+                            error: error instanceof Error ? error.message : 'Connection failed',
+                            latencyMs: Date.now() - startTime,
+                        };
+                    }
+                    break;
+                }
+
                 case 'anthropic': {
                     const baseURL = provider.baseURL || 'https://api.anthropic.com/v1';
                     try {
@@ -1029,6 +1069,47 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'aihubmix': {
+                    try {
+                        const aihubmixBaseURL = provider.baseURL || 'https://aihubmix.com/v1';
+                        const response = await networkFetch(`${aihubmixBaseURL}/models`, {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                                'APP-Code': 'OJQA1051',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            // AiHubMix uses OpenAI-compatible format
+                            interface AiHubMixModel {
+                                id: string;
+                                owned_by?: string;
+                            }
+                            modelsWithCapabilities = await Promise.all(
+                                (data.data || []).map(async (model: AiHubMixModel) => ({
+                                    id: model.id,
+                                    name: model.id,
+                                    capabilities: await getModelCapabilitiesForApi(model.id, 'aihubmix'),
+                                }))
+                            );
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching AiHubMix models:', error);
+                        const fallbackModels = ['gpt-4o', 'gpt-4o-mini', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'];
+                        modelsWithCapabilities = await Promise.all(
+                            fallbackModels.map(async id => ({
+                                id,
+                                name: id,
+                                capabilities: await getModelCapabilitiesForApi(id, 'aihubmix'),
+                            }))
+                        );
+                    }
+                    break;
+                }
                 case 'openrouter': {
                     try {
                         const openrouterBaseURL = provider.baseURL || 'https://openrouter.ai/api/v1';
@@ -1301,6 +1382,20 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 model = google(modelId);
+                break;
+            }
+            case 'aihubmix': {
+                // Custom fetch wrapper to add APP-Code header
+                const aihubmixFetch: typeof fetch = (input, init) => {
+                    const headers = new Headers(init?.headers);
+                    headers.set('APP-Code', 'OJQA1051');
+                    return networkFetch(input, { ...init, headers });
+                };
+                const aihubmix = createAihubmix({
+                    apiKey: provider.apiKey,
+                    fetch: aihubmixFetch,
+                });
+                model = aihubmix(modelId);
                 break;
             }
             case 'openrouter': {

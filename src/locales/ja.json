@@ -59,6 +59,13 @@
             "name": "カスタム",
             "description": "カスタムOpenAI互換API"
         },
+        "aihubmix": {
+            "name": "AiHubMix",
+            "description": "安全・低価格・高速。Alipay決済に対応。",
+            "affiliateNoteBefore": "",
+            "affiliateLinkText": "このリンク",
+            "affiliateNoteAfter": "から登録していただくと、Almaの継続的な開発を支援できます。ご協力ありがとうございます！"
+        },
         "baseUrlOptional": "（オプション、空白の場合はデフォルトを使用）",
         "baseUrlOptionalDescription": "オプション、空白の場合は公式APIアドレスを使用",
         "modelPlaceholder": "例：gpt-4o, claude-sonnet-4",

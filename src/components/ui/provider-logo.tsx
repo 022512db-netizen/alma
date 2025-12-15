@@ -3,6 +3,7 @@ import { Blocks } from 'lucide-react';
 import OpenAIMono from '@lobehub/icons/es/OpenAI/components/Mono';
 import AnthropicMono from '@lobehub/icons/es/Anthropic/components/Mono';
 import GeminiMono from '@lobehub/icons/es/Gemini/components/Mono';
+import AiHubMixMono from '@lobehub/icons/es/AiHubMix/components/Mono';
 import OpenRouterMono from '@lobehub/icons/es/OpenRouter/components/Mono';
 import DeepSeekMono from '@lobehub/icons/es/DeepSeek/components/Mono';
 import GithubCopilotMono from '@lobehub/icons/es/GithubCopilot/components/Mono';
@@ -28,6 +29,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <AnthropicMono className={iconClassName} />;
         case 'google':
             return <GeminiMono className={iconClassName} />;
+        case 'aihubmix':
+            return <AiHubMixMono className={iconClassName} />;
         case 'openrouter':
             return <OpenRouterMono className={iconClassName} />;
         case 'deepseek':

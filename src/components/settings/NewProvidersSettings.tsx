@@ -140,6 +140,14 @@ const PREDEFINED_PROVIDERS = [
         models: ['deepseek-chat', 'deepseek-reasoner'],
     },
     {
+        id: 'aihubmix',
+        name: 'AiHubMix',
+        type: 'aihubmix' as const,
+        descriptionKey: 'providers.aihubmix.description',
+        baseURL: 'https://aihubmix.com/v1',
+        models: ['gpt-4o', 'gpt-4o-mini', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'],
+    },
+    {
         id: 'openrouter',
         name: 'OpenRouter',
         type: 'openrouter' as const,
@@ -177,6 +185,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     anthropic: { url: 'https://console.anthropic.com/settings/keys', label: 'Anthropic Console' },
     gemini: { url: 'https://aistudio.google.com/apikey', label: 'Google AI Studio' },
     deepseek: { url: 'https://platform.deepseek.com/api_keys', label: 'DeepSeek Platform' },
+    aihubmix: { url: 'https://aihubmix.com/?aff=pb1N', label: 'AiHubMix' },
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
 };
@@ -567,7 +576,7 @@ export function NewProvidersSettings() {
     const createPredefinedProvider = async (predefinedProvider: {
         id: string;
         name: string;
-        type: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'custom';
+        type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'custom';
         baseURL: string;
     }) => {
         try {
@@ -837,9 +846,15 @@ export function NewProvidersSettings() {
                                                         {provider?.enabled ? 'Active' : 'Inactive'}
                                                     </Badge>
                                                 </h3>
-                                                <p className="mt-1 text-sm text-gray-600">{predefinedProvider.description}</p>
+                                                <p className="mt-1 text-sm text-gray-600">
+                                                    {'descriptionKey' in predefinedProvider
+                                                        ? t(predefinedProvider.descriptionKey)
+                                                        : predefinedProvider.description}
+                                                </p>
                                                 {provider && testResult[provider.id] && (
-                                                    <p className={`mt-2 text-sm ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}>
+                                                    <p
+                                                        className={`mt-2 text-sm break-all ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}
+                                                    >
                                                         {testResult[provider.id]?.success
                                                             ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
                                                             : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}
@@ -919,20 +934,41 @@ export function NewProvidersSettings() {
                                                                 </Button>
                                                             </div>
                                                             {PROVIDER_API_KEY_LINKS[predefinedProvider.id] && (
-                                                                <p className="text-xs text-muted-foreground mt-1.5">
-                                                                    Get your API key from{' '}
-                                                                    <a
-                                                                        href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
-                                                                        onClick={e => {
-                                                                            e.preventDefault();
-                                                                            window.systemFile?.openExternal(PROVIDER_API_KEY_LINKS[predefinedProvider.id].url);
-                                                                        }}
-                                                                        className="text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
-                                                                    >
-                                                                        {PROVIDER_API_KEY_LINKS[predefinedProvider.id].label}
-                                                                        <ExternalLink className="h-3 w-3" />
-                                                                    </a>
-                                                                </p>
+                                                                <div className="text-xs text-muted-foreground mt-1.5">
+                                                                    <p>
+                                                                        Get your API key from{' '}
+                                                                        <a
+                                                                            href={PROVIDER_API_KEY_LINKS[predefinedProvider.id].url}
+                                                                            onClick={e => {
+                                                                                e.preventDefault();
+                                                                                window.systemFile?.openExternal(
+                                                                                    PROVIDER_API_KEY_LINKS[predefinedProvider.id].url
+                                                                                );
+                                                                            }}
+                                                                            className="text-primary hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                                                        >
+                                                                            {PROVIDER_API_KEY_LINKS[predefinedProvider.id].label}
+                                                                            <ExternalLink className="h-3 w-3" />
+                                                                        </a>
+                                                                    </p>
+                                                                    {predefinedProvider.id === 'aihubmix' && (
+                                                                        <p className="mt-1 text-muted-foreground/80">
+                                                                            {t('providers.aihubmix.affiliateNoteBefore')}
+                                                                            <a
+                                                                                href={PROVIDER_API_KEY_LINKS.aihubmix.url}
+                                                                                onClick={e => {
+                                                                                    e.preventDefault();
+                                                                                    window.systemFile?.openExternal(PROVIDER_API_KEY_LINKS.aihubmix.url);
+                                                                                }}
+                                                                                className="text-primary hover:underline cursor-pointer inline-flex items-center gap-0.5"
+                                                                            >
+                                                                                {t('providers.aihubmix.affiliateLinkText')}
+                                                                                <ExternalLink className="h-3 w-3" />
+                                                                            </a>
+                                                                            {t('providers.aihubmix.affiliateNoteAfter')}
+                                                                        </p>
+                                                                    )}
+                                                                </div>
                                                             )}
                                                         </div>
                                                     )}
@@ -1181,7 +1217,9 @@ export function NewProvidersSettings() {
                                                     {provider.baseURL}
                                                 </p>
                                                 {testResult[provider.id] && (
-                                                    <p className={`mt-2 text-sm ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}>
+                                                    <p
+                                                        className={`mt-2 text-sm break-all ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}
+                                                    >
                                                         {testResult[provider.id]?.success
                                                             ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
                                                             : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}

@@ -46,6 +46,7 @@
     "@ai-sdk/google": "^2.0.6",
     "@ai-sdk/openai": "^2.0.15",
     "@ai-sdk/openai-compatible": "^1.0.11",
+    "@aihubmix/ai-sdk-provider": "^0.0.6",
     "@fugood/node-whisper-darwin-arm64": "^1.0.11",
     "@fugood/whisper.node": "^1.0.11",
     "@lobehub/icons": "^2.45.0",
