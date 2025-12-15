@@ -90,4 +90,9 @@ interface Window {
         requestMicrophonePermission: () => Promise<{ granted: boolean; status?: string }>;
         openMicrophoneSettings: () => Promise<void>;
     };
+    electronClipboard?: {
+        writeText: (text: string) => Promise<boolean>;
+        readText: () => Promise<string>;
+        writeImage: (dataURL: string) => Promise<boolean>;
+    };
 }

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, systemPreferences, session } from 'electron';
+import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, systemPreferences, session, clipboard, nativeImage } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
@@ -1091,6 +1091,37 @@ ipcMain.handle('open-external-url', async (_, url: string) => {
         return true;
     } catch (error) {
         console.error('Failed to open external URL:', error);
+        return false;
+    }
+});
+
+// Clipboard IPC handlers (bypasses Web API permission issues)
+ipcMain.handle('clipboard-write-text', (_, text: string) => {
+    try {
+        clipboard.writeText(text);
+        return true;
+    } catch (error) {
+        console.error('Failed to write to clipboard:', error);
+        return false;
+    }
+});
+
+ipcMain.handle('clipboard-read-text', () => {
+    try {
+        return clipboard.readText();
+    } catch (error) {
+        console.error('Failed to read from clipboard:', error);
+        return '';
+    }
+});
+
+ipcMain.handle('clipboard-write-image', (_, dataURL: string) => {
+    try {
+        const image = nativeImage.createFromDataURL(dataURL);
+        clipboard.writeImage(image);
+        return true;
+    } catch (error) {
+        console.error('Failed to write image to clipboard:', error);
         return false;
     }
 });

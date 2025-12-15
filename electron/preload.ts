@@ -91,6 +91,13 @@ contextBridge.exposeInMainWorld('systemFile', {
     openExternal: (url: string) => ipcRenderer.invoke('open-external-url', url),
 });
 
+// Expose clipboard API (bypasses Web API permission issues in Electron)
+contextBridge.exposeInMainWorld('electronClipboard', {
+    writeText: (text: string) => ipcRenderer.invoke('clipboard-write-text', text),
+    readText: () => ipcRenderer.invoke('clipboard-read-text') as Promise<string>,
+    writeImage: (dataURL: string) => ipcRenderer.invoke('clipboard-write-image', dataURL),
+});
+
 // Expose gallery window API
 contextBridge.exposeInMainWorld('galleryWindow', {
     open: (imageId?: string) => ipcRenderer.invoke('gallery-window-open', imageId),

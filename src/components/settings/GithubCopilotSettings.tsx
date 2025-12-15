@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Check, Copy, ExternalLink, Github, Loader2, LogOut, User } from 'lucide-react';
+import { writeTextToClipboard } from '@/lib/clipboard';
 
 interface GithubCopilotSettingsProps {
     providerId: string;
@@ -85,7 +86,7 @@ export function GithubCopilotSettings({ providerId: _providerId, isAuthed: initi
     // Step 2: Copy user code
     const handleCopyCode = useCallback(async () => {
         try {
-            await navigator.clipboard.writeText(userCode);
+            await writeTextToClipboard(userCode);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch (err) {

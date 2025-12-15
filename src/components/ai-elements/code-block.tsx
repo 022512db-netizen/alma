@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { writeTextToClipboard } from '@/lib/clipboard';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, ReactNode } from 'react';
 import { createContext, useContext, useState } from 'react';
@@ -98,13 +99,13 @@ export const CodeBlockCopyButton = ({ onCopy, onError, timeout = 2000, children,
     const { code } = useContext(CodeBlockContext);
 
     const copyToClipboard = async () => {
-        if (typeof window === 'undefined' || !navigator.clipboard.writeText) {
+        if (typeof window === 'undefined') {
             onError?.(new Error('Clipboard API not available'));
             return;
         }
 
         try {
-            await navigator.clipboard.writeText(code);
+            await writeTextToClipboard(code);
             setIsCopied(true);
             onCopy?.();
             setTimeout(() => setIsCopied(false), timeout);

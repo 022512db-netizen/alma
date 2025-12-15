@@ -15,6 +15,7 @@ import { promptAppsApiClient } from '@/services/promptAppsApiClient';
 import { newChatThreadManager } from '@/lib/newChatThreads';
 import { History, Sparkles, Upload, X, ImageIcon, FileIcon, Copy, Check, ExternalLink, RefreshCw, StopCircle, Save } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import type { PromptApp, PlaceholderConfig, ExecutePromptAppInput } from '@/types/prompt-app';
 import { ExecutionHistory } from './ExecutionHistory';
 import type { FileUIPart, TextUIPart, UIMessage } from 'ai';
@@ -520,7 +521,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
     const handleCopy = useCallback(async () => {
         if (!resultMessage) return;
         const text = extractTextFromParts(resultMessage.message.parts);
-        await navigator.clipboard.writeText(text);
+        await writeTextToClipboard(text);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
     }, [resultMessage]);
@@ -582,9 +583,7 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
 
     const copyImageToClipboard = useCallback(async (url: string) => {
         try {
-            const response = await fetch(url);
-            const blob = await response.blob();
-            await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+            await copyImageFromUrlToClipboard(url);
         } catch (error) {
             console.error('Failed to copy image:', error);
         }

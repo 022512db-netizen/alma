@@ -8,6 +8,7 @@ import type { ToolPermissionRequest, PermissionDecisionAction } from '@/types/ch
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import {
     Copy,
     RotateCcw,
@@ -529,48 +530,10 @@ function ChatMessageContent({
     };
 
     const copyImageToClipboard = async (url: string) => {
-        if (typeof navigator === 'undefined' || typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-            throw new Error('Clipboard image copy is not supported');
+        const success = await copyImageFromUrlToClipboard(url);
+        if (!success) {
+            throw new Error('Failed to copy image to clipboard');
         }
-        const blob = await fetchImageBlob(url);
-
-        // ClipboardItem only reliably supports image/png in most browsers/Electron
-        // Convert the image to PNG format using canvas
-        const objectUrl = URL.createObjectURL(blob);
-        const pngBlob = await new Promise<Blob>((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => {
-                URL.revokeObjectURL(objectUrl);
-                const canvas = document.createElement('canvas');
-                canvas.width = img.naturalWidth;
-                canvas.height = img.naturalHeight;
-                const ctx = canvas.getContext('2d');
-                if (!ctx) {
-                    reject(new Error('Failed to get canvas context'));
-                    return;
-                }
-                ctx.drawImage(img, 0, 0);
-                canvas.toBlob(
-                    result => {
-                        if (result) {
-                            resolve(result);
-                        } else {
-                            reject(new Error('Failed to convert image to PNG'));
-                        }
-                    },
-                    'image/png',
-                    1.0
-                );
-            };
-            img.onerror = () => {
-                URL.revokeObjectURL(objectUrl);
-                reject(new Error('Failed to load image'));
-            };
-            img.src = objectUrl;
-        });
-
-        const clipboardItem = new ClipboardItem({ 'image/png': pngBlob });
-        await navigator.clipboard.write([clipboardItem]);
     };
 
     const getDownloadFileName = (filename?: string, blob?: Blob) => {
@@ -1574,7 +1537,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     onClick={async e => {
                                         e.stopPropagation();
                                         try {
-                                            await navigator.clipboard.writeText(plainText);
+                                            await writeTextToClipboard(plainText);
                                             setCopySuccess(true);
                                             setTimeout(() => setCopySuccess(false), 1500);
                                         } catch (err) {
@@ -1771,7 +1734,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                         }`}
                                         onClick={async () => {
                                             try {
-                                                await navigator.clipboard.writeText(markdownText);
+                                                await writeTextToClipboard(markdownText);
                                                 setCopyMarkdownSuccess(true);
                                                 setTimeout(() => {
                                                     setCopyMarkdownSuccess(false);
@@ -1793,7 +1756,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                         onClick={async () => {
                                             try {
                                                 const text = markdownToPlain(markdownText);
-                                                await navigator.clipboard.writeText(text);
+                                                await writeTextToClipboard(text);
                                                 setCopyPlainSuccess(true);
                                                 setTimeout(() => {
                                                     setCopyPlainSuccess(false);
