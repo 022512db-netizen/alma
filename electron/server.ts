@@ -4275,7 +4275,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             const embeddingProvider = this.getEmbeddingProvider();
             if (!embeddingProvider) {
                 return res.status(400).json({
-                    error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                    error: 'No embedding provider configured. Please add a provider with an API key. (Recommended: AiHubMix provider for cost savings)',
                 });
             }
 
@@ -4327,7 +4327,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
             const embeddingProvider = this.getEmbeddingProvider();
             if (!embeddingProvider) {
                 return res.status(400).json({
-                    error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                    error: 'No embedding provider configured. Please add a provider with an API key. (Recommended: AiHubMix provider for cost savings)',
                 });
             }
 
@@ -4391,7 +4391,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 const embeddingProvider = this.getEmbeddingProvider();
                 if (!embeddingProvider) {
                     return res.status(400).json({
-                        error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                        error: 'No embedding provider configured. Please add a provider with an API key. (Recommended: AiHubMix provider for cost savings)',
                     });
                 }
                 embedding = await memoryService.generateEmbedding(newContent, embeddingProvider);
@@ -4404,7 +4404,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 const embeddingProvider = this.getEmbeddingProvider();
                 if (!embeddingProvider) {
                     return res.status(400).json({
-                        error: 'No embedding provider configured. Please add an OpenAI provider with an API key.',
+                        error: 'No embedding provider configured. Please add a provider with an API key. (Recommended: AiHubMix provider for cost savings)',
                     });
                 }
                 embedding = await memoryService.generateEmbedding(newContent, embeddingProvider);
