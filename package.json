@@ -49,6 +49,7 @@
     "@fugood/node-whisper-darwin-arm64": "^1.0.11",
     "@fugood/whisper.node": "^1.0.11",
     "@lobehub/icons": "^2.45.0",
+    "@modelcontextprotocol/sdk": "^1.24.3",
     "@mozilla/readability": "^0.6.0",
     "@openrouter/ai-sdk-provider": "^1.4.1",
     "@radix-ui/react-context-menu": "^2.2.16",
