@@ -1,7 +1,8 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, memo } from 'react';
 import type { Artifact, ArtifactViewMode } from '@/types/artifact';
 import { CodeRenderer } from './renderers/CodeRenderer';
 import { Loader2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 // Lazy load heavier renderers
 const HtmlRenderer = lazy(() => import('./renderers/HtmlRenderer').then(m => ({ default: m.HtmlRenderer })));
@@ -23,13 +24,8 @@ function LoadingFallback() {
     );
 }
 
-export function ArtifactContent({ artifact, viewMode }: ArtifactContentProps) {
-    // Always show code view if viewMode is 'code'
-    if (viewMode === 'code') {
-        return <CodeRenderer artifact={artifact} />;
-    }
-
-    // Preview mode - render based on artifact type
+// Memoized preview renderer to avoid unnecessary re-renders
+const PreviewRenderer = memo(function PreviewRenderer({ artifact }: { artifact: Artifact }) {
     return (
         <Suspense fallback={<LoadingFallback />}>
             {artifact.type === 'html' && <HtmlRenderer artifact={artifact} />}
@@ -39,5 +35,19 @@ export function ArtifactContent({ artifact, viewMode }: ArtifactContentProps) {
             {artifact.type === 'markdown' && <MarkdownRenderer artifact={artifact} />}
             {artifact.type === 'code' && <CodeRenderer artifact={artifact} />}
         </Suspense>
+    );
+});
+
+export function ArtifactContent({ artifact, viewMode }: ArtifactContentProps) {
+    // Render both views but hide one with CSS to avoid remounting on switch
+    return (
+        <>
+            <div className={cn('h-full', viewMode === 'code' ? 'block' : 'hidden')}>
+                <CodeRenderer artifact={artifact} />
+            </div>
+            <div className={cn('h-full', viewMode === 'preview' ? 'block' : 'hidden')}>
+                <PreviewRenderer artifact={artifact} />
+            </div>
+        </>
     );
 }

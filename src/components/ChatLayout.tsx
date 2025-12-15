@@ -8,6 +8,7 @@ import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { cn } from '@/lib/utils';
 import { ArtifactPanel } from '@/components/artifacts';
+import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 
 const THREAD_TRANSITION_DURATION = 150;
 
@@ -20,6 +21,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const { settings } = useSettings();
     const { providers } = useProvidersWithSync();
     const { recordModelUsage } = useModelUsage();
+    const { clearArtifacts } = useArtifactPanelContext();
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
     const { models } = useModelsWithSync();
     const [selectedModel, setSelectedModel] = useState<string>();
@@ -156,13 +158,14 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     useEffect(() => {
         clearDeletionState();
+        clearArtifacts(); // Close artifact panel when switching threads
         const timersRef = deletionTimersRef.current;
         const snapshotsRef = deletionSnapshotsRef.current;
         return () => {
             Object.values(timersRef).forEach(timer => clearTimeout(timer));
             snapshotsRef.clear();
         };
-    }, [threadId, clearDeletionState]);
+    }, [threadId, clearDeletionState, clearArtifacts]);
 
     // Fetch workspace info when thread changes
     useEffect(() => {
