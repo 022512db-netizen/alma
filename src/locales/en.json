@@ -147,6 +147,11 @@
             "openImage": "Open Image",
             "saveImage": "Save Image"
         },
+        "artifacts": {
+            "button": "Artifacts",
+            "enabled": "Artifacts mode enabled",
+            "disabled": "Artifacts mode disabled"
+        },
         "tools": {
             "button": "Tools",
             "noneSelected": "Tools disabled",
@@ -1035,6 +1040,29 @@
             "attachments": "attachments",
             "threadDeleted": "Thread deleted",
             "showPrompt": "Show generated prompt"
+        }
+    },
+    "artifact": {
+        "panel": {
+            "title": "Artifact Preview"
+        },
+        "viewMode": {
+            "preview": "Preview",
+            "code": "Code"
+        },
+        "actions": {
+            "copy": "Copy to clipboard",
+            "download": "Download file",
+            "fullscreen": "Fullscreen",
+            "exitFullscreen": "Exit fullscreen"
+        },
+        "types": {
+            "code": "Code",
+            "html": "HTML",
+            "react": "React Component",
+            "markdown": "Markdown",
+            "mermaid": "Mermaid Diagram",
+            "svg": "SVG Image"
         }
     },
     "workspace": {

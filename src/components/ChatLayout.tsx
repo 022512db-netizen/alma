@@ -7,6 +7,7 @@ import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { cn } from '@/lib/utils';
+import { ArtifactPanel } from '@/components/artifacts';
 
 const THREAD_TRANSITION_DURATION = 150;
 
@@ -412,7 +413,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         : undefined;
 
     return (
-        <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow}>
+        <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={<ArtifactPanel />}>
             <div
                 className={cn('h-full transition-opacity ease-out', isTransitioning && 'pointer-events-none')}
                 style={{

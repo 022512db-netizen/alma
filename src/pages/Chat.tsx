@@ -34,6 +34,7 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { MCPSelectorAction } from '@/components/MCPSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
+import { ArtifactsAction } from '@/components/ArtifactsAction';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
@@ -525,6 +526,15 @@ export function Chat({
         async (value: boolean) => {
             if (threadId) {
                 await chatThreadManager.updateThread(threadId, { isIncognito: value });
+            }
+        },
+        [threadId]
+    );
+
+    const handleArtifactsChange = useCallback(
+        async (value: boolean) => {
+            if (threadId) {
+                await chatThreadManager.updateThread(threadId, { enableArtifacts: value });
             }
         },
         [threadId]
@@ -1191,6 +1201,7 @@ export function Chat({
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
                             <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
+                            <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
                             <PromptInputModelCombobox
                                 value={selectedModel}
                                 onValueChange={value => {

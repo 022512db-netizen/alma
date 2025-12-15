@@ -113,6 +113,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
     isFavorited: integer('is_favorited', { mode: 'boolean' }).default(false),
     isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
+    enableArtifacts: integer('enable_artifacts', { mode: 'boolean' }).default(false), // Artifacts mode: enables rich content preview
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     metadata: text('metadata', { mode: 'json' }).$type<any>().notNull(),

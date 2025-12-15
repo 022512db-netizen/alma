@@ -34,9 +34,10 @@ interface LayoutProps {
     children: React.ReactNode;
     chatThreadInfo?: ChatThreadInfo;
     showBottomShadow?: boolean;
+    rightPanel?: React.ReactNode;
 }
 
-export function Layout({ children, chatThreadInfo, showBottomShadow = false }: LayoutProps) {
+export function Layout({ children, chatThreadInfo, showBottomShadow = false, rightPanel }: LayoutProps) {
     const { t } = useI18n();
     const navigate = useNavigate();
     const { mutate } = useSWRConfig();
@@ -178,7 +179,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
 
     return (
         <div className="h-screen bg-slate-100 dark:bg-background flex relative rounded-[26px] overflow-hidden">
-            {/* Right area: titlebar above (without control buttons), content below */}
+            {/* Main content area: titlebar above (without control buttons), content below */}
             <div
                 className="flex-1 flex flex-col transition-all duration-500 ease-in-out min-w-0"
                 style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 10 }}
@@ -202,6 +203,9 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false }: L
                     {children}
                 </div>
             </div>
+
+            {/* Right panel (e.g., Artifacts) - renders from top of window */}
+            {rightPanel}
 
             {/* Window controls fixed at top-left corner, highest z-level */}
             <div

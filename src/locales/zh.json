@@ -147,6 +147,11 @@
             "openImage": "打开图片",
             "saveImage": "保存图片"
         },
+        "artifacts": {
+            "button": "Artifacts",
+            "enabled": "Artifacts 模式已开启",
+            "disabled": "Artifacts 模式已关闭"
+        },
         "tools": {
             "button": "工具",
             "noneSelected": "未启用任何工具",
@@ -1035,6 +1040,29 @@
             "attachments": "个附件",
             "threadDeleted": "对话已删除",
             "showPrompt": "显示生成的提示词"
+        }
+    },
+    "artifact": {
+        "panel": {
+            "title": "预览"
+        },
+        "viewMode": {
+            "preview": "预览",
+            "code": "代码"
+        },
+        "actions": {
+            "copy": "复制到剪贴板",
+            "download": "下载文件",
+            "fullscreen": "全屏",
+            "exitFullscreen": "退出全屏"
+        },
+        "types": {
+            "code": "代码",
+            "html": "HTML",
+            "react": "React 组件",
+            "markdown": "Markdown",
+            "mermaid": "Mermaid 图表",
+            "svg": "SVG 图像"
         }
     },
     "workspace": {

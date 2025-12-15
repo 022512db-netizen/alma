@@ -36,6 +36,7 @@ export interface AppSettings {
         fontSize: number;
         density: 'compact' | 'comfortable' | 'spacious';
         sidebarWidth: number;
+        artifactPanelWidth?: number;
         showLineNumbers: boolean;
         wordWrap: boolean;
         showMinimap: boolean;

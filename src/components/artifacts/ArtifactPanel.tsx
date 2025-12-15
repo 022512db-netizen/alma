@@ -1,0 +1,243 @@
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import { X, Code2, Eye, Copy, Download, Check, Maximize2, Minimize2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
+import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
+import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
+import { ArtifactContent } from './ArtifactContent';
+import { ArtifactTabs } from './ArtifactTabs';
+import { useI18n } from '@/hooks';
+import { writeTextToClipboard } from '@/lib/clipboard';
+
+export function ArtifactPanel() {
+    const { t } = useI18n();
+    const {
+        isOpen,
+        setIsOpen,
+        width,
+        setWidth,
+        isResizing,
+        setIsResizing,
+        activeArtifactId,
+        setActiveArtifactId,
+        viewMode,
+        setViewMode,
+        artifacts,
+        removeArtifact,
+    } = useArtifactPanelContext();
+
+    const [startX, setStartX] = useState(0);
+    const [startWidth, setStartWidth] = useState(width);
+    const [copySuccess, setCopySuccess] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const panelRef = useRef<HTMLDivElement>(null);
+
+    const activeArtifact = useMemo(() => {
+        return artifacts.find(a => a.id === activeArtifactId) || artifacts[0] || null;
+    }, [artifacts, activeArtifactId]);
+
+    // Update activeArtifactId if current active is not in list
+    useEffect(() => {
+        if (artifacts.length > 0 && !artifacts.some(a => a.id === activeArtifactId)) {
+            setActiveArtifactId(artifacts[0].id);
+        }
+    }, [artifacts, activeArtifactId, setActiveArtifactId]);
+
+    const handleMouseDown = useCallback(
+        (e: React.MouseEvent) => {
+            e.preventDefault();
+            setIsResizing(true);
+            setStartX(e.clientX);
+            setStartWidth(width);
+        },
+        [setIsResizing, width]
+    );
+
+    useEffect(() => {
+        if (!isResizing) return;
+
+        const handleMouseMove = (e: MouseEvent) => {
+            // Resize from left edge, so decreasing X increases width
+            const deltaX = startX - e.clientX;
+            const newWidth = startWidth + deltaX;
+            const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, newWidth));
+            setWidth(constrainedWidth);
+        };
+
+        const handleMouseUp = () => {
+            setIsResizing(false);
+        };
+
+        document.addEventListener('mousemove', handleMouseMove);
+        document.addEventListener('mouseup', handleMouseUp);
+
+        return () => {
+            document.removeEventListener('mousemove', handleMouseMove);
+            document.removeEventListener('mouseup', handleMouseUp);
+        };
+    }, [isResizing, startX, startWidth, setWidth, setIsResizing]);
+
+    const handleClose = useCallback(() => {
+        setIsOpen(false);
+    }, [setIsOpen]);
+
+    const handleCloseTab = useCallback(
+        (id: string) => {
+            removeArtifact(id);
+            if (artifacts.length <= 1) {
+                setIsOpen(false);
+            }
+        },
+        [removeArtifact, artifacts.length, setIsOpen]
+    );
+
+    const handleCopy = useCallback(async () => {
+        if (!activeArtifact) return;
+        try {
+            await writeTextToClipboard(activeArtifact.content);
+            setCopySuccess(true);
+            setTimeout(() => setCopySuccess(false), 1500);
+        } catch (err) {
+            console.error('Failed to copy:', err);
+        }
+    }, [activeArtifact]);
+
+    const handleDownload = useCallback(() => {
+        if (!activeArtifact) return;
+
+        const extensionMap: Record<string, string> = {
+            html: 'html',
+            react: 'tsx',
+            svg: 'svg',
+            mermaid: 'mmd',
+            markdown: 'md',
+            code: activeArtifact.language || 'txt',
+        };
+
+        const extension = extensionMap[activeArtifact.type] || 'txt';
+        const filename = `${activeArtifact.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.${extension}`;
+        const blob = new Blob([activeArtifact.content], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    }, [activeArtifact]);
+
+    const toggleFullscreen = useCallback(() => {
+        setIsFullscreen(prev => !prev);
+    }, []);
+
+    if (!isOpen || artifacts.length === 0) {
+        return null;
+    }
+
+    return (
+        <div
+            ref={panelRef}
+            className={cn(
+                'flex flex-col border-l border-border/50 bg-background transition-all duration-200',
+                isResizing && 'select-none',
+                isFullscreen && 'fixed inset-0 z-50 border-l-0'
+            )}
+            style={{ width: isFullscreen ? '100%' : width }}
+        >
+            {/* Resize handle */}
+            {!isFullscreen && (
+                <div
+                    className="absolute left-0 top-0 bottom-0 w-1 cursor-col-resize hover:bg-primary/20 transition-colors z-10"
+                    onMouseDown={handleMouseDown}
+                />
+            )}
+
+            {/* Header */}
+            <div className="flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <span className="text-sm font-medium truncate">{activeArtifact?.title || t('artifact.panel.title')}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                    {/* View mode toggle */}
+                    <div className="flex items-center border rounded-md p-0.5 mr-2">
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant={viewMode === 'preview' ? 'secondary' : 'ghost'}
+                                    className="h-6 w-6"
+                                    onClick={() => setViewMode('preview')}
+                                >
+                                    <Eye className="size-3.5" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('artifact.viewMode.preview')}</TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant={viewMode === 'code' ? 'secondary' : 'ghost'}
+                                    className="h-6 w-6"
+                                    onClick={() => setViewMode('code')}
+                                >
+                                    <Code2 className="size-3.5" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('artifact.viewMode.code')}</TooltipContent>
+                        </Tooltip>
+                    </div>
+
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className={cn('h-7 w-7', copySuccess && 'text-green-600 dark:text-green-400')}
+                                onClick={handleCopy}
+                            >
+                                {copySuccess ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t('artifact.actions.copy')}</TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleDownload}>
+                                <Download className="size-3.5" />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t('artifact.actions.download')}</TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={toggleFullscreen}>
+                                {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{isFullscreen ? t('artifact.actions.exitFullscreen') : t('artifact.actions.fullscreen')}</TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={handleClose}>
+                                <X className="size-3.5" />
+                            </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>{t('common.close')}</TooltipContent>
+                    </Tooltip>
+                </div>
+            </div>
+
+            {/* Tabs */}
+            {artifacts.length > 1 && <ArtifactTabs artifacts={artifacts} activeId={activeArtifactId} onSelect={setActiveArtifactId} onClose={handleCloseTab} />}
+
+            {/* Content */}
+            <div className="flex-1 overflow-hidden">{activeArtifact && <ArtifactContent artifact={activeArtifact} viewMode={viewMode} />}</div>
+        </div>
+    );
+}

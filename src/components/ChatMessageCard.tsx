@@ -9,6 +9,10 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
+import { parseArtifactsWithCleanText } from '@/lib/artifactParser';
+import { ArtifactIndicator } from '@/components/artifacts';
+import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
+import type { Artifact } from '@/types/artifact';
 import {
     Copy,
     RotateCcw,
@@ -210,6 +214,77 @@ function groupPartsForRendering(parts: NonNullable<ChatMessage['message']['parts
     }
 
     return groups;
+}
+
+// Default shiki theme tuple used throughout the component
+const DEFAULT_SHIKI_THEME: ['one-light', 'one-dark-pro'] = ['one-light', 'one-dark-pro'];
+
+// Helper component to render text with inline artifact indicators
+interface TextWithArtifactsProps {
+    text: string;
+    artifacts: Artifact[];
+    isStreaming?: boolean;
+}
+
+function TextWithArtifacts({ text, artifacts, isStreaming }: TextWithArtifactsProps) {
+    // Use a non-global regex for test() to avoid lastIndex issues
+    const hasPlaceholders = /<!--artifact:([a-zA-Z0-9-]+)-->/.test(text);
+
+    // If no placeholders, render normally
+    if (!hasPlaceholders) {
+        return (
+            <Response isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
+                {text}
+            </Response>
+        );
+    }
+
+    // Create a map of artifact IDs to artifacts for quick lookup
+    const artifactMap = new Map(artifacts.map(a => [a.id, a]));
+
+    // Split text by placeholders and render with inline indicators
+    const parts: React.ReactNode[] = [];
+    let lastIndex = 0;
+    // Create a fresh global regex for exec() loop
+    const regex = /<!--artifact:([a-zA-Z0-9-]+)-->/g;
+    let match;
+
+    while ((match = regex.exec(text)) !== null) {
+        // Add text before the placeholder
+        if (match.index > lastIndex) {
+            const textBefore = text.slice(lastIndex, match.index);
+            parts.push(
+                <Response key={`text-${lastIndex}`} shikiTheme={DEFAULT_SHIKI_THEME}>
+                    {textBefore}
+                </Response>
+            );
+        }
+
+        // Add the artifact indicator
+        const artifactId = match[1];
+        const artifact = artifactMap.get(artifactId);
+        if (artifact) {
+            parts.push(
+                <div key={`artifact-${artifactId}`} className="my-3">
+                    <ArtifactIndicator artifact={artifact} />
+                </div>
+            );
+        }
+
+        lastIndex = match.index + match[0].length;
+    }
+
+    // Add remaining text after the last placeholder
+    if (lastIndex < text.length) {
+        const textAfter = text.slice(lastIndex);
+        parts.push(
+            <Response key={`text-${lastIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
+                {textAfter}
+            </Response>
+        );
+    }
+
+    return <>{parts}</>;
 }
 
 function isDynamicToolPart(part: unknown): part is DynamicToolUIPart {
@@ -442,6 +517,7 @@ function ChatMessageContent({
     message,
     isLoading,
     animateUserEntry = false,
+    enableArtifacts = false,
     autoSelectedTools: streamingAutoSelectedTools,
     retrievedMemories: streamingRetrievedMemories,
     pendingPermissionRequests,
@@ -450,6 +526,7 @@ function ChatMessageContent({
     message: ChatMessage;
     isLoading: boolean;
     animateUserEntry?: boolean;
+    enableArtifacts?: boolean;
     autoSelectedTools?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
     pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
@@ -459,6 +536,7 @@ function ChatMessageContent({
     const isStreaming = isLoading && message.message.role === 'assistant';
     const { t } = useI18n();
     const { collapsed: sidebarCollapsed, width: sidebarWidth } = useSidebarContext();
+    const { openArtifact, addArtifacts, clearArtifacts } = useArtifactPanelContext();
 
     // Use streaming values when available (during generation), otherwise fall back to persisted metadata
     const autoSelectedTools = isStreaming && streamingAutoSelectedTools ? streamingAutoSelectedTools : message.metadata.autoSelectedTools;
@@ -670,12 +748,64 @@ function ChatMessageContent({
         return parts.some(isReasoningPart);
     }, [message.message.parts]);
 
+    // Parse artifacts from assistant messages (with streaming support for incomplete artifacts)
+    // Also get cleaned text with artifact code blocks removed
+    const { artifacts, cleanedTextParts } = useMemo(() => {
+        if (!enableArtifacts || message.message.role !== 'assistant') {
+            return { artifacts: [], cleanedTextParts: null };
+        }
+        const textParts = message.message.parts?.filter(isTextPart) || [];
+        const fullText = textParts.map(p => p.text).join('\n');
+        if (!fullText) {
+            return { artifacts: [], cleanedTextParts: null };
+        }
+        // Use streaming mode when the message is being streamed to detect incomplete artifacts
+        const { artifacts: parsed, cleanText } = parseArtifactsWithCleanText(fullText, message.id, isStreaming);
+        // If we found artifacts, create cleaned text parts
+        if (parsed.length > 0 && cleanText !== fullText) {
+            return {
+                artifacts: parsed,
+                cleanedTextParts: cleanText ? [{ type: 'text' as const, text: cleanText }] : [],
+            };
+        }
+        return { artifacts: parsed, cleanedTextParts: null };
+    }, [enableArtifacts, message.message.parts, message.message.role, message.id, isStreaming]);
+
+    // Track if we've already opened artifacts panel for this message
+    const artifactsPanelOpenedRef = useRef<string | null>(null);
+
+    // Auto-open artifacts panel when artifacts are first detected, and update on subsequent changes
+    useEffect(() => {
+        if (artifacts.length === 0) return;
+
+        // First time seeing artifacts for this message - open the panel
+        if (artifactsPanelOpenedRef.current !== message.id) {
+            artifactsPanelOpenedRef.current = message.id;
+            clearArtifacts();
+            addArtifacts(artifacts);
+            openArtifact(artifacts[0]);
+        } else {
+            // Subsequent updates - just update the artifacts content
+            addArtifacts(artifacts);
+        }
+    }, [artifacts, message.id, addArtifacts, clearArtifacts, openArtifact]);
+
     // Memoize grouped parts to avoid recalculating on every render
+    // Use cleaned text parts when artifacts are present to avoid duplicate rendering
     const groupedParts = useMemo(() => {
-        const parts = message.message.parts;
-        if (!parts) return null;
-        return groupPartsForRendering(parts);
-    }, [message.message.parts]);
+        const originalParts = message.message.parts;
+        if (!originalParts) return null;
+
+        // If we have cleaned text parts (artifact content removed), use them for text content
+        if (cleanedTextParts !== null) {
+            // Replace text parts with cleaned text, keep other parts (tools, files, reasoning, etc.)
+            const nonTextParts = originalParts.filter(p => !isTextPart(p));
+            const parts = [...cleanedTextParts, ...nonTextParts];
+            return groupPartsForRendering(parts as typeof originalParts);
+        }
+
+        return groupPartsForRendering(originalParts);
+    }, [message.message.parts, cleanedTextParts]);
 
     // Show tools/memories indicator for assistant messages without reasoning
     const showToolsMemoriesIndicator =
@@ -809,11 +939,18 @@ function ChatMessageContent({
                                 case 'text': {
                                     // Show streaming cursor only on the last text part if it's the last group
                                     const showCursor = isStreaming && isLastGroup;
-                                    return message.message.role === 'user' ? (
-                                        <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
-                                            {part.text}
-                                        </div>
-                                    ) : (
+                                    if (message.message.role === 'user') {
+                                        return (
+                                            <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
+                                                {part.text}
+                                            </div>
+                                        );
+                                    }
+                                    // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
+                                    if (artifacts.length > 0) {
+                                        return <TextWithArtifacts key={`${message.id}-${i}`} text={part.text} artifacts={artifacts} isStreaming={showCursor} />;
+                                    }
+                                    return (
                                         <Response key={`${message.id}-${i}`} isStreaming={showCursor} shikiTheme={['one-light', 'one-dark-pro']}>
                                             {part.text}
                                         </Response>
@@ -1511,6 +1648,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 message={message}
                 isLoading={messageIsStreaming}
                 animateUserEntry={!isDeleting && animateUserEntry}
+                enableArtifacts={currentThread.enableArtifacts}
                 autoSelectedTools={autoSelectedTools}
                 retrievedMemories={retrievedMemories}
                 pendingPermissionRequests={pendingPermissionRequests}
@@ -1881,6 +2019,9 @@ function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: Ch
         return false;
     }
     if (prevProps.currentThread.model !== nextProps.currentThread.model) {
+        return false;
+    }
+    if (prevProps.currentThread.enableArtifacts !== nextProps.currentThread.enableArtifacts) {
         return false;
     }
     if (prevProps.currentThread.messages.length !== nextProps.currentThread.messages.length) {

@@ -159,6 +159,7 @@ export interface ChatThread {
     isGenerating: boolean;
     isFavorited?: boolean;
     isIncognito?: boolean;
+    enableArtifacts?: boolean;
     reasoningEffort?: ReasoningEffort;
     createdAt: string;
     updatedAt: string;

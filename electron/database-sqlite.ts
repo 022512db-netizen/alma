@@ -445,6 +445,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN is_incognito INTEGER DEFAULT 0');
         } catch {}
+        // Migration: Add enable_artifacts column to chat_threads
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN enable_artifacts INTEGER DEFAULT 0');
+        } catch {}
         // Migration: Add workspace_id column to chat_threads
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL');

@@ -147,6 +147,11 @@
             "openImage": "画像を開く",
             "saveImage": "画像を保存"
         },
+        "artifacts": {
+            "button": "Artifacts",
+            "enabled": "Artifacts モードが有効",
+            "disabled": "Artifacts モードが無効"
+        },
         "tools": {
             "button": "ツール",
             "noneSelected": "ツールは無効です",
@@ -1030,6 +1035,29 @@
             "attachments": "添付ファイル",
             "threadDeleted": "スレッドは削除されました",
             "showPrompt": "生成されたプロンプトを表示"
+        }
+    },
+    "artifact": {
+        "panel": {
+            "title": "プレビュー"
+        },
+        "viewMode": {
+            "preview": "プレビュー",
+            "code": "コード"
+        },
+        "actions": {
+            "copy": "クリップボードにコピー",
+            "download": "ファイルをダウンロード",
+            "fullscreen": "全画面表示",
+            "exitFullscreen": "全画面を終了"
+        },
+        "types": {
+            "code": "コード",
+            "html": "HTML",
+            "react": "Reactコンポーネント",
+            "markdown": "Markdown",
+            "mermaid": "Mermaid図",
+            "svg": "SVG画像"
         }
     },
     "workspace": {

@@ -48,6 +48,7 @@ import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { runWithWorkspaceAsync } from './tools/utils';
+import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings } from './network';
@@ -3550,6 +3551,13 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}`;
                     const recallGuidance = `
 MEMORY RETRIEVAL - You have access to a persistent memory system containing valuable context from past interactions, including user preferences, prior decisions, project details, and historical conversations. When the information provided in the current conversation is insufficient to fully address the user's request, proactively use the Recall tool to search your memory for relevant context. Do not ask the user for information that may already exist in memory—retrieve it yourself first.`;
                     systemPrompt = `${systemPrompt}\n${recallGuidance}`;
+                }
+
+                // Add Artifacts mode guidance if enabled
+                const threadForArtifacts = databaseService.getThreadById(threadId);
+                if (threadForArtifacts?.enableArtifacts) {
+                    systemPrompt = `${systemPrompt}\n\n${ARTIFACTS_SYSTEM_PROMPT}`;
+                    console.log('Injected artifacts mode guidance into system prompt');
                 }
 
                 // Keep messages as-is (no longer injecting system messages into the array)
