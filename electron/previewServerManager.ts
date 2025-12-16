@@ -150,6 +150,39 @@ class PreviewServerManager {
     }
 
     /**
+     * Script to inject into HTML files to prevent arrow key scrolling (for games)
+     */
+    private static readonly ANTI_SCROLL_SCRIPT = `<script>
+(function(){
+    var keys={ArrowUp:1,ArrowDown:1,ArrowLeft:1,ArrowRight:1,' ':1};
+    window.addEventListener('keydown',function(e){
+        if(keys[e.key]&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+            var t=e.target;
+            if(t.tagName!=='INPUT'&&t.tagName!=='TEXTAREA'&&!t.isContentEditable){
+                e.preventDefault();
+            }
+        }
+    },{capture:true});
+})();
+</script>`;
+
+    /**
+     * Inject anti-scroll script into HTML content
+     */
+    private injectAntiScrollScript(html: string): string {
+        // Try to inject before </head>
+        if (html.includes('</head>')) {
+            return html.replace('</head>', PreviewServerManager.ANTI_SCROLL_SCRIPT + '</head>');
+        }
+        // Fallback: inject at the beginning of <body>
+        if (html.includes('<body')) {
+            return html.replace(/<body([^>]*)>/, '<body$1>' + PreviewServerManager.ANTI_SCROLL_SCRIPT);
+        }
+        // Last resort: prepend to the document
+        return PreviewServerManager.ANTI_SCROLL_SCRIPT + html;
+    }
+
+    /**
      * Built-in static file server using Node.js http module
      * No external dependencies required
      */
@@ -249,16 +282,18 @@ class PreviewServerManager {
                         if (err || !stats.isFile()) {
                             // Try index.html for SPA support
                             const indexPath = path.join(workspacePath, 'index.html');
-                            fs.readFile(indexPath, (indexErr, data) => {
+                            fs.readFile(indexPath, 'utf-8', (indexErr, data) => {
                                 if (indexErr) {
                                     res.writeHead(404, { 'Content-Type': 'text/plain' });
                                     res.end('Not Found');
                                 } else {
+                                    // Inject anti-scroll script into HTML
+                                    const injectedHtml = this.injectAntiScrollScript(data);
                                     res.writeHead(200, {
                                         'Content-Type': 'text/html; charset=utf-8',
                                         'Cache-Control': 'no-cache',
                                     });
-                                    res.end(data);
+                                    res.end(injectedHtml);
                                 }
                             });
                             return;
@@ -266,19 +301,23 @@ class PreviewServerManager {
 
                         const ext = path.extname(filePath).toLowerCase();
                         const contentType = mimeTypes[ext] || 'application/octet-stream';
+                        const isHtml = ext === '.html' || ext === '.htm';
 
-                        fs.readFile(filePath, (readErr, data) => {
+                        fs.readFile(filePath, isHtml ? 'utf-8' : undefined, (readErr, data) => {
                             if (readErr) {
                                 res.writeHead(500, { 'Content-Type': 'text/plain' });
                                 res.end('Internal Server Error');
                                 return;
                             }
 
+                            // Inject anti-scroll script into HTML files
+                            const responseData = isHtml ? this.injectAntiScrollScript(data as string) : data;
+
                             res.writeHead(200, {
                                 'Content-Type': contentType,
                                 'Cache-Control': 'no-cache',
                             });
-                            res.end(data);
+                            res.end(responseData);
                         });
                     });
                 } catch (e) {

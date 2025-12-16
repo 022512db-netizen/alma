@@ -5,6 +5,9 @@ import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceCont
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
+// Keys that should be prevented from scrolling when preview is running (for games etc.)
+const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
+
 export const PreviewContainer = memo(function PreviewContainer() {
     const { previewServer, startPreview, stopPreview, workspaceId } = useArtifactWorkspaceContext();
     const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -41,6 +44,25 @@ export const PreviewContainer = memo(function PreviewContainer() {
             logEndRef.current.scrollIntoView({ behavior: 'smooth' });
         }
     }, [logOutput]);
+
+    // Prevent arrow keys from scrolling parent page when preview is running
+    // Note: For iframe internal scrolling, the server injects an anti-scroll script into HTML
+    useEffect(() => {
+        if (!isRunning || !previewUrl) return;
+
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (GAME_KEYS.has(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                const target = e.target as HTMLElement;
+                if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
+                    return;
+                }
+                e.preventDefault();
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown, { capture: true });
+        return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
+    }, [isRunning, previewUrl]);
 
     return (
         <div className="h-full flex flex-col">

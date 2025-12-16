@@ -91,6 +91,15 @@ flowchart TD
 4. **For HTML**: Include complete HTML structure with styles in \`<style>\` tags
 5. **Keep artifacts focused** - one artifact per distinct piece of content
 6. **Provide explanations** outside the artifact tags to describe what you created
+7. **For games or interactive apps using keyboard controls**: Always call \`e.preventDefault()\` in keyboard event handlers to prevent the page from scrolling when arrow keys or space are pressed. Example:
+   \`\`\`javascript
+   window.addEventListener('keydown', (e) => {
+       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+           e.preventDefault();
+       }
+       // Your game logic here
+   });
+   \`\`\`
 
 Remember: Artifacts appear in a dedicated preview panel, making them perfect for showcasing visual results while your explanations remain in the chat.
 `.trim();
