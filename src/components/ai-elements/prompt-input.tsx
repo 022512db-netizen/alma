@@ -430,7 +430,7 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
 export type PromptInputToolbarProps = HTMLAttributes<HTMLDivElement>;
 
 export const PromptInputToolbar = ({ className, ...props }: PromptInputToolbarProps) => (
-    <div className={cn('flex items-center justify-between p-1', className)} {...props} />
+    <div className={cn('flex items-center justify-between p-1 @container/toolbar', className)} {...props} />
 );
 
 export type PromptInputToolsProps = HTMLAttributes<HTMLDivElement>;
@@ -723,8 +723,8 @@ export const PromptInputModelCombobox = ({
                     )}
                 >
                     <ProviderLogo providerType={selectedModel?.providerType} />
-                    <span className="truncate max-w-[200px]">{selectedModel?.label || placeholder}</span>
-                    <ChevronDownIcon className="h-3 w-3 shrink-0 opacity-50" />
+                    <span className="truncate max-w-[200px] hidden @xl/toolbar:inline">{selectedModel?.label || placeholder}</span>
+                    <ChevronDownIcon className="h-3 w-3 shrink-0 opacity-50 hidden @xl/toolbar:inline" />
                 </Button>
             </PopoverTrigger>
             <PopoverContent className="w-[300px] p-0" align="start">
