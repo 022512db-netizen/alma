@@ -23,6 +23,7 @@ type FileChangeCallback = (event: FileChangeEvent) => void;
 
 class WorkspaceFileWatcher {
     private watchers = new Map<string, FSWatcher>();
+    private watcherReady = new Map<string, boolean>();
     private callbacks = new Map<string, Set<FileChangeCallback>>();
 
     startWatching(workspaceId: string, workspacePath: string, callback: FileChangeCallback): void {
@@ -49,6 +50,9 @@ class WorkspaceFileWatcher {
             ],
             persistent: true,
             ignoreInitial: true,
+            // Use polling for more reliable detection on some file systems
+            usePolling: true,
+            interval: 300,
             awaitWriteFinish: {
                 stabilityThreshold: 100,
                 pollInterval: 50,
@@ -57,6 +61,7 @@ class WorkspaceFileWatcher {
 
         const notifyCallbacks = (type: FileChangeEventType, filePath: string) => {
             const relativePath = path.relative(workspacePath, filePath);
+            console.log(`[FileWatcher] ${workspaceId}: ${type} - ${relativePath}`);
             const event: FileChangeEvent = {
                 type,
                 path: relativePath,
@@ -70,17 +75,22 @@ class WorkspaceFileWatcher {
         };
 
         watcher
+            .on('ready', () => {
+                this.watcherReady.set(workspaceId, true);
+                console.log(`[FileWatcher] Watcher ready for workspace ${workspaceId}`);
+            })
             .on('add', filePath => notifyCallbacks('add', filePath))
             .on('change', filePath => notifyCallbacks('change', filePath))
             .on('unlink', filePath => notifyCallbacks('unlink', filePath))
             .on('addDir', filePath => notifyCallbacks('addDir', filePath))
             .on('unlinkDir', filePath => notifyCallbacks('unlinkDir', filePath))
             .on('error', error => {
-                console.error(`Watcher error for workspace ${workspaceId}:`, error);
+                console.error(`[FileWatcher] Error for workspace ${workspaceId}:`, error);
             });
 
         this.watchers.set(workspaceId, watcher);
-        console.log(`Started watching workspace ${workspaceId} at ${workspacePath}`);
+        this.watcherReady.set(workspaceId, false);
+        console.log(`[FileWatcher] Started watching workspace ${workspaceId} at ${workspacePath}`);
     }
 
     removeCallback(workspaceId: string, callback: FileChangeCallback): void {
@@ -99,8 +109,9 @@ class WorkspaceFileWatcher {
         if (watcher) {
             watcher.close();
             this.watchers.delete(workspaceId);
+            this.watcherReady.delete(workspaceId);
             this.callbacks.delete(workspaceId);
-            console.log(`Stopped watching workspace ${workspaceId}`);
+            console.log(`[FileWatcher] Stopped watching workspace ${workspaceId}`);
         }
     }
 

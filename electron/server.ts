@@ -2645,8 +2645,9 @@ Do NOT include any explanation, just output the title directly.`,
                 });
 
                 // Set up file watching callback
-                const callback = (event: FileChangeEvent) => {
+                const callback = async (event: FileChangeEvent) => {
                     if (ws.readyState === WebSocket.OPEN) {
+                        // Send the file change event
                         ws.send(
                             JSON.stringify({
                                 type: 'file_change',
@@ -2655,6 +2656,16 @@ Do NOT include any explanation, just output the title directly.`,
                                 timestamp: event.timestamp,
                             })
                         );
+
+                        // Also send updated file tree for immediate sync
+                        try {
+                            const files = await buildFileTree(workspace.path);
+                            if (ws.readyState === WebSocket.OPEN) {
+                                ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
+                            }
+                        } catch (error) {
+                            console.error('[Workspace WS] Failed to build file tree after change:', error);
+                        }
                     }
                 };
 
