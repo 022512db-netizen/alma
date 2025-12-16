@@ -1,8 +1,15 @@
 import { app, BrowserWindow } from 'electron';
 import { existsSync } from 'fs';
-import { join } from 'path';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+import { createRequire } from 'node:module';
 import type { AppUpdater, UpdateInfo } from 'electron-updater';
 import type { AppInfo, AutoUpdateStatusPayload, ManualUpdateResult } from '../src/types/auto-update';
+
+// ESM compatibility shim for __dirname and require
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+const require = createRequire(import.meta.url);
 
 // In dev mode, use the dev-app-update.yml config file
 // __dirname in dev mode points to out/main, so we need to go up two levels
@@ -24,7 +31,6 @@ let autoUpdater: AppUpdater | null = null;
 function getAutoUpdater(): AppUpdater {
     if (!autoUpdater) {
         // Dynamic import to avoid loading electron-updater in dev mode
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
         const electronUpdater = require('electron-updater');
         autoUpdater = electronUpdater.autoUpdater;
         // Configure electron-updater logger

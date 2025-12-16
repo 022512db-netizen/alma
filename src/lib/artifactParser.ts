@@ -31,6 +31,19 @@ function generateTempArtifactId(): string {
 function detectArtifactType(language: string, content: string): ArtifactType | null {
     const lang = language.toLowerCase().trim();
 
+    // Script/Bun detection - check first for explicit bun language
+    if (lang === 'bun' || lang === 'script') {
+        return 'script';
+    }
+
+    // Check for Bun-specific APIs in TypeScript/JavaScript code
+    if (
+        (lang === 'typescript' || lang === 'ts' || lang === 'javascript' || lang === 'js') &&
+        (content.includes('Bun.') || (content.includes('import { ') && content.includes(' from "bun')))
+    ) {
+        return 'script';
+    }
+
     // Mermaid detection
     if (lang === 'mermaid') {
         return 'mermaid';
@@ -100,6 +113,7 @@ function extractTitle(type: ArtifactType, language: string, content: string): st
         markdown: 'Markdown Document',
         mermaid: 'Mermaid Diagram',
         svg: 'SVG Image',
+        script: 'Bun Script',
     };
 
     return defaultTitles[type];
@@ -121,7 +135,7 @@ function parseXmlArtifacts(text: string, includeStreaming = false): ParsedArtifa
         const title = match[2] || extractTitle(type, '', match[3]);
         const content = match[3].trim();
 
-        if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg'].includes(type)) {
+        if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg', 'script'].includes(type)) {
             artifacts.push({
                 id: generateTempArtifactId(),
                 type,
@@ -156,7 +170,7 @@ function parseXmlArtifacts(text: string, includeStreaming = false): ParsedArtifa
             const title = match[2] || extractTitle(type, '', '');
             const content = restOfText.trim(); // Content is everything after opening tag
 
-            if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg'].includes(type)) {
+            if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg', 'script'].includes(type)) {
                 artifacts.push({
                     id: generateTempArtifactId(),
                     type,
@@ -189,13 +203,13 @@ function parseExtendedCodeBlocks(text: string, includeStreaming = false): Parsed
         const customTitle = match[2]?.trim();
         const content = match[3].trim();
 
-        if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg'].includes(type)) {
+        if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg', 'script'].includes(type)) {
             const title = customTitle || extractTitle(type, type, content);
             artifacts.push({
                 id: generateTempArtifactId(),
                 type,
                 title,
-                language: type === 'react' ? 'tsx' : type,
+                language: type === 'react' ? 'tsx' : type === 'script' ? 'typescript' : type,
                 content,
                 rawStart: match.index,
                 rawEnd: match.index + match[0].length,
@@ -226,13 +240,13 @@ function parseExtendedCodeBlocks(text: string, includeStreaming = false): Parsed
             const customTitle = match[2]?.trim();
             const content = restOfText; // Everything after opening is content
 
-            if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg'].includes(type)) {
+            if (['code', 'html', 'react', 'markdown', 'mermaid', 'svg', 'script'].includes(type)) {
                 const title = customTitle || `${type.charAt(0).toUpperCase() + type.slice(1)} (generating...)`;
                 artifacts.push({
                     id: generateTempArtifactId(),
                     type,
                     title,
-                    language: type === 'react' ? 'tsx' : type,
+                    language: type === 'react' ? 'tsx' : type === 'script' ? 'typescript' : type,
                     content,
                     rawStart: match.index,
                     rawEnd: text.length,
@@ -461,7 +475,7 @@ export function hasArtifacts(text: string): boolean {
     const codeBlockMatch = text.match(/```(\w*)\n/);
     if (codeBlockMatch) {
         const lang = codeBlockMatch[1]?.toLowerCase();
-        if (lang && ['mermaid', 'svg', 'html', 'htm', 'jsx', 'tsx', 'markdown', 'md'].includes(lang)) {
+        if (lang && ['mermaid', 'svg', 'html', 'htm', 'jsx', 'tsx', 'markdown', 'md', 'bun', 'script'].includes(lang)) {
             return true;
         }
     }
@@ -484,6 +498,7 @@ export function getDisplayLanguage(artifact: Artifact): string {
         markdown: 'markdown',
         mermaid: 'text',
         svg: 'xml',
+        script: 'typescript',
     };
 
     return typeToLanguage[artifact.type];

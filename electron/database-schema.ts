@@ -196,7 +196,7 @@ export const promptAppExecutions = sqliteTable('prompt_app_executions', {
 
 // Preview servers for artifact workspaces
 export type PreviewServerStatus = 'stopped' | 'starting' | 'running' | 'error';
-export type PreviewProjectType = 'vite' | 'nextjs' | 'create-react-app' | 'static' | 'unknown';
+export type PreviewProjectType = 'bun-vite' | 'bun-dev' | 'static' | 'unknown';
 
 export const previewServers = sqliteTable('preview_servers', {
     id: text('id').primaryKey(),

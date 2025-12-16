@@ -1,4 +1,4 @@
-import { X, Code2, FileText, Image, GitBranch, FileCode } from 'lucide-react';
+import { X, Code2, FileText, Image, GitBranch, FileCode, Terminal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Artifact, ArtifactType } from '@/types/artifact';
 
@@ -16,6 +16,7 @@ const typeIcons: Record<ArtifactType, typeof Code2> = {
     markdown: FileText,
     mermaid: GitBranch,
     svg: Image,
+    script: Terminal,
 };
 
 export function ArtifactTabs({ artifacts, activeId, onSelect, onClose }: ArtifactTabsProps) {

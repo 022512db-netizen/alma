@@ -68,6 +68,8 @@ import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
 import { previewServerManager } from './previewServerManager';
+import { bunRuntime } from './bunRuntime';
+import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 
@@ -443,6 +445,13 @@ export class APIServer {
         this.app.get('/api/whisper/models', this.getWhisperModels.bind(this));
         this.app.post('/api/whisper/models/:modelId/download', this.downloadWhisperModel.bind(this));
         this.app.delete('/api/whisper/models/:modelId', this.deleteWhisperModel.bind(this));
+
+        // Bun sandbox routes
+        this.app.get('/api/bun/status', this.getBunStatus.bind(this));
+        this.app.post('/api/bun/install', this.installBun.bind(this));
+        this.app.post('/api/bun/execute', this.executeBunCode.bind(this));
+        this.app.get('/api/bun/executions/:id', this.getBunExecution.bind(this));
+        this.app.delete('/api/bun/executions/:id', this.cancelBunExecution.bind(this));
 
         // 404 catch-all for unmatched routes (must be last)
         this.app.use('/api/{*path}', (req, res) => {
@@ -2428,6 +2437,90 @@ Do NOT include any explanation, just output the title directly.`,
         });
     }
 
+    // Bun sandbox API handlers
+    private async getBunStatus(_req: express.Request, res: express.Response) {
+        try {
+            const status = await bunRuntime.detectInstallation();
+            res.json(status);
+        } catch (error) {
+            console.error('Error getting Bun status:', error);
+            res.status(500).json({ error: 'Failed to get Bun status' });
+        }
+    }
+
+    private async installBun(_req: express.Request, res: express.Response) {
+        try {
+            // Start installation in background
+            bunRuntime.installBun().catch(error => {
+                console.error('Bun installation error:', error);
+            });
+
+            // Return immediately with installing status
+            res.json({ success: true, message: 'Installation started' });
+        } catch (error) {
+            console.error('Error starting Bun installation:', error);
+            res.status(500).json({ error: 'Failed to start Bun installation' });
+        }
+    }
+
+    private async executeBunCode(req: express.Request, res: express.Response) {
+        try {
+            const { code, language, timeout, allowNetwork } = req.body as BunExecutionConfig;
+
+            if (!code || typeof code !== 'string') {
+                return res.status(400).json({ error: 'Code is required' });
+            }
+
+            const validLanguages = ['typescript', 'javascript'];
+            const lang = validLanguages.includes(language) ? language : 'typescript';
+
+            const executionId = await bunSandbox.execute({
+                code,
+                language: lang as 'typescript' | 'javascript',
+                timeout: typeof timeout === 'number' ? timeout : undefined,
+                allowNetwork: typeof allowNetwork === 'boolean' ? allowNetwork : true,
+            });
+
+            res.json({ executionId });
+        } catch (error) {
+            console.error('Error executing Bun code:', error);
+            const message = error instanceof Error ? error.message : 'Failed to execute code';
+            res.status(500).json({ error: message });
+        }
+    }
+
+    private async getBunExecution(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const session = bunSandbox.getSession(id);
+
+            if (!session) {
+                return res.status(404).json({ error: 'Execution not found' });
+            }
+
+            res.json(session);
+        } catch (error) {
+            console.error('Error getting Bun execution:', error);
+            res.status(500).json({ error: 'Failed to get execution status' });
+        }
+    }
+
+    private async cancelBunExecution(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const cancelled = bunSandbox.cancelExecution(id);
+
+            if (!cancelled) {
+                return res.status(404).json({ error: 'Execution not found or already completed' });
+            }
+
+            res.json({ cancelled: true });
+        } catch (error) {
+            console.error('Error cancelling Bun execution:', error);
+            res.status(500).json({ error: 'Failed to cancel execution' });
+        }
+    }
+
     // Setup WebSocket server
     private setupWebSocket() {
         if (!this.server) return;
@@ -2570,6 +2663,22 @@ Do NOT include any explanation, just output the title directly.`,
                 ws.on('close', () => {
                     workspaceFileWatcher.removeCallback(workspaceId, callback);
                     console.log(`Workspace watcher client disconnected for ${workspaceId}`);
+                });
+            } else if (path.startsWith('/ws/bun/')) {
+                // Bun execution output WebSocket
+                const executionId = path.replace('/ws/bun/', '');
+                console.log(`Bun execution client connected for ${executionId}`);
+
+                // Subscribe to execution output
+                const unsubscribe = bunSandbox.subscribeToOutput(executionId, (type, data) => {
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ type, data }));
+                    }
+                });
+
+                ws.on('close', () => {
+                    unsubscribe();
+                    console.log(`Bun execution client disconnected for ${executionId}`);
                 });
             }
 

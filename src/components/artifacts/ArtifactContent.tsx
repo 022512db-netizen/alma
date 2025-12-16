@@ -10,6 +10,7 @@ const ReactRenderer = lazy(() => import('./renderers/ReactRenderer').then(m => (
 const MermaidRenderer = lazy(() => import('./renderers/MermaidRenderer').then(m => ({ default: m.MermaidRenderer })));
 const SvgRenderer = lazy(() => import('./renderers/SvgRenderer').then(m => ({ default: m.SvgRenderer })));
 const MarkdownRenderer = lazy(() => import('./renderers/MarkdownRenderer').then(m => ({ default: m.MarkdownRenderer })));
+const ScriptRenderer = lazy(() => import('./renderers/ScriptRenderer').then(m => ({ default: m.ScriptRenderer })));
 
 interface ArtifactContentProps {
     artifact: Artifact;
@@ -34,6 +35,7 @@ const PreviewRenderer = memo(function PreviewRenderer({ artifact }: { artifact: 
             {artifact.type === 'svg' && <SvgRenderer artifact={artifact} />}
             {artifact.type === 'markdown' && <MarkdownRenderer artifact={artifact} />}
             {artifact.type === 'code' && <CodeRenderer artifact={artifact} />}
+            {artifact.type === 'script' && <ScriptRenderer artifact={artifact} />}
         </Suspense>
     );
 });

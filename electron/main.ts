@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, sys
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import fixPath from 'fix-path';
 import { APIServer } from './server';
@@ -10,6 +11,10 @@ import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { copilotService } from './copilot-service';
 import { whisperService } from './whisper-service';
+
+// ESM compatibility shim for __dirname
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 // Initialize Sentry as early as possible
 initSentry();

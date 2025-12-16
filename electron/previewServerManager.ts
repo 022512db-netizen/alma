@@ -4,6 +4,7 @@ import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import type { PreviewProjectType, PreviewServerStatus } from './database-schema';
+import { bunRuntime } from './bunRuntime';
 
 export interface ProjectConfig {
     type: PreviewProjectType;
@@ -39,77 +40,35 @@ class PreviewServerManager {
     private servers = new Map<string, ServerInstance>();
     private callbacks = new Set<PreviewServerCallback>();
 
-    /**
-     * Get the path to a local binary in node_modules/.bin/
-     * Returns the appropriate path for the current platform
-     */
-    private getLocalBinaryPath(workspacePath: string, binaryName: string): string | null {
-        const isWindows = process.platform === 'win32';
-        const binDir = path.join(workspacePath, 'node_modules', '.bin');
-
-        if (isWindows) {
-            // On Windows, try .cmd first, then .exe
-            const cmdPath = path.join(binDir, `${binaryName}.cmd`);
-            if (fs.existsSync(cmdPath)) return cmdPath;
-            const exePath = path.join(binDir, `${binaryName}.exe`);
-            if (fs.existsSync(exePath)) return exePath;
-        } else {
-            // On Unix, the binary is directly in .bin/
-            const binPath = path.join(binDir, binaryName);
-            if (fs.existsSync(binPath)) return binPath;
-        }
-
-        return null;
-    }
-
     detectProjectType(workspacePath: string): ProjectConfig {
         const packageJsonPath = path.join(workspacePath, 'package.json');
+        const bunPath = bunRuntime.getBunPath();
 
-        if (fs.existsSync(packageJsonPath)) {
+        if (fs.existsSync(packageJsonPath) && bunPath) {
             try {
                 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
                 const deps = { ...packageJson.dependencies, ...packageJson.devDependencies };
 
-                // Check for Vite
+                // Check for Vite - use Bun to run it
                 if (deps?.vite) {
-                    const viteBin = this.getLocalBinaryPath(workspacePath, 'vite');
-                    if (viteBin) {
-                        return {
-                            type: 'vite',
-                            command: viteBin,
-                            args: ['--port'],
-                            readyPattern: /Local:\s+http:\/\/localhost:(\d+)/,
-                            defaultPort: 5173,
-                        };
-                    }
+                    return {
+                        type: 'bun-vite',
+                        command: bunPath,
+                        args: ['run', 'vite', '--port'],
+                        readyPattern: /Local:\s+http:\/\/localhost:(\d+)/,
+                        defaultPort: 5173,
+                    };
                 }
 
-                // Check for Next.js
-                if (deps?.next) {
-                    const nextBin = this.getLocalBinaryPath(workspacePath, 'next');
-                    if (nextBin) {
-                        return {
-                            type: 'nextjs',
-                            command: nextBin,
-                            args: ['dev', '-p'],
-                            readyPattern: /ready.*http:\/\/localhost:(\d+)|Local:\s+http:\/\/localhost:(\d+)/,
-                            defaultPort: 3000,
-                        };
-                    }
-                }
-
-                // Check for Create React App
-                if (deps?.['react-scripts']) {
-                    const craBin = this.getLocalBinaryPath(workspacePath, 'react-scripts');
-                    if (craBin) {
-                        return {
-                            type: 'create-react-app',
-                            command: craBin,
-                            args: ['start'],
-                            readyPattern: /Compiled successfully|On Your Network/,
-                            defaultPort: 3000,
-                        };
-                    }
+                // Check for generic dev script - use Bun to run it
+                if (packageJson.scripts?.dev) {
+                    return {
+                        type: 'bun-dev',
+                        command: bunPath,
+                        args: ['run', 'dev', '--port'],
+                        readyPattern: /localhost:(\d+)|http:\/\/[\w.]+:(\d+)/,
+                        defaultPort: 3000,
+                    };
                 }
             } catch (e) {
                 console.error('Failed to parse package.json:', e);
