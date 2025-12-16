@@ -73,7 +73,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
             </div>
 
             {/* Preview area */}
-            <div className="flex-1 relative overflow-hidden bg-white">
+            <div className={cn('flex-1 relative overflow-hidden', isRunning && previewUrl ? 'bg-white' : 'bg-background')}>
                 {isRunning && previewUrl ? (
                     <iframe
                         key={iframeKey}

@@ -6,7 +6,6 @@ import { FileExplorer } from './files/FileExplorer';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
-import { Button } from '@/components/ui/button';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 
 const tabs = [
@@ -20,8 +19,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         useArtifactWorkspaceContext();
 
     const resizeRef = useRef<HTMLDivElement>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const rafRef = useRef<number | null>(null);
+    const pendingWidthRef = useRef<number | null>(null);
 
-    // Handle resize
+    // Handle resize with requestAnimationFrame for smooth dragging
     const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
             e.preventDefault();
@@ -34,11 +36,25 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         if (!isResizing) return;
 
         const handleMouseMove = (e: MouseEvent) => {
-            const newWidth = window.innerWidth - e.clientX;
-            setWidth(newWidth);
+            const newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, window.innerWidth - e.clientX));
+            pendingWidthRef.current = newWidth;
+
+            // Update DOM directly for smooth dragging, skip React state
+            if (containerRef.current) {
+                containerRef.current.style.width = `${newWidth}px`;
+            }
         };
 
         const handleMouseUp = () => {
+            // Sync final width to React state
+            if (pendingWidthRef.current !== null) {
+                setWidth(pendingWidthRef.current);
+                pendingWidthRef.current = null;
+            }
+            if (rafRef.current) {
+                cancelAnimationFrame(rafRef.current);
+                rafRef.current = null;
+            }
             setIsResizing(false);
         };
 
@@ -48,6 +64,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         return () => {
             document.removeEventListener('mousemove', handleMouseMove);
             document.removeEventListener('mouseup', handleMouseUp);
+            if (rafRef.current) {
+                cancelAnimationFrame(rafRef.current);
+            }
         };
     }, [isResizing, setIsResizing, setWidth]);
 
@@ -60,9 +79,13 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         return (
             <div className="flex-shrink-0 border-l border-border bg-background">
                 <div className="h-10 flex items-center justify-center border-b border-border">
-                    <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setIsOpen(true)} title="Open Artifact Sidebar">
+                    <button
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                        onClick={() => setIsOpen(true)}
+                        title="Open Artifact Sidebar"
+                    >
                         <FolderTree className="size-4" />
-                    </Button>
+                    </button>
                 </div>
             </div>
         );
@@ -70,7 +93,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
     return (
         <div
-            className={cn('flex-shrink-0 border-l border-border bg-background relative', 'transition-[width] duration-200', isResizing && 'select-none')}
+            ref={containerRef}
+            className={cn(
+                'flex-shrink-0 border-l border-border bg-background relative',
+                !isResizing && 'transition-[width] duration-200',
+                isResizing && 'select-none'
+            )}
             style={{
                 width,
                 minWidth: ARTIFACT_PANEL_DEFAULTS.minWidth,
@@ -89,27 +117,32 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             </div>
 
             {/* Header with tabs */}
-            <div className="flex items-center justify-between border-b border-border px-2 h-10">
-                <div className="flex items-center gap-1">
+            <div className="flex items-center justify-between border-b border-border px-3 h-10">
+                <div className="flex items-center gap-0.5">
                     {tabs.map(tab => {
                         const Icon = tab.icon;
+                        const isActive = activeTab === tab.id;
                         return (
-                            <Button
+                            <button
                                 key={tab.id}
-                                variant={activeTab === tab.id ? 'secondary' : 'ghost'}
-                                size="sm"
-                                className="h-7 px-2 text-xs"
+                                className={cn(
+                                    'flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
+                                    isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                                )}
                                 onClick={() => setActiveTab(tab.id)}
                             >
-                                <Icon className="size-3.5 mr-1" />
+                                <Icon className="size-3.5" />
                                 {tab.label}
-                            </Button>
+                            </button>
                         );
                     })}
                 </div>
-                <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={() => setIsOpen(false)}>
+                <button
+                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                    onClick={() => setIsOpen(false)}
+                >
                     <X className="size-4" />
-                </Button>
+                </button>
             </div>
 
             {/* Content area */}
