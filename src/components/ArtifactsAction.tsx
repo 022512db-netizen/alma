@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { Blocks } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { useI18n } from '@/hooks';
@@ -23,7 +23,7 @@ export function ArtifactsAction({ value, onChange, disabled }: ArtifactsActionPr
             onClick={() => onChange(!value)}
             className={cn(value ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
         >
-            <Sparkles className="size-4" />
+            <Blocks className="size-4" />
         </Action>
     );
 }
