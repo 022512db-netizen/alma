@@ -409,14 +409,13 @@ class PreviewServerManager {
     }
 
     /**
-     * Check if node_modules exists and run bun install if needed
+     * Run bun install to ensure dependencies are up-to-date
      */
     private async ensureDependenciesInstalled(workspaceId: string, workspacePath: string, info: PreviewServerInfo): Promise<void> {
-        const nodeModulesPath = path.join(workspacePath, 'node_modules');
         const packageJsonPath = path.join(workspacePath, 'package.json');
 
-        // Only run install if package.json exists but node_modules doesn't
-        if (fs.existsSync(packageJsonPath) && !fs.existsSync(nodeModulesPath)) {
+        // Run bun install if package.json exists (always run to ensure deps are up-to-date)
+        if (fs.existsSync(packageJsonPath)) {
             // Ensure Bun is installed (auto-install if not)
             const bunPath = await this.ensureBunInstalled(workspaceId, info);
 
