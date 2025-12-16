@@ -582,24 +582,41 @@ interface TextPartProps {
     artifacts: Artifact[];
 }
 
-const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts }: TextPartProps) {
-    if (isUser) {
+const MemoizedTextPart = memo(
+    function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts }: TextPartProps) {
+        if (isUser) {
+            return (
+                <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
+                    {text}
+                </div>
+            );
+        }
+        // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
+        if (artifacts.length > 0) {
+            return <TextWithArtifacts key={`${messageId}-${partIndex}`} text={text} artifacts={artifacts} isStreaming={isStreaming} />;
+        }
         return (
-            <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
+            <Response key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
                 {text}
-            </div>
+            </Response>
         );
+    },
+    (prevProps, nextProps) => {
+        // Always re-render when isStreaming changes (critical for cursor display)
+        if (prevProps.isStreaming !== nextProps.isStreaming) {
+            return false;
+        }
+        // Re-render when text changes
+        if (prevProps.text !== nextProps.text) {
+            return false;
+        }
+        // Re-render when artifacts count changes
+        if (prevProps.artifacts.length !== nextProps.artifacts.length) {
+            return false;
+        }
+        return true;
     }
-    // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
-    if (artifacts.length > 0) {
-        return <TextWithArtifacts key={`${messageId}-${partIndex}`} text={text} artifacts={artifacts} isStreaming={isStreaming} />;
-    }
-    return (
-        <Response key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
-            {text}
-        </Response>
-    );
-});
+);
 
 // Memoized image file part renderer
 interface ImageFilePartProps {
@@ -998,6 +1015,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                     {groupedParts &&
                         groupedParts.map((group, groupIdx) => {
                             const isLastGroup = groupIdx === groupedParts.length - 1;
+
                             if (group.type === 'reasoning-with-images') {
                                 const { reasoningPart, imageParts, startIndex } = group;
                                 const hasImages = imageParts.length > 0;
@@ -1052,8 +1070,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
 
                             switch (part.type) {
                                 case 'text': {
-                                    // Show streaming cursor only on the last text part if it's the last group
-                                    const showCursor = isStreaming && isLastGroup;
+                                    // Show streaming cursor only if this text part is the LAST message part
+                                    const parts = message.message.parts || [];
+                                    const isLastMessagePart = i === parts.length - 1;
+                                    const showCursor = isStreaming && isLastMessagePart;
                                     return (
                                         <MemoizedTextPart
                                             key={`${message.id}-${i}`}
@@ -1165,6 +1185,11 @@ function chatMessageContentPropsAreEqual(prevProps: ChatMessageContentProps, nex
         return false;
     }
 
+    // Always re-render when loading state changes (critical for cursor display)
+    if (prevProps.isLoading !== nextProps.isLoading) {
+        return false;
+    }
+
     // Check animation state
     if (prevProps.animateUserEntry !== nextProps.animateUserEntry) {
         return false;
@@ -1173,20 +1198,6 @@ function chatMessageContentPropsAreEqual(prevProps: ChatMessageContentProps, nex
     // Check artifacts mode
     if (prevProps.enableArtifacts !== nextProps.enableArtifacts) {
         return false;
-    }
-
-    // When loading state changes, only re-render if the last part is a text part (for cursor display)
-    if (prevProps.isLoading !== nextProps.isLoading) {
-        const parts = nextProps.message.message.parts;
-        if (parts && parts.length > 0) {
-            const lastPart = parts[parts.length - 1];
-            // Only need to re-render for cursor if the last part is text
-            if (lastPart.type === 'text') {
-                return false;
-            }
-        }
-        // For non-text last parts, don't need to re-render just for isLoading change
-        // But still need to re-render if parts changed
     }
 
     // Check parts reference - this catches most content changes
