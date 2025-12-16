@@ -1157,6 +1157,9 @@ export function Chat({
                         e.preventDefault();
                         sendMessage();
                     }}
+                    onFileDrop={handleFileSelect}
+                    accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
+                    maxSizeInMB={10}
                     className="relative bg-transparent"
                 >
                     <PromptInputAttachments attachments={attachedFiles} onRemove={handleRemoveFile} />
@@ -1197,7 +1200,6 @@ export function Chat({
                             {selectedModelSupportsReasoning && (
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
-                            <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
                             <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
                             <PromptInputModelCombobox
                                 value={selectedModel}
@@ -1217,6 +1219,7 @@ export function Chat({
                             />
                         </PromptInputTools>
                         <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
+                            <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
                             <SpeechInputAction
                                 onTranscript={text => {
                                     // Append transcribed text to input

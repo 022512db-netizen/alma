@@ -15,11 +15,168 @@ import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent } from 'react';
 import { Children, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
-export type PromptInputProps = HTMLAttributes<HTMLFormElement>;
+export type PromptInputProps = HTMLAttributes<HTMLFormElement> & {
+    onFileDrop?: (file: File, dataUrl?: string, mediaType?: string) => void;
+    accept?: string;
+    maxSizeInMB?: number;
+};
 
-export const PromptInput = ({ className, ...props }: PromptInputProps) => (
-    <form className={cn('relative w-full overflow-hidden rounded-xl border bg-background shadow-sm', className)} {...props} />
-);
+export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB = 10, ...props }: PromptInputProps) => {
+    const [isDragging, setIsDragging] = useState(false);
+    const dragCounterRef = useRef(0);
+
+    const processFile = useCallback(
+        async (file: File) => {
+            // Check file type against accept pattern
+            if (accept !== '*/*') {
+                const acceptedTypes = accept.split(',').map(t => t.trim());
+                const isAccepted = acceptedTypes.some(type => {
+                    if (type.endsWith('/*')) {
+                        return file.type.startsWith(type.replace('/*', '/'));
+                    }
+                    if (type.startsWith('.')) {
+                        return file.name.toLowerCase().endsWith(type.toLowerCase());
+                    }
+                    return file.type === type;
+                });
+                if (!isAccepted) {
+                    return;
+                }
+            }
+
+            // Check file size
+            const maxSizeInBytes = maxSizeInMB * 1024 * 1024;
+            if (file.size > maxSizeInBytes) {
+                alert(`File size exceeds ${maxSizeInMB}MB limit`);
+                return;
+            }
+
+            try {
+                let dataUrl: string | undefined;
+                const mediaType = file.type || 'application/octet-stream';
+
+                if (file.type.startsWith('image/')) {
+                    // Compress images
+                    dataUrl = await new Promise<string>(resolve => {
+                        const canvas = document.createElement('canvas');
+                        const ctx = canvas.getContext('2d');
+                        const img = new Image();
+                        img.onload = () => {
+                            let { width, height } = img;
+                            const maxWidth = 1024;
+                            const maxHeight = 1024;
+                            if (width > maxWidth) {
+                                height = (height * maxWidth) / width;
+                                width = maxWidth;
+                            }
+                            if (height > maxHeight) {
+                                width = (width * maxHeight) / height;
+                                height = maxHeight;
+                            }
+                            canvas.width = width;
+                            canvas.height = height;
+                            ctx?.drawImage(img, 0, 0, width, height);
+                            resolve(canvas.toDataURL('image/jpeg', 0.8));
+                        };
+                        img.src = URL.createObjectURL(file);
+                    });
+                } else if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
+                    // For text files, read as text
+                    const text = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = e => resolve((e.target?.result as string) ?? '');
+                        reader.onerror = reject;
+                        reader.readAsText(file);
+                    });
+                    const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
+                    dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
+                } else {
+                    // For other files, create data URL
+                    dataUrl = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = e => resolve(e.target?.result as string);
+                        reader.onerror = reject;
+                        reader.readAsDataURL(file);
+                    });
+                }
+
+                onFileDrop?.(file, dataUrl, mediaType);
+            } catch (error) {
+                console.error('Error processing dropped file:', error);
+                onFileDrop?.(file, undefined, file.type || 'application/octet-stream');
+            }
+        },
+        [accept, maxSizeInMB, onFileDrop]
+    );
+
+    const handleDragEnter = useCallback(
+        (e: React.DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dragCounterRef.current++;
+            if (e.dataTransfer.types.includes('Files') && onFileDrop) {
+                setIsDragging(true);
+            }
+        },
+        [onFileDrop]
+    );
+
+    const handleDragLeave = useCallback((e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragCounterRef.current--;
+        if (dragCounterRef.current === 0) {
+            setIsDragging(false);
+        }
+    }, []);
+
+    const handleDragOver = useCallback((e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+    }, []);
+
+    const handleDrop = useCallback(
+        async (e: React.DragEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDragging(false);
+            dragCounterRef.current = 0;
+
+            if (!onFileDrop) return;
+
+            const files = Array.from(e.dataTransfer.files);
+            for (const file of files) {
+                await processFile(file);
+            }
+        },
+        [onFileDrop, processFile]
+    );
+
+    return (
+        <form
+            className={cn(
+                'relative w-full overflow-hidden rounded-xl border bg-background shadow-sm transition-colors',
+                isDragging && 'border-primary border-dashed bg-primary/5',
+                className
+            )}
+            onDragEnter={handleDragEnter}
+            onDragLeave={handleDragLeave}
+            onDragOver={handleDragOver}
+            onDrop={handleDrop}
+            {...props}
+        >
+            {props.children}
+            {isDragging && (
+                <div className="absolute inset-0 flex items-center justify-center bg-primary/5 backdrop-blur-[1px] pointer-events-none z-10">
+                    <div className="flex flex-col items-center gap-2 text-primary">
+                        <PaperclipIcon className="size-8" />
+                        <span className="text-sm font-medium">Drop files here</span>
+                    </div>
+                </div>
+            )}
+        </form>
+    );
+};
 
 export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     minHeight?: number;
