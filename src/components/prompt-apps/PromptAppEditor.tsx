@@ -88,6 +88,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     // Model configuration
     const [selectedModel, setSelectedModel] = useState<string | null>(null);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>(AUTO_TOOL_SELECTION);
+    const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
 
     // Check if selected model supports tools/reasoning
@@ -499,7 +500,14 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                                 }
                                 placeholder={t('promptApps.editor.selectModel') || 'Select a model'}
                             />
-                            {selectedModel && selectedModelSupportsTools && <ToolSelectorAction selectedTools={selectedTools} onChange={setSelectedTools} />}
+                            {selectedModel && selectedModelSupportsTools && (
+                                <ToolSelectorAction
+                                    selectedTools={selectedTools}
+                                    onChange={setSelectedTools}
+                                    selectedMCPServers={selectedMCPServers}
+                                    onMCPServersChange={setSelectedMCPServers}
+                                />
+                            )}
                             {selectedModel && selectedModelSupportsReasoning && <ReasoningEffortAction value={reasoningEffort} onChange={setReasoningEffort} />}
                         </div>
                     </div>

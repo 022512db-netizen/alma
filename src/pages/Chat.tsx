@@ -31,7 +31,6 @@ import { FileUIPart, TextUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
-import { MCPSelectorAction } from '@/components/MCPSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
 import { ArtifactsAction } from '@/components/ArtifactsAction';
@@ -1191,11 +1190,9 @@ export function Chat({
                                 <ToolSelectorAction
                                     selectedTools={selectedTools}
                                     onChange={handleSelectedToolsChange}
-                                    enabledMCPServerIds={selectedMCPServers}
+                                    selectedMCPServers={selectedMCPServers}
+                                    onMCPServersChange={handleSelectedMCPServersChange}
                                 />
-                            )}
-                            {selectedModelSupportsTools && (
-                                <MCPSelectorAction selectedMCPServers={selectedMCPServers} onChange={handleSelectedMCPServersChange} />
                             )}
                             {selectedModelSupportsReasoning && (
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />

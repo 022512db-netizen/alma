@@ -71,6 +71,7 @@ export function QuickChat() {
     const [selectedModel, setSelectedModel] = useState<string>('');
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
+    const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -804,7 +805,12 @@ export function QuickChat() {
                                     accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
                                     maxSizeInMB={10}
                                 />
-                                <ToolSelectorAction selectedTools={selectedTools} onChange={handleSelectedToolsChange} />
+                                <ToolSelectorAction
+                                    selectedTools={selectedTools}
+                                    onChange={handleSelectedToolsChange}
+                                    selectedMCPServers={selectedMCPServers}
+                                    onMCPServersChange={setSelectedMCPServers}
+                                />
                                 <PromptInputModelCombobox
                                     value={selectedModel}
                                     onValueChange={handleModelSelect}

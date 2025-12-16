@@ -27,6 +27,12 @@ import {
     SlashIcon,
     ServerIcon,
     PlugIcon,
+    CheckCircle,
+    AlertCircle,
+    Loader2,
+    Settings,
+    RefreshCw,
+    ChevronRightIcon,
     type LucideIcon,
 } from 'lucide-react';
 import { motion, LayoutGroup } from 'framer-motion';
@@ -34,8 +40,11 @@ import { motion, LayoutGroup } from 'framer-motion';
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Badge } from '@/components/ui/badge';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
     TOOL_GROUPS,
     ALL_TOOL_KEYS,
@@ -45,8 +54,9 @@ import {
     type ToolGroupId,
     type ExtendedToolSelectionMode,
 } from '@/constants/tools';
-import { useI18n, useMCPClientTools } from '@/hooks';
+import { useI18n, useMCPClientTools, useMCPServers, useMCPClientStatus } from '@/hooks';
 import { cn } from '@/lib/utils';
+import type { MCPInstalledServer } from '@/types/mcp';
 
 /** Map group IDs to their corresponding icons */
 const GROUP_ICON_MAP: Record<ToolGroupId, LucideIcon> = {
@@ -85,25 +95,36 @@ type ToolSelectorActionProps = {
     selectedTools: ExtendedToolSelectionMode;
     onChange: (next: ExtendedToolSelectionMode) => void;
     disabled?: boolean;
-    enabledMCPServerIds?: string[];
+    // MCP server selection (merged from MCPSelectorAction)
+    selectedMCPServers: string[];
+    onMCPServersChange: (serverIds: string[]) => void;
 };
 
-export function ToolSelectorAction({ selectedTools, onChange, disabled, enabledMCPServerIds }: ToolSelectorActionProps) {
+export function ToolSelectorAction({ selectedTools, onChange, disabled, selectedMCPServers, onMCPServersChange }: ToolSelectorActionProps) {
     const { t } = useI18n();
     const [isCompactView, setIsCompactView] = useState(false);
+    const [isRefreshingMCP, setIsRefreshingMCP] = useState(false);
+    const [isMCPSectionOpen, setIsMCPSectionOpen] = useState(false);
     const { mcpTools: allMcpTools } = useMCPClientTools();
+    const { mcpServers, isLoading: isMCPLoading, mutate: mutateMCPServers } = useMCPServers();
+    const { refresh: refreshMCPClient } = useMCPClientStatus();
 
-    // Filter MCP tools to only show tools from enabled servers
+    // Get enabled MCP servers
+    const enabledMCPServers = useMemo(() => mcpServers.filter(s => s.enabled), [mcpServers]);
+    const hasMCPServers = enabledMCPServers.length > 0;
+
+    // Filter MCP tools to only show tools from selected servers
     const mcpTools = useMemo(() => {
-        if (!enabledMCPServerIds || enabledMCPServerIds.length === 0) {
+        if (selectedMCPServers.length === 0) {
             return [];
         }
-        return allMcpTools.filter(tool => enabledMCPServerIds.includes(tool.serverName));
-    }, [allMcpTools, enabledMCPServerIds]);
+        return allMcpTools.filter(tool => selectedMCPServers.includes(tool.serverName));
+    }, [allMcpTools, selectedMCPServers]);
 
     const isAutoMode = selectedTools === AUTO_TOOL_SELECTION;
     const toolsArray = useMemo(() => (isAutoMode ? [] : selectedTools), [isAutoMode, selectedTools]);
-    const selectedCount = isAutoMode ? -1 : toolsArray.length;
+    const selectedToolCount = isAutoMode ? -1 : toolsArray.length;
+    const selectedMCPCount = selectedMCPServers.length;
 
     // Group MCP tools by server
     const mcpToolsByServer = useMemo(() => {
@@ -170,6 +191,57 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, enabledM
         onChange(AUTO_TOOL_SELECTION);
     }, [onChange]);
 
+    // MCP server toggle handler
+    const handleMCPServerToggle = useCallback(
+        (serverId: string, checked: boolean) => {
+            if (checked) {
+                if (!selectedMCPServers.includes(serverId)) {
+                    onMCPServersChange([...selectedMCPServers, serverId]);
+                }
+            } else {
+                onMCPServersChange(selectedMCPServers.filter(id => id !== serverId));
+            }
+        },
+        [selectedMCPServers, onMCPServersChange]
+    );
+
+    const handleSelectAllMCPServers = useCallback(() => {
+        onMCPServersChange(enabledMCPServers.map(s => s.id));
+    }, [enabledMCPServers, onMCPServersChange]);
+
+    const handleClearAllMCPServers = useCallback(() => {
+        onMCPServersChange([]);
+    }, [onMCPServersChange]);
+
+    const getMCPStatusIcon = (server: MCPInstalledServer) => {
+        switch (server.status) {
+            case 'connected':
+                return <CheckCircle size={12} className="text-emerald-600/70" />;
+            case 'connecting':
+                return <Loader2 size={12} className="animate-spin text-muted-foreground" />;
+            case 'error':
+                return <AlertCircle size={12} className="text-red-500" />;
+            default:
+                return <ServerIcon size={12} className="text-muted-foreground" />;
+        }
+    };
+
+    const handleOpenMCPSettings = useCallback(() => {
+        if (window.settingsWindow) {
+            window.settingsWindow.open('mcp').catch(console.error);
+        }
+    }, []);
+
+    const handleRefreshMCP = useCallback(async () => {
+        setIsRefreshingMCP(true);
+        try {
+            await refreshMCPClient();
+            await mutateMCPServers();
+        } finally {
+            setIsRefreshingMCP(false);
+        }
+    }, [refreshMCPClient, mutateMCPServers]);
+
     const handleSelectGroup = useCallback(
         (groupKeys: (ToolKey | string)[]) => {
             if (isAutoMode) {
@@ -214,7 +286,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, enabledM
                         label={t('chat.tools.button')}
                         disabled={disabled}
                         className={cn(
-                            isAutoMode || selectedCount > 0
+                            isAutoMode || selectedToolCount > 0 || selectedMCPCount > 0
                                 ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary'
                                 : 'text-muted-foreground'
                         )}
@@ -225,9 +297,9 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, enabledM
                                 A
                             </span>
                         ) : (
-                            selectedCount > 0 && (
+                            (selectedToolCount > 0 || selectedMCPCount > 0) && (
                                 <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[8px] leading-none min-w-3 h-3 flex items-center justify-center">
-                                    {selectedCount}
+                                    {selectedToolCount + selectedMCPCount}
                                 </span>
                             )
                         )}
@@ -557,6 +629,138 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, enabledM
                         )}
                     </div>
                 </LayoutGroup>
+
+                {/* MCP Servers Section - Collapsible */}
+                <Collapsible open={isMCPSectionOpen} onOpenChange={setIsMCPSectionOpen} className="border-t border-border">
+                    <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-2.5 hover:bg-muted/50 transition-colors">
+                        <div className="flex items-center gap-1.5">
+                            <ChevronRightIcon
+                                className={cn('size-3.5 text-muted-foreground transition-transform duration-200', isMCPSectionOpen && 'rotate-90')}
+                            />
+                            <PlugIcon className="size-3.5 text-muted-foreground" />
+                            <span className="text-sm font-medium text-foreground">{t('chat.mcp.title')}</span>
+                            {selectedMCPCount > 0 && (
+                                <span className="ml-1 rounded-full bg-primary/20 text-primary text-[10px] min-w-4 h-4 flex items-center justify-center font-medium">
+                                    {selectedMCPCount}
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        type="button"
+                                        className="size-6"
+                                        onClick={handleRefreshMCP}
+                                        disabled={isRefreshingMCP}
+                                        aria-label={t('chat.mcp.refresh')}
+                                    >
+                                        <RefreshCw className={cn('size-3.5', isRefreshingMCP && 'animate-spin')} />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">
+                                    <p>{t('chat.mcp.refresh')}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        type="button"
+                                        className="size-6"
+                                        onClick={handleOpenMCPSettings}
+                                        aria-label={t('chat.mcp.openSettings')}
+                                    >
+                                        <Settings className="size-3.5" />
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="bottom">
+                                    <p>{t('chat.mcp.openSettings')}</p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </div>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent className="collapsible-content-wrapper">
+                        <div className="px-4 pb-3">
+                            <p className="text-xs text-muted-foreground leading-snug mb-2">{t('chat.mcp.description')}</p>
+
+                            {isMCPLoading ? (
+                                <div className="flex items-center justify-center py-4">
+                                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                                </div>
+                            ) : !hasMCPServers ? (
+                                <div className="py-3 text-center">
+                                    <ServerIcon className="mx-auto h-6 w-6 text-muted-foreground/50 mb-2" />
+                                    <p className="text-xs text-muted-foreground mb-2">{t('chat.mcp.noServers')}</p>
+                                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleOpenMCPSettings}>
+                                        {t('chat.mcp.installServers')}
+                                    </Button>
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="flex flex-wrap gap-2 mb-2">
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            type="button"
+                                            className="h-6 text-xs"
+                                            onClick={handleSelectAllMCPServers}
+                                            disabled={disabled}
+                                        >
+                                            {t('chat.mcp.selectAll')}
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            type="button"
+                                            className="h-6 text-xs"
+                                            onClick={handleClearAllMCPServers}
+                                            disabled={disabled}
+                                        >
+                                            {t('chat.mcp.clearAll')}
+                                        </Button>
+                                    </div>
+                                    <div className="space-y-1 max-h-[120px] overflow-y-auto">
+                                        {enabledMCPServers.map(server => {
+                                            const isSelected = selectedMCPServers.includes(server.id);
+                                            return (
+                                                <div
+                                                    key={server.id}
+                                                    className={cn(
+                                                        'flex items-center gap-2.5 px-2 py-1.5 rounded-md transition-colors',
+                                                        'hover:bg-primary/10',
+                                                        isSelected && 'bg-primary/5'
+                                                    )}
+                                                >
+                                                    <Switch
+                                                        checked={isSelected}
+                                                        onCheckedChange={checked => handleMCPServerToggle(server.id, checked)}
+                                                        disabled={disabled}
+                                                        className="scale-75 data-[state=checked]:bg-primary"
+                                                    />
+                                                    <div className="flex-1 min-w-0">
+                                                        <div className="flex items-center gap-1.5">
+                                                            {getMCPStatusIcon(server)}
+                                                            <span className="text-xs font-medium truncate">{server.name}</span>
+                                                        </div>
+                                                    </div>
+                                                    {server.status === 'error' && server.lastError && (
+                                                        <Badge variant="destructive" className="text-[9px] px-1 py-0">
+                                                            {t('chat.mcp.error')}
+                                                        </Badge>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </CollapsibleContent>
+                </Collapsible>
             </HoverCardContent>
         </HoverCard>
     );
