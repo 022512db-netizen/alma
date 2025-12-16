@@ -168,10 +168,16 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     // Initialize workspace
     const initWorkspace = useCallback(
         async (newWorkspaceId: string, newWorkspacePath: string, enableArtifacts: boolean) => {
-            // Skip if already initialized with the same workspace OR if initialization is in progress
-            // Using module-level variables to persist across React StrictMode remounts
-            if (globalInitializedWorkspaceId === newWorkspaceId || globalInitializing) {
-                console.log('[ArtifactWorkspace] Skipping re-initialization for same workspace:', newWorkspaceId);
+            // Skip if initialization is in progress
+            if (globalInitializing) {
+                console.log('[ArtifactWorkspace] Skipping - initialization in progress');
+                return;
+            }
+
+            // If already initialized with the same workspace AND React state matches, just refresh
+            if (globalInitializedWorkspaceId === newWorkspaceId && workspaceId === newWorkspaceId) {
+                console.log('[ArtifactWorkspace] Same workspace, refreshing file tree:', newWorkspaceId);
+                refreshFileTree();
                 return;
             }
 
@@ -244,7 +250,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             // Mark initialization as complete
             globalInitializing = false;
         },
-        [refreshFileTree]
+        [refreshFileTree, workspaceId]
     );
 
     // Cleanup
