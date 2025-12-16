@@ -15,7 +15,7 @@ const tabs = [
 ];
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
-    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, isArtifactModeEnabled, selectedFilePath } =
+    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, isArtifactModeEnabled, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
 
     const resizeRef = useRef<HTMLDivElement>(null);
@@ -74,18 +74,35 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         return null;
     }
 
-    // Show collapsed toggle button when sidebar is closed
+    // Show collapsed vertical icon bar when sidebar is closed
     if (!isOpen) {
         return (
-            <div className="flex-shrink-0 border-l border-border bg-background">
-                <div className="h-10 flex items-center justify-center border-b border-border">
-                    <button
-                        className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-                        onClick={() => setIsOpen(true)}
-                        title="Open Artifact Sidebar"
-                    >
-                        <FolderTree className="size-4" />
-                    </button>
+            <div className="flex-shrink-0 w-10 border-l border-border bg-background/80 backdrop-blur-sm">
+                <div className="flex flex-col items-center py-2 gap-1">
+                    {tabs.map(tab => {
+                        const Icon = tab.icon;
+                        const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
+                        return (
+                            <button
+                                key={tab.id}
+                                className={cn(
+                                    'relative p-2 rounded-lg text-muted-foreground transition-all duration-200',
+                                    'hover:text-foreground hover:bg-muted/80 hover:scale-105',
+                                    'active:scale-95'
+                                )}
+                                onClick={() => {
+                                    setActiveTab(tab.id);
+                                    setIsOpen(true);
+                                }}
+                                title={tab.label}
+                            >
+                                <Icon className="size-4" />
+                                {isPreviewRunning && (
+                                    <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
+                                )}
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
         );
