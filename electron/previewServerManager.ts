@@ -20,6 +20,8 @@ export interface ProjectConfig {
     defaultPort: number;
     /** If true, use built-in server instead of spawning external process */
     useBuiltIn?: boolean;
+    /** If true, requires Bun runtime (will auto-install if not found) */
+    needsBun?: boolean;
 }
 
 export interface PreviewServerInfo {
@@ -50,9 +52,9 @@ class PreviewServerManager {
 
     detectProjectType(workspacePath: string): ProjectConfig {
         const packageJsonPath = path.join(workspacePath, 'package.json');
-        const bunPath = bunRuntime.getBunPath();
 
-        if (fs.existsSync(packageJsonPath) && bunPath) {
+        // Check package.json for project type (bun will be auto-installed if needed)
+        if (fs.existsSync(packageJsonPath)) {
             try {
                 const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
                 const deps = { ...packageJson.dependencies, ...packageJson.devDependencies };
@@ -61,10 +63,11 @@ class PreviewServerManager {
                 if (deps?.vite) {
                     return {
                         type: 'bun-vite',
-                        command: bunPath,
+                        command: 'bun', // Will be resolved to actual path later
                         args: ['run', 'vite', '--port'],
                         readyPattern: /Local:\s+http:\/\/localhost:(\d+)/,
                         defaultPort: 5173,
+                        needsBun: true,
                     };
                 }
 
@@ -72,10 +75,11 @@ class PreviewServerManager {
                 if (packageJson.scripts?.dev) {
                     return {
                         type: 'bun-dev',
-                        command: bunPath,
+                        command: 'bun', // Will be resolved to actual path later
                         args: ['run', 'dev', '--port'],
                         readyPattern: /localhost:(\d+)|http:\/\/[\w.]+:(\d+)/,
                         defaultPort: 3000,
+                        needsBun: true,
                     };
                 }
             } catch (e) {
@@ -364,6 +368,47 @@ class PreviewServerManager {
     }
 
     /**
+     * Ensure Bun is installed, auto-install if not found
+     */
+    private async ensureBunInstalled(workspaceId: string, info: PreviewServerInfo): Promise<string> {
+        let bunPath = bunRuntime.getBunPath();
+
+        if (!bunPath) {
+            console.log(`[Preview ${workspaceId}] Bun not found, installing automatically...`);
+
+            info.status = 'installing';
+            info.logOutput = 'Bun runtime not found. Installing Bun...\n';
+            this.notifyCallbacks(info);
+
+            // Subscribe to installation progress
+            const unsubscribe = bunRuntime.onStatusChange(status => {
+                if (status.progress) {
+                    info.logOutput = (info.logOutput || '') + status.progress + '\n';
+                    this.notifyCallbacks(info);
+                }
+            });
+
+            try {
+                await bunRuntime.installBun();
+                unsubscribe();
+
+                bunPath = bunRuntime.getBunPath();
+                if (!bunPath) {
+                    throw new Error('Bun installation completed but binary not found');
+                }
+
+                info.logOutput = (info.logOutput || '') + `Bun installed successfully at ${bunPath}\n\n`;
+                this.notifyCallbacks(info);
+            } catch (error) {
+                unsubscribe();
+                throw new Error(`Failed to install Bun: ${error instanceof Error ? error.message : 'Unknown error'}`);
+            }
+        }
+
+        return bunPath;
+    }
+
+    /**
      * Check if node_modules exists and run bun install if needed
      */
     private async ensureDependenciesInstalled(workspaceId: string, workspacePath: string, info: PreviewServerInfo): Promise<void> {
@@ -372,10 +417,8 @@ class PreviewServerManager {
 
         // Only run install if package.json exists but node_modules doesn't
         if (fs.existsSync(packageJsonPath) && !fs.existsSync(nodeModulesPath)) {
-            const bunPath = bunRuntime.getBunPath();
-            if (!bunPath) {
-                throw new Error('Bun is not installed. Please install Bun first.');
-            }
+            // Ensure Bun is installed (auto-install if not)
+            const bunPath = await this.ensureBunInstalled(workspaceId, info);
 
             console.log(`[Preview ${workspaceId}] Installing dependencies with bun...`);
 
@@ -458,6 +501,9 @@ class PreviewServerManager {
 
         const fullArgs = [...config.args, String(port)];
 
+        // Resolve actual command (bun path if needsBun)
+        let actualCommand = config.command;
+
         const info: PreviewServerInfo = {
             workspaceId,
             workspacePath,
@@ -468,6 +514,19 @@ class PreviewServerManager {
             pid: null,
             status: 'starting',
         };
+
+        // Ensure Bun is installed if project needs it
+        if (config.needsBun) {
+            try {
+                actualCommand = await this.ensureBunInstalled(workspaceId, info);
+                info.command = `${actualCommand} ${fullArgs.join(' ')}`;
+            } catch (error) {
+                info.status = 'error';
+                info.lastError = error instanceof Error ? error.message : 'Failed to install Bun';
+                this.notifyCallbacks(info);
+                throw error;
+            }
+        }
 
         // Auto-install dependencies if needed (for bun-vite, bun-dev projects)
         try {
@@ -489,7 +548,7 @@ class PreviewServerManager {
                 CI: 'true', // Suppress some prompts
             };
 
-            const child = spawn(config.command, fullArgs, {
+            const child = spawn(actualCommand, fullArgs, {
                 cwd: workspacePath,
                 env,
                 shell: true,
