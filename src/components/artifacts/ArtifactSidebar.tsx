@@ -74,11 +74,18 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         return null;
     }
 
-    // Show collapsed vertical icon bar when sidebar is closed
+    // Show collapsed floating icon bar when sidebar is closed
     if (!isOpen) {
         return (
-            <div className="flex-shrink-0 w-10 border-l border-border bg-background/80 backdrop-blur-sm">
-                <div className="flex flex-col items-center py-2 gap-1">
+            <div className="relative flex-shrink-0 w-12">
+                <div
+                    className={cn(
+                        'absolute right-1.5 top-3',
+                        'flex flex-col items-center px-1 py-1.5 gap-0.5',
+                        'bg-background/95 backdrop-blur-sm',
+                        'border border-border/60 rounded-xl shadow-sm'
+                    )}
+                >
                     {tabs.map(tab => {
                         const Icon = tab.icon;
                         const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
@@ -86,8 +93,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             <button
                                 key={tab.id}
                                 className={cn(
-                                    'relative p-2 rounded-lg text-muted-foreground transition-all duration-200',
-                                    'hover:text-foreground hover:bg-muted/80 hover:scale-105',
+                                    'relative p-1.5 rounded-md text-muted-foreground transition-all duration-200',
+                                    'hover:text-foreground hover:bg-muted/70',
                                     'active:scale-95'
                                 )}
                                 onClick={() => {
