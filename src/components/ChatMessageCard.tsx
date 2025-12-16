@@ -1158,15 +1158,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
     );
 }, chatMessageContentPropsAreEqual);
 
-// Custom comparison for ChatMessageContent to reduce re-renders during streaming
+// Custom comparison for ChatMessageContent - optimized for streaming performance
 function chatMessageContentPropsAreEqual(prevProps: ChatMessageContentProps, nextProps: ChatMessageContentProps): boolean {
     // Always re-render if message ID changes
     if (prevProps.message.id !== nextProps.message.id) {
-        return false;
-    }
-
-    // Check loading state changes
-    if (prevProps.isLoading !== nextProps.isLoading) {
         return false;
     }
 
@@ -1180,93 +1175,21 @@ function chatMessageContentPropsAreEqual(prevProps: ChatMessageContentProps, nex
         return false;
     }
 
-    // For user messages, only re-render if content actually changes
-    if (prevProps.message.message.role === 'user' && nextProps.message.message.role === 'user') {
-        // Compare text content rather than parts reference
-        const prevText =
-            prevProps.message.message.parts
-                ?.filter(p => p.type === 'text')
-                .map(p => (p as TextUIPart).text)
-                .join('') || '';
-        const nextText =
-            nextProps.message.message.parts
-                ?.filter(p => p.type === 'text')
-                .map(p => (p as TextUIPart).text)
-                .join('') || '';
-        if (prevText !== nextText) {
-            return false;
+    // When loading state changes, only re-render if the last part is a text part (for cursor display)
+    if (prevProps.isLoading !== nextProps.isLoading) {
+        const parts = nextProps.message.message.parts;
+        if (parts && parts.length > 0) {
+            const lastPart = parts[parts.length - 1];
+            // Only need to re-render for cursor if the last part is text
+            if (lastPart.type === 'text') {
+                return false;
+            }
         }
-        // Check file parts count
-        const prevFiles = prevProps.message.message.parts?.filter(p => p.type === 'file').length || 0;
-        const nextFiles = nextProps.message.message.parts?.filter(p => p.type === 'file').length || 0;
-        if (prevFiles !== nextFiles) {
-            return false;
-        }
-        return true;
+        // For non-text last parts, don't need to re-render just for isLoading change
+        // But still need to re-render if parts changed
     }
 
-    // For assistant messages during streaming, be more lenient to avoid excessive re-renders
-    if (prevProps.isLoading && nextProps.isLoading) {
-        // Check if parts count changed (new tool started, etc.)
-        const prevPartsCount = prevProps.message.message.parts?.length || 0;
-        const nextPartsCount = nextProps.message.message.parts?.length || 0;
-        if (prevPartsCount !== nextPartsCount) {
-            return false;
-        }
-
-        // Check if any tool state changed
-        const prevParts = prevProps.message.message.parts || [];
-        const nextParts = nextProps.message.message.parts || [];
-
-        for (let i = 0; i < prevParts.length; i++) {
-            const prevPart = prevParts[i];
-            const nextPart = nextParts[i];
-
-            // Check tool state changes
-            if (isToolUIPart(prevPart) && isToolUIPart(nextPart)) {
-                if ((prevPart as ToolUIPart).state !== (nextPart as ToolUIPart).state) {
-                    return false;
-                }
-                // Don't re-render for input content changes during input-streaming
-                continue;
-            }
-
-            // For text parts, check if the content changed significantly (not on every character)
-            if (prevPart.type === 'text' && nextPart.type === 'text') {
-                const prevText = (prevPart as TextUIPart).text;
-                const nextText = (nextPart as TextUIPart).text;
-                // Only re-render if text changed by more than 20 characters (batch updates)
-                if (Math.abs(prevText.length - nextText.length) > 20) {
-                    return false;
-                }
-                // Or if it's the last part (for cursor display)
-                if (i === prevParts.length - 1 && prevText !== nextText) {
-                    return false;
-                }
-                continue;
-            }
-
-            // For reasoning parts, check state
-            if (prevPart.type === 'reasoning' && nextPart.type === 'reasoning') {
-                if ((prevPart as ReasoningUIPart).state !== (nextPart as ReasoningUIPart).state) {
-                    return false;
-                }
-                continue;
-            }
-        }
-
-        // Check streaming metadata
-        if (prevProps.autoSelectedTools !== nextProps.autoSelectedTools) {
-            return false;
-        }
-        if (prevProps.retrievedMemories !== nextProps.retrievedMemories) {
-            return false;
-        }
-
-        return true;
-    }
-
-    // For non-streaming messages, check parts reference
+    // Check parts reference - this catches most content changes
     if (prevProps.message.message.parts !== nextProps.message.message.parts) {
         return false;
     }
@@ -1278,6 +1201,14 @@ function chatMessageContentPropsAreEqual(prevProps: ChatMessageContentProps, nex
 
     // Check permission requests
     if (prevProps.pendingPermissionRequests !== nextProps.pendingPermissionRequests) {
+        return false;
+    }
+
+    // Check streaming metadata
+    if (prevProps.autoSelectedTools !== nextProps.autoSelectedTools) {
+        return false;
+    }
+    if (prevProps.retrievedMemories !== nextProps.retrievedMemories) {
         return false;
     }
 

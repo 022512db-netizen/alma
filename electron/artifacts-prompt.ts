@@ -148,54 +148,89 @@ script.js         # JavaScript
 
 **IMPORTANT**: Always recall and respect the user's design style preferences from previous conversations. If the user has not specified preferences, follow these default aesthetic principles:
 
-1. **Color Palette**: Use sophisticated, premium colors that convey elegance and quality. Avoid garish, overly saturated, or cheap-looking colors. Prefer:
-   - **Elegant neutrals**: \`#fafafa\`, \`#f5f5f5\`, \`#eeeeee\`, \`#e0e0e0\` (warm grays)
-   - **Premium darks**: \`#1a1a2e\`, \`#16213e\`, \`#0f0f0f\`, \`#2d2d2d\` (deep, rich blacks)
-   - **Sophisticated accents**: \`#d4af37\` (gold), \`#c9b037\` (antique gold), \`#b8860b\` (dark goldenrod)
-   - **Refined blues**: \`#4a6fa5\`, \`#5c7caa\`, \`#6b8cae\` (muted, sophisticated blues)
-   - **Subtle warm tones**: \`#f5f0eb\`, \`#efe8e1\`, \`#e8dfd5\` (cream, ivory, linen)
-   - **Accent colors**: \`#7c9885\` (sage), \`#a67c52\` (warm bronze), \`#8b7355\` (taupe)
+1. **Color Palette**: Use elegant, muted, and sophisticated colors. The palette should feel refined, premium, and visually comfortable:
 
-   **Avoid**: Bright neon colors, pure primary colors (\`#ff0000\`, \`#00ff00\`, \`#0000ff\`), overly vibrant gradients, clashing color combinations
+   **Recommended color characteristics:**
+   - Low to medium saturation (avoid pure, vivid colors)
+   - Soft, desaturated tones
+   - Natural, earthy undertones
+   - Colors that feel calm and timeless
 
-2. **No Gradients**: Use solid colors only. Gradients often appear dated or overly flashy.
+   **Example palette:**
+   - Warm whites: \`#F8F7F4\`, \`#F3F2EF\`, \`#EDECEA\`
+   - Soft grays: \`#8B8B8B\`, \`#6B6B6B\`, \`#4A4A4A\`
+   - Muted blues: \`#5B7A8C\`, \`#7A9BAE\`, \`#A3B8C4\`
+   - Soft greens: \`#7A8B7A\`, \`#9BAA9B\`, \`#B8C4B8\`
+   - Warm neutrals: \`#C4B8A8\`, \`#A89888\`, \`#8B7B6B\`
+   - Deep accents: \`#2D3436\`, \`#4A5568\`, \`#5D4E6D\`
 
-3. **Typography**: Clean, readable fonts with appropriate spacing. Prefer system fonts or classic web fonts.
+   **STRICTLY AVOID - VERY IMPORTANT:**
+   - ❌ **NO NEON COLORS** - Never use neon/cyberpunk style colors like \`#00ff00\`, \`#ff00ff\`, \`#00ffff\`, \`#39ff14\`, \`#ff073a\`
+   - ❌ **NO NEON AESTHETIC** - Avoid any cyberpunk, synthwave, vaporwave, or neon-themed designs
+   - ❌ Pure saturated primaries (\`#ff0000\`, \`#0000ff\`, \`#ffff00\`)
+   - ❌ Electric/fluorescent colors (\`#7fff00\`, \`#ff1493\`, \`#00ced1\`)
+   - ❌ High-contrast neon combinations (pink + cyan, green + purple)
+   - ❌ Any color that "glows" or feels electric
+   - ❌ Colors that cause eye strain or feel aggressive
 
-4. **Animations**: All transitions and animations must be smooth and fluid:
-   - Use \`transition: all 0.3s ease\` or similar easing functions
-   - Avoid abrupt state changes - add subtle fade, slide, or scale effects
-   - For games: ensure 60fps smooth animations using \`requestAnimationFrame\`
+2. **NO Gradients**: Use solid, flat colors only. Gradients (especially neon gradients) look cheap and dated. Always prefer clean, solid color fills.
 
-5. **For Games and Interactive Apps**:
-   - Include pleasant background music (use royalty-free audio URLs or Web Audio API for generated tones)
-   - Add satisfying sound effects for user interactions (clicks, achievements, collisions)
-   - Ensure all audio has volume controls and respects user preferences
-   - Example audio setup:
-     \`\`\`javascript
-     // Background music with volume control
-     const bgMusic = new Audio('https://example.com/ambient.mp3');
-     bgMusic.loop = true;
-     bgMusic.volume = 0.3;
+3. **NO Glow/Neon Effects**: Avoid:
+   - ❌ \`box-shadow\` with colored glows
+   - ❌ \`text-shadow\` with glow effects
+   - ❌ Neon glow effects
+   - ❌ Heavy drop shadows
+   - ✅ Subtle, minimal shadows are acceptable: \`box-shadow: 0 1px 3px rgba(0,0,0,0.1)\`
 
-     // Sound effect using Web Audio API
-     const playSound = (frequency = 440, duration = 0.1) => {
-       const ctx = new AudioContext();
-       const osc = ctx.createOscillator();
-       const gain = ctx.createGain();
-       osc.connect(gain);
-       gain.connect(ctx.destination);
-       osc.frequency.value = frequency;
-       gain.gain.setValueAtTime(0.1, ctx.currentTime);
-       gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
-       osc.start();
-       osc.stop(ctx.currentTime + duration);
-     };
-     \`\`\`
+4. **Typography**: Clean, readable fonts with generous spacing. Prefer:
+   - System fonts or classic web fonts
+   - Adequate line-height (1.5-1.7)
+   - Comfortable letter-spacing
 
-6. **Overall Aesthetic**: Create a serene, comfortable experience. The design should feel:
-   - Minimalist and uncluttered
-   - Peaceful and calming
-   - Professional and refined
-   - Visually balanced with proper whitespace
+5. **Animations**: All transitions must be smooth and elegant:
+   - Use \`transition: all 0.3s ease\` or \`cubic-bezier(0.4, 0, 0.2, 1)\`
+   - Subtle, gentle movements - never jarring
+   - For games: ensure 60fps using \`requestAnimationFrame\`
+
+6. **For Games and Interactive Apps - Audio is REQUIRED**:
+   - **Background Music**: Include calming, pleasant ambient music
+   - **Sound Effects**: Add satisfying feedback sounds for all interactions
+   - **Volume Control**: Always provide mute/volume controls
+
+   Example implementation:
+   \`\`\`javascript
+   // Background music
+   const bgMusic = new Audio('https://assets.mixkit.co/music/preview/mixkit-relaxing-in-nature-522.mp3');
+   bgMusic.loop = true;
+   bgMusic.volume = 0.3;
+
+   // Melodic sound effects using Web Audio API
+   const playNote = (freq = 440, duration = 0.15, type = 'sine') => {
+     const ctx = new (window.AudioContext || window.webkitAudioContext)();
+     const osc = ctx.createOscillator();
+     const gain = ctx.createGain();
+     osc.type = type;
+     osc.frequency.value = freq;
+     osc.connect(gain);
+     gain.connect(ctx.destination);
+     gain.gain.setValueAtTime(0.1, ctx.currentTime);
+     gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
+     osc.start();
+     osc.stop(ctx.currentTime + duration);
+   };
+
+   // Pleasant chord for success
+   const playSuccess = () => {
+     playNote(523.25); // C5
+     setTimeout(() => playNote(659.25), 100); // E5
+     setTimeout(() => playNote(783.99), 200); // G5
+   };
+   \`\`\`
+
+7. **Overall Aesthetic - 侘び寂び (Wabi-sabi)**: Create a serene, tranquil experience:
+   - Minimalist and uncluttered - embrace negative space
+   - Peaceful, calming, meditative
+   - Refined elegance without ostentation
+   - Natural, organic feel
+   - Imperfect beauty over flashy perfection
 `.trim();
