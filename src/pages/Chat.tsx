@@ -420,13 +420,16 @@ export function Chat({
     const handleFileSelect = useCallback(
         (file: File, dataUrl?: string, mediaType?: string) => {
             const actualMediaType = mediaType || file.type || 'application/octet-stream';
-            const newFiles = [...attachedFiles, { file, dataUrl, mediaType: actualMediaType }];
-            setAttachedFiles(newFiles);
-            if (threadId) {
-                saveThreadState(threadId, { attachedFiles: newFiles });
-            }
+            const newAttachment = { file, dataUrl, mediaType: actualMediaType };
+            setAttachedFiles(prev => {
+                const newFiles = [...prev, newAttachment];
+                if (threadId) {
+                    saveThreadState(threadId, { attachedFiles: newFiles });
+                }
+                return newFiles;
+            });
         },
-        [attachedFiles, threadId, saveThreadState]
+        [threadId, saveThreadState]
     );
 
     // Handle file removal

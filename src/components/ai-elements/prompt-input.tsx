@@ -951,6 +951,7 @@ export type PromptInputFileUploadProps = {
     disabled?: boolean;
     accept?: string;
     maxSizeInMB?: number;
+    multiple?: boolean;
 };
 
 // Attachment preview inside input
@@ -1077,7 +1078,7 @@ export type PromptInputImageUploadProps = {
 };
 
 // General file upload component
-export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accept = '*/*', maxSizeInMB = 10 }: PromptInputFileUploadProps) => {
+export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accept = '*/*', maxSizeInMB = 10, multiple = true }: PromptInputFileUploadProps) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const compressImage = (file: File, maxWidth = 1024, maxHeight = 1024, quality = 0.8): Promise<string> => {
@@ -1157,15 +1158,11 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
         }
     };
 
-    const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0];
-        if (!file) return;
-
+    const processFile = async (file: File) => {
         // Check file size
         const maxSizeInBytes = maxSizeInMB * 1024 * 1024;
         if (file.size > maxSizeInBytes) {
-            alert(`File size exceeds ${maxSizeInMB}MB limit`);
-            event.target.value = '';
+            alert(`File "${file.name}" exceeds ${maxSizeInMB}MB limit`);
             return;
         }
 
@@ -1192,6 +1189,16 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
             // Fallback without data URL
             onFileSelect?.(file, undefined, getFileMediaType(file));
         }
+    };
+
+    const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+        const files = event.target.files;
+        if (!files || files.length === 0) return;
+
+        // Process all selected files
+        for (const file of Array.from(files)) {
+            await processFile(file);
+        }
 
         // Reset the input so the same file can be selected again
         event.target.value = '';
@@ -1206,7 +1213,7 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
 
     return (
         <>
-            <input ref={fileInputRef} type="file" accept={accept} onChange={handleFileChange} className="hidden" />
+            <input ref={fileInputRef} type="file" accept={accept} multiple={multiple} onChange={handleFileChange} className="hidden" />
             <Action
                 onClick={handleClick}
                 disabled={disabled}
