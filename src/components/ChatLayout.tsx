@@ -202,6 +202,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // Initialize artifact workspace when thread has artifacts enabled
     useEffect(() => {
         const initArtifactWorkspace = async () => {
+            // Ensure currentThread matches the URL threadId to avoid race conditions
+            // during thread transitions with animation delays
+            if (currentThread?.id !== threadId) {
+                console.log('[ChatLayout] Skipping artifact init - thread ID mismatch:', {
+                    currentThreadId: currentThread?.id,
+                    urlThreadId: threadId,
+                });
+                return;
+            }
+
             console.log('[ChatLayout] Checking artifact workspace:', {
                 enableArtifacts: currentThread?.enableArtifacts,
                 artifactWorkspaceId: currentThread?.artifactWorkspaceId,
@@ -231,7 +241,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             }
         };
         initArtifactWorkspace();
-    }, [currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace]);
+    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace]);
 
     // Handle thread transition with fade animation
     useEffect(() => {
