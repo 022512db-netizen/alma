@@ -97,7 +97,8 @@ class PreviewServerManager {
     }
 
     async findAvailablePort(startPort: number): Promise<number> {
-        const isPortAvailable = (port: number): Promise<boolean> => {
+        // Check if port is available on a specific host
+        const isPortAvailableOnHost = (port: number, host: string): Promise<boolean> => {
             return new Promise(resolve => {
                 const server = net.createServer();
                 server.once('error', () => resolve(false));
@@ -105,8 +106,29 @@ class PreviewServerManager {
                     server.close();
                     resolve(true);
                 });
-                server.listen(port, '127.0.0.1');
+                server.listen(port, host);
             });
+        };
+
+        // Check both IPv4 and IPv6 to avoid conflicts
+        const isPortAvailable = async (port: number): Promise<boolean> => {
+            // Check IPv4 loopback
+            const ipv4Available = await isPortAvailableOnHost(port, '127.0.0.1');
+            if (!ipv4Available) return false;
+
+            // Check IPv6 loopback (if supported)
+            try {
+                const ipv6Available = await isPortAvailableOnHost(port, '::1');
+                if (!ipv6Available) return false;
+            } catch {
+                // IPv6 might not be supported, that's OK
+            }
+
+            // Also check 0.0.0.0 (all IPv4 interfaces) to catch processes binding to all interfaces
+            const allInterfacesAvailable = await isPortAvailableOnHost(port, '0.0.0.0');
+            if (!allInterfacesAvailable) return false;
+
+            return true;
         };
 
         let port = startPort;
