@@ -1,0 +1,323 @@
+import { ReactNode, useState, useCallback, useEffect, useRef } from 'react';
+import { useSettings } from '@/hooks';
+import { ArtifactWorkspaceContext, type ArtifactSidebarTab } from './artifactWorkspaceContextDef';
+import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
+import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@/services/workspaceApiClient';
+
+// Module-level state to persist across component remounts (e.g., React StrictMode)
+let globalInitializedWorkspaceId: string | null = null;
+let globalInitializing = false;
+
+export function ArtifactWorkspaceProvider({ children }: { children: ReactNode }) {
+    const { settings, updateSettings } = useSettings();
+
+    // Workspace state
+    const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+    const [workspacePath, setWorkspacePath] = useState<string | null>(null);
+    const [isArtifactModeEnabled, setIsArtifactModeEnabled] = useState(false);
+
+    // Sidebar state
+    const [isOpen, setIsOpenState] = useState(false);
+    const [width, setWidthState] = useState<number>(settings?.ui?.artifactPanelWidth || ARTIFACT_PANEL_DEFAULTS.defaultWidth);
+    const [isResizing, setIsResizing] = useState(false);
+    const [activeTab, setActiveTab] = useState<ArtifactSidebarTab>('files');
+
+    // File tree state
+    const [fileTree, setFileTree] = useState<FileTreeNode[]>([]);
+    const [isLoadingFiles, setIsLoadingFiles] = useState(false);
+    const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+
+    // File content state
+    const [selectedFileContent, setSelectedFileContent] = useState<string | null>(null);
+    const [selectedFileLanguage, setSelectedFileLanguage] = useState<string | null>(null);
+    const [isLoadingFileContent, setIsLoadingFileContent] = useState(false);
+
+    // Preview server state
+    const [previewServer, setPreviewServer] = useState<PreviewServerInfo | null>(null);
+
+    // Terminal state
+    const [terminalSessionId, setTerminalSessionId] = useState<string | null>(null);
+
+    // WebSocket ref for workspace file watching
+    const wsRef = useRef<WebSocket | null>(null);
+
+    // Sync width from settings
+    useEffect(() => {
+        if (settings?.ui?.artifactPanelWidth) {
+            setWidthState(settings.ui.artifactPanelWidth);
+        }
+    }, [settings?.ui?.artifactPanelWidth]);
+
+    const setIsOpen = useCallback((open: boolean) => {
+        setIsOpenState(open);
+    }, []);
+
+    const setWidth = useCallback((newWidth: number) => {
+        const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, newWidth));
+        setWidthState(constrainedWidth);
+    }, []);
+
+    const handleSetIsResizing = useCallback(
+        (resizing: boolean) => {
+            setIsResizing(resizing);
+            if (!resizing && settings && width !== settings.ui?.artifactPanelWidth) {
+                updateSettings({
+                    ui: {
+                        ...settings.ui,
+                        artifactPanelWidth: width,
+                    },
+                });
+            }
+        },
+        [settings, width, updateSettings]
+    );
+
+    // Fetch file tree
+    const refreshFileTree = useCallback(async () => {
+        if (!workspaceId) return;
+
+        setIsLoadingFiles(true);
+        try {
+            const data = await workspaceApiClient.getWorkspaceFiles(workspaceId);
+            setFileTree(data.files);
+        } catch (error) {
+            console.error('Failed to fetch file tree:', error);
+        } finally {
+            setIsLoadingFiles(false);
+        }
+    }, [workspaceId]);
+
+    // Select file and load content
+    const selectFile = useCallback(
+        async (filePath: string) => {
+            if (!workspaceId) return;
+
+            setSelectedFilePath(filePath);
+            setIsLoadingFileContent(true);
+
+            try {
+                const data = await workspaceApiClient.getWorkspaceFileContent(workspaceId, filePath);
+                setSelectedFileContent(data.content);
+                setSelectedFileLanguage(data.language);
+            } catch (error) {
+                console.error('Failed to load file content:', error);
+                setSelectedFileContent(null);
+                setSelectedFileLanguage(null);
+            } finally {
+                setIsLoadingFileContent(false);
+            }
+        },
+        [workspaceId]
+    );
+
+    // Preview server management
+    const startPreview = useCallback(async () => {
+        if (!workspaceId) return;
+
+        setPreviewServer(prev => (prev ? { ...prev, status: 'starting' } : { status: 'starting' }));
+
+        try {
+            const data = await workspaceApiClient.startPreview(workspaceId);
+            setPreviewServer(data);
+        } catch (error: unknown) {
+            console.error('Failed to start preview server:', error);
+            const errorMessage = error instanceof Error ? error.message : 'Failed to start server';
+            setPreviewServer(prev => (prev ? { ...prev, status: 'error', lastError: errorMessage } : { status: 'error', lastError: errorMessage }));
+        }
+    }, [workspaceId]);
+
+    const stopPreview = useCallback(async () => {
+        if (!workspaceId) return;
+
+        try {
+            await workspaceApiClient.stopPreview(workspaceId);
+            setPreviewServer(prev => (prev ? { ...prev, status: 'stopped' } : null));
+        } catch (error) {
+            console.error('Failed to stop preview server:', error);
+        }
+    }, [workspaceId]);
+
+    // Terminal management
+    const createTerminal = useCallback(async () => {
+        if (!workspaceId) return;
+
+        try {
+            const data = await workspaceApiClient.createTerminal(workspaceId);
+            setTerminalSessionId(data.sessionId);
+        } catch (error) {
+            console.error('Failed to create terminal:', error);
+        }
+    }, [workspaceId]);
+
+    const killTerminal = useCallback(async () => {
+        if (!terminalSessionId) return;
+
+        try {
+            await workspaceApiClient.killTerminal(terminalSessionId);
+            setTerminalSessionId(null);
+        } catch (error) {
+            console.error('Failed to kill terminal:', error);
+        }
+    }, [terminalSessionId]);
+
+    // Initialize workspace
+    const initWorkspace = useCallback(
+        async (newWorkspaceId: string, newWorkspacePath: string, enableArtifacts: boolean) => {
+            // Skip if already initialized with the same workspace OR if initialization is in progress
+            // Using module-level variables to persist across React StrictMode remounts
+            if (globalInitializedWorkspaceId === newWorkspaceId || globalInitializing) {
+                console.log('[ArtifactWorkspace] Skipping re-initialization for same workspace:', newWorkspaceId);
+                return;
+            }
+
+            // Set flags immediately to prevent concurrent calls
+            globalInitializing = true;
+            const previousWorkspaceId = globalInitializedWorkspaceId;
+            globalInitializedWorkspaceId = newWorkspaceId;
+            console.log('[ArtifactWorkspace] Initializing workspace:', newWorkspaceId, '(previous:', previousWorkspaceId, ')');
+
+            // Clean up previous workspace connection
+            if (wsRef.current) {
+                wsRef.current.close();
+                wsRef.current = null;
+            }
+
+            setWorkspaceId(newWorkspaceId);
+            setWorkspacePath(newWorkspacePath);
+            setIsArtifactModeEnabled(enableArtifacts);
+            setFileTree([]);
+            setSelectedFilePath(null);
+            setSelectedFileContent(null);
+            setSelectedFileLanguage(null);
+            setPreviewServer(null);
+            setTerminalSessionId(null);
+
+            if (enableArtifacts && newWorkspaceId) {
+                // Get dynamic WebSocket URL
+                const wsBaseUrl = await workspaceApiClient.getWsBaseUrl();
+                const wsUrl = `${wsBaseUrl}/ws/workspace/${newWorkspaceId}`;
+                console.log('[ArtifactWorkspace] Connecting to WebSocket:', wsUrl);
+                const ws = new WebSocket(wsUrl);
+
+                ws.onopen = () => {
+                    console.log('[ArtifactWorkspace] WebSocket connected for', newWorkspaceId);
+                };
+
+                ws.onmessage = event => {
+                    const data = JSON.parse(event.data);
+                    console.log('[ArtifactWorkspace] WebSocket message:', data.type);
+                    if (data.type === 'file_tree_sync') {
+                        setFileTree(data.files);
+                    } else if (data.type === 'file_change') {
+                        // Refresh file tree on any change
+                        refreshFileTree();
+                    } else if (data.type === 'error') {
+                        console.error('[ArtifactWorkspace] WebSocket server error:', data.error);
+                    }
+                };
+
+                ws.onerror = error => {
+                    console.error('[ArtifactWorkspace] WebSocket connection error:', error);
+                };
+
+                ws.onclose = event => {
+                    console.log('[ArtifactWorkspace] WebSocket closed:', event.code, event.reason);
+                };
+
+                wsRef.current = ws;
+
+                // Open sidebar automatically when artifact mode is enabled
+                setIsOpenState(true);
+
+                // Fetch initial file tree via HTTP as a backup
+                // (WebSocket should send file_tree_sync, but this ensures we have data)
+                setTimeout(() => {
+                    refreshFileTree();
+                }, 500);
+            }
+
+            // Mark initialization as complete
+            globalInitializing = false;
+        },
+        [refreshFileTree]
+    );
+
+    // Cleanup
+    const cleanup = useCallback(() => {
+        if (wsRef.current) {
+            wsRef.current.close();
+            wsRef.current = null;
+        }
+
+        // Reset global state only when explicitly cleaning up (not on StrictMode remount)
+        // This allows switching to a different workspace
+        globalInitializedWorkspaceId = null;
+        globalInitializing = false;
+
+        // Kill terminal if running
+        if (terminalSessionId) {
+            workspaceApiClient.killTerminal(terminalSessionId).catch(() => {});
+        }
+
+        // Stop preview if running
+        if (workspaceId && previewServer?.status === 'running') {
+            workspaceApiClient.stopPreview(workspaceId).catch(() => {});
+        }
+
+        setWorkspaceId(null);
+        setWorkspacePath(null);
+        setIsArtifactModeEnabled(false);
+        setFileTree([]);
+        setSelectedFilePath(null);
+        setSelectedFileContent(null);
+        setSelectedFileLanguage(null);
+        setPreviewServer(null);
+        setTerminalSessionId(null);
+        setIsOpenState(false);
+    }, [terminalSessionId, workspaceId, previewServer?.status]);
+
+    // Cleanup on unmount
+    useEffect(() => {
+        return () => {
+            if (wsRef.current) {
+                wsRef.current.close();
+            }
+        };
+    }, []);
+
+    return (
+        <ArtifactWorkspaceContext.Provider
+            value={{
+                workspaceId,
+                workspacePath,
+                isArtifactModeEnabled,
+                isOpen,
+                setIsOpen,
+                width,
+                setWidth,
+                isResizing,
+                setIsResizing: handleSetIsResizing,
+                activeTab,
+                setActiveTab,
+                fileTree,
+                isLoadingFiles,
+                selectedFilePath,
+                selectFile,
+                refreshFileTree,
+                selectedFileContent,
+                selectedFileLanguage,
+                isLoadingFileContent,
+                previewServer,
+                startPreview,
+                stopPreview,
+                terminalSessionId,
+                createTerminal,
+                killTerminal,
+                initWorkspace,
+                cleanup,
+            }}
+        >
+            {children}
+        </ArtifactWorkspaceContext.Provider>
+    );
+}

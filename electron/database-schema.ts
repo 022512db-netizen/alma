@@ -110,6 +110,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     tools: text('tools', { mode: 'json' }).$type<string[] | '__auto__'>(), // Tool selection: array of tool keys or '__auto__'
     promptAppId: text('prompt_app_id').references(() => promptApps.id, { onDelete: 'set null' }),
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }), // Workspace for tool execution context
+    artifactWorkspaceId: text('artifact_workspace_id').references(() => workspaces.id, { onDelete: 'set null' }), // Dedicated workspace for artifact file operations
     isGenerating: integer('is_generating', { mode: 'boolean' }).default(false),
     isFavorited: integer('is_favorited', { mode: 'boolean' }).default(false),
     isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
@@ -193,6 +194,28 @@ export const promptAppExecutions = sqliteTable('prompt_app_executions', {
     createdAt: text('created_at').notNull(),
 });
 
+// Preview servers for artifact workspaces
+export type PreviewServerStatus = 'stopped' | 'starting' | 'running' | 'error';
+export type PreviewProjectType = 'vite' | 'nextjs' | 'create-react-app' | 'static' | 'unknown';
+
+export const previewServers = sqliteTable('preview_servers', {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+        .notNull()
+        .references(() => workspaces.id, { onDelete: 'cascade' }),
+    port: integer('port').notNull(),
+    projectType: text('project_type').$type<PreviewProjectType>().notNull(),
+    command: text('command').notNull(), // The actual command being run
+    pid: integer('pid'), // Process ID for management
+    status: text('status').$type<PreviewServerStatus>().notNull().default('stopped'),
+    lastError: text('last_error'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type PreviewServer = InferSelectModel<typeof previewServers>;
+export type NewPreviewServer = InferInsertModel<typeof previewServers>;
+
 // Relations
 export const promptAppsRelations = relations(promptApps, ({ many }) => ({
     executions: many(promptAppExecutions),
@@ -209,10 +232,22 @@ export const chatThreadsRelations = relations(chatThreads, ({ many, one }) => ({
         fields: [chatThreads.workspaceId],
         references: [workspaces.id],
     }),
+    artifactWorkspace: one(workspaces, {
+        fields: [chatThreads.artifactWorkspaceId],
+        references: [workspaces.id],
+    }),
 }));
 
 export const workspacesRelations = relations(workspaces, ({ many }) => ({
     threads: many(chatThreads),
+    previewServers: many(previewServers),
+}));
+
+export const previewServersRelations = relations(previewServers, ({ one }) => ({
+    workspace: one(workspaces, {
+        fields: [previewServers.workspaceId],
+        references: [workspaces.id],
+    }),
 }));
 
 export const promptAppExecutionsRelations = relations(promptAppExecutions, ({ one }) => ({

@@ -8,7 +8,9 @@ import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
 import { cn } from '@/lib/utils';
 import { ArtifactPanel } from '@/components/artifacts';
+import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 
 const THREAD_TRANSITION_DURATION = 150;
 
@@ -22,6 +24,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const { providers } = useProvidersWithSync();
     const { recordModelUsage } = useModelUsage();
     const { clearArtifacts } = useArtifactPanelContext();
+    const { initWorkspace, cleanup: cleanupWorkspace } = useArtifactWorkspaceContext();
     const [currentThread, setCurrentThread] = useState<ChatThreadWithMessages | null>(null);
     const { models } = useModelsWithSync();
     const [selectedModel, setSelectedModel] = useState<string>();
@@ -159,13 +162,14 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     useEffect(() => {
         clearDeletionState();
         clearArtifacts(); // Close artifact panel when switching threads
+        cleanupWorkspace(); // Clean up workspace when switching threads
         const timersRef = deletionTimersRef.current;
         const snapshotsRef = deletionSnapshotsRef.current;
         return () => {
             Object.values(timersRef).forEach(timer => clearTimeout(timer));
             snapshotsRef.clear();
         };
-    }, [threadId, clearDeletionState, clearArtifacts]);
+    }, [threadId, clearDeletionState, clearArtifacts, cleanupWorkspace]);
 
     // Fetch workspace info when thread changes
     useEffect(() => {
@@ -185,6 +189,40 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         };
         fetchWorkspace();
     }, [currentThread?.workspaceId]);
+
+    // Initialize artifact workspace when thread has artifacts enabled
+    useEffect(() => {
+        const initArtifactWorkspace = async () => {
+            console.log('[ChatLayout] Checking artifact workspace:', {
+                enableArtifacts: currentThread?.enableArtifacts,
+                artifactWorkspaceId: currentThread?.artifactWorkspaceId,
+            });
+            if (currentThread?.enableArtifacts && currentThread.artifactWorkspaceId) {
+                try {
+                    console.log('[ChatLayout] Fetching workspace:', currentThread.artifactWorkspaceId);
+                    const workspace = await workspaceApiClient.getWorkspace(currentThread.artifactWorkspaceId);
+                    console.log('[ChatLayout] Workspace fetched:', workspace);
+                    if (workspace) {
+                        initWorkspace(currentThread.artifactWorkspaceId, workspace.path, true);
+                    }
+                } catch (error: unknown) {
+                    console.error('Failed to initialize artifact workspace:', error);
+                    // If workspace not found (404), refresh the thread to get updated workspace ID
+                    const errorMessage = error instanceof Error ? error.message : String(error);
+                    const isNotFound = errorMessage.includes('404') || errorMessage.includes('not found') || errorMessage.includes('Not found');
+                    if (isNotFound) {
+                        console.log('[ChatLayout] Workspace not found, refreshing thread to get new workspace ID');
+                        const refreshedThread = await chatThreadManager.getThread(currentThread.id);
+                        if (refreshedThread && refreshedThread.artifactWorkspaceId !== currentThread.artifactWorkspaceId) {
+                            console.log('[ChatLayout] Got new workspace ID:', refreshedThread.artifactWorkspaceId);
+                            setCurrentThread(refreshedThread);
+                        }
+                    }
+                }
+            }
+        };
+        initArtifactWorkspace();
+    }, [currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace]);
 
     // Handle thread transition with fade animation
     useEffect(() => {
@@ -415,8 +453,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
           }
         : undefined;
 
+    const rightPanelContent = (
+        <>
+            <ArtifactPanel />
+            <ArtifactSidebar />
+        </>
+    );
+
     return (
-        <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={<ArtifactPanel />}>
+        <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
             <div
                 className={cn('h-full transition-opacity ease-out', isTransitioning && 'pointer-events-none')}
                 style={{

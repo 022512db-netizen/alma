@@ -99,6 +99,68 @@ class WorkspaceAPIClient {
             method: 'DELETE',
         });
     }
+
+    // Workspace file operations (for artifact sidebar)
+    async getWorkspaceFiles(workspaceId: string): Promise<{ files: FileTreeNode[]; workspacePath: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/files`);
+    }
+
+    async getWorkspaceFileContent(workspaceId: string, filePath: string): Promise<{ content: string; language: string; path: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/files/${encodeURIComponent(filePath)}`);
+    }
+
+    // Preview server operations
+    async startPreview(workspaceId: string): Promise<PreviewServerInfo> {
+        return this.request(`/api/workspaces/${workspaceId}/preview/start`, { method: 'POST' });
+    }
+
+    async stopPreview(workspaceId: string): Promise<void> {
+        await this.request(`/api/workspaces/${workspaceId}/preview/stop`, { method: 'POST' });
+    }
+
+    async getPreviewStatus(workspaceId: string): Promise<PreviewServerInfo> {
+        return this.request(`/api/workspaces/${workspaceId}/preview/status`);
+    }
+
+    // Terminal operations
+    async createTerminal(workspaceId: string): Promise<{ sessionId: string }> {
+        return this.request('/api/terminal/create', {
+            method: 'POST',
+            body: JSON.stringify({ workspaceId }),
+        });
+    }
+
+    async killTerminal(sessionId: string): Promise<void> {
+        await this.request(`/api/terminal/${sessionId}`, { method: 'DELETE' });
+    }
+
+    // Get WebSocket base URL
+    async getWsBaseUrl(): Promise<string> {
+        if (!this.baseURL) {
+            await this.initialize();
+        }
+        if (!this.baseURL) {
+            return 'ws://localhost:23001';
+        }
+        return this.baseURL.replace('http://', 'ws://').replace('https://', 'wss://');
+    }
+}
+
+export interface FileTreeNode {
+    name: string;
+    path: string;
+    type: 'file' | 'directory';
+    children?: FileTreeNode[];
+    size?: number;
+    modifiedAt?: string;
+}
+
+export interface PreviewServerInfo {
+    port?: number;
+    url?: string;
+    status: 'stopped' | 'starting' | 'running' | 'error';
+    projectType?: string;
+    lastError?: string;
 }
 
 export const workspaceApiClient = new WorkspaceAPIClient();

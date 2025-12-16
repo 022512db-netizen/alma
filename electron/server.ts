@@ -65,6 +65,9 @@ import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
+import { workspaceFileWatcher, buildFileTree, getFileContent, type FileChangeEvent } from './fileWatcher';
+import { terminalManager } from './terminalManager';
+import { previewServerManager } from './previewServerManager';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 
@@ -406,17 +409,48 @@ export class APIServer {
         this.app.post('/api/mcp-client/refresh', this.refreshMCPClient.bind(this));
         this.app.post('/api/mcp-client/reconnect/:name', this.reconnectMCPServer.bind(this));
 
-        // Workspace routes
+        // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
-        this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
         this.app.post('/api/workspaces', this.createWorkspace.bind(this));
+
+        // Workspace file routes (for artifact sidebar) - must come before /api/workspaces/:id
+        console.log('[Routes] Registering /api/workspaces/:id/files');
+        this.app.get('/api/workspaces/:id/files', this.getWorkspaceFiles.bind(this));
+        this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
+
+        // Debug test route
+        this.app.get('/api/test-workspace-route', (_req, res) => {
+            res.json({ message: 'Workspace routes are working' });
+        });
+
+        // Preview server routes - must come before /api/workspaces/:id
+        this.app.post('/api/workspaces/:id/preview/start', this.startPreviewServer.bind(this));
+        this.app.post('/api/workspaces/:id/preview/stop', this.stopPreviewServer.bind(this));
+        this.app.get('/api/workspaces/:id/preview/status', this.getPreviewServerStatus.bind(this));
+        this.app.get('/api/workspaces/:id/preview/detect', this.detectProjectType.bind(this));
+
+        // Generic workspace CRUD routes - must come after specific routes
+        this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
         this.app.put('/api/workspaces/:id', this.updateWorkspace.bind(this));
         this.app.delete('/api/workspaces/:id', this.deleteWorkspace.bind(this));
+
+        // Terminal routes
+        this.app.post('/api/terminal/create', this.createTerminal.bind(this));
+        this.app.delete('/api/terminal/:id', this.killTerminal.bind(this));
+        this.app.get('/api/terminal/sessions', this.getTerminalSessions.bind(this));
 
         // Whisper model routes
         this.app.get('/api/whisper/models', this.getWhisperModels.bind(this));
         this.app.post('/api/whisper/models/:modelId/download', this.downloadWhisperModel.bind(this));
         this.app.delete('/api/whisper/models/:modelId', this.deleteWhisperModel.bind(this));
+
+        // 404 catch-all for unmatched routes (must be last)
+        this.app.use('/api/{*path}', (req, res) => {
+            console.log(`[404] Unmatched route: ${req.method} ${req.originalUrl}`);
+            res.status(404).json({ error: 'Route not found', path: req.originalUrl });
+        });
+
+        console.log('[Routes] All routes registered');
     }
 
     private async searchThreads(req: express.Request, res: express.Response) {
@@ -1833,10 +1867,23 @@ export class APIServer {
     private getThread(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            const thread = databaseService.getThreadWithMessages(id);
+            let thread = databaseService.getThreadWithMessages(id);
             if (!thread) {
                 return res.status(404).json({ error: 'Thread not found' });
             }
+
+            // Auto-fix stale artifact workspace: if artifacts enabled but workspace doesn't exist, create one
+            if (thread.enableArtifacts && thread.artifactWorkspaceId) {
+                const workspace = databaseService.getWorkspaceById(thread.artifactWorkspaceId);
+                if (!workspace) {
+                    console.log(`[getThread] Stale artifact workspace ${thread.artifactWorkspaceId}, creating new one`);
+                    const newWorkspace = databaseService.createArtifactWorkspace(`Artifacts - ${thread.title}`);
+                    databaseService.updateThread(id, { artifactWorkspaceId: newWorkspace.id }, { skipUpdatedAt: true });
+                    // Refresh thread data
+                    thread = databaseService.getThreadWithMessages(id)!;
+                }
+            }
+
             res.json(thread);
         } catch (error) {
             console.error('Error getting thread:', error);
@@ -1846,7 +1893,7 @@ export class APIServer {
 
     private createThread(req: express.Request, res: express.Response) {
         try {
-            const { title, model, workspaceId } = req.body;
+            const { title, model, workspaceId, enableArtifacts } = req.body;
             if (!title) {
                 return res.status(400).json({ error: 'Title is required' });
             }
@@ -1858,7 +1905,7 @@ export class APIServer {
                 finalWorkspaceId = defaultWorkspace.id;
             }
 
-            const thread = databaseService.createThread(title, model, finalWorkspaceId);
+            const thread = databaseService.createThread(title, model, finalWorkspaceId, enableArtifacts);
 
             // Notify thread sync clients
             this.broadcastThreadSync('thread_created', thread);
@@ -2453,6 +2500,76 @@ Do NOT include any explanation, just output the title directly.`,
                 ws.on('close', () => {
                     this.memorySyncClients.delete(ws);
                     console.log('Memory sync client disconnected');
+                });
+            } else if (path.startsWith('/ws/terminal/')) {
+                // Terminal WebSocket
+                const sessionId = path.replace('/ws/terminal/', '');
+                const added = terminalManager.addClient(sessionId, ws);
+
+                if (!added) {
+                    ws.send(JSON.stringify({ type: 'error', error: 'Terminal session not found' }));
+                    ws.close();
+                    return;
+                }
+
+                console.log(`Terminal client connected to session ${sessionId}`);
+
+                ws.on('message', data => {
+                    try {
+                        const payload = JSON.parse(data.toString());
+                        if (payload.type === 'input') {
+                            terminalManager.write(sessionId, payload.data);
+                        } else if (payload.type === 'resize') {
+                            terminalManager.resize(sessionId, payload.cols, payload.rows);
+                        }
+                    } catch (error) {
+                        console.error('Terminal WebSocket message error:', error);
+                    }
+                });
+
+                ws.on('close', () => {
+                    terminalManager.removeClient(sessionId, ws);
+                    console.log(`Terminal client disconnected from session ${sessionId}`);
+                });
+            } else if (path.startsWith('/ws/workspace/')) {
+                // Workspace file watching WebSocket
+                const workspaceId = path.replace('/ws/workspace/', '');
+                const workspace = databaseService.getWorkspaceById(workspaceId);
+
+                if (!workspace) {
+                    ws.send(JSON.stringify({ type: 'error', error: 'Workspace not found' }));
+                    ws.close();
+                    return;
+                }
+
+                console.log(`Workspace watcher client connected for ${workspaceId}`);
+
+                // Send initial file tree
+                buildFileTree(workspace.path).then(files => {
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
+                    }
+                });
+
+                // Set up file watching callback
+                const callback = (event: FileChangeEvent) => {
+                    if (ws.readyState === WebSocket.OPEN) {
+                        ws.send(
+                            JSON.stringify({
+                                type: 'file_change',
+                                eventType: event.type,
+                                path: event.path,
+                                timestamp: event.timestamp,
+                            })
+                        );
+                    }
+                };
+
+                workspaceFileWatcher.startWatching(workspaceId, workspace.path, callback);
+
+                ws.on('close', () => {
+                    workspaceFileWatcher.removeCallback(workspaceId, callback);
+                    console.log(`Workspace watcher client disconnected for ${workspaceId}`);
                 });
             }
 
@@ -3326,7 +3443,12 @@ ${memoryList}`;
         const thread = databaseService.getThreadById(threadId);
         let workspacePath: string | null = null;
 
-        if (thread?.workspaceId) {
+        // If artifacts mode is enabled, use the artifact workspace
+        if (thread?.enableArtifacts && thread?.artifactWorkspaceId) {
+            const artifactWorkspace = databaseService.getWorkspaceById(thread.artifactWorkspaceId);
+            workspacePath = artifactWorkspace?.path || null;
+            console.log(`[Workspace] Using artifact workspace for thread ${threadId}: ${workspacePath}`);
+        } else if (thread?.workspaceId) {
             const workspace = databaseService.getWorkspaceById(thread.workspaceId);
             workspacePath = workspace?.path || null;
         }
@@ -3372,7 +3494,7 @@ ${memoryList}`;
                 }
 
                 // === AUTO TOOL SELECTION: If auto mode, analyze the message to select tools ===
-                let effectiveToolKeys = opts?.toolKeys;
+                let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
                 if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
                     // Get user message text for analysis
                     const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
@@ -3480,6 +3602,19 @@ ${memoryList}`;
                     }
                 }
 
+                // Auto-inject artifact tools (Write, Edit, Read, Glob) when artifact mode is enabled
+                const threadForArtifactTools = databaseService.getThreadById(threadId);
+                if (threadForArtifactTools?.enableArtifacts) {
+                    const artifactTools = ['Write', 'Edit', 'Read', 'Glob'];
+                    for (const tool of artifactTools) {
+                        if (!effectiveToolKeys.includes(tool)) {
+                            effectiveToolKeys.push(tool);
+                        }
+                    }
+                    console.log('Injected artifact tools:', artifactTools);
+                    console.log('Effective tool keys after artifact injection:', effectiveToolKeys);
+                }
+
                 const selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
 
                 // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
@@ -3553,10 +3688,13 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     systemPrompt = `${systemPrompt}\n${recallGuidance}`;
                 }
 
-                // Add Artifacts mode guidance if enabled
-                const threadForArtifacts = databaseService.getThreadById(threadId);
-                if (threadForArtifacts?.enableArtifacts) {
-                    systemPrompt = `${systemPrompt}\n\n${ARTIFACTS_SYSTEM_PROMPT}`;
+                // Add Artifacts mode guidance if enabled (reuse threadForArtifactTools from earlier)
+                if (threadForArtifactTools?.enableArtifacts) {
+                    // Include workspace path info in the prompt
+                    const artifactWorkspaceInfo = workspacePath
+                        ? `\n\n**Workspace Path:** \`${workspacePath}\`\n(Use relative paths like \`index.html\`, \`src/App.jsx\` when using Write/Edit tools)`
+                        : '';
+                    systemPrompt = `${systemPrompt}\n\n${ARTIFACTS_SYSTEM_PROMPT}${artifactWorkspaceInfo}`;
                     console.log('Injected artifacts mode guidance into system prompt');
                 }
 
@@ -5333,6 +5471,195 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         } catch (error) {
             console.error('Error deleting workspace:', error);
             res.status(500).json({ error: 'Failed to delete workspace' });
+        }
+    }
+
+    // Workspace file operations for artifact sidebar
+    private async getWorkspaceFiles(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            console.log(`[getWorkspaceFiles] Requested workspace ID: ${id}`);
+
+            // List all workspaces for debugging
+            const allWorkspaces = databaseService.getAllWorkspaces();
+            console.log(
+                `[getWorkspaceFiles] All workspace IDs in DB:`,
+                allWorkspaces.map(w => w.id)
+            );
+
+            const workspace = databaseService.getWorkspaceById(id);
+            console.log(`[getWorkspaceFiles] Workspace found:`, workspace ? 'yes' : 'no');
+            if (workspace) {
+                console.log(`[getWorkspaceFiles] Workspace path:`, workspace.path);
+            }
+
+            if (!workspace) {
+                console.log(`[getWorkspaceFiles] Workspace not found in DB: ${id}`);
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            console.log(`[getWorkspaceFiles] Building file tree for: ${workspace.path}`);
+            const fileTree = await buildFileTree(workspace.path);
+            console.log(`[getWorkspaceFiles] File tree built with ${fileTree.length} items`);
+            res.json({ files: fileTree, workspacePath: workspace.path });
+        } catch (error) {
+            console.error('Error getting workspace files:', error);
+            res.status(500).json({ error: 'Failed to get workspace files' });
+        }
+    }
+
+    private async getWorkspaceFileContent(req: express.Request, res: express.Response) {
+        try {
+            const { id, filePath: rawFilePath } = req.params;
+
+            // In path-to-regexp v8, wildcard {*filePath} returns an array
+            const filePath = Array.isArray(rawFilePath) ? rawFilePath.join('/') : rawFilePath;
+
+            if (!filePath) {
+                return res.status(400).json({ error: 'File path is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const { content, language } = await getFileContent(workspace.path, filePath);
+            res.json({ content, language, path: filePath });
+        } catch (error: any) {
+            if (error.code === 'ENOENT') {
+                return res.status(404).json({ error: 'File not found' });
+            }
+            if (error.message === 'Path traversal detected') {
+                return res.status(403).json({ error: 'Access denied' });
+            }
+            console.error('Error getting file content:', error);
+            res.status(500).json({ error: 'Failed to get file content' });
+        }
+    }
+
+    // Preview server operations
+    private async startPreviewServer(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const info = await previewServerManager.startServer(id, workspace.path);
+            res.json(info);
+        } catch (error: any) {
+            console.error('Error starting preview server:', error);
+            res.status(500).json({ error: error.message || 'Failed to start preview server' });
+        }
+    }
+
+    private async stopPreviewServer(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const stopped = await previewServerManager.stopServer(id);
+
+            if (!stopped) {
+                return res.status(404).json({ error: 'No preview server running for this workspace' });
+            }
+
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error stopping preview server:', error);
+            res.status(500).json({ error: 'Failed to stop preview server' });
+        }
+    }
+
+    private getPreviewServerStatus(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const info = previewServerManager.getServerInfo(id);
+
+            if (!info) {
+                return res.json({ status: 'stopped' });
+            }
+
+            res.json(info);
+        } catch (error) {
+            console.error('Error getting preview server status:', error);
+            res.status(500).json({ error: 'Failed to get preview server status' });
+        }
+    }
+
+    private detectProjectType(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const config = previewServerManager.detectProjectType(workspace.path);
+            res.json({
+                type: config.type,
+                command: config.command,
+                defaultPort: config.defaultPort,
+            });
+        } catch (error) {
+            console.error('Error detecting project type:', error);
+            res.status(500).json({ error: 'Failed to detect project type' });
+        }
+    }
+
+    // Terminal operations
+    private createTerminal(req: express.Request, res: express.Response) {
+        try {
+            const { workspaceId } = req.body;
+
+            if (!workspaceId) {
+                return res.status(400).json({ error: 'workspaceId is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(workspaceId);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const sessionId = terminalManager.createSession(workspaceId, workspace.path);
+            res.json({ sessionId, workspaceId });
+        } catch (error) {
+            console.error('Error creating terminal:', error);
+            res.status(500).json({ error: 'Failed to create terminal' });
+        }
+    }
+
+    private killTerminal(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const killed = terminalManager.killSession(id);
+
+            if (!killed) {
+                return res.status(404).json({ error: 'Terminal session not found' });
+            }
+
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error killing terminal:', error);
+            res.status(500).json({ error: 'Failed to kill terminal' });
+        }
+    }
+
+    private getTerminalSessions(_req: express.Request, res: express.Response) {
+        try {
+            const sessions = terminalManager.getAllSessions().map(s => ({
+                id: s.id,
+                workspaceId: s.workspaceId,
+                createdAt: s.createdAt,
+            }));
+            res.json({ sessions });
+        } catch (error) {
+            console.error('Error getting terminal sessions:', error);
+            res.status(500).json({ error: 'Failed to get terminal sessions' });
         }
     }
 

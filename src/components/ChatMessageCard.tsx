@@ -750,8 +750,10 @@ function ChatMessageContent({
 
     // Parse artifacts from assistant messages (with streaming support for incomplete artifacts)
     // Also get cleaned text with artifact code blocks removed
+    // NOTE: When enableArtifacts is true, we use the new workspace-based artifact system
+    // where the AI creates real files using tools, so we skip inline artifact parsing
     const { artifacts, cleanedTextParts } = useMemo(() => {
-        if (!enableArtifacts || message.message.role !== 'assistant') {
+        if (enableArtifacts || message.message.role !== 'assistant') {
             return { artifacts: [], cleanedTextParts: null };
         }
         const textParts = message.message.parts?.filter(isTextPart) || [];

@@ -453,6 +453,27 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL');
         } catch {}
+        // Migration: Add artifact_workspace_id column to chat_threads for dedicated artifact workspaces
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN artifact_workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL');
+        } catch {}
+        // Migration: Create preview_servers table for artifact workspace live preview
+        try {
+            this.sqlite.exec(`
+                CREATE TABLE IF NOT EXISTS preview_servers (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                    port INTEGER NOT NULL,
+                    project_type TEXT NOT NULL,
+                    command TEXT NOT NULL,
+                    pid INTEGER,
+                    status TEXT NOT NULL DEFAULT 'stopped',
+                    last_error TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            `);
+        } catch {}
         // Migration: Add api_version column to providers for Azure OpenAI
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN api_version TEXT');
@@ -468,6 +489,12 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_threads_workspace_id ON chat_threads(workspace_id)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_threads_artifact_workspace_id ON chat_threads(artifact_workspace_id)');
+        } catch {}
+        try {
+            this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_preview_servers_workspace_id ON preview_servers(workspace_id)');
         } catch {}
 
         // Create FTS5 virtual table for full-text search on messages
@@ -1301,7 +1328,7 @@ export class DatabaseService {
         return { ...thread, messages };
     }
 
-    createThread(title: string, model?: string, workspaceId?: string): ChatThread {
+    createThread(title: string, model?: string, workspaceId?: string, enableArtifacts?: boolean): ChatThread {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -1309,11 +1336,20 @@ export class DatabaseService {
         const id = this.generateId();
         const now = new Date().toISOString();
 
+        // If artifacts mode is enabled, create a dedicated artifact workspace
+        let artifactWorkspaceId: string | null = null;
+        if (enableArtifacts) {
+            const artifactWorkspace = this.createArtifactWorkspace(`Artifacts - ${title}`);
+            artifactWorkspaceId = artifactWorkspace.id;
+        }
+
         const newThread: NewChatThread = {
             id,
             title,
             model: model || null,
             workspaceId: workspaceId || null,
+            artifactWorkspaceId,
+            enableArtifacts: enableArtifacts || false,
             isGenerating: false,
             metadata: {},
             createdAt: now,
@@ -1332,6 +1368,26 @@ export class DatabaseService {
         const updateData: Partial<NewChatThread> = {
             ...updates,
         };
+
+        // If enabling artifacts and no valid artifact workspace exists, create one
+        if (updates.enableArtifacts === true) {
+            const existingThread = this.getThreadById(id);
+            if (existingThread) {
+                // Check if workspace exists and is valid
+                let needsNewWorkspace = !existingThread.artifactWorkspaceId;
+                if (existingThread.artifactWorkspaceId) {
+                    const existingWorkspace = this.getWorkspaceById(existingThread.artifactWorkspaceId);
+                    if (!existingWorkspace) {
+                        console.log(`[updateThread] Artifact workspace ${existingThread.artifactWorkspaceId} not found, creating new one`);
+                        needsNewWorkspace = true;
+                    }
+                }
+                if (needsNewWorkspace) {
+                    const artifactWorkspace = this.createArtifactWorkspace(`Artifacts - ${existingThread.title}`);
+                    updateData.artifactWorkspaceId = artifactWorkspace.id;
+                }
+            }
+        }
 
         if (!options?.skipUpdatedAt) {
             updateData.updatedAt = new Date().toISOString();
@@ -2536,6 +2592,43 @@ export class DatabaseService {
         };
 
         return this.db.insert(workspaces).values(newWorkspace).returning().get();
+    }
+
+    createArtifactWorkspace(name: string): Workspace {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
+        const artifactsDir = path.join(userDataPath, 'artifacts');
+        console.log(`[createArtifactWorkspace] User data path: ${userDataPath}`);
+        console.log(`[createArtifactWorkspace] Artifacts dir: ${artifactsDir}`);
+
+        // Ensure artifacts directory exists
+        if (!fs.existsSync(artifactsDir)) {
+            fs.mkdirSync(artifactsDir, { recursive: true });
+        }
+
+        // Create a unique artifact workspace directory
+        const id = this.generateId();
+        const workspaceDir = path.join(artifactsDir, id);
+        fs.mkdirSync(workspaceDir, { recursive: true });
+        console.log(`[createArtifactWorkspace] Created workspace dir: ${workspaceDir}`);
+
+        const now = new Date().toISOString();
+        const newWorkspace: NewWorkspace = {
+            id,
+            path: workspaceDir,
+            name,
+            isTemporary: false,
+            showInList: false, // Artifact workspaces are hidden from main list
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        const result = this.db.insert(workspaces).values(newWorkspace).returning().get();
+        console.log(`[createArtifactWorkspace] Inserted workspace with ID: ${result.id}`);
+        return result;
     }
 
     getOrCreateDefaultWorkspace(): Workspace {

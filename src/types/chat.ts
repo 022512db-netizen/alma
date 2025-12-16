@@ -156,6 +156,7 @@ export interface ChatThread {
     model?: string;
     promptAppId?: string | null;
     workspaceId?: string | null;
+    artifactWorkspaceId?: string | null;
     isGenerating: boolean;
     isFavorited?: boolean;
     isIncognito?: boolean;

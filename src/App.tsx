@@ -16,6 +16,7 @@ import { useReveal } from '@/contexts/useRevealContext';
 import { PromptAppsProvider } from '@/contexts/PromptAppsContext';
 import { SidebarProvider } from '@/contexts/SidebarContext';
 import { ArtifactPanelProvider } from '@/contexts/ArtifactPanelContext';
+import { ArtifactWorkspaceProvider } from '@/contexts/ArtifactWorkspaceContext';
 import { PromptAppsModals } from '@/components/prompt-apps/PromptAppsModals';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
@@ -217,7 +218,9 @@ function AppWithProviders() {
                     <PromptAppsProvider>
                         <SidebarProvider>
                             <ArtifactPanelProvider>
-                                <AppContent />
+                                <ArtifactWorkspaceProvider>
+                                    <AppContent />
+                                </ArtifactWorkspaceProvider>
                             </ArtifactPanelProvider>
                         </SidebarProvider>
                     </PromptAppsProvider>
