@@ -6,6 +6,12 @@ import http from 'node:http';
 import type { PreviewProjectType, PreviewServerStatus } from './database-schema';
 import { bunRuntime } from './bunRuntime';
 
+// Strip ANSI escape codes from string
+function stripAnsi(str: string): string {
+    // eslint-disable-next-line no-control-regex
+    return str.replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '');
+}
+
 export interface ProjectConfig {
     type: PreviewProjectType;
     command: string;
@@ -462,12 +468,23 @@ class PreviewServerManager {
                 reject(new Error(info.lastError));
             }, 60000);
 
+            let serverReady = false;
+
             const checkOutput = (data: Buffer) => {
                 const output = data.toString();
-                console.log(`[Preview ${workspaceId}]`, output);
+                const cleanOutput = stripAnsi(output);
+                console.log(`[Preview ${workspaceId}]`, cleanOutput);
 
-                const match = output.match(config.readyPattern);
-                if (match) {
+                // Update log output and notify (only during startup)
+                if (!serverReady) {
+                    info.logOutput = (info.logOutput || '') + cleanOutput;
+                    this.notifyCallbacks(info);
+                }
+
+                // Check if server is ready (match against clean output without ANSI codes)
+                const match = cleanOutput.match(config.readyPattern);
+                if (match && !serverReady) {
+                    serverReady = true;
                     clearTimeout(timeout);
                     // Extract port from regex match if available
                     const matchedPort = match[1] || match[2];
@@ -476,6 +493,7 @@ class PreviewServerManager {
                         info.url = `http://localhost:${info.port}`;
                     }
                     info.status = 'running';
+                    info.logOutput = undefined; // Clear log output once running
                     this.notifyCallbacks(info);
                     resolve(info);
                 }

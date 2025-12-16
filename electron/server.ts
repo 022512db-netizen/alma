@@ -2691,6 +2691,30 @@ Do NOT include any explanation, just output the title directly.`,
                     unsubscribe();
                     console.log(`Bun execution client disconnected for ${executionId}`);
                 });
+            } else if (path.startsWith('/ws/preview/')) {
+                // Preview server status WebSocket
+                const workspaceId = path.replace('/ws/preview/', '');
+                console.log(`Preview status client connected for ${workspaceId}`);
+
+                // Send current status if any
+                const currentInfo = previewServerManager.getServerInfo(workspaceId);
+                if (currentInfo && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'preview_status', ...currentInfo }));
+                }
+
+                // Subscribe to status updates
+                const callback = (info: typeof currentInfo) => {
+                    if (info && info.workspaceId === workspaceId && ws.readyState === WebSocket.OPEN) {
+                        ws.send(JSON.stringify({ type: 'preview_status', ...info }));
+                    }
+                };
+
+                const unsubscribePreview = previewServerManager.onStatusChange(callback);
+
+                ws.on('close', () => {
+                    unsubscribePreview();
+                    console.log(`Preview status client disconnected for ${workspaceId}`);
+                });
             }
 
             ws.on('error', error => {
