@@ -441,7 +441,7 @@ interface ToolCallBlockProps {
     onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }
 
-function ToolCallBlock({ part, pendingPermissionRequests, onPermissionDecision }: ToolCallBlockProps) {
+const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionRequests, onPermissionDecision }: ToolCallBlockProps) {
     const toolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
     const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
     if ('providerExecuted' in part && typeof part.providerExecuted === 'boolean') {
@@ -511,18 +511,120 @@ function ToolCallBlock({ part, pendingPermissionRequests, onPermissionDecision }
             )}
         </div>
     );
+}, toolCallBlockPropsAreEqual);
+
+// Custom comparison for ToolCallBlock to avoid re-renders during streaming
+function toolCallBlockPropsAreEqual(prevProps: ToolCallBlockProps, nextProps: ToolCallBlockProps): boolean {
+    // Always compare by toolCallId first
+    if (prevProps.part.toolCallId !== nextProps.part.toolCallId) {
+        return false;
+    }
+
+    // Compare state - this is critical for showing execution progress
+    if (prevProps.part.state !== nextProps.part.state) {
+        return false;
+    }
+
+    // For streaming input, we want to avoid re-renders on every character
+    // Only re-render if input reference changes AND we're not in input-streaming state
+    // During input-streaming, the ToolInput component handles its own display
+    if (prevProps.part.state === 'input-streaming' && nextProps.part.state === 'input-streaming') {
+        // During streaming, only update if output appears
+        if ('output' in prevProps.part !== 'output' in nextProps.part) {
+            return false;
+        }
+        // Skip input comparison during streaming to avoid excessive re-renders
+        return prevProps.pendingPermissionRequests === nextProps.pendingPermissionRequests;
+    }
+
+    // Compare input for non-streaming states
+    if ('input' in prevProps.part && 'input' in nextProps.part) {
+        if (prevProps.part.input !== nextProps.part.input) {
+            return false;
+        }
+    }
+
+    // Compare output
+    if ('output' in prevProps.part !== 'output' in nextProps.part) {
+        return false;
+    }
+    if ('output' in prevProps.part && 'output' in nextProps.part) {
+        if (prevProps.part.output !== nextProps.part.output) {
+            return false;
+        }
+    }
+
+    // Compare error
+    if ('errorText' in prevProps.part !== 'errorText' in nextProps.part) {
+        return false;
+    }
+    if ('errorText' in prevProps.part && 'errorText' in nextProps.part) {
+        if (prevProps.part.errorText !== nextProps.part.errorText) {
+            return false;
+        }
+    }
+
+    // Compare pending permission requests
+    if (prevProps.pendingPermissionRequests !== nextProps.pendingPermissionRequests) {
+        return false;
+    }
+
+    return true;
 }
 
-function ChatMessageContent({
-    message,
-    isLoading,
-    animateUserEntry = false,
-    enableArtifacts = false,
-    autoSelectedTools: streamingAutoSelectedTools,
-    retrievedMemories: streamingRetrievedMemories,
-    pendingPermissionRequests,
-    onPermissionDecision,
-}: {
+// Memoized text part renderer
+interface TextPartProps {
+    messageId: string;
+    partIndex: number;
+    text: string;
+    isUser: boolean;
+    isStreaming: boolean;
+    artifacts: Artifact[];
+}
+
+const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts }: TextPartProps) {
+    if (isUser) {
+        return (
+            <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
+                {text}
+            </div>
+        );
+    }
+    // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
+    if (artifacts.length > 0) {
+        return <TextWithArtifacts key={`${messageId}-${partIndex}`} text={text} artifacts={artifacts} isStreaming={isStreaming} />;
+    }
+    return (
+        <Response key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
+            {text}
+        </Response>
+    );
+});
+
+// Memoized image file part renderer
+interface ImageFilePartProps {
+    messageId: string;
+    partIndex: number;
+    url: string;
+    filename?: string;
+    onImageClick: (url: string, filename?: string) => void;
+    onContextMenu: (event: React.MouseEvent<HTMLImageElement>, url: string, filename?: string) => void;
+}
+
+const MemoizedImageFilePart = memo(function MemoizedImageFilePart({ messageId, partIndex, url, filename, onImageClick, onContextMenu }: ImageFilePartProps) {
+    return (
+        <OptimizedImage
+            key={`${messageId}-${partIndex}`}
+            src={url}
+            alt="Image"
+            className="max-w-full max-h-64 rounded-lg border my-2 cursor-pointer hover:opacity-90 transition-opacity"
+            onClick={() => onImageClick(url, filename)}
+            onContextMenu={event => onContextMenu(event, url, filename)}
+        />
+    );
+});
+
+interface ChatMessageContentProps {
     message: ChatMessage;
     isLoading: boolean;
     animateUserEntry?: boolean;
@@ -531,7 +633,18 @@ function ChatMessageContent({
     retrievedMemories?: Array<{ id: string; content: string }>;
     pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
-}) {
+}
+
+const ChatMessageContent = memo(function ChatMessageContent({
+    message,
+    isLoading,
+    animateUserEntry = false,
+    enableArtifacts = false,
+    autoSelectedTools: streamingAutoSelectedTools,
+    retrievedMemories: streamingRetrievedMemories,
+    pendingPermissionRequests,
+    onPermissionDecision,
+}: ChatMessageContentProps) {
     // Check if this is the last message and if it's streaming
     const isStreaming = isLoading && message.message.role === 'assistant';
     const { t } = useI18n();
@@ -941,34 +1054,30 @@ function ChatMessageContent({
                                 case 'text': {
                                     // Show streaming cursor only on the last text part if it's the last group
                                     const showCursor = isStreaming && isLastGroup;
-                                    if (message.message.role === 'user') {
-                                        return (
-                                            <div key={`${message.id}-${i}`} className="whitespace-pre-wrap break-words">
-                                                {part.text}
-                                            </div>
-                                        );
-                                    }
-                                    // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
-                                    if (artifacts.length > 0) {
-                                        return <TextWithArtifacts key={`${message.id}-${i}`} text={part.text} artifacts={artifacts} isStreaming={showCursor} />;
-                                    }
                                     return (
-                                        <Response key={`${message.id}-${i}`} isStreaming={showCursor} shikiTheme={['one-light', 'one-dark-pro']}>
-                                            {part.text}
-                                        </Response>
+                                        <MemoizedTextPart
+                                            key={`${message.id}-${i}`}
+                                            messageId={message.id}
+                                            partIndex={i}
+                                            text={part.text}
+                                            isUser={message.message.role === 'user'}
+                                            isStreaming={showCursor}
+                                            artifacts={artifacts}
+                                        />
                                     );
                                 }
                                 case 'file':
                                     if (part.mediaType.includes('image')) {
                                         const filePart = part as FileUIPart;
                                         return (
-                                            <OptimizedImage
+                                            <MemoizedImageFilePart
                                                 key={`${message.id}-${i}`}
-                                                src={part.url}
-                                                alt="Image"
-                                                className="max-w-full max-h-64 rounded-lg border my-2 cursor-pointer hover:opacity-90 transition-opacity"
-                                                onClick={() => openImageInLightbox(part.url, filePart.filename)}
-                                                onContextMenu={event => handleImageContextMenu(event, part.url, filePart.filename)}
+                                                messageId={message.id}
+                                                partIndex={i}
+                                                url={part.url}
+                                                filename={filePart.filename}
+                                                onImageClick={openImageInLightbox}
+                                                onContextMenu={handleImageContextMenu}
                                             />
                                         );
                                     } else if (part.mediaType.startsWith('text/') || (part.mediaType === 'application/json' && part.url.startsWith('data:'))) {
@@ -1047,6 +1156,132 @@ function ChatMessageContent({
             {imageMenuPortal}
         </>
     );
+}, chatMessageContentPropsAreEqual);
+
+// Custom comparison for ChatMessageContent to reduce re-renders during streaming
+function chatMessageContentPropsAreEqual(prevProps: ChatMessageContentProps, nextProps: ChatMessageContentProps): boolean {
+    // Always re-render if message ID changes
+    if (prevProps.message.id !== nextProps.message.id) {
+        return false;
+    }
+
+    // Check loading state changes
+    if (prevProps.isLoading !== nextProps.isLoading) {
+        return false;
+    }
+
+    // Check animation state
+    if (prevProps.animateUserEntry !== nextProps.animateUserEntry) {
+        return false;
+    }
+
+    // Check artifacts mode
+    if (prevProps.enableArtifacts !== nextProps.enableArtifacts) {
+        return false;
+    }
+
+    // For user messages, only re-render if content actually changes
+    if (prevProps.message.message.role === 'user' && nextProps.message.message.role === 'user') {
+        // Compare text content rather than parts reference
+        const prevText =
+            prevProps.message.message.parts
+                ?.filter(p => p.type === 'text')
+                .map(p => (p as TextUIPart).text)
+                .join('') || '';
+        const nextText =
+            nextProps.message.message.parts
+                ?.filter(p => p.type === 'text')
+                .map(p => (p as TextUIPart).text)
+                .join('') || '';
+        if (prevText !== nextText) {
+            return false;
+        }
+        // Check file parts count
+        const prevFiles = prevProps.message.message.parts?.filter(p => p.type === 'file').length || 0;
+        const nextFiles = nextProps.message.message.parts?.filter(p => p.type === 'file').length || 0;
+        if (prevFiles !== nextFiles) {
+            return false;
+        }
+        return true;
+    }
+
+    // For assistant messages during streaming, be more lenient to avoid excessive re-renders
+    if (prevProps.isLoading && nextProps.isLoading) {
+        // Check if parts count changed (new tool started, etc.)
+        const prevPartsCount = prevProps.message.message.parts?.length || 0;
+        const nextPartsCount = nextProps.message.message.parts?.length || 0;
+        if (prevPartsCount !== nextPartsCount) {
+            return false;
+        }
+
+        // Check if any tool state changed
+        const prevParts = prevProps.message.message.parts || [];
+        const nextParts = nextProps.message.message.parts || [];
+
+        for (let i = 0; i < prevParts.length; i++) {
+            const prevPart = prevParts[i];
+            const nextPart = nextParts[i];
+
+            // Check tool state changes
+            if (isToolUIPart(prevPart) && isToolUIPart(nextPart)) {
+                if ((prevPart as ToolUIPart).state !== (nextPart as ToolUIPart).state) {
+                    return false;
+                }
+                // Don't re-render for input content changes during input-streaming
+                continue;
+            }
+
+            // For text parts, check if the content changed significantly (not on every character)
+            if (prevPart.type === 'text' && nextPart.type === 'text') {
+                const prevText = (prevPart as TextUIPart).text;
+                const nextText = (nextPart as TextUIPart).text;
+                // Only re-render if text changed by more than 20 characters (batch updates)
+                if (Math.abs(prevText.length - nextText.length) > 20) {
+                    return false;
+                }
+                // Or if it's the last part (for cursor display)
+                if (i === prevParts.length - 1 && prevText !== nextText) {
+                    return false;
+                }
+                continue;
+            }
+
+            // For reasoning parts, check state
+            if (prevPart.type === 'reasoning' && nextPart.type === 'reasoning') {
+                if ((prevPart as ReasoningUIPart).state !== (nextPart as ReasoningUIPart).state) {
+                    return false;
+                }
+                continue;
+            }
+        }
+
+        // Check streaming metadata
+        if (prevProps.autoSelectedTools !== nextProps.autoSelectedTools) {
+            return false;
+        }
+        if (prevProps.retrievedMemories !== nextProps.retrievedMemories) {
+            return false;
+        }
+
+        return true;
+    }
+
+    // For non-streaming messages, check parts reference
+    if (prevProps.message.message.parts !== nextProps.message.message.parts) {
+        return false;
+    }
+
+    // Check updatedAt for completed messages
+    if (prevProps.message.updatedAt !== nextProps.message.updatedAt) {
+        return false;
+    }
+
+    // Check permission requests
+    if (prevProps.pendingPermissionRequests !== nextProps.pendingPermissionRequests) {
+        return false;
+    }
+
+    return true;
 }
 
 interface ChatMessageProps {

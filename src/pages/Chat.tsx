@@ -741,7 +741,12 @@ export function Chat({
 
     // Track streaming files from Write tool calls during generation
     // This effect watches for Write tool parts with streaming input and updates the artifact workspace
+    // Throttled to reduce re-renders during rapid streaming updates
     const lastAutoSelectedFileRef = useRef<string | null>(null);
+    const lastStreamingUpdateRef = useRef<{ [toolCallId: string]: { contentLength: number; time: number } }>({});
+    const STREAMING_UPDATE_THROTTLE_MS = 100; // Throttle updates to max 10 per second
+    const STREAMING_UPDATE_MIN_CHARS = 50; // Only update if content changed by at least this many chars
+
     useEffect(() => {
         if (!isArtifactModeEnabled || !currentThread?.enableArtifacts) {
             return;
@@ -763,8 +768,7 @@ export function Chat({
             return;
         }
 
-        // Track which Write tool calls we've seen
-        const seenToolCallIds = new Set<string>();
+        const now = Date.now();
 
         // Find Write tool parts
         for (const part of parts) {
@@ -775,8 +779,6 @@ export function Chat({
             const toolName = toolPart.type.replace(/^tool-/, '');
             if (toolName !== 'Write') continue;
 
-            seenToolCallIds.add(toolPart.toolCallId);
-
             // Parse the input to get file_path and content
             const input = toolPart.input as { file_path?: string; content?: string } | undefined;
             if (!input || typeof input.file_path !== 'string') continue;
@@ -786,19 +788,34 @@ export function Chat({
             const state = toolPart.state;
 
             if (state === 'input-streaming' || state === 'input-available') {
-                // Update streaming file
-                updateStreamingFile(toolPart.toolCallId, filePath, content, state === 'input-streaming');
-
-                // Auto-select this file if it's new (only once per file)
+                // Auto-select this file if it's new (only once per file) - do this immediately
                 if (lastAutoSelectedFileRef.current !== filePath) {
                     lastAutoSelectedFileRef.current = filePath;
                     selectFile(filePath);
                     setIsOpen(true);
                     setActiveTab('files');
                 }
+
+                // Throttle content updates during streaming to reduce re-renders
+                const lastUpdate = lastStreamingUpdateRef.current[toolPart.toolCallId];
+                const timeSinceLastUpdate = lastUpdate ? now - lastUpdate.time : Infinity;
+                const charsSinceLastUpdate = lastUpdate ? content.length - lastUpdate.contentLength : Infinity;
+
+                // Update if: state changed to input-available, OR enough time passed, OR enough chars added
+                const shouldUpdate =
+                    state === 'input-available' ||
+                    timeSinceLastUpdate >= STREAMING_UPDATE_THROTTLE_MS ||
+                    charsSinceLastUpdate >= STREAMING_UPDATE_MIN_CHARS ||
+                    !lastUpdate;
+
+                if (shouldUpdate) {
+                    updateStreamingFile(toolPart.toolCallId, filePath, content, state === 'input-streaming');
+                    lastStreamingUpdateRef.current[toolPart.toolCallId] = { contentLength: content.length, time: now };
+                }
             } else if (state === 'output-available' || state === 'output-error') {
                 // Tool has completed, remove from streaming files
                 removeStreamingFile(toolPart.toolCallId);
+                delete lastStreamingUpdateRef.current[toolPart.toolCallId];
             }
         }
 
@@ -807,6 +824,7 @@ export function Chat({
         if (!localIsLoading) {
             clearStreamingFiles();
             lastAutoSelectedFileRef.current = null;
+            lastStreamingUpdateRef.current = {};
         }
     }, [
         currentThread?.messages,
