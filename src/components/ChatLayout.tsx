@@ -38,6 +38,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // Thread transition animation state
     const [contentOpacity, setContentOpacity] = useState(1);
     const [isTransitioning, setIsTransitioning] = useState(false);
+
+    // Track previous threadId to only cleanup on actual thread changes
     const prevThreadIdRef = useRef<string | undefined>(threadId);
     const pendingThreadIdRef = useRef<string | undefined>(undefined);
 
@@ -162,7 +164,14 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     useEffect(() => {
         clearDeletionState();
         clearArtifacts(); // Close artifact panel when switching threads
-        cleanupWorkspace(); // Clean up workspace when switching threads
+
+        // Only cleanup workspace when threadId actually changes, not on callback reference changes
+        if (prevThreadIdRef.current !== threadId) {
+            console.log('[ChatLayout] Thread changed from', prevThreadIdRef.current, 'to', threadId, '- cleaning up workspace');
+            cleanupWorkspace();
+            prevThreadIdRef.current = threadId;
+        }
+
         const timersRef = deletionTimersRef.current;
         const snapshotsRef = deletionSnapshotsRef.current;
         return () => {

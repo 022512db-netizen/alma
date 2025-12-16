@@ -37,7 +37,7 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
     return (
         <>
             <div
-                className={cn('flex items-center gap-1 py-1 px-2 cursor-pointer hover:bg-accent rounded-sm', isSelected && 'bg-accent')}
+                className={cn('flex items-center gap-1 py-1 px-2 cursor-pointer rounded-sm', 'hover:bg-muted/60', isSelected && 'bg-primary/15 text-primary')}
                 style={{ paddingLeft: `${level * 12 + 8}px` }}
                 onClick={handleClick}
             >

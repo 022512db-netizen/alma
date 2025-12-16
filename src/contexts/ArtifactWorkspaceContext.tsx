@@ -114,6 +114,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const startPreview = useCallback(async () => {
         if (!workspaceId) return;
 
+        console.log('[ArtifactWorkspace] startPreview called for workspace:', workspaceId);
+
         setPreviewServer(prev => (prev ? { ...prev, status: 'starting' } : { status: 'starting' }));
 
         try {
@@ -128,6 +130,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
     const stopPreview = useCallback(async () => {
         if (!workspaceId) return;
+
+        console.log('[ArtifactWorkspace] stopPreview called from callback');
+        console.trace('[ArtifactWorkspace] stopPreview stack trace');
 
         try {
             await workspaceApiClient.stopPreview(workspaceId);
@@ -261,6 +266,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
         // Stop preview if running
         if (workspaceId && previewServer?.status === 'running') {
+            console.log('[ArtifactWorkspace] cleanup: stopping preview server');
+            console.trace('[ArtifactWorkspace] cleanup stack trace');
             workspaceApiClient.stopPreview(workspaceId).catch(() => {});
         }
 

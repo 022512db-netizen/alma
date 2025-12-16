@@ -51,8 +51,21 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         };
     }, [isResizing, setIsResizing, setWidth]);
 
-    if (!isArtifactModeEnabled || !isOpen) {
+    if (!isArtifactModeEnabled) {
         return null;
+    }
+
+    // Show collapsed toggle button when sidebar is closed
+    if (!isOpen) {
+        return (
+            <div className="flex-shrink-0 border-l border-border bg-background">
+                <div className="h-10 flex items-center justify-center border-b border-border">
+                    <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setIsOpen(true)} title="Open Artifact Sidebar">
+                        <FolderTree className="size-4" />
+                    </Button>
+                </div>
+            </div>
+        );
     }
 
     return (

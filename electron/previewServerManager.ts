@@ -81,7 +81,8 @@ class PreviewServerManager {
                 type: 'static',
                 command: 'npx',
                 args: ['serve', '-l'],
-                readyPattern: /Accepting connections at http:\/\/localhost:(\d+)|Local:\s+http:\/\/localhost:(\d+)/,
+                // serve outputs: "- Local:    http://localhost:3000" or "Accepting connections at http://localhost:3000"
+                readyPattern: /(?:Local:\s+|Accepting connections at )http:\/\/localhost:(\d+)/,
                 defaultPort: 3000,
             };
         }
@@ -171,6 +172,7 @@ class PreviewServerManager {
                 env,
                 shell: true,
                 stdio: ['pipe', 'pipe', 'pipe'],
+                detached: process.platform !== 'win32', // Create process group on Unix for proper cleanup
             });
 
             info.pid = child.pid || null;
