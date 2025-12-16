@@ -4,6 +4,14 @@ import type { FileTreeNode, PreviewServerInfo } from '@/services/workspaceApiCli
 export type { FileTreeNode, PreviewServerInfo };
 export type ArtifactSidebarTab = 'files' | 'terminal' | 'preview';
 
+// Represents a file being written by the Write tool during streaming
+export interface StreamingFile {
+    toolCallId: string;
+    filePath: string;
+    content: string;
+    isStreaming: boolean; // true while input is still streaming
+}
+
 export interface ArtifactWorkspaceContextValue {
     // Workspace
     workspaceId: string | null;
@@ -31,6 +39,12 @@ export interface ArtifactWorkspaceContextValue {
     selectedFileContent: string | null;
     selectedFileLanguage: string | null;
     isLoadingFileContent: boolean;
+
+    // Streaming files (files being written by Write tool)
+    streamingFiles: StreamingFile[];
+    updateStreamingFile: (toolCallId: string, filePath: string, content: string, isStreaming: boolean) => void;
+    removeStreamingFile: (toolCallId: string) => void;
+    clearStreamingFiles: () => void;
 
     // Preview server
     previewServer: PreviewServerInfo | null;

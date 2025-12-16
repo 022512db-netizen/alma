@@ -27,7 +27,7 @@ import {
     PromptInputTools,
 } from '@/components/ai-elements/prompt-input';
 import { ModelWithProvider } from '@/services';
-import { FileUIPart, TextUIPart } from 'ai';
+import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
@@ -39,6 +39,7 @@ import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { threadStates } from '@/lib/threadState';
 import { PromptsPicker } from '@/components/PromptsPicker';
 import type { Prompt } from '@/types/prompt';
@@ -159,6 +160,8 @@ export function Chat({
     const { t } = useI18n();
     const { settings } = useSettings();
     const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
+    const { updateStreamingFile, removeStreamingFile, clearStreamingFiles, selectFile, setIsOpen, setActiveTab, isArtifactModeEnabled } =
+        useArtifactWorkspaceContext();
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
     const [input, setInput] = useState('');
@@ -735,6 +738,88 @@ export function Chat({
             setRetryingMessageId(null);
         }
     }, [retryingMessageId, currentThread]);
+
+    // Track streaming files from Write tool calls during generation
+    // This effect watches for Write tool parts with streaming input and updates the artifact workspace
+    const lastAutoSelectedFileRef = useRef<string | null>(null);
+    useEffect(() => {
+        if (!isArtifactModeEnabled || !currentThread?.enableArtifacts) {
+            return;
+        }
+
+        const messages = currentThread?.messages;
+        if (!messages || messages.length === 0) {
+            return;
+        }
+
+        // Get the last assistant message
+        const lastAssistantMessage = [...messages].reverse().find(m => m.message.role === 'assistant');
+        if (!lastAssistantMessage) {
+            return;
+        }
+
+        const parts = lastAssistantMessage.message.parts;
+        if (!parts) {
+            return;
+        }
+
+        // Track which Write tool calls we've seen
+        const seenToolCallIds = new Set<string>();
+
+        // Find Write tool parts
+        for (const part of parts) {
+            if (!isToolUIPart(part)) continue;
+
+            const toolPart = part as ToolUIPart;
+            // Check if this is a Write tool - the type is formatted as 'tool-{toolName}'
+            const toolName = toolPart.type.replace(/^tool-/, '');
+            if (toolName !== 'Write') continue;
+
+            seenToolCallIds.add(toolPart.toolCallId);
+
+            // Parse the input to get file_path and content
+            const input = toolPart.input as { file_path?: string; content?: string } | undefined;
+            if (!input || typeof input.file_path !== 'string') continue;
+
+            const filePath = input.file_path;
+            const content = typeof input.content === 'string' ? input.content : '';
+            const state = toolPart.state;
+
+            if (state === 'input-streaming' || state === 'input-available') {
+                // Update streaming file
+                updateStreamingFile(toolPart.toolCallId, filePath, content, state === 'input-streaming');
+
+                // Auto-select this file if it's new (only once per file)
+                if (lastAutoSelectedFileRef.current !== filePath) {
+                    lastAutoSelectedFileRef.current = filePath;
+                    selectFile(filePath);
+                    setIsOpen(true);
+                    setActiveTab('files');
+                }
+            } else if (state === 'output-available' || state === 'output-error') {
+                // Tool has completed, remove from streaming files
+                removeStreamingFile(toolPart.toolCallId);
+            }
+        }
+
+        // Clear streaming files for tool calls that are no longer in the message
+        // This handles cases where the message was replaced
+        if (!localIsLoading) {
+            clearStreamingFiles();
+            lastAutoSelectedFileRef.current = null;
+        }
+    }, [
+        currentThread?.messages,
+        currentThread?.enableArtifacts,
+        isArtifactModeEnabled,
+        localIsLoading,
+        updateStreamingFile,
+        removeStreamingFile,
+        clearStreamingFiles,
+        selectFile,
+        setIsOpen,
+        setActiveTab,
+    ]);
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });

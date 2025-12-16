@@ -1,6 +1,6 @@
 import { ReactNode, useState, useCallback, useEffect, useRef } from 'react';
 import { useSettings } from '@/hooks';
-import { ArtifactWorkspaceContext, type ArtifactSidebarTab } from './artifactWorkspaceContextDef';
+import { ArtifactWorkspaceContext, type ArtifactSidebarTab, type StreamingFile } from './artifactWorkspaceContextDef';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@/services/workspaceApiClient';
 
@@ -31,6 +31,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [selectedFileContent, setSelectedFileContent] = useState<string | null>(null);
     const [selectedFileLanguage, setSelectedFileLanguage] = useState<string | null>(null);
     const [isLoadingFileContent, setIsLoadingFileContent] = useState(false);
+
+    // Streaming files state (files being written by Write tool)
+    const [streamingFiles, setStreamingFiles] = useState<StreamingFile[]>([]);
 
     // Preview server state
     const [previewServer, setPreviewServer] = useState<PreviewServerInfo | null>(null);
@@ -111,6 +114,29 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         },
         [workspaceId]
     );
+
+    // Update or add a streaming file
+    const updateStreamingFile = useCallback((toolCallId: string, filePath: string, content: string, isStreaming: boolean) => {
+        setStreamingFiles(prev => {
+            const existingIndex = prev.findIndex(f => f.toolCallId === toolCallId);
+            if (existingIndex >= 0) {
+                const updated = [...prev];
+                updated[existingIndex] = { toolCallId, filePath, content, isStreaming };
+                return updated;
+            }
+            return [...prev, { toolCallId, filePath, content, isStreaming }];
+        });
+    }, []);
+
+    // Remove a streaming file (when tool completes and file is written)
+    const removeStreamingFile = useCallback((toolCallId: string) => {
+        setStreamingFiles(prev => prev.filter(f => f.toolCallId !== toolCallId));
+    }, []);
+
+    // Clear all streaming files
+    const clearStreamingFiles = useCallback(() => {
+        setStreamingFiles([]);
+    }, []);
 
     // Preview server management
     const startPreview = useCallback(async () => {
@@ -268,6 +294,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setSelectedFilePath(null);
             setSelectedFileContent(null);
             setSelectedFileLanguage(null);
+            setStreamingFiles([]);
             setPreviewServer(null);
             setTerminalSessionId(null);
 
@@ -358,6 +385,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setSelectedFilePath(null);
         setSelectedFileContent(null);
         setSelectedFileLanguage(null);
+        setStreamingFiles([]);
         setPreviewServer(null);
         setTerminalSessionId(null);
         setIsOpenState(false);
@@ -394,6 +422,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 selectedFileContent,
                 selectedFileLanguage,
                 isLoadingFileContent,
+                streamingFiles,
+                updateStreamingFile,
+                removeStreamingFile,
+                clearStreamingFiles,
                 previewServer,
                 startPreview,
                 stopPreview,
