@@ -6,8 +6,11 @@ import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
 import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, ShieldAlert } from 'lucide-react';
 import { CodeBlock } from '@/components/ai-elements/code-block';
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
+
+// Context to track if tool collapsible is open (for lazy rendering)
+const ToolOpenContext = createContext<boolean>(false);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => Object.prototype.toString.call(value) === '[object Object]';
 
@@ -65,9 +68,25 @@ const formatArguments = (input: unknown): string => {
 
 export type ToolProps = ComponentProps<typeof Collapsible>;
 
-export const Tool = ({ className, ...props }: ToolProps) => (
-    <Collapsible className={cn('not-prose my-3 w-full max-w-xl rounded-md border', className)} {...props} />
-);
+export const Tool = ({ className, defaultOpen = false, onOpenChange, ...props }: ToolProps) => {
+    const [isOpen, setIsOpen] = useState(defaultOpen);
+
+    const handleOpenChange = (open: boolean) => {
+        setIsOpen(open);
+        onOpenChange?.(open);
+    };
+
+    return (
+        <ToolOpenContext.Provider value={isOpen}>
+            <Collapsible
+                className={cn('not-prose my-3 w-full max-w-xl rounded-md border', className)}
+                defaultOpen={defaultOpen}
+                onOpenChange={handleOpenChange}
+                {...props}
+            />
+        </ToolOpenContext.Provider>
+    );
+};
 
 // Extended state type that includes permission-requested and permission-denied
 export type ToolState = ToolUIPart['state'] | 'permission-requested' | 'permission-denied';
@@ -156,7 +175,33 @@ export type ToolInputProps = ComponentProps<'div'> & {
 };
 
 export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
-    const formatted = formatArguments(input);
+    const isToolOpen = useContext(ToolOpenContext);
+    const [hasBeenOpened, setHasBeenOpened] = useState(false);
+
+    // Track if the tool has been opened at least once (for lazy rendering)
+    useEffect(() => {
+        if (isToolOpen && !hasBeenOpened) {
+            setHasBeenOpened(true);
+        }
+    }, [isToolOpen, hasBeenOpened]);
+
+    // Only format when opened
+    const formatted = useMemo(() => {
+        if (!hasBeenOpened) return '';
+        return formatArguments(input);
+    }, [hasBeenOpened, input]);
+
+    // Lazy rendering placeholder
+    if (!hasBeenOpened) {
+        return (
+            <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Arguments</h4>
+                <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
+                    <span className="italic">Expand to view arguments</span>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
@@ -173,8 +218,10 @@ export type ToolOutputProps = ComponentProps<'div'> & {
     errorText?: ToolUIPart['errorText'];
 };
 
-const LARGE_OUTPUT_CHAR_THRESHOLD = 12_000;
-const LARGE_OUTPUT_PREVIEW_LENGTH = 3_000;
+// Thresholds for output size handling
+const LARGE_OUTPUT_CHAR_THRESHOLD = 8_000; // Use simple pre instead of CodeBlock
+const VERY_LARGE_OUTPUT_THRESHOLD = 50_000; // Show minimal preview, require explicit expand
+const PREVIEW_LENGTH = 2_000;
 
 const formatBytes = (size: number) => {
     if (!Number.isFinite(size)) return '0 B';
@@ -186,10 +233,22 @@ const formatBytes = (size: number) => {
 };
 
 export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutputProps) => {
+    const isToolOpen = useContext(ToolOpenContext);
     const hasOutput = output !== undefined && output !== null;
+    const [showFullOutput, setShowFullOutput] = useState(false);
+    const [hasBeenOpened, setHasBeenOpened] = useState(false);
 
+    // Track if the tool has been opened at least once (for lazy rendering)
+    useEffect(() => {
+        if (isToolOpen && !hasBeenOpened) {
+            setHasBeenOpened(true);
+        }
+    }, [isToolOpen, hasBeenOpened]);
+
+    // Only compute formatted output when tool has been opened (lazy)
     const formattedOutput = useMemo(() => {
         if (!hasOutput) return '';
+        // For very large outputs, delay full formatting until explicitly requested
         if (typeof output === 'string') {
             return output;
         }
@@ -200,25 +259,67 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
         }
     }, [hasOutput, output]);
 
-    const isLargeOutput = formattedOutput.length > LARGE_OUTPUT_CHAR_THRESHOLD;
-    const [showFullOutput, setShowFullOutput] = useState(false);
+    const outputLength = formattedOutput.length;
+    const isLargeOutput = outputLength > LARGE_OUTPUT_CHAR_THRESHOLD;
+    const isVeryLargeOutput = outputLength > VERY_LARGE_OUTPUT_THRESHOLD;
+
+    // Reset showFullOutput when output changes
     useEffect(() => {
         setShowFullOutput(false);
     }, [formattedOutput]);
+
     const outputSizeBytes = useMemo(() => {
         try {
             return new Blob([formattedOutput]).size;
         } catch {
-            return formattedOutput.length;
+            return outputLength;
         }
-    }, [formattedOutput]);
-    const previewText = isLargeOutput ? formattedOutput.slice(0, LARGE_OUTPUT_PREVIEW_LENGTH) : formattedOutput;
-    const displayText = !isLargeOutput || showFullOutput ? formattedOutput : previewText;
-    const isTruncated = isLargeOutput && !showFullOutput && formattedOutput.length > previewText.length;
+    }, [formattedOutput, outputLength]);
 
     if (!(hasOutput || errorText)) {
         return null;
     }
+
+    // Lazy rendering: don't render content until tool has been opened at least once
+    if (!hasBeenOpened && !errorText) {
+        return (
+            <div className={cn('space-y-2 p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+                    <span className="italic">Expand to view output ({formatBytes(outputSizeBytes)})</span>
+                </div>
+            </div>
+        );
+    }
+
+    // For very large outputs, show minimal info until explicitly expanded
+    if (isVeryLargeOutput && !showFullOutput) {
+        const preview = formattedOutput.slice(0, PREVIEW_LENGTH);
+        return (
+            <div className={cn('space-y-2 p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
+                <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
+                    <div className="space-y-2">
+                        <div className="relative rounded border border-border/60 bg-background/60 p-3 max-h-32 overflow-hidden">
+                            <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground">{preview}</pre>
+                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-background to-transparent" />
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                            <span className="text-amber-600 dark:text-amber-400">⚠ Large output: {formatBytes(outputSizeBytes)}</span>
+                            <button className="font-medium text-primary hover:underline" type="button" onClick={() => setShowFullOutput(true)}>
+                                Show full output (may be slow)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    // Determine what to display
+    const previewText = isLargeOutput && !showFullOutput ? formattedOutput.slice(0, PREVIEW_LENGTH) : formattedOutput;
+    const displayText = showFullOutput ? formattedOutput : previewText;
+    const isTruncated = isLargeOutput && !showFullOutput;
 
     return (
         <div className={cn('space-y-2 p-4', className)} {...props}>
@@ -236,7 +337,7 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
                         <div
                             className={cn(
                                 'relative rounded border border-border/60 bg-background/60 p-3',
-                                showFullOutput ? 'max-h-[60vh] overflow-auto' : 'max-h-64 overflow-hidden'
+                                showFullOutput ? 'max-h-[60vh] overflow-auto' : 'max-h-48 overflow-hidden'
                             )}
                         >
                             <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{displayText}</pre>
@@ -247,11 +348,12 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
                         <div className="flex items-center justify-between text-xs text-muted-foreground">
                             <span>{formatBytes(outputSizeBytes)} total</span>
                             <button className="font-medium text-primary hover:underline" type="button" onClick={() => setShowFullOutput(prev => !prev)}>
-                                {showFullOutput ? 'Collapse full output' : 'Show full output'}
+                                {showFullOutput ? 'Collapse output' : 'Show full output'}
                             </button>
                         </div>
                     </div>
                 ) : (
+                    // For small outputs, use CodeBlock with syntax highlighting
                     <CodeBlock code={formattedOutput} language="json" className="border-none bg-transparent p-0" />
                 )}
             </div>
