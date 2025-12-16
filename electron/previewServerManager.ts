@@ -26,6 +26,8 @@ export interface PreviewServerInfo {
     pid: number | null;
     status: PreviewServerStatus;
     lastError?: string;
+    /** Real-time log output during install/start */
+    logOutput?: string;
 }
 
 type PreviewServerCallback = (info: PreviewServerInfo) => void;
@@ -316,6 +318,68 @@ class PreviewServerManager {
         });
     }
 
+    /**
+     * Check if node_modules exists and run bun install if needed
+     */
+    private async ensureDependenciesInstalled(workspaceId: string, workspacePath: string, info: PreviewServerInfo): Promise<void> {
+        const nodeModulesPath = path.join(workspacePath, 'node_modules');
+        const packageJsonPath = path.join(workspacePath, 'package.json');
+
+        // Only run install if package.json exists but node_modules doesn't
+        if (fs.existsSync(packageJsonPath) && !fs.existsSync(nodeModulesPath)) {
+            const bunPath = bunRuntime.getBunPath();
+            if (!bunPath) {
+                throw new Error('Bun is not installed. Please install Bun first.');
+            }
+
+            console.log(`[Preview ${workspaceId}] Installing dependencies with bun...`);
+
+            // Update status to installing
+            info.status = 'installing';
+            info.logOutput = 'Installing dependencies...\n';
+            this.notifyCallbacks(info);
+
+            return new Promise((resolve, reject) => {
+                const child = spawn(bunPath, ['install'], {
+                    cwd: workspacePath,
+                    stdio: ['pipe', 'pipe', 'pipe'],
+                });
+
+                let stderr = '';
+
+                child.stdout?.on('data', (data: Buffer) => {
+                    const output = data.toString();
+                    console.log(`[Preview ${workspaceId}] bun install:`, output.trim());
+                    info.logOutput = (info.logOutput || '') + output;
+                    this.notifyCallbacks(info);
+                });
+
+                child.stderr?.on('data', (data: Buffer) => {
+                    const output = data.toString();
+                    stderr += output;
+                    console.log(`[Preview ${workspaceId}] bun install stderr:`, output.trim());
+                    info.logOutput = (info.logOutput || '') + output;
+                    this.notifyCallbacks(info);
+                });
+
+                child.on('error', error => {
+                    reject(new Error(`Failed to run bun install: ${error.message}`));
+                });
+
+                child.on('exit', code => {
+                    if (code === 0) {
+                        console.log(`[Preview ${workspaceId}] Dependencies installed successfully`);
+                        info.logOutput = (info.logOutput || '') + '\nDependencies installed successfully!\n';
+                        this.notifyCallbacks(info);
+                        resolve();
+                    } else {
+                        reject(new Error(`bun install failed with code ${code}: ${stderr}`));
+                    }
+                });
+            });
+        }
+    }
+
     async startServer(workspaceId: string, workspacePath: string): Promise<PreviewServerInfo> {
         // Stop existing server if any
         if (this.servers.has(workspaceId)) {
@@ -359,6 +423,16 @@ class PreviewServerManager {
             pid: null,
             status: 'starting',
         };
+
+        // Auto-install dependencies if needed (for bun-vite, bun-dev projects)
+        try {
+            await this.ensureDependenciesInstalled(workspaceId, workspacePath, info);
+        } catch (error) {
+            info.status = 'error';
+            info.lastError = error instanceof Error ? error.message : 'Failed to install dependencies';
+            this.notifyCallbacks(info);
+            throw error;
+        }
 
         this.notifyCallbacks(info);
 

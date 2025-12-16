@@ -158,9 +158,11 @@ export interface FileTreeNode {
 export interface PreviewServerInfo {
     port?: number;
     url?: string;
-    status: 'stopped' | 'starting' | 'running' | 'error';
+    status: 'stopped' | 'installing' | 'starting' | 'running' | 'error';
     projectType?: string;
     lastError?: string;
+    /** Real-time log output during install/start */
+    logOutput?: string;
 }
 
 export const workspaceApiClient = new WorkspaceAPIClient();

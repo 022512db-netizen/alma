@@ -1,18 +1,22 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react';
-import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle } from 'lucide-react';
+import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
 export const PreviewContainer = memo(function PreviewContainer() {
     const { previewServer, startPreview, stopPreview, workspaceId } = useArtifactWorkspaceContext();
     const iframeRef = useRef<HTMLIFrameElement>(null);
+    const logEndRef = useRef<HTMLDivElement>(null);
     const [iframeKey, setIframeKey] = useState(0);
 
     const isRunning = previewServer?.status === 'running';
     const isStarting = previewServer?.status === 'starting';
+    const isInstalling = previewServer?.status === 'installing';
     const hasError = previewServer?.status === 'error';
     const previewUrl = previewServer?.url;
+    const logOutput = previewServer?.logOutput;
 
     const handleRefresh = useCallback(() => {
         setIframeKey(prev => prev + 1);
@@ -31,16 +35,28 @@ export const PreviewContainer = memo(function PreviewContainer() {
         }
     }, [isRunning, previewUrl]);
 
+    // Auto-scroll log output
+    useEffect(() => {
+        if (logEndRef.current && logOutput) {
+            logEndRef.current.scrollIntoView({ behavior: 'smooth' });
+        }
+    }, [logOutput]);
+
     return (
         <div className="h-full flex flex-col">
             {/* Preview toolbar */}
             <div className="flex items-center justify-between px-2 py-1.5 border-b border-border bg-muted/30">
                 <div className="flex items-center gap-2">
-                    {!isRunning && !isStarting ? (
+                    {!isRunning && !isStarting && !isInstalling ? (
                         <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={startPreview} disabled={!workspaceId}>
                             <Play className="size-3 mr-1" />
                             Start Preview
                         </Button>
+                    ) : isInstalling ? (
+                        <span className="flex items-center gap-1 text-xs text-muted-foreground px-2">
+                            <Download className="size-3 animate-pulse" />
+                            Installing dependencies...
+                        </span>
                     ) : isStarting ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground px-2">
                             <Loader2 className="size-3 animate-spin" />
@@ -93,11 +109,27 @@ export const PreviewContainer = memo(function PreviewContainer() {
                             Retry
                         </Button>
                     </div>
-                ) : isStarting ? (
-                    <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
-                        <Loader2 className="size-8 animate-spin mb-3" />
-                        <p className="text-sm">Starting preview server...</p>
-                        <p className="text-xs mt-1">This may take a moment</p>
+                ) : isInstalling || isStarting ? (
+                    <div className="h-full flex flex-col">
+                        <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
+                            {isInstalling ? (
+                                <>
+                                    <Download className="size-4 animate-pulse text-primary" />
+                                    <span className="text-sm font-medium">Installing dependencies...</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Loader2 className="size-4 animate-spin text-primary" />
+                                    <span className="text-sm font-medium">Starting server...</span>
+                                </>
+                            )}
+                        </div>
+                        <ScrollArea className="flex-1 bg-muted/30">
+                            <pre className="p-3 text-xs font-mono whitespace-pre-wrap text-muted-foreground">
+                                {logOutput || (isInstalling ? 'Preparing to install...' : 'Initializing...')}
+                                <div ref={logEndRef} />
+                            </pre>
+                        </ScrollArea>
                     </div>
                 ) : (
                     <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
