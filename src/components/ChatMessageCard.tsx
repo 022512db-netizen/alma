@@ -1013,7 +1013,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
                         </div>
                     )}
                     {groupedParts &&
-                        groupedParts.map(group => {
+                        groupedParts.map((group, groupIndex) => {
+                            // Check if this is the last group in the rendered parts
+                            const isLastGroup = groupIndex === groupedParts.length - 1;
+
                             if (group.type === 'reasoning-with-images') {
                                 const { reasoningPart, imageParts, startIndex } = group;
                                 const hasImages = imageParts.length > 0;
@@ -1051,12 +1054,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             }
 
                             const { part, index: i } = group;
-                            const parts = message.message.parts || [];
-                            const isLastMessagePart = i === parts.length - 1;
 
                             if (isToolUIPart(part) || isDynamicToolPart(part)) {
-                                // Show streaming cursor after the last tool call if it's the last message part
-                                const showCursor = isStreaming && isLastMessagePart && message.message.role === 'assistant';
+                                // Show streaming cursor after the last tool call if it's the last group
+                                const showCursor = isStreaming && isLastGroup && message.message.role === 'assistant';
                                 return (
                                     <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                         <ToolCallBlock
@@ -1070,8 +1071,8 @@ const ChatMessageContent = memo(function ChatMessageContent({
 
                             switch (part.type) {
                                 case 'text': {
-                                    // Show streaming cursor only if this text part is the LAST message part
-                                    const showCursor = isStreaming && isLastMessagePart;
+                                    // Show streaming cursor only if this text part is the LAST group
+                                    const showCursor = isStreaming && isLastGroup;
                                     return (
                                         <MemoizedTextPart
                                             key={`${message.id}-${i}`}
