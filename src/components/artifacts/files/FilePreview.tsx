@@ -168,20 +168,31 @@ const ShikiHighlighter = memo(
         }
 
         return (
-            <div
-                className={cn(
-                    'shiki-wrapper p-4 overflow-x-auto',
-                    '[&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0',
-                    '[&_code]:font-mono [&_code]:text-[0.8125rem] [&_code]:block',
-                    // Line numbers using CSS counter
-                    '[&_code]:counter-reset-[line]',
-                    '[&_.line]:block',
-                    '[&_.line]:before:content-[counter(line)] [&_.line]:before:counter-increment-[line]',
-                    '[&_.line]:before:inline-block [&_.line]:before:w-[2.5rem] [&_.line]:before:pr-4 [&_.line]:before:mr-2',
-                    '[&_.line]:before:text-right [&_.line]:before:text-muted-foreground/50 [&_.line]:before:select-none'
-                )}
-                dangerouslySetInnerHTML={{ __html: html }}
-            />
+            <>
+                <style>{`
+                    .shiki-line-numbers code {
+                        counter-reset: line;
+                    }
+                    .shiki-line-numbers .line {
+                        display: block;
+                    }
+                    .shiki-line-numbers .line::before {
+                        counter-increment: line;
+                        content: counter(line);
+                        display: inline-block;
+                        width: 2.5rem;
+                        padding-right: 1rem;
+                        margin-right: 0.5rem;
+                        text-align: right;
+                        color: hsl(var(--muted-foreground) / 0.5);
+                        user-select: none;
+                    }
+                `}</style>
+                <div
+                    className="shiki-line-numbers p-4 overflow-x-auto [&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0 [&_code]:font-mono [&_code]:text-[0.8125rem]"
+                    dangerouslySetInnerHTML={{ __html: html }}
+                />
+            </>
         );
     },
     (prevProps, nextProps) => {
