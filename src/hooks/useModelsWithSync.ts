@@ -1,6 +1,6 @@
 import { providerSyncClient } from '@/lib/providerSync';
 import { useModels } from './useModels';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { providerSyncActiveAtom } from '@/atoms/providers';
 import { useAtom } from 'jotai';
 import { useModelUsage } from './useModelUsage';
@@ -31,8 +31,11 @@ export function useModelsWithSync() {
         };
     }, [mutateModels, setSyncActive]);
 
+    // Memoize sorted models to prevent unnecessary re-renders in consumers
+    const sortedModels = useMemo(() => sortModelsByUsage(models), [models, sortModelsByUsage]);
+
     return {
-        models: sortModelsByUsage(models),
+        models: sortedModels,
         syncActive,
     };
 }

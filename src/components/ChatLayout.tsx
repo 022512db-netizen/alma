@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
@@ -442,41 +442,63 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         };
     }, [threadId, applyPendingDeletions, markMessageDeleting]);
 
-    const handleModelChange = (modelId: string) => {
-        if (modelId) {
-            setSelectedModel(modelId);
-            // Record model usage when user selects it
-            recordModelUsage(modelId);
-        }
-    };
+    const handleModelChange = useCallback(
+        (modelId: string) => {
+            if (modelId) {
+                setSelectedModel(modelId);
+                // Record model usage when user selects it
+                recordModelUsage(modelId);
+            }
+        },
+        [recordModelUsage]
+    );
 
-    const handleSetIsLoading = (loading: boolean) => {
+    const handleSetIsLoading = useCallback((loading: boolean) => {
         setIsLoading(loading);
-    };
+    }, []);
 
     const handleShowShadowChange = useCallback((showShadow: boolean) => {
         setShowBottomShadow(showShadow);
     }, []);
 
-    const chatThreadInfo = currentThread
-        ? {
-              title: currentThread.title,
-              messageCount: currentThread.messages.length,
-              selectedModel,
-              models,
-              isLoading,
-              isIncognito: currentThread.isIncognito,
-              workspaceName,
-              onModelChange: handleModelChange,
-              onRefreshModels: loadModels,
-          }
-        : undefined;
+    const chatThreadInfo = useMemo(
+        () =>
+            currentThread
+                ? {
+                      title: currentThread.title,
+                      messageCount: currentThread.messages.length,
+                      selectedModel,
+                      models,
+                      isLoading,
+                      isIncognito: currentThread.isIncognito,
+                      workspaceName,
+                      onModelChange: handleModelChange,
+                      onRefreshModels: loadModels,
+                  }
+                : undefined,
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [
+            currentThread?.id,
+            currentThread?.title,
+            currentThread?.messages.length,
+            currentThread?.isIncognito,
+            selectedModel,
+            models,
+            isLoading,
+            workspaceName,
+            handleModelChange,
+            loadModels,
+        ]
+    );
 
-    const rightPanelContent = (
-        <>
-            <ArtifactPanel />
-            <ArtifactSidebar />
-        </>
+    const rightPanelContent = useMemo(
+        () => (
+            <>
+                <ArtifactPanel />
+                <ArtifactSidebar />
+            </>
+        ),
+        []
     );
 
     return (

@@ -1,9 +1,10 @@
+import { memo } from 'react';
 import { Sidebar } from '@/components/Sidebar';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useReveal } from '@/contexts/useRevealContext';
 import { cn } from '@/lib/utils';
 
-export function PersistentSidebar() {
+export const PersistentSidebar = memo(function PersistentSidebar() {
     const { collapsed, toggleCollapsed, width, setWidth, setIsResizing } = useSidebarContext();
     const { sidebarVisible, fadeDuration, immediate } = useReveal();
 
@@ -26,4 +27,4 @@ export function PersistentSidebar() {
             />
         </div>
     );
-}
+});

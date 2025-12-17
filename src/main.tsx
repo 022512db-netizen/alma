@@ -5,6 +5,16 @@ import '@/lib/i18n';
 import { initObservability } from '@/lib/observability';
 import { App } from '@/App.tsx';
 
+// Initialize react-scan in development mode to detect unnecessary re-renders
+if (import.meta.env.DEV) {
+    import('react-scan').then(({ scan }) => {
+        scan({
+            enabled: true,
+            log: true,
+        });
+    });
+}
+
 // Initialize observability (Sentry + PostHog)
 initObservability();
 
