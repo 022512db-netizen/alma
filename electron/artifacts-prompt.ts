@@ -192,10 +192,10 @@ script.js         # JavaScript
    - Subtle, gentle movements - never jarring
    - For games: ensure 60fps using \`requestAnimationFrame\`
 
-6. **For Games and Interactive Apps - Audio is REQUIRED**:
-   - **Background Music**: Include calming, pleasant ambient music
-   - **Sound Effects**: Add satisfying feedback sounds for all interactions
-   - **Volume Control**: Always provide mute/volume controls
+6. **For Games and Interactive Apps - Audio is ESSENTIAL**:
+   - **Background Music (REQUIRED for games)**: Every game MUST have beautiful, elegant background music. Use calming, pleasant ambient tracks that enhance the atmosphere. This is not optional - games without background music feel incomplete and lifeless.
+   - **Sound Effects**: Add beautiful, melodic sound effects for all interactions - make them satisfying and pleasant to hear
+   - **Volume Control**: Always provide mute/volume controls for both music and effects
 
    Example implementation:
    \`\`\`javascript
