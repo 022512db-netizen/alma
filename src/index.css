@@ -67,6 +67,7 @@
 
 .collapsible-content-wrapper > div {
     overflow: hidden;
+    min-height: 0;
 }
 
 @keyframes blink {
