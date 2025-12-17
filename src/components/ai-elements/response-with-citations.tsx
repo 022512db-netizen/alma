@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState, Fragment } from 'react';
+import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Streamdown, defaultRemarkPlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
@@ -9,7 +9,7 @@ import remarkMath from 'remark-math';
 import { CitationPopover } from './citation-popover';
 import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
-import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -48,120 +48,203 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
     );
 };
 
-/**
- * Parse text and replace citation markers with CitationPopover components
- * Handles patterns like [1], [2], [1,2], [1-3], [1, 2, 3]
- */
-function renderTextWithCitations(text: string, citationMap: Map<number, WebSearchResultItem>): ReactNode[] {
-    if (citationMap.size === 0) {
-        return [text];
-    }
-
-    const result: ReactNode[] = [];
-    // Match patterns like [1], [2], [1,2], [1-3], [1, 2, 3] - but NOT markdown links like [text](url)
-    // Use negative lookahead to exclude markdown links
-    const citationPattern = /\[(\d+(?:\s*[-,]\s*\d+)*)\](?!\()/g;
-    let lastIndex = 0;
-    let match;
-    let keyCounter = 0;
-
-    while ((match = citationPattern.exec(text)) !== null) {
-        // Add text before the citation
-        if (match.index > lastIndex) {
-            result.push(text.slice(lastIndex, match.index));
-        }
-
-        // Parse the citation indices
-        const content = match[1];
-        const indices: number[] = [];
-
-        // Handle ranges like "1-3"
-        const rangeMatch = content.match(/^(\d+)\s*-\s*(\d+)$/);
-        if (rangeMatch) {
-            const start = parseInt(rangeMatch[1], 10);
-            const end = parseInt(rangeMatch[2], 10);
-            for (let i = start; i <= end; i++) {
-                indices.push(i);
-            }
-        } else {
-            // Handle comma-separated like "1,2,3" or "1, 2, 3"
-            const numbers = content.split(/\s*,\s*/);
-            for (const num of numbers) {
-                const parsed = parseInt(num.trim(), 10);
-                if (!isNaN(parsed)) {
-                    indices.push(parsed);
-                }
-            }
-        }
-
-        // Filter to only valid indices that exist in the citation map
-        const validIndices = indices.filter(i => citationMap.has(i));
-
-        if (validIndices.length > 0) {
-            // Render citation popovers
-            result.push(
-                <Fragment key={`citation-group-${keyCounter++}`}>
-                    {validIndices.map((index, i) => {
-                        const source = citationMap.get(index);
-                        if (!source) return null;
-                        return <CitationPopover key={`citation-${index}-${i}`} index={index} source={source} />;
-                    })}
-                </Fragment>
-            );
-        } else {
-            // Keep the original text if no valid citations
-            result.push(match[0]);
-        }
-
-        lastIndex = match.index + match[0].length;
-    }
-
-    // Add remaining text
-    if (lastIndex < text.length) {
-        result.push(text.slice(lastIndex));
-    }
-
-    return result;
+interface CitationPortalProps {
+    index: number;
+    source: WebSearchResultItem;
+    container: HTMLElement;
 }
 
+const CitationPortal = memo(function CitationPortal({ index, source, container }: CitationPortalProps) {
+    return createPortal(<CitationPopover index={index} source={source} />, container);
+});
+
+// Pattern to match citations - but NOT markdown links
+const CITATION_PATTERN = /\[(\d+(?:\s*[-,]\s*\d+)*)\](?!\()/g;
+
 /**
- * Custom paragraph component that processes citations within text
+ * Process all citation patterns in a container and replace with citation containers
+ * Only call this after streaming is complete to avoid conflicts with React
  */
-const createParagraphWithCitations = (citationMap: Map<number, WebSearchResultItem>) => {
-    return function ParagraphWithCitations({ children, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
-        const processedChildren = useMemo(() => {
-            if (!children) return children;
+function processCitations(
+    container: HTMLElement,
+    citationMap: Map<number, WebSearchResultItem>
+): Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }> {
+    if (citationMap.size === 0) {
+        return [];
+    }
 
-            // Process each child
-            const processChild = (child: ReactNode): ReactNode => {
-                if (typeof child === 'string') {
-                    const processed = renderTextWithCitations(child, citationMap);
-                    return processed.length === 1 && typeof processed[0] === 'string' ? processed[0] : <Fragment>{processed}</Fragment>;
+    const newCitationElements: Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }> = [];
+
+    // Find all text nodes containing citation patterns
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode: node => {
+            const text = node.textContent || '';
+            if (/\[\d+/.test(text)) {
+                return NodeFilter.FILTER_ACCEPT;
+            }
+            return NodeFilter.FILTER_SKIP;
+        },
+    });
+
+    const nodesToProcess: Text[] = [];
+    let textNode: Text | null;
+    while ((textNode = walker.nextNode() as Text | null)) {
+        nodesToProcess.push(textNode);
+    }
+
+    // Process nodes
+    for (const node of nodesToProcess) {
+        const text = node.textContent || '';
+        const matches: Array<{ fullMatch: string; indices: number[]; startIndex: number }> = [];
+
+        CITATION_PATTERN.lastIndex = 0;
+        let match;
+
+        while ((match = CITATION_PATTERN.exec(text)) !== null) {
+            const content = match[1];
+            const indices: number[] = [];
+
+            // Handle ranges like "1-3"
+            const rangeMatch = content.match(/^(\d+)\s*-\s*(\d+)$/);
+            if (rangeMatch) {
+                const start = parseInt(rangeMatch[1], 10);
+                const end = parseInt(rangeMatch[2], 10);
+                for (let i = start; i <= end; i++) {
+                    if (citationMap.has(i)) indices.push(i);
                 }
-                return child;
-            };
-
-            if (Array.isArray(children)) {
-                return children.map((child, index) => <Fragment key={index}>{processChild(child)}</Fragment>);
+            } else {
+                // Handle comma-separated like "1,2,3"
+                const numbers = content.split(/\s*,\s*/);
+                for (const num of numbers) {
+                    const parsed = parseInt(num.trim(), 10);
+                    if (!isNaN(parsed) && citationMap.has(parsed)) {
+                        indices.push(parsed);
+                    }
+                }
             }
 
-            return processChild(children);
-        }, [children]);
+            if (indices.length > 0) {
+                matches.push({ fullMatch: match[0], indices, startIndex: match.index });
+            }
+        }
 
-        return <p {...props}>{processedChildren}</p>;
-    };
-};
+        if (matches.length === 0) continue;
+
+        const fragment = document.createDocumentFragment();
+        let lastIndex = 0;
+
+        for (const { fullMatch, indices, startIndex } of matches) {
+            if (startIndex > lastIndex) {
+                fragment.appendChild(document.createTextNode(text.slice(lastIndex, startIndex)));
+            }
+
+            for (const idx of indices) {
+                const source = citationMap.get(idx);
+                if (source) {
+                    const citationContainer = document.createElement('span');
+                    citationContainer.className = 'citation-portal-container inline';
+                    citationContainer.dataset.citationIndex = String(idx);
+                    fragment.appendChild(citationContainer);
+                    newCitationElements.push({ index: idx, source, container: citationContainer });
+                }
+            }
+
+            lastIndex = startIndex + fullMatch.length;
+        }
+
+        if (lastIndex < text.length) {
+            fragment.appendChild(document.createTextNode(text.slice(lastIndex)));
+        }
+
+        if (node.parentNode) {
+            node.parentNode.replaceChild(fragment, node);
+        }
+    }
+
+    return newCitationElements;
+}
 
 export const ResponseWithCitations = memo(
-    ({ className, isStreaming = false, searchResults = [], components, ...props }: ResponseWithCitationsProps) => {
+    ({ className, isStreaming = false, searchResults = [], components, children, ...props }: ResponseWithCitationsProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
-        const previousContentRef = useRef(props.children);
+        const previousContentRef = useRef(children);
         const charCounterRef = useRef(0);
         const lastCursorPosRef = useRef<{ left: number; top: number } | null>(null);
         const { settings } = useSettings();
+        const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
+        const processedRef = useRef(false);
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
+
+        // Track content for detecting changes
+        const contentRef = useRef(children);
+        const searchResultsLengthRef = useRef(searchResults.length);
+
+        // Process citations only after streaming is complete
+        useEffect(() => {
+            // Reset if content or search results changed
+            const contentChanged = contentRef.current !== children;
+            const searchResultsChanged = searchResultsLengthRef.current !== searchResults.length;
+
+            if (contentChanged || searchResultsChanged) {
+                processedRef.current = false;
+                setCitationElements([]);
+                contentRef.current = children;
+                searchResultsLengthRef.current = searchResults.length;
+            }
+
+            // Don't process if still streaming or no citations
+            if (citationMap.size === 0 || isStreaming) {
+                return;
+            }
+
+            // Prevent double processing
+            if (processedRef.current) {
+                return;
+            }
+
+            // Use requestAnimationFrame to ensure DOM is ready after React render
+            let cancelled = false;
+            let retryCount = 0;
+            const maxRetries = 20; // ~333ms at 60fps
+
+            const process = () => {
+                if (cancelled) return;
+
+                const container = containerRef.current;
+                if (!container) {
+                    // Container not ready yet, try again
+                    if (retryCount++ < maxRetries) {
+                        requestAnimationFrame(process);
+                    }
+                    return;
+                }
+
+                // Check if container has any text content - this indicates Streamdown has rendered
+                const hasContent = container.textContent && container.textContent.trim().length > 0;
+                if (!hasContent && typeof children === 'string' && children.length > 0) {
+                    // Content not yet rendered, wait (but with a limit)
+                    if (retryCount++ < maxRetries) {
+                        requestAnimationFrame(process);
+                    }
+                    return;
+                }
+
+                processedRef.current = true;
+                const elements = processCitations(container, citationMap);
+                setCitationElements(elements);
+            };
+
+            // Wait a frame for React to finish rendering
+            requestAnimationFrame(() => {
+                requestAnimationFrame(process);
+            });
+
+            return () => {
+                cancelled = true;
+            };
+        }, [citationMap, isStreaming, children, searchResults.length]);
 
         // Create trail element for comet effect
         const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
@@ -195,10 +278,10 @@ export const ResponseWithCitations = memo(
             const walker = document.createTreeWalker(streamingEl, NodeFilter.SHOW_TEXT, null);
 
             let lastTextNode: Text | null = null;
-            let node: Node | null;
-            while ((node = walker.nextNode())) {
-                if ((node as Text).textContent && (node as Text).textContent!.length > 0) {
-                    lastTextNode = node as Text;
+            let currentNode: Node | null;
+            while ((currentNode = walker.nextNode())) {
+                if ((currentNode as Text).textContent && (currentNode as Text).textContent!.length > 0) {
+                    lastTextNode = currentNode as Text;
                 }
             }
 
@@ -263,7 +346,7 @@ export const ResponseWithCitations = memo(
 
         // Track content changes
         useEffect(() => {
-            const currentContent = typeof props.children === 'string' ? props.children : '';
+            const currentContent = typeof children === 'string' ? children : '';
             const previousContent = typeof previousContentRef.current === 'string' ? previousContentRef.current : '';
             const contentChanged = currentContent !== previousContent;
             const contentIncreased = currentContent.length > previousContent.length;
@@ -296,13 +379,13 @@ export const ResponseWithCitations = memo(
                 });
             }
 
-            if (!isStreaming && previousContentRef.current !== props.children) {
+            if (!isStreaming && previousContentRef.current !== children) {
                 charCounterRef.current = 0;
                 lastCursorPosRef.current = null;
             }
 
-            previousContentRef.current = props.children;
-        }, [isStreaming, props.children, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
+            previousContentRef.current = children;
+        }, [isStreaming, children, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
 
         useEffect(() => {
             return () => {
@@ -310,15 +393,14 @@ export const ResponseWithCitations = memo(
             };
         }, []);
 
-        // Create custom components with citation support
-        const mergedComponents = useMemo(() => {
-            const ParagraphWithCitations = createParagraphWithCitations(citationMap);
-            return {
+        // Merge custom components
+        const mergedComponents = useMemo(
+            () => ({
                 a: ExternalLink,
-                p: ParagraphWithCitations,
                 ...components,
-            };
-        }, [citationMap, components]);
+            }),
+            [components]
+        );
 
         const [singleDollarTextMath, setSingleDollarTextMath] = useState(settings?.chat.singleDollarTextMath ?? false);
         useEffect(() => {
@@ -342,7 +424,12 @@ export const ResponseWithCitations = memo(
                     components={mergedComponents}
                     remarkPlugins={remarkPlugins}
                     {...props}
-                />
+                >
+                    {children}
+                </Streamdown>
+                {citationElements.map(({ index, source, container }, i) => (
+                    <CitationPortal key={`citation-${index}-${i}`} index={index} source={source} container={container} />
+                ))}
             </div>
         );
     },

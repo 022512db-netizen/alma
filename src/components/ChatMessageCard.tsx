@@ -608,15 +608,19 @@ const MemoizedTextPart = memo(
                     text={text}
                     artifacts={artifacts}
                     isStreaming={isStreaming}
-                    searchResults={isStreaming ? [] : searchResults}
+                    searchResults={searchResults}
                 />
             );
         }
-        // Use ResponseWithCitations when we have search results (only after streaming is done)
-        // During streaming, use regular Response to avoid DOM recreation issues
-        if (searchResults.length > 0 && !isStreaming) {
+        // Use ResponseWithCitations when we have search results
+        if (searchResults.length > 0) {
             return (
-                <ResponseWithCitations key={`${messageId}-${partIndex}`} isStreaming={false} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
+                <ResponseWithCitations
+                    key={`${messageId}-${partIndex}`}
+                    isStreaming={isStreaming}
+                    shikiTheme={DEFAULT_SHIKI_THEME}
+                    searchResults={searchResults}
+                >
                     {text}
                 </ResponseWithCitations>
             );

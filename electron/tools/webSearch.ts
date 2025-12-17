@@ -47,6 +47,7 @@ const webSearchInputSchema = z.object({
 });
 
 const searchResultSchema = z.object({
+    citationIndex: z.number().int().positive().optional(),
     title: z.string(),
     url: z.string(),
     snippet: z.string().optional(),
@@ -600,7 +601,7 @@ export const __webSearchInternal = {
 };
 
 export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<typeof webSearchOutputSchema>>({
-    description: 'Use a headless Chromium session to run a real Google search, visit results, and return cleaned content.',
+    description: `Search the web and return cleaned content from top results. Each result is numbered [1], [2], etc. When citing information from search results in your response, use these numbers as inline citations like [1], [2], or [1,2] for multiple sources. This helps users identify the source of information.`,
     inputSchema: zodSchema(webSearchInputSchema),
     outputSchema: zodSchema(webSearchOutputSchema),
     execute: async ({ query, allowed_domains, blocked_domains, max_results = 5 }) => {
@@ -615,9 +616,15 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
             max_results,
         });
 
+        // Add index numbers to results for citation reference
+        const numberedResults = results.map((result, index) => ({
+            ...result,
+            citationIndex: index + 1,
+        }));
+
         return {
             query,
-            results,
+            results: numberedResults,
         };
     },
 });

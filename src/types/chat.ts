@@ -177,6 +177,7 @@ export interface ThreadSearchResult extends ChatThread {
 
 // WebSearch result types
 export interface WebSearchResultItem {
+    citationIndex?: number;
     title: string;
     url: string;
     snippet?: string;
