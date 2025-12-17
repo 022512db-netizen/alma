@@ -1,4 +1,4 @@
-import { memo, useCallback, useRef, useEffect } from 'react';
+import { memo, useCallback, useRef, useEffect, useState } from 'react';
 import { X, FolderTree, Terminal, Globe, GripVertical } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -14,6 +14,8 @@ const tabs = [
     { id: 'preview' as const, label: 'Preview', icon: Globe },
 ];
 
+const ANIMATION_DURATION = 300; // ms
+
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, isArtifactModeEnabled, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
@@ -22,6 +24,23 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const containerRef = useRef<HTMLDivElement>(null);
     const rafRef = useRef<number | null>(null);
     const pendingWidthRef = useRef<number | null>(null);
+
+    // Track mounted state for animation
+    const [isContentVisible, setIsContentVisible] = useState(isOpen);
+
+    // Handle content visibility with delay for smooth animation
+    useEffect(() => {
+        if (isOpen) {
+            // Show content immediately when opening
+            setIsContentVisible(true);
+        } else {
+            // Delay hiding content until animation completes
+            const timer = setTimeout(() => {
+                setIsContentVisible(false);
+            }, ANIMATION_DURATION);
+            return () => clearTimeout(timer);
+        }
+    }, [isOpen]);
 
     // Handle resize with requestAnimationFrame for smooth dragging
     const handleMouseDown = useCallback(
@@ -74,16 +93,19 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         return null;
     }
 
-    // Show collapsed floating icon bar when sidebar is closed
-    if (!isOpen) {
-        return (
+    return (
+        <>
+            {/* Floating icon bar - shows when sidebar is closed */}
             <div
                 className={cn(
                     'fixed right-3 top-14 z-40',
                     'flex flex-col items-center px-1 py-1.5 gap-0.5',
                     'bg-background/95 backdrop-blur-sm',
-                    'border border-border/60 rounded-xl shadow-lg'
+                    'border border-border/60 rounded-xl shadow-lg',
+                    'transition-all ease-out',
+                    isOpen ? 'opacity-0 scale-90 pointer-events-none' : 'opacity-100 scale-100'
                 )}
+                style={{ transitionDuration: `${ANIMATION_DURATION}ms` }}
             >
                 {tabs.map(tab => {
                     const Icon = tab.icon;
@@ -110,84 +132,103 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     );
                 })}
             </div>
-        );
-    }
 
-    return (
-        <div
-            ref={containerRef}
-            className={cn(
-                'flex-shrink-0 border-l border-border bg-background relative',
-                !isResizing && 'transition-[width] duration-200',
-                isResizing && 'select-none'
-            )}
-            style={{
-                width,
-                minWidth: ARTIFACT_PANEL_DEFAULTS.minWidth,
-                maxWidth: ARTIFACT_PANEL_DEFAULTS.maxWidth,
-            }}
-        >
-            {/* Resize handle */}
+            {/* Main sidebar */}
             <div
-                ref={resizeRef}
-                className={cn('absolute left-0 top-0 bottom-0 w-1 cursor-col-resize z-10', 'hover:bg-primary/20', isResizing && 'bg-primary/30')}
-                onMouseDown={handleMouseDown}
+                ref={containerRef}
+                className={cn(
+                    'flex-shrink-0 border-l border-border bg-background relative overflow-hidden',
+                    !isResizing && 'transition-[width,opacity] ease-out',
+                    isResizing && 'select-none'
+                )}
+                style={{
+                    width: isOpen ? width : 0,
+                    minWidth: isOpen ? ARTIFACT_PANEL_DEFAULTS.minWidth : 0,
+                    maxWidth: ARTIFACT_PANEL_DEFAULTS.maxWidth,
+                    opacity: isOpen ? 1 : 0,
+                    transitionDuration: isResizing ? '0ms' : `${ANIMATION_DURATION}ms`,
+                }}
             >
-                <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 p-0.5 rounded bg-muted opacity-0 hover:opacity-100 transition-opacity">
-                    <GripVertical className="size-3 text-muted-foreground" />
-                </div>
-            </div>
-
-            {/* Header with tabs */}
-            <div className="flex items-center justify-between border-b border-border px-3 h-10">
-                <div className="flex items-center gap-0.5">
-                    {tabs.map(tab => {
-                        const Icon = tab.icon;
-                        const isActive = activeTab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                className={cn(
-                                    'flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
-                                    isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                                )}
-                                onClick={() => setActiveTab(tab.id)}
-                            >
-                                <Icon className="size-3.5" />
-                                {tab.label}
-                            </button>
-                        );
-                    })}
-                </div>
-                <button
-                    className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-                    onClick={() => setIsOpen(false)}
+                {/* Resize handle */}
+                <div
+                    ref={resizeRef}
+                    className={cn(
+                        'absolute left-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
+                        'hover:bg-primary/20',
+                        isResizing && 'bg-primary/30',
+                        !isOpen && 'pointer-events-none'
+                    )}
+                    onMouseDown={handleMouseDown}
                 >
-                    <X className="size-4" />
-                </button>
-            </div>
+                    <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 p-0.5 rounded bg-muted opacity-0 hover:opacity-100 transition-opacity">
+                        <GripVertical className="size-3 text-muted-foreground" />
+                    </div>
+                </div>
 
-            {/* Content area */}
-            <div className="flex-1 h-[calc(100%-40px)] overflow-hidden">
-                {activeTab === 'files' && (
-                    <div className="h-full flex">
-                        <div className="w-[200px] border-r border-border overflow-auto">
-                            <FileExplorer />
+                {/* Content wrapper - maintains width during animation */}
+                {isContentVisible && (
+                    <div
+                        className="h-full flex flex-col"
+                        style={{
+                            width,
+                            minWidth: ARTIFACT_PANEL_DEFAULTS.minWidth,
+                        }}
+                    >
+                        {/* Header with tabs */}
+                        <div className="flex items-center justify-between border-b border-border px-3 h-10 flex-shrink-0">
+                            <div className="flex items-center gap-0.5">
+                                {tabs.map(tab => {
+                                    const Icon = tab.icon;
+                                    const isActive = activeTab === tab.id;
+                                    return (
+                                        <button
+                                            key={tab.id}
+                                            className={cn(
+                                                'flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
+                                                isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                                            )}
+                                            onClick={() => setActiveTab(tab.id)}
+                                        >
+                                            <Icon className="size-3.5" />
+                                            {tab.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <button
+                                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                                onClick={() => setIsOpen(false)}
+                            >
+                                <X className="size-4" />
+                            </button>
                         </div>
+
+                        {/* Content area */}
                         <div className="flex-1 overflow-hidden">
-                            {selectedFilePath ? (
-                                <FilePreview />
-                            ) : (
-                                <div className="h-full flex items-center justify-center text-muted-foreground text-sm">Select a file to preview</div>
+                            {activeTab === 'files' && (
+                                <div className="h-full flex">
+                                    <div className="w-[200px] border-r border-border overflow-auto">
+                                        <FileExplorer />
+                                    </div>
+                                    <div className="flex-1 overflow-hidden">
+                                        {selectedFilePath ? (
+                                            <FilePreview />
+                                        ) : (
+                                            <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
+                                                Select a file to preview
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
                             )}
+
+                            {activeTab === 'terminal' && <TerminalContainer />}
+
+                            {activeTab === 'preview' && <PreviewContainer />}
                         </div>
                     </div>
                 )}
-
-                {activeTab === 'terminal' && <TerminalContainer />}
-
-                {activeTab === 'preview' && <PreviewContainer />}
             </div>
-        </div>
+        </>
     );
 });

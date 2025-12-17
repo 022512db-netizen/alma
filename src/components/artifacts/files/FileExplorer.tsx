@@ -279,7 +279,7 @@ export const FileExplorer = memo(function FileExplorer() {
         <div className="h-full flex flex-col">
             <div className="flex items-center justify-between p-2 border-b border-border">
                 <span className="text-xs font-medium text-muted-foreground uppercase">Explorer</span>
-                <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={refreshFileTree} disabled={isLoadingFiles}>
+                <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={refreshFileTree} disabled={isLoadingFiles}>
                     <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
                 </Button>
             </div>

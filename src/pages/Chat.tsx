@@ -1162,7 +1162,7 @@ export function Chat({
             <div
                 ref={messagesContainerRef}
                 className={cn(
-                    'flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-opacity ease-out transition-[margin] duration-200',
+                    'flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-opacity ease-out transition-[margin] duration-300',
                     showFloatingArtifactBar && 'mr-14'
                 )}
                 style={{
