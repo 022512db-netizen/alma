@@ -47,7 +47,7 @@ const webSearchInputSchema = z.object({
 });
 
 const searchResultSchema = z.object({
-    citationIndex: z.number().int().positive().optional(),
+    citationIndex: z.number().int().positive(),
     title: z.string(),
     url: z.string(),
     snippet: z.string().optional(),
@@ -954,14 +954,45 @@ export const __webSearchInternal = {
     __duckExtractorSource: DUCK_SERP_EXTRACTOR_SOURCE,
 };
 
+/**
+ * Count total WebSearch results from previous messages in the conversation.
+ * This allows us to continue citation numbering across multiple WebSearch calls.
+ */
+const countPreviousWebSearchResults = (messages: Array<{ role: string; content: unknown }>): number => {
+    let count = 0;
+    for (const message of messages) {
+        if (message.role === 'tool' && Array.isArray(message.content)) {
+            for (const part of message.content) {
+                if (part && typeof part === 'object' && 'result' in part) {
+                    const result = part.result as { results?: unknown[] };
+                    if (result && Array.isArray(result.results)) {
+                        // Check if this looks like a WebSearch result (has citationIndex)
+                        const firstItem = result.results[0];
+                        if (firstItem && typeof firstItem === 'object' && 'citationIndex' in firstItem) {
+                            count += result.results.length;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return count;
+};
+
 export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<typeof webSearchOutputSchema>>({
     description: `Search the web and return cleaned content from top results. Each result is numbered [1], [2], etc. When citing information from search results in your response, use these numbers as inline citations like [1], [2], or [1,2] for multiple sources. This helps users identify the source of information.`,
     inputSchema: zodSchema(webSearchInputSchema),
     outputSchema: zodSchema(webSearchOutputSchema),
-    execute: async ({ query, allowed_domains, blocked_domains, max_results = 5 }) => {
+    execute: async ({ query, allowed_domains, blocked_domains, max_results = 5 }, options) => {
         if (!query.trim()) {
             throw new Error('Search query cannot be empty.');
         }
+
+        // Calculate citation start index from previous WebSearch results in this conversation
+        const previousCount = countPreviousWebSearchResults(options.messages as Array<{ role: string; content: unknown }>);
+        const citationStartIndex = previousCount + 1;
+
+        console.log(`[WebSearch] Previous results count: ${previousCount}, starting from index: ${citationStartIndex}`);
 
         const results = await performSearch({
             query,
@@ -970,10 +1001,10 @@ export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<
             max_results,
         });
 
-        // Add index numbers to results for citation reference
+        // Assign citationIndex starting from calculated index
         const numberedResults = results.map((result, index) => ({
             ...result,
-            citationIndex: index + 1,
+            citationIndex: citationStartIndex + index,
         }));
 
         return {

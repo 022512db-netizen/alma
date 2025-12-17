@@ -67,7 +67,8 @@ export function getHostname(url: string): string {
 }
 
 /**
- * Collect all WebSearch results from message parts
+ * Collect all WebSearch results from message parts.
+ * citationIndex is already assigned by the server based on conversation history.
  */
 export function collectWebSearchResults(parts: Array<ToolUIPart | DynamicToolUIPart | { type: string; [key: string]: unknown }>): WebSearchResultItem[] {
     const allResults: WebSearchResultItem[] = [];
@@ -126,12 +127,15 @@ export function parseCitationIndices(text: string): number[] {
 }
 
 /**
- * Create a citation map from search results (1-indexed)
+ * Create a citation map from search results
+ * Uses the citationIndex field from each result for proper mapping
  */
 export function createCitationMap(results: WebSearchResultItem[]): Map<number, WebSearchResultItem> {
     const map = new Map<number, WebSearchResultItem>();
     results.forEach((result, index) => {
-        map.set(index + 1, result); // 1-indexed
+        // Use citationIndex if available, otherwise fall back to array position
+        const idx = result.citationIndex ?? index + 1;
+        map.set(idx, result);
     });
     return map;
 }
