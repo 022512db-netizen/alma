@@ -13,7 +13,8 @@ import { WorkspaceSettings } from '@/components/settings/WorkspaceSettings';
 import { MCPSettings } from '@/components/mcp';
 import { PromptsSettings } from '@/components/settings/PromptsSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic } from 'lucide-react';
+import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic, Search } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -74,6 +75,12 @@ export function SettingsWindow() {
             name: t('settings.whisper.title'),
             icon: <Mic size={18} strokeWidth={1.6} />,
             component: WhisperSettings,
+        },
+        {
+            id: 'websearch',
+            name: t('settings.webSearch.title'),
+            icon: <Search size={18} strokeWidth={1.6} />,
+            component: WebSearchSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'ui',

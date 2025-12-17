@@ -243,3 +243,8 @@ contextBridge.exposeInMainWorld('whisper', {
     requestMicrophonePermission: () => ipcRenderer.invoke('request-microphone-permission') as Promise<{ granted: boolean; status?: string }>,
     openMicrophoneSettings: () => ipcRenderer.invoke('open-microphone-settings') as Promise<void>,
 });
+
+// Expose WebSearch debug API
+contextBridge.exposeInMainWorld('webSearch', {
+    openDebugWindow: () => ipcRenderer.invoke('websearch-open-debug-window') as Promise<string>,
+});

@@ -1257,6 +1257,41 @@ ipcMain.handle('whisper-dispose', async () => {
     whisperService.dispose();
 });
 
+// WebSearch debug window - opens Google in a browser window for setting search preferences
+const USER_AGENT_FOR_WEBSEARCH = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+ipcMain.handle('websearch-open-debug-window', () => {
+    const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const mainBounds = mainWindow?.getBounds();
+
+    const debugWindow = new BrowserWindow({
+        width: mainBounds?.width ?? 1280,
+        height: mainBounds?.height ?? 800,
+        x: mainBounds?.x,
+        y: mainBounds?.y,
+        show: true,
+        title: 'WebSearch Debug - Google',
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+        },
+    });
+
+    // Session-level User-Agent spoofing (same as webSearch tool)
+    debugWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+        const headers = {
+            ...details.requestHeaders,
+            'User-Agent': USER_AGENT_FOR_WEBSEARCH,
+        };
+        callback({ requestHeaders: headers });
+    });
+
+    // Load Google
+    debugWindow.loadURL('https://www.google.com/');
+
+    return 'opened';
+});
+
 // Open file in system's default application IPC handler
 ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
     try {

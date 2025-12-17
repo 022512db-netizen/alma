@@ -586,6 +586,12 @@
             "testProxyFailed": "プロキシテスト失敗: {{message}}",
             "testProxyUnknownError": "プロキシテストで不明なエラーが発生しました"
         },
+        "webSearch": {
+            "title": "Web検索",
+            "googleSettings": "Google検索設定",
+            "googleSettingsDesc": "ブラウザウィンドウを開いてGoogle検索設定（言語、地域、セーフサーチなど）を構成します。これらの設定はWeb検索の結果取得時に使用されます。",
+            "openGoogleSettings": "Google設定を開く"
+        },
         "data": {
             "title": "データ",
             "dataStorage": "データストレージ",

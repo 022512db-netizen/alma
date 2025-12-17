@@ -591,6 +591,12 @@
             "testProxyFailed": "Proxy failed: {{message}}",
             "testProxyUnknownError": "Unknown proxy test error"
         },
+        "webSearch": {
+            "title": "Web Search",
+            "googleSettings": "Google Search Settings",
+            "googleSettingsDesc": "Open a browser window to configure Google search settings (language, region, SafeSearch, etc.). These settings will be used when WebSearch retrieves results.",
+            "openGoogleSettings": "Open Google Settings"
+        },
         "data": {
             "title": "Data",
             "dataStorage": "Data Storage",

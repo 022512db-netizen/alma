@@ -591,6 +591,12 @@
             "testProxyFailed": "代理测试失败：{{message}}",
             "testProxyUnknownError": "代理测试出现未知错误"
         },
+        "webSearch": {
+            "title": "网络搜索",
+            "googleSettings": "Google 搜索设置",
+            "googleSettingsDesc": "打开浏览器窗口以配置 Google 搜索设置（语言、地区、安全搜索等）。这些设置将在网络搜索获取结果时使用。",
+            "openGoogleSettings": "打开 Google 设置"
+        },
         "data": {
             "title": "数据",
             "dataStorage": "数据存储",

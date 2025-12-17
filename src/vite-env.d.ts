@@ -95,4 +95,7 @@ interface Window {
         readText: () => Promise<string>;
         writeImage: (dataURL: string) => Promise<boolean>;
     };
+    webSearch?: {
+        openDebugWindow: () => Promise<string>;
+    };
 }
