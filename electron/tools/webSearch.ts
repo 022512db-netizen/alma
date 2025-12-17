@@ -931,11 +931,7 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
 
     const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, maxResults);
 
-    const enriched: EnrichedResult[] = [];
-    for (const candidate of filtered) {
-        const detailed = await visitAndExtract(candidate);
-        enriched.push(detailed);
-    }
+    const enriched = await Promise.all(filtered.map(candidate => visitAndExtract(candidate)));
 
     return enriched;
 };
