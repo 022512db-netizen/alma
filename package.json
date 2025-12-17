@@ -134,7 +134,6 @@
     "drizzle-kit": "^0.31.4",
     "electron": "^30.0.1",
     "electron-builder": "^26.0.12",
-    "electron-rebuild": "^3.2.9",
     "electron-vite": "^4.0.1",
     "embla-carousel-react": "^8.6.0",
     "eslint": "^8.57.0",

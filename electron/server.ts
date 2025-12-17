@@ -1979,10 +1979,11 @@ export class APIServer {
     private addMessage(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
-            const { role, parts, replaceMessageId } = req.body as {
+            const { role, parts, replaceMessageId, metadata } = req.body as {
                 role: 'user' | 'assistant' | 'system';
                 parts: UIMessage['parts'];
                 replaceMessageId?: string | null;
+                metadata?: Record<string, unknown>;
             };
 
             console.log('=== ADD MESSAGE DEBUG ===');
@@ -2009,8 +2010,15 @@ export class APIServer {
                 parts: normalizedParts,
             };
 
-            let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
+            let insertOptions: {
+                parentId?: string | null;
+                slotId?: string | null;
+                depth?: number | null;
+                appendToActivePath?: boolean;
+                metadata?: Record<string, unknown>;
+            } = {
                 appendToActivePath: true,
+                metadata: metadata ?? undefined,
             };
 
             if (replaceMessageId) {
@@ -2025,6 +2033,7 @@ export class APIServer {
                     slotId: target.slotId ?? target.id,
                     depth: typeof target.depth === 'number' ? target.depth : null,
                     appendToActivePath: true,
+                    metadata: metadata ?? undefined,
                 };
             } else {
                 const thread = databaseService.getThreadById(threadId);
@@ -2035,6 +2044,7 @@ export class APIServer {
                     slotId: null,
                     depth: activePath.length,
                     appendToActivePath: true,
+                    metadata: metadata ?? undefined,
                 };
             }
 

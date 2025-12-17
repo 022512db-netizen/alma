@@ -264,7 +264,10 @@ class NewChatThreadManager {
                     continue;
                 }
 
-                await chatApiClient.addMessage(branchThread.id, message.message.role, parts);
+                // Copy message with metadata (including reasoningDuration) to preserve reasoning state
+                await chatApiClient.addMessage(branchThread.id, message.message.role, parts, {
+                    metadata: message.metadata as Record<string, unknown>,
+                });
             }
 
             const hydratedBranch = await this.getThread(branchThread.id);

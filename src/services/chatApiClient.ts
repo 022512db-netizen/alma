@@ -145,11 +145,11 @@ class ChatAPIClient {
         threadId: string,
         role: 'user' | 'assistant' | 'system',
         parts: UIMessage['parts'],
-        options?: { replaceMessageId?: string }
+        options?: { replaceMessageId?: string; metadata?: Record<string, unknown> }
     ): Promise<ChatMessage> {
         return this.request<ChatMessage>(`/api/threads/${threadId}/messages`, {
             method: 'POST',
-            body: JSON.stringify({ role, parts, replaceMessageId: options?.replaceMessageId }),
+            body: JSON.stringify({ role, parts, replaceMessageId: options?.replaceMessageId, metadata: options?.metadata }),
         });
     }
 
