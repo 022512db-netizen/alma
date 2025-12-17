@@ -4331,6 +4331,27 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                         console.error('Background memory summarization failed:', err);
                     });
 
+                // Update reasoning state from 'streaming' to 'done' if present
+                // This ensures reasoning animation stops after generation completes
+                const finalMessage = databaseService.getMessageById(messageStorageId);
+                if (finalMessage?.message.parts) {
+                    let reasoningUpdated = false;
+                    const finalParts = finalMessage.message.parts.map(part => {
+                        if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
+                            reasoningUpdated = true;
+                            return { ...part, state: 'done' as const };
+                        }
+                        return part;
+                    });
+                    if (reasoningUpdated) {
+                        const updatedFinalMessage = { ...finalMessage.message, parts: finalParts };
+                        const result = databaseService.updateMessageContent(messageStorageId, updatedFinalMessage as UIMessage);
+                        if (result) {
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(result));
+                        }
+                    }
+                }
+
                 // Clean up and set thread as not generating
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
