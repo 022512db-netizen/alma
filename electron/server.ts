@@ -1995,10 +1995,18 @@ export class APIServer {
             }
 
             // Create UIMessage format - UIMessage expects structured format
+            // Normalize reasoning state: messages added via API (e.g., branch copy) should never be 'streaming'
+            const normalizedParts = parts.map((part: UIMessage['parts'][number]) => {
+                if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
+                    return { ...part, state: 'done' as const };
+                }
+                return part;
+            });
+
             const uiMessage: UIMessage = {
                 id: `user-${Date.now()}`,
                 role,
-                parts,
+                parts: normalizedParts,
             };
 
             let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
