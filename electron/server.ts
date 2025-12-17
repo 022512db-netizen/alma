@@ -3660,8 +3660,9 @@ ${memoryList}`;
         }
 
         // Step 2: Read messages from database for generation
-        // For retry mode, we read up to the retry target message
-        let dbMessages = databaseService.getMessagesByThreadId(threadId);
+        // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
+        const threadWithMessages = databaseService.getThreadWithMessages(threadId);
+        let dbMessages = threadWithMessages?.messages ?? [];
         if (opts?.retryOfMessageId) {
             // Find the index of the message being retried and include only messages before it
             const retryIndex = dbMessages.findIndex(m => m.id === opts.retryOfMessageId);

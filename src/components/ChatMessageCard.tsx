@@ -1404,21 +1404,19 @@ export const ChatMessageCard = memo(function ChatMessageCard({
 
     const retryFromConversationEnd = useCallback(async () => {
         if (!modelForGeneration) return;
-        // For retry from end, find the last assistant message to mark as retrying
-        const lastAssistantMessage = [...currentThread.messages].reverse().find(m => m.message.role === 'assistant');
-        // Optimistically set loading state immediately
-        onRetryStart?.(lastAssistantMessage?.id ?? '');
+        // Optimistically set loading state immediately (no specific message to retry)
+        onRetryStart?.('');
         // Convert ToolSelectionMode to array for API
         const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
         await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-        // Retry mode: pass null for userMessage with retryOfMessageId to regenerate last assistant response
+        // Generate new response from conversation end - no retryOfMessageId needed
+        // Backend will read all messages from activePath and generate a new response
         await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
-            retryOfMessageId: lastAssistantMessage?.id,
             tools: toolsForApi,
             reasoningEffort,
             enabledMCPServerIds: selectedMCPServers,
         });
-    }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
+    }, [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
 
     const markdownText = (message.message.parts || [])
         .map(p => {
