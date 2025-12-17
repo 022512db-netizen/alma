@@ -127,6 +127,17 @@ interface ShikiHighlighterProps {
     isDark: boolean;
 }
 
+// Add line numbers to shiki output by wrapping each line
+function addLineNumbers(html: string): string {
+    // Shiki wraps each line in <span class="line">...</span>
+    // We add line number spans before each line
+    let lineNum = 0;
+    return html.replace(/<span class="line">/g, () => {
+        lineNum++;
+        return `<span class="line"><span class="line-number">${lineNum}</span>`;
+    });
+}
+
 const ShikiHighlighter = memo(
     function ShikiHighlighter({ content, language, isDark }: ShikiHighlighterProps) {
         const [html, setHtml] = useState<string>('');
@@ -142,7 +153,7 @@ const ShikiHighlighter = memo(
             })
                 .then(result => {
                     if (!cancelled) {
-                        setHtml(result);
+                        setHtml(addLineNumbers(result));
                         setIsLoading(false);
                     }
                 })
@@ -170,7 +181,15 @@ const ShikiHighlighter = memo(
 
         return (
             <div
-                className="shiki-wrapper p-4 [&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0 [&_code]:font-mono [&_code]:text-[0.8125rem] [&_pre]:whitespace-pre-wrap [&_pre]:break-words"
+                className={cn(
+                    'shiki-wrapper p-4',
+                    '[&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0',
+                    '[&_code]:font-mono [&_code]:text-[0.8125rem]',
+                    '[&_pre]:whitespace-pre-wrap [&_pre]:break-words',
+                    // Line numbers styles
+                    '[&_.line]:flex',
+                    '[&_.line-number]:select-none [&_.line-number]:text-muted-foreground/50 [&_.line-number]:pr-4 [&_.line-number]:text-right [&_.line-number]:min-w-[2.5rem] [&_.line-number]:inline-block'
+                )}
                 dangerouslySetInnerHTML={{ __html: html }}
             />
         );
