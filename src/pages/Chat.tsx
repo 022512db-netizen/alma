@@ -160,16 +160,8 @@ export function Chat({
     const { t } = useI18n();
     const { settings } = useSettings();
     const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
-    const {
-        updateStreamingFile,
-        removeStreamingFile,
-        clearStreamingFiles,
-        selectFile,
-        setIsOpen,
-        setActiveTab,
-        isArtifactModeEnabled,
-        isOpen: isArtifactSidebarOpen,
-    } = useArtifactWorkspaceContext();
+    const { updateStreamingFile, removeStreamingFile, clearStreamingFiles, selectFile, setIsOpen, setActiveTab, isArtifactModeEnabled } =
+        useArtifactWorkspaceContext();
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
     const [input, setInput] = useState('');
@@ -1163,10 +1155,7 @@ export function Chat({
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
                 }}
             >
-                <div
-                    ref={messagesContentRef}
-                    className={cn('space-y-4 pb-4 transition-[margin] duration-200', isArtifactModeEnabled && !isArtifactSidebarOpen && 'mr-14')}
-                >
+                <div ref={messagesContentRef} className="space-y-4 pb-4">
                     {currentThread.messages.length > 0 && (
                         <>
                             {currentThread.messages.map((message, index) => {

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ThreadSearchModal } from '@/components/ThreadSearchModal';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { cn } from '@/lib/utils';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
 
@@ -43,9 +44,13 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const { mutate } = useSWRConfig();
     const { settings, updateSettings } = useSettings();
     const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
+    const { isArtifactModeEnabled, isOpen: isArtifactSidebarOpen } = useArtifactWorkspaceContext();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
     const { buttonsVisible, contentVisible, fadeDuration, immediate } = useReveal();
+
+    // Show floating artifact bar offset when artifact mode is enabled but sidebar is closed
+    const showFloatingArtifactBar = isArtifactModeEnabled && !isArtifactSidebarOpen;
 
     // Listen for navigation events from quick chat
     useEffect(() => {
@@ -197,7 +202,12 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                     </div>
                 </div>
                 <div
-                    className={cn('flex-1 overflow-hidden min-w-0 ease-out', !immediate && 'transition-opacity', contentVisible ? 'opacity-100' : 'opacity-0')}
+                    className={cn(
+                        'flex-1 overflow-hidden min-w-0 ease-out transition-[margin]',
+                        !immediate && 'transition-opacity',
+                        contentVisible ? 'opacity-100' : 'opacity-0',
+                        showFloatingArtifactBar && 'mr-14'
+                    )}
                     style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
                 >
                     {children}
