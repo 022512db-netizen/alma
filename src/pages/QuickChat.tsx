@@ -99,6 +99,21 @@ export function QuickChat() {
         return sanitizeGenerationError(generationError, t('errors.generationError'));
     }, [generationError, t]);
 
+    // Memoize model options for the combobox to prevent re-renders during streaming
+    const modelOptions = useMemo(
+        () =>
+            Array.isArray(models) && models.length > 0
+                ? models.map(model => ({
+                      value: `${model.providerId}:${model.id}`,
+                      label: model.name && model.name !== model.id ? model.name : model.id,
+                      modelId: model.id,
+                      providerName: model.providerName,
+                      providerType: model.providerType,
+                  }))
+                : [],
+        [models]
+    );
+
     const resetDeletionState = useCallback(() => {
         setDeletingMessageIds(() => new Set());
         deletionSnapshotsRef.current.clear();
@@ -816,17 +831,7 @@ export function QuickChat() {
                                     onValueChange={handleModelSelect}
                                     open={isModelSelectOpen}
                                     onOpenChange={setIsModelSelectOpen}
-                                    models={
-                                        Array.isArray(models) && models.length > 0
-                                            ? models.map(model => ({
-                                                  value: `${model.providerId}:${model.id}`,
-                                                  label: model.name && model.name !== model.id ? model.name : model.id,
-                                                  modelId: model.id,
-                                                  providerName: model.providerName,
-                                                  providerType: model.providerType,
-                                              }))
-                                            : []
-                                    }
+                                    models={modelOptions}
                                     placeholder="Select model..."
                                     emptyText="No models available"
                                 />

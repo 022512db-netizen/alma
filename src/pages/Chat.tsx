@@ -222,6 +222,28 @@ export function Chat({
         return model?.capabilities?.functionCalling === true;
     }, [selectedModel, models]);
 
+    // Memoize model options for the combobox to prevent re-renders during streaming
+    const modelOptions = useMemo(
+        () =>
+            models?.map(model => ({
+                value: `${model.providerId}:${model.id}`,
+                label: model.name && model.name !== model.id ? model.name : model.id,
+                modelId: model.id,
+                providerName: model.providerName,
+                providerType: model.providerType,
+                capabilities: model.capabilities,
+            })) ?? [],
+        [models]
+    );
+
+    // Memoize model change handler
+    const handleModelChange = useCallback(
+        (value: string) => {
+            setSelectedModel?.(value);
+        },
+        [setSelectedModel]
+    );
+
     // Track the previous thread id to detect thread switches
     const prevThreadIdForScrollRef = useRef<string | undefined>(undefined);
     const shouldScrollOnMessagesLoadRef = useRef(false);
@@ -1307,22 +1329,7 @@ export function Chat({
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                             )}
                             <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
-                            <PromptInputModelCombobox
-                                value={selectedModel}
-                                onValueChange={value => {
-                                    setSelectedModel?.(value);
-                                }}
-                                models={
-                                    models?.map(model => ({
-                                        value: `${model.providerId}:${model.id}`,
-                                        label: model.name && model.name !== model.id ? model.name : model.id,
-                                        modelId: model.id,
-                                        providerName: model.providerName,
-                                        providerType: model.providerType,
-                                        capabilities: model.capabilities,
-                                    })) ?? []
-                                }
-                            />
+                            <PromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
                         </PromptInputTools>
                         <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
                             <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />

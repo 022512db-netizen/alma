@@ -798,7 +798,7 @@ type GroupedModels = {
     models: ModelOption[];
 };
 
-export const PromptInputModelCombobox = ({
+export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
     value,
     onValueChange,
     models,
@@ -809,7 +809,7 @@ export const PromptInputModelCombobox = ({
     disabled,
     open: controlledOpen,
     onOpenChange,
-}: PromptInputModelComboboxProps) => {
+}: PromptInputModelComboboxProps) {
     const [internalOpen, setInternalOpen] = useState(false);
 
     const isControlled = controlledOpen !== undefined;
@@ -943,7 +943,7 @@ export const PromptInputModelCombobox = ({
             </PopoverContent>
         </Popover>
     );
-};
+});
 
 export type PromptInputFileUploadProps = {
     onFileSelect?: (file: File, dataUrl?: string, mediaType?: string) => void;
