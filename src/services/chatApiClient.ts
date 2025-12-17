@@ -120,6 +120,13 @@ class ChatAPIClient {
         });
     }
 
+    async branchThread(sourceThreadId: string, targetMessageId: string, title?: string): Promise<ChatThreadWithMessages> {
+        return this.request<ChatThreadWithMessages>(`/api/threads/${sourceThreadId}/branch`, {
+            method: 'POST',
+            body: JSON.stringify({ targetMessageId, title }),
+        });
+    }
+
     async searchThreads(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<ThreadSearchResult[]> {
         const trimmed = query.trim();
         if (!trimmed) {
@@ -139,18 +146,6 @@ class ChatAPIClient {
     // Message CRUD operations
     async getMessages(threadId: string): Promise<ChatMessage[]> {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/messages`);
-    }
-
-    async addMessage(
-        threadId: string,
-        role: 'user' | 'assistant' | 'system',
-        parts: UIMessage['parts'],
-        options?: { replaceMessageId?: string; metadata?: Record<string, unknown> }
-    ): Promise<ChatMessage> {
-        return this.request<ChatMessage>(`/api/threads/${threadId}/messages`, {
-            method: 'POST',
-            body: JSON.stringify({ role, parts, replaceMessageId: options?.replaceMessageId, metadata: options?.metadata }),
-        });
     }
 
     async deleteMessage(messageId: string): Promise<void> {

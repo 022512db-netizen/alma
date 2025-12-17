@@ -1,4 +1,4 @@
-import { TextUIPart, UIMessage } from 'ai';
+import { UIMessage } from 'ai';
 import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage, GenerationCompletedData } from '@/services';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import posthog from 'posthog-js';
@@ -193,50 +193,6 @@ class NewChatThreadManager {
         }
     }
 
-    // Message management
-    async addMessage(
-        threadId: string,
-        message: { role: UIMessage['role']; parts: UIMessage['parts'] },
-        options?: { replaceMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort; fromQuickChat?: boolean; model?: string }
-    ): Promise<ChatMessage | undefined> {
-        try {
-            console.log('=== FRONTEND ADD MESSAGE DEBUG ===');
-            console.log('Thread ID:', threadId);
-            console.log('Message role:', message.role);
-            console.log('Message parts count:', message.parts.length);
-            console.log('Message parts:', JSON.stringify(message.parts, null, 2));
-
-            const newMessage = await chatApiClient.addMessage(threadId, message.role, message.parts, {
-                replaceMessageId: options?.replaceMessageId,
-            });
-
-            // Track message sent (only for user messages to avoid double counting)
-            if (message.role === 'user') {
-                const textLength = message.parts.filter(p => p.type === 'text').reduce((sum, p) => sum + (p.text?.length ?? 0), 0);
-                // Parse model string format: "providerId:modelId"
-                const [providerName, modelName] = options?.model?.split(':') ?? [undefined, undefined];
-                posthog.capture(AnalyticsEvents.MESSAGE_SENT, {
-                    thread_id: threadId,
-                    has_attachments: message.parts.some(p => p.type !== 'text'),
-                    text_length: textLength,
-                    enabled_tools_count: options?.tools?.length ?? 0,
-                    reasoning_effort: options?.reasoningEffort,
-                    from_quickchat: options?.fromQuickChat ?? false,
-                    provider_name: providerName,
-                    model_name: modelName,
-                });
-            }
-
-            // Title generation is now handled by the backend using the tool model
-            // after the first assistant response is generated
-
-            return newMessage;
-        } catch (error) {
-            console.error('Failed to add message:', error);
-            return undefined;
-        }
-    }
-
     async branchThreadFromMessage(
         sourceThread: ChatThreadWithMessages,
         targetMessageId: string,
@@ -247,34 +203,12 @@ class NewChatThreadManager {
                 throw new Error('Source thread is required to branch');
             }
 
-            const targetIndex = sourceThread.messages.findIndex(m => m.id === targetMessageId);
-            if (targetIndex === -1) {
-                throw new Error('Target message not found in source thread');
-            }
-
-            const anchorMessage = sourceThread.messages[targetIndex];
-            const branchTitle = options?.title || this.buildBranchTitle(sourceThread, anchorMessage);
-
-            const branchThread = await this.createThread(branchTitle, sourceThread.model);
-            const messagesToCopy = sourceThread.messages.slice(0, targetIndex + 1);
-
-            for (const message of messagesToCopy) {
-                const parts = message.message.parts;
-                if (!parts || parts.length === 0) {
-                    continue;
-                }
-
-                // Copy message with metadata (including reasoningDuration) to preserve reasoning state
-                await chatApiClient.addMessage(branchThread.id, message.message.role, parts, {
-                    metadata: message.metadata as Record<string, unknown>,
-                });
-            }
-
-            const hydratedBranch = await this.getThread(branchThread.id);
+            // Use backend API to branch thread in a single request
+            const hydratedBranch = await chatApiClient.branchThread(sourceThread.id, targetMessageId, options?.title);
 
             this.notifyListeners({
                 type: 'thread_focus',
-                data: { threadId: branchThread.id },
+                data: { threadId: hydratedBranch.id },
                 timestamp: new Date().toISOString(),
             });
 
@@ -399,29 +333,6 @@ class NewChatThreadManager {
             data: { threadId },
             timestamp: new Date().toISOString(),
         });
-    }
-
-    private buildBranchTitle(sourceThread: ChatThreadWithMessages, anchorMessage: ChatMessage): string {
-        const sanitizedThreadTitle = sourceThread.title && sourceThread.title !== 'New Chat' ? sourceThread.title : '';
-        const snippet = this.extractTextFromMessage(anchorMessage) || this.extractTextFromMessage(sourceThread.messages[0]);
-        const baseTitle = sanitizedThreadTitle || snippet || 'New Chat';
-        if (baseTitle.toLowerCase().includes('branch')) {
-            return baseTitle;
-        }
-        return `${baseTitle} (Branch)`;
-    }
-
-    private extractTextFromMessage(message?: ChatMessage, maxLength = 60): string {
-        if (!message?.message?.parts) return '';
-        for (const part of message.message.parts) {
-            if ((part as TextUIPart).type === 'text' && typeof (part as TextUIPart).text === 'string') {
-                const text = (part as TextUIPart).text.trim();
-                if (text) {
-                    return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
-                }
-            }
-        }
-        return '';
     }
 
     // Utility methods for compatibility with existing code

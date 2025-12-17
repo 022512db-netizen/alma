@@ -34,7 +34,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import net from 'net';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
-import type { StoredProviderModel } from './database-schema';
+import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import {
     memoryService,
     type EmbeddingProvider,
@@ -318,10 +318,10 @@ export class APIServer {
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
+        this.app.post('/api/threads/:id/branch', this.branchThread.bind(this));
 
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
-        this.app.post('/api/threads/:threadId/messages', this.addMessage.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
 
@@ -1964,6 +1964,91 @@ export class APIServer {
         }
     }
 
+    private branchThread(req: express.Request, res: express.Response) {
+        try {
+            const { id: sourceThreadId } = req.params;
+            const { targetMessageId, title } = req.body as { targetMessageId: string; title?: string };
+
+            if (!targetMessageId) {
+                return res.status(400).json({ error: 'targetMessageId is required' });
+            }
+
+            // Get source thread with messages
+            const sourceThread = databaseService.getThreadWithMessages(sourceThreadId);
+            if (!sourceThread) {
+                return res.status(404).json({ error: 'Source thread not found' });
+            }
+
+            // Find target message index
+            const targetIndex = sourceThread.messages.findIndex(m => m.id === targetMessageId);
+            if (targetIndex === -1) {
+                return res.status(404).json({ error: 'Target message not found in source thread' });
+            }
+
+            // Build branch title
+            const anchorMessage = sourceThread.messages[targetIndex];
+            const branchTitle = title || this.buildBranchTitle(sourceThread, anchorMessage);
+
+            // Create new thread
+            const newThread = databaseService.createThread(branchTitle, sourceThread.model || undefined);
+
+            // Copy messages up to and including target message
+            const messagesToCopy = sourceThread.messages.slice(0, targetIndex + 1);
+            for (const message of messagesToCopy) {
+                const parts = message.message.parts;
+                if (!parts || parts.length === 0) {
+                    continue;
+                }
+
+                // Normalize reasoning state: copied messages should never be 'streaming'
+                const normalizedParts = parts.map(part => {
+                    if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
+                        return { ...part, state: 'done' as const };
+                    }
+                    return part;
+                });
+
+                const uiMessage: UIMessage = {
+                    id: databaseService.generateId(),
+                    role: message.message.role,
+                    parts: normalizedParts,
+                };
+
+                // Get current activePath for insertion
+                const thread = databaseService.getThreadById(newThread.id);
+                const meta = (thread?.metadata || {}) as Record<string, unknown>;
+                const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+
+                databaseService.addMessage(newThread.id, uiMessage, {
+                    parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                    slotId: null,
+                    depth: activePath.length,
+                    appendToActivePath: true,
+                    metadata: message.metadata as Record<string, unknown>,
+                });
+            }
+
+            // Get the hydrated branch thread
+            const hydratedBranch = databaseService.getThreadWithMessages(newThread.id);
+
+            // Notify thread sync clients
+            this.broadcastThreadSync('thread_created', hydratedBranch);
+
+            res.status(201).json(hydratedBranch);
+        } catch (error) {
+            console.error('Error branching thread:', error);
+            res.status(500).json({ error: 'Failed to branch thread' });
+        }
+    }
+
+    private buildBranchTitle(sourceThread: ChatThreadWithMessages, anchorMessage: ChatMessage): string {
+        // Extract first few words from the anchor message for context
+        const textPart = anchorMessage.message.parts?.find((p: UIMessage['parts'][number]) => p.type === 'text') as { text?: string } | undefined;
+        const messagePreview = textPart?.text?.slice(0, 30) || '';
+        const suffix = messagePreview ? ` - ${messagePreview}${messagePreview.length >= 30 ? '...' : ''}` : '';
+        return `Branch of ${sourceThread.title}${suffix}`;
+    }
+
     // Chat message CRUD methods
     private getMessages(req: express.Request, res: express.Response) {
         try {
@@ -1973,105 +2058,6 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting messages:', error);
             res.status(500).json({ error: 'Failed to get messages' });
-        }
-    }
-
-    private addMessage(req: express.Request, res: express.Response) {
-        try {
-            const { threadId } = req.params;
-            const { role, parts, replaceMessageId, metadata } = req.body as {
-                role: 'user' | 'assistant' | 'system';
-                parts: UIMessage['parts'];
-                replaceMessageId?: string | null;
-                metadata?: Record<string, unknown>;
-            };
-
-            console.log('=== ADD MESSAGE DEBUG ===');
-            console.log('Thread ID:', threadId);
-            console.log('Role:', role);
-            console.log('Parts count:', parts?.length);
-
-            if (!role || !parts) {
-                return res.status(400).json({ error: 'Role and content are required' });
-            }
-
-            // Create UIMessage format - UIMessage expects structured format
-            // Normalize reasoning state: messages added via API (e.g., branch copy) should never be 'streaming'
-            const normalizedParts = parts.map((part: UIMessage['parts'][number]) => {
-                if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
-                    return { ...part, state: 'done' as const };
-                }
-                return part;
-            });
-
-            const uiMessage: UIMessage = {
-                id: `user-${Date.now()}`,
-                role,
-                parts: normalizedParts,
-            };
-
-            let insertOptions: {
-                parentId?: string | null;
-                slotId?: string | null;
-                depth?: number | null;
-                appendToActivePath?: boolean;
-                metadata?: Record<string, unknown>;
-            } = {
-                appendToActivePath: true,
-                metadata: metadata ?? undefined,
-            };
-
-            if (replaceMessageId) {
-                const target = databaseService.getMessageById(replaceMessageId);
-                if (!target) {
-                    return res.status(404).json({ error: 'Target message not found' });
-                }
-                databaseService.beginReplaceAtSlot(threadId, replaceMessageId);
-                this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
-                insertOptions = {
-                    parentId: target.parentId ?? null,
-                    slotId: target.slotId ?? target.id,
-                    depth: typeof target.depth === 'number' ? target.depth : null,
-                    appendToActivePath: true,
-                    metadata: metadata ?? undefined,
-                };
-            } else {
-                const thread = databaseService.getThreadById(threadId);
-                const meta = (thread?.metadata || {}) as any;
-                const activePath: string[] = Array.isArray(meta.activePath) ? meta.activePath : [];
-                insertOptions = {
-                    parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
-                    slotId: null,
-                    depth: activePath.length,
-                    appendToActivePath: true,
-                    metadata: metadata ?? undefined,
-                };
-            }
-
-            const [message] = databaseService.addMessage(threadId, uiMessage, insertOptions);
-
-            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(message));
-
-            // === AUTO TITLE GENERATION: Generate title when first user message is added ===
-            if (role === 'user' && !replaceMessageId) {
-                const thread = databaseService.getThreadById(threadId);
-                if (thread && thread.title === 'New Chat') {
-                    // Check if this is the first user message
-                    const allMessages = databaseService.getMessagesByThreadId(threadId);
-                    const userMessages = allMessages.filter(m => m.message.role === 'user');
-                    if (userMessages.length === 1) {
-                        // Generate title in the background using the user message
-                        this.generateThreadTitle(threadId, [uiMessage]).catch(err => {
-                            console.error('Background title generation failed:', err);
-                        });
-                    }
-                }
-            }
-
-            res.status(201).json(message);
-        } catch (error) {
-            console.error('Error adding message:', error);
-            res.status(500).json({ error: 'Failed to add message' });
         }
     }
 
