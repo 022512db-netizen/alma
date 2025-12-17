@@ -13,7 +13,7 @@ import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, Send
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent } from 'react';
-import { Children, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Children, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement> & {
     onFileDrop?: (file: File, dataUrl?: string, mediaType?: string) => void;
