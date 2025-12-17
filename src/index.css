@@ -54,19 +54,12 @@
 /* Collapsible animations - using grid for smooth height transitions */
 .collapsible-content-wrapper {
     display: grid;
-    transition:
-        grid-template-rows 0.3s cubic-bezier(0.33, 1, 0.68, 1),
-        opacity 0.3s cubic-bezier(0.33, 1, 0.68, 1);
-}
-
-.collapsible-content-wrapper[data-state="closed"] {
     grid-template-rows: 0fr;
-    opacity: 0;
+    transition: grid-template-rows 0.3s cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .collapsible-content-wrapper[data-state="open"] {
     grid-template-rows: 1fr;
-    opacity: 1;
 }
 
 .collapsible-content-wrapper > * {
