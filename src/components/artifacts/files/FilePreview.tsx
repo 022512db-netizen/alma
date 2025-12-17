@@ -175,13 +175,13 @@ const ShikiHighlighter = memo(
                         display: grid;
                     }
                     .shiki-line-numbers .line {
-                        display: flex;
+                        display: block;
                         line-height: 1.5;
                     }
                     .shiki-line-numbers .line::before {
                         counter-increment: line;
                         content: counter(line);
-                        flex-shrink: 0;
+                        display: inline-block;
                         width: 2.5rem;
                         padding-right: 1rem;
                         margin-right: 0.5rem;
