@@ -3,7 +3,6 @@ import { Loader2, FileCode, PenLine } from 'lucide-react';
 import { codeToHtml } from 'shiki';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 
 // Helper to detect language from file extension
@@ -104,18 +103,18 @@ export const FilePreview = memo(function FilePreview() {
             </div>
 
             {/* Code content - use plain pre during streaming for performance */}
-            <ScrollArea className="flex-1">
+            <div className="flex-1 overflow-auto">
                 {isStreaming ? (
                     // During streaming, use plain pre tag to avoid expensive syntax highlighting on every update
                     <div className="p-4">
-                        <pre className="font-mono text-[0.8125rem] whitespace-pre-wrap break-words">{displayContent || ''}</pre>
+                        <pre className="font-mono text-[0.8125rem] whitespace-pre">{displayContent || ''}</pre>
                         <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm" />
                     </div>
                 ) : (
                     // After streaming completes, use syntax highlighting
                     <ShikiHighlighter content={displayContent || ''} language={displayLanguage} isDark={isDark} />
                 )}
-            </ScrollArea>
+            </div>
         </div>
     );
 });
