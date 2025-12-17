@@ -77,40 +77,38 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // Show collapsed floating icon bar when sidebar is closed
     if (!isOpen) {
         return (
-            <div className="relative flex-shrink-0 w-12">
-                <div
-                    className={cn(
-                        'absolute right-1.5 top-3',
-                        'flex flex-col items-center px-1 py-1.5 gap-0.5',
-                        'bg-background/95 backdrop-blur-sm',
-                        'border border-border/60 rounded-xl shadow-sm'
-                    )}
-                >
-                    {tabs.map(tab => {
-                        const Icon = tab.icon;
-                        const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
-                        return (
-                            <button
-                                key={tab.id}
-                                className={cn(
-                                    'relative p-1.5 rounded-md text-muted-foreground transition-all duration-200',
-                                    'hover:text-foreground hover:bg-muted/70',
-                                    'active:scale-95'
-                                )}
-                                onClick={() => {
-                                    setActiveTab(tab.id);
-                                    setIsOpen(true);
-                                }}
-                                title={tab.label}
-                            >
-                                <Icon className="size-4" />
-                                {isPreviewRunning && (
-                                    <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
-                                )}
-                            </button>
-                        );
-                    })}
-                </div>
+            <div
+                className={cn(
+                    'fixed right-2 top-14 z-40',
+                    'flex flex-col items-center px-1 py-1.5 gap-0.5',
+                    'bg-background/95 backdrop-blur-sm',
+                    'border border-border/60 rounded-xl shadow-lg'
+                )}
+            >
+                {tabs.map(tab => {
+                    const Icon = tab.icon;
+                    const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
+                    return (
+                        <button
+                            key={tab.id}
+                            className={cn(
+                                'relative p-1.5 rounded-md text-muted-foreground transition-all duration-200',
+                                'hover:text-foreground hover:bg-muted/70',
+                                'active:scale-95'
+                            )}
+                            onClick={() => {
+                                setActiveTab(tab.id);
+                                setIsOpen(true);
+                            }}
+                            title={tab.label}
+                        >
+                            <Icon className="size-4" />
+                            {isPreviewRunning && (
+                                <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
+                            )}
+                        </button>
+                    );
+                })}
             </div>
         );
     }
