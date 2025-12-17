@@ -200,6 +200,9 @@ const createSearchWindow = (show: boolean = true): BrowserWindow => {
         callback({ requestHeaders: headers });
     });
 
+    // Mute audio for all search windows
+    searchWindow.webContents.setAudioMuted(true);
+
     // If showing the window, ensure it stays behind the main window
     if (show && mainWindow && !mainWindow.isDestroyed()) {
         // Refocus the main window to keep search window behind it

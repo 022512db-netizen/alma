@@ -79,6 +79,9 @@ const createFetchWindow = (): BrowserWindow => {
         callback({ requestHeaders: headers });
     });
 
+    // Mute audio for hidden window
+    fetchWindow.webContents.setAudioMuted(true);
+
     return fetchWindow;
 };
 
