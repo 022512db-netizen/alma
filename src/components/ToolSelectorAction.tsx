@@ -35,7 +35,7 @@ import {
     ChevronRightIcon,
     type LucideIcon,
 } from 'lucide-react';
-import { motion, LayoutGroup } from 'framer-motion';
+import { motion, LayoutGroup, AnimatePresence } from 'framer-motion';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
@@ -44,7 +44,6 @@ import { Switch } from '@/components/ui/switch';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
     TOOL_GROUPS,
     ALL_TOOL_KEYS,
@@ -631,8 +630,12 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, selected
                 </LayoutGroup>
 
                 {/* MCP Servers Section - Collapsible */}
-                <Collapsible open={isMCPSectionOpen} onOpenChange={setIsMCPSectionOpen} className="border-t border-border">
-                    <CollapsibleTrigger className="flex w-full items-center justify-between px-4 py-2.5 hover:bg-muted/50 transition-colors">
+                <div className="border-t border-border">
+                    <button
+                        type="button"
+                        className="flex w-full items-center justify-between px-4 py-2.5 hover:bg-muted/50 transition-colors"
+                        onClick={() => setIsMCPSectionOpen(!isMCPSectionOpen)}
+                    >
                         <div className="flex items-center gap-1.5">
                             <ChevronRightIcon
                                 className={cn('size-3.5 text-muted-foreground transition-transform duration-200', isMCPSectionOpen && 'rotate-90')}
@@ -682,85 +685,95 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, selected
                                 </TooltipContent>
                             </Tooltip>
                         </div>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent className="collapsible-content-wrapper">
-                        <div className="px-4 py-3">
-                            <p className="text-xs text-muted-foreground leading-snug mb-2">{t('chat.mcp.description')}</p>
+                    </button>
+                    <AnimatePresence initial={false}>
+                        {isMCPSectionOpen && (
+                            <motion.div
+                                initial={{ height: 0, opacity: 0 }}
+                                animate={{ height: 'auto', opacity: 1 }}
+                                exit={{ height: 0, opacity: 0 }}
+                                transition={{ duration: 0.25, ease: [0.33, 1, 0.68, 1] }}
+                                className="overflow-hidden"
+                            >
+                                <div className="px-4 py-3">
+                                    <p className="text-xs text-muted-foreground leading-snug mb-2">{t('chat.mcp.description')}</p>
 
-                            {isMCPLoading ? (
-                                <div className="flex items-center justify-center py-4">
-                                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                                </div>
-                            ) : !hasMCPServers ? (
-                                <div className="py-3 text-center">
-                                    <ServerIcon className="mx-auto h-6 w-6 text-muted-foreground/50 mb-2" />
-                                    <p className="text-xs text-muted-foreground mb-2">{t('chat.mcp.noServers')}</p>
-                                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleOpenMCPSettings}>
-                                        {t('chat.mcp.installServers')}
-                                    </Button>
-                                </div>
-                            ) : (
-                                <>
-                                    <div className="flex flex-wrap gap-2 mb-2">
-                                        <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            type="button"
-                                            className="h-6 text-xs"
-                                            onClick={handleSelectAllMCPServers}
-                                            disabled={disabled}
-                                        >
-                                            {t('chat.mcp.selectAll')}
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            type="button"
-                                            className="h-6 text-xs"
-                                            onClick={handleClearAllMCPServers}
-                                            disabled={disabled}
-                                        >
-                                            {t('chat.mcp.clearAll')}
-                                        </Button>
-                                    </div>
-                                    <div className="space-y-1 max-h-[120px] overflow-y-auto">
-                                        {enabledMCPServers.map(server => {
-                                            const isSelected = selectedMCPServers.includes(server.id);
-                                            return (
-                                                <div
-                                                    key={server.id}
-                                                    className={cn(
-                                                        'flex items-center gap-2.5 px-2 py-1.5 rounded-md transition-colors',
-                                                        'hover:bg-primary/10',
-                                                        isSelected && 'bg-primary/5'
-                                                    )}
+                                    {isMCPLoading ? (
+                                        <div className="flex items-center justify-center py-4">
+                                            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+                                        </div>
+                                    ) : !hasMCPServers ? (
+                                        <div className="py-3 text-center">
+                                            <ServerIcon className="mx-auto h-6 w-6 text-muted-foreground/50 mb-2" />
+                                            <p className="text-xs text-muted-foreground mb-2">{t('chat.mcp.noServers')}</p>
+                                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleOpenMCPSettings}>
+                                                {t('chat.mcp.installServers')}
+                                            </Button>
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <div className="flex flex-wrap gap-2 mb-2">
+                                                <Button
+                                                    size="sm"
+                                                    variant="secondary"
+                                                    type="button"
+                                                    className="h-6 text-xs"
+                                                    onClick={handleSelectAllMCPServers}
+                                                    disabled={disabled}
                                                 >
-                                                    <Switch
-                                                        checked={isSelected}
-                                                        onCheckedChange={checked => handleMCPServerToggle(server.id, checked)}
-                                                        disabled={disabled}
-                                                        className="scale-75 data-[state=checked]:bg-primary"
-                                                    />
-                                                    <div className="flex-1 min-w-0">
-                                                        <div className="flex items-center gap-1.5">
-                                                            {getMCPStatusIcon(server)}
-                                                            <span className="text-xs font-medium truncate">{server.name}</span>
+                                                    {t('chat.mcp.selectAll')}
+                                                </Button>
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    type="button"
+                                                    className="h-6 text-xs"
+                                                    onClick={handleClearAllMCPServers}
+                                                    disabled={disabled}
+                                                >
+                                                    {t('chat.mcp.clearAll')}
+                                                </Button>
+                                            </div>
+                                            <div className="space-y-1 max-h-[120px] overflow-y-auto">
+                                                {enabledMCPServers.map(server => {
+                                                    const isSelected = selectedMCPServers.includes(server.id);
+                                                    return (
+                                                        <div
+                                                            key={server.id}
+                                                            className={cn(
+                                                                'flex items-center gap-2.5 px-2 py-1.5 rounded-md transition-colors',
+                                                                'hover:bg-primary/10',
+                                                                isSelected && 'bg-primary/5'
+                                                            )}
+                                                        >
+                                                            <Switch
+                                                                checked={isSelected}
+                                                                onCheckedChange={checked => handleMCPServerToggle(server.id, checked)}
+                                                                disabled={disabled}
+                                                                className="scale-75 data-[state=checked]:bg-primary"
+                                                            />
+                                                            <div className="flex-1 min-w-0">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    {getMCPStatusIcon(server)}
+                                                                    <span className="text-xs font-medium truncate">{server.name}</span>
+                                                                </div>
+                                                            </div>
+                                                            {server.status === 'error' && server.lastError && (
+                                                                <Badge variant="destructive" className="text-[9px] px-1 py-0">
+                                                                    {t('chat.mcp.error')}
+                                                                </Badge>
+                                                            )}
                                                         </div>
-                                                    </div>
-                                                    {server.status === 'error' && server.lastError && (
-                                                        <Badge variant="destructive" className="text-[9px] px-1 py-0">
-                                                            {t('chat.mcp.error')}
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </>
-                            )}
-                        </div>
-                    </CollapsibleContent>
-                </Collapsible>
+                                                    );
+                                                })}
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+                </div>
             </HoverCardContent>
         </HoverCard>
     );
