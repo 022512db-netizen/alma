@@ -5,9 +5,7 @@ import { __webSearchInternal } from './webSearch';
 const { performSearch } = __webSearchInternal;
 
 if (process.env.WEBSEARCH_DEBUG === '1') {
-    console.log('__duckExtractorHelpers', __webSearchInternal.__duckExtractorHelpers);
-
-    console.log('__duckExtractorSourcePreview', __webSearchInternal.__duckExtractorSource.slice(0, 160));
+    console.log('__googleExtractorSourcePreview', __webSearchInternal.__googleExtractorSource.slice(0, 160));
     process.exit(0);
 }
 
@@ -26,11 +24,12 @@ const parseArgs = (): Args => {
 
 const main = async () => {
     const { query, maxResults } = parseArgs();
-    console.log(`Running live DuckDuckGo search for "${query}" (max_results=${maxResults})...`);
+    console.log(`Running web search for "${query}" (max_results=${maxResults})...`);
+    console.log('Search engine priority: Google -> Bing -> Brave -> DuckDuckGo');
     const results = await performSearch({ query, max_results: maxResults });
     if (results.length === 0) {
-        console.error('No results returned. DuckDuckGo may have served an anomaly/418 challenge.');
-        console.error('Try rerunning with a residential network or manually solving the challenge in a browser.');
+        console.error('No results returned from any search engine.');
+        console.error('Try rerunning with a residential network or manually solving any challenges in a browser.');
         process.exitCode = 1;
         return;
     }

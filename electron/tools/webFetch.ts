@@ -1,5 +1,5 @@
 import { tool, zodSchema } from 'ai';
-import { chromium, type Browser, type BrowserContext } from 'playwright';
+import { BrowserWindow } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -19,9 +19,8 @@ turndown.use(gfm);
 
 const MAX_MARKDOWN_CHARS = 60_000;
 const SELECTORS_TO_REMOVE: readonly string[] = ['script,noscript,style,link,svg,img,video,iframe,canvas', '.reflist'];
-const NON_DOCUMENT_RESOURCE_TYPES = new Set(['image', 'media', 'font', 'stylesheet']);
 const MAX_VISIT_TIMEOUT_MS = 20_000;
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const webFetchInputSchema = z.object({
     url: z.string().url(),
@@ -57,24 +56,30 @@ const getReadabilityBundle = (): string => {
     return readabilityBundle;
 };
 
-const createBrowserContext = async (): Promise<{ browser: Browser; context: BrowserContext }> => {
-    const browser = await chromium.launch({
-        headless: true,
-        args: ['--disable-blink-features=AutomationControlled', '--no-sandbox', '--disable-dev-shm-usage'],
+/**
+ * Create a hidden BrowserWindow for fetching web content
+ */
+const createFetchWindow = (): BrowserWindow => {
+    const fetchWindow = new BrowserWindow({
+        width: 1280,
+        height: 800,
+        show: false, // Hidden window - no user interaction needed
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+        },
     });
-    const context = await browser.newContext({
-        viewport: { width: 1280, height: 720 },
-        locale: 'en-US',
-        userAgent: USER_AGENT,
+
+    // Session-level User-Agent spoofing
+    fetchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+        const headers = {
+            ...details.requestHeaders,
+            'User-Agent': USER_AGENT,
+        };
+        callback({ requestHeaders: headers });
     });
-    await context.addInitScript(() => {
-        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-        Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
-        Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
-    });
-    context.setDefaultNavigationTimeout(MAX_VISIT_TIMEOUT_MS);
-    context.setDefaultTimeout(MAX_VISIT_TIMEOUT_MS);
-    return { browser, context };
+
+    return fetchWindow;
 };
 
 const htmlToMarkdown = (html: string): string => {
@@ -87,54 +92,61 @@ const htmlToMarkdown = (html: string): string => {
         .trim();
 };
 
-const fetchWithPlaywright = async (url: string): Promise<{ html: string; contentType: string | null }> => {
-    const { browser, context } = await createBrowserContext();
+const fetchWithElectron = async (url: string): Promise<{ html: string; contentType: string | null }> => {
+    const window = createFetchWindow();
+
     try {
-        const page = await context.newPage();
-        await page.route('**/*', route => {
-            const resourceType = route.request().resourceType();
-            if (NON_DOCUMENT_RESOURCE_TYPES.has(resourceType)) {
-                return route.abort();
-            }
-            return route.continue();
-        });
+        // Load URL with timeout
+        const loadTimeout = setTimeout(() => {
+            window.webContents.stop();
+        }, MAX_VISIT_TIMEOUT_MS);
 
-        // Use networkidle to wait for API calls to complete
-        await page.goto(url, { waitUntil: 'networkidle', timeout: MAX_VISIT_TIMEOUT_MS });
+        try {
+            await window.loadURL(url);
+        } catch (error) {
+            console.error('[WebFetch] Failed to load URL:', error);
+            throw error;
+        } finally {
+            clearTimeout(loadTimeout);
+        }
 
-        // Additional wait for any delayed JS rendering (e.g., React hydration, Vue mounting)
-        await page.waitForTimeout(5_000);
+        // Wait for dynamic content to load
+        await new Promise(resolve => setTimeout(resolve, 3000));
 
-        await page.evaluate(selectors => {
-            selectors.forEach(selector => {
-                document.querySelectorAll(selector).forEach(el => el.remove());
-            });
-        }, SELECTORS_TO_REMOVE);
+        // Remove unwanted elements
+        await window.webContents.executeJavaScript(`
+            (function() {
+                const selectors = ${JSON.stringify(SELECTORS_TO_REMOVE)};
+                selectors.forEach(selector => {
+                    document.querySelectorAll(selector).forEach(el => el.remove());
+                });
+            })()
+        `);
 
-        await page.addScriptTag({ content: getReadabilityBundle() });
+        // Inject Readability and extract article
+        await window.webContents.executeJavaScript(getReadabilityBundle());
 
-        const article = await page.evaluate(() => {
-            type ReadabilityCtor = typeof import('@mozilla/readability').Readability;
-            const readabilityCtor = (window as typeof window & { Readability?: ReadabilityCtor }).Readability;
-            if (typeof readabilityCtor !== 'function') return null;
-            const reader = new readabilityCtor(document);
-            const parsed = reader.parse();
-            if (!parsed) return null;
-            return {
-                title: parsed.title,
-                content: parsed.content,
-                textContent: parsed.textContent,
-            };
-        });
+        const article = await window.webContents.executeJavaScript(`
+            (function() {
+                const Readability = window.Readability;
+                if (typeof Readability !== 'function') return null;
+                const reader = new Readability(document);
+                const parsed = reader.parse();
+                if (!parsed) return null;
+                return {
+                    title: parsed.title,
+                    content: parsed.content,
+                    textContent: parsed.textContent,
+                };
+            })()
+        `);
 
-        const html = article?.content ?? (await page.content());
+        const html = article?.content ?? (await window.webContents.executeJavaScript('document.body.innerHTML'));
         const contentType = 'text/html';
 
-        await page.close();
         return { html, contentType };
     } finally {
-        await context.close();
-        await browser.close();
+        window.destroy();
     }
 };
 
@@ -163,7 +175,7 @@ const extractHighlights = (markdown: string, prompt: string): string[] => {
 };
 
 export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<typeof webFetchOutputSchema>>({
-    description: 'Fetch a URL using headless browser to capture JS-rendered content, convert HTML to markdown, and return prompt-aligned highlights.',
+    description: 'Fetch a URL using hidden browser window to capture JS-rendered content, convert HTML to markdown, and return prompt-aligned highlights.',
     inputSchema: zodSchema(webFetchInputSchema),
     outputSchema: zodSchema(webFetchOutputSchema),
     execute: async ({ url, prompt, max_bytes }) => {
@@ -171,12 +183,12 @@ export const webFetchTool = tool<z.infer<typeof webFetchInputSchema>, z.infer<ty
         let contentType: string | null;
 
         try {
-            // Try Playwright first to get JS-rendered content
-            const result = await fetchWithPlaywright(url);
+            // Try Electron BrowserWindow first to get JS-rendered content
+            const result = await fetchWithElectron(url);
             html = result.html;
             contentType = result.contentType;
         } catch {
-            // Fallback to simple fetch if Playwright fails
+            // Fallback to simple fetch if Electron fails
             const response = await networkFetch(url);
             if (!response.ok) {
                 throw new Error(`Failed to fetch ${url}: ${response.status} ${response.statusText}`);

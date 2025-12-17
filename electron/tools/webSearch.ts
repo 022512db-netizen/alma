@@ -1,5 +1,5 @@
 import { tool, zodSchema } from 'ai';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { BrowserWindow } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -16,13 +16,13 @@ const { gfm } = _require('turndown-plugin-gfm') as {
 turndown.use(gfm);
 
 const SELECTORS_TO_REMOVE: readonly string[] = ['script,noscript,style,link,svg,img,video,iframe,canvas', '.reflist'];
-const NON_DOCUMENT_RESOURCE_TYPES = new Set(['image', 'media', 'font', 'stylesheet']);
 const DEFAULT_SKIPPED_DOMAINS = ['reddit.com', 'x.com', 'twitter.com', 'youtube.com'];
-const MAX_VISIT_TIMEOUT_MS = 20_000;
-const MAX_SERP_TIMEOUT_MS = 15_000;
+const MAX_VISIT_TIMEOUT_MS = 30_000;
+const MAX_SERP_TIMEOUT_MS = 60_000; // 60 seconds to allow user to solve CAPTCHA
+const MAX_SERP_SELECTOR_TIMEOUT_MS = 60_000; // Wait up to 60 seconds for search results
 const MAX_MARKDOWN_CHARS = 12_000;
-const SERP_BATCH_SIZE = 12;
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+// Use Chrome 124 User-Agent to match Electron 30's Chromium version
+const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 type BaseResult = {
     title: string;
@@ -167,67 +167,155 @@ const getReadabilityBundle = (): string => {
     return readabilityBundle;
 };
 
-const createBrowserContext = async (): Promise<{ browser: Browser; context: BrowserContext }> => {
-    const browser = await chromium.launch({
-        headless: true,
-        args: ['--disable-blink-features=AutomationControlled', '--no-sandbox', '--disable-dev-shm-usage'],
+/**
+ * Create an Electron BrowserWindow for web searching
+ * Uses session-level User-Agent spoofing like deepchat
+ */
+const createSearchWindow = (show: boolean = true): BrowserWindow => {
+    // Get the main window to match its position and size
+    const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const mainBounds = mainWindow?.getBounds();
+
+    const searchWindow = new BrowserWindow({
+        // Match main window's position and size so it's completely covered
+        width: mainBounds?.width ?? 1280,
+        height: mainBounds?.height ?? 800,
+        x: mainBounds?.x,
+        y: mainBounds?.y,
+        show, // Show window for search (user may need to solve CAPTCHA), hide for content extraction
+        title: 'Web Search',
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+            // Note: don't set webSecurity - follow deepchat's approach
+        },
     });
-    const context = await browser.newContext({
-        viewport: { width: 1280, height: 720 },
-        locale: 'en-US',
-        userAgent: USER_AGENT,
+
+    // Session-level User-Agent spoofing (like deepchat)
+    searchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+        const headers = {
+            ...details.requestHeaders,
+            'User-Agent': USER_AGENT,
+        };
+        callback({ requestHeaders: headers });
     });
-    await context.addInitScript(() => {
-        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-        Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
-        Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
-    });
-    context.setDefaultNavigationTimeout(MAX_VISIT_TIMEOUT_MS);
-    context.setDefaultTimeout(MAX_VISIT_TIMEOUT_MS);
-    return { browser, context };
+
+    // If showing the window, ensure it stays behind the main window
+    if (show && mainWindow && !mainWindow.isDestroyed()) {
+        // Refocus the main window to keep search window behind it
+        mainWindow.focus();
+    }
+
+    return searchWindow;
 };
 
-const buildSearchUrl = (query: string, exclusions: string[], maxResults: number) => {
+const buildGoogleSearchUrl = (query: string) => {
+    // Simple URL like deepchat - no extra parameters that trigger bot detection
     const searchParams = new URLSearchParams({
-        q: `${exclusions.map(domain => `-site:${domain}`).join(' ')} ${query}`.trim(),
-        num: `${Math.max(maxResults, SERP_BATCH_SIZE)}`,
-        hl: 'en',
-        gl: 'us',
+        q: query,
     });
-    searchParams.set('udm', '14');
-    return `https://duckduckgo.com/?${searchParams.toString()}`;
+    return `https://www.google.com/search?${searchParams.toString()}`;
 };
 
-const buildLiteSearchUrl = (query: string, exclusions: string[]) => {
-    const searchParams = new URLSearchParams({
-        q: `${exclusions.map(domain => `-site:${domain}`).join(' ')} ${query}`.trim(),
-        ia: 'web',
-    });
-    return `https://html.duckduckgo.com/html/?${searchParams.toString()}`;
-};
+function googleSerpExtractor(): BaseResult[] {
+    function collapse(value?: string | null): string {
+        return (value ?? '').replace(/\s+/g, ' ').trim();
+    }
 
-const buildBraveSearchUrl = (query: string, exclusions: string[], maxResults: number) => {
-    const exclusionFilters = exclusions.map(domain => `-site:${domain}`).join(' ');
-    const finalQuery = `${exclusionFilters} ${query}`.trim();
-    const searchParams = new URLSearchParams({
-        q: finalQuery,
-        source: 'web',
-        count: `${Math.max(maxResults, SERP_BATCH_SIZE)}`,
-    });
-    return `https://search.brave.com/search?${searchParams.toString()}`;
-};
+    const results: BaseResult[] = [];
+    const seen = new Set<string>();
 
-const buildBingSearchUrl = (query: string, exclusions: string[], maxResults: number) => {
-    const exclusionFilters = exclusions.map(domain => `-site:${domain}`).join(' ');
-    const finalQuery = `${exclusionFilters} ${query}`.trim();
-    const searchParams = new URLSearchParams({
-        q: finalQuery,
-        setlang: 'en-US',
-        setmkt: 'en-US',
-        count: `${Math.max(maxResults, SERP_BATCH_SIZE)}`,
+    function isGoogleInternalUrl(url: string): boolean {
+        try {
+            const parsed = new URL(url);
+            const host = parsed.hostname.toLowerCase();
+            return host.includes('google.com') || host.includes('google.co.') || host.includes('gstatic.com');
+        } catch {
+            return false;
+        }
+    }
+
+    // Method 1: Use deepchat's proven selector - #search .MjjYud
+    document.querySelectorAll('#search .MjjYud').forEach(item => {
+        const titleEl = item.querySelector('h3');
+        const linkEl = item.querySelector('a');
+        const descEl = item.querySelector('.VwiC3b');
+
+        if (titleEl && linkEl) {
+            const title = collapse(titleEl.textContent);
+            const url = (linkEl as HTMLAnchorElement).href;
+
+            if (!title || !url) return;
+            if (seen.has(url)) return;
+            if (isGoogleInternalUrl(url)) return;
+
+            seen.add(url);
+            results.push({
+                title,
+                url,
+                snippet: descEl ? collapse(descEl.textContent) : undefined,
+            });
+        }
     });
-    return `https://www.bing.com/search?${searchParams.toString()}`;
-};
+
+    // Method 2: Standard div.g containers as fallback
+    if (results.length === 0) {
+        document.querySelectorAll('div.g').forEach(result => {
+            if (result.closest('[data-text-ad]') || result.closest('.commercial-unit-desktop-top')) return;
+
+            const titleEl = result.querySelector('h3');
+            if (!titleEl) return;
+
+            let anchor = titleEl.closest('a') as HTMLAnchorElement | null;
+            if (!anchor) {
+                anchor = result.querySelector('a[href^="http"]') as HTMLAnchorElement | null;
+            }
+            if (!anchor) return;
+
+            const title = collapse(titleEl.textContent);
+            const url = anchor.href;
+
+            if (!title || !url) return;
+            if (seen.has(url)) return;
+            if (isGoogleInternalUrl(url)) return;
+
+            seen.add(url);
+
+            const descEl = result.querySelector('.VwiC3b, [data-sncf], [data-content-feature]');
+            results.push({
+                title,
+                url,
+                snippet: descEl ? collapse(descEl.textContent) : undefined,
+            });
+        });
+    }
+
+    // Method 3: Find all h3 elements and work backwards
+    if (results.length === 0) {
+        document.querySelectorAll('h3').forEach(h3 => {
+            const container = h3.closest('div[class]') || h3.parentElement;
+            if (!container) return;
+
+            let anchor = h3.closest('a') as HTMLAnchorElement | null;
+            if (!anchor) {
+                anchor = container.querySelector('a[href^="http"]') as HTMLAnchorElement | null;
+            }
+            if (!anchor) return;
+
+            const title = collapse(h3.textContent);
+            const url = anchor.href;
+
+            if (!title || !url) return;
+            if (seen.has(url)) return;
+            if (isGoogleInternalUrl(url)) return;
+
+            seen.add(url);
+            results.push({ title, url });
+        });
+    }
+
+    return results;
+}
 
 function duckDuckGoSerpExtractor(): BaseResult[] {
     function collapse(value?: string | null): string {
@@ -420,23 +508,25 @@ const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
     return sanitized;
 };
 
-const DUCK_SERP_EXTRACTOR_SOURCE = duckDuckGoSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
-const BRAVE_SERP_EXTRACTOR_SOURCE = braveSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
+const GOOGLE_SERP_EXTRACTOR_SOURCE = googleSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const BING_SERP_EXTRACTOR_SOURCE = bingSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
-const DUCK_SERP_NAME_HELPERS: string[] = [];
+const BRAVE_SERP_EXTRACTOR_SOURCE = braveSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
+const DUCK_SERP_EXTRACTOR_SOURCE = duckDuckGoSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 
-const extractSerpResults = async (page: Page, extractorSource: string): Promise<BaseResult[]> => {
-    const rawResults = await page.evaluate(
-        ({ extractorSource }) => {
-            const factory = new Function(`return (${extractorSource});`);
-            const extractor = factory() as () => BaseResult[];
+/**
+ * Extract search results using Electron's executeJavaScript
+ */
+const extractSerpResults = async (window: BrowserWindow, extractorSource: string): Promise<BaseResult[]> => {
+    const rawResults = await window.webContents.executeJavaScript(`
+        (function() {
+            const factory = new Function('return (' + ${JSON.stringify(extractorSource)} + ');');
+            const extractor = factory();
             if (typeof extractor !== 'function') {
                 return [];
             }
             return extractor();
-        },
-        { extractorSource }
-    );
+        })()
+    `);
     return sanitizeSerpResults(rawResults);
 };
 
@@ -460,37 +550,50 @@ const filterSerpResults = (candidates: BaseResult[], allowed: Set<string>, block
     return results;
 };
 
-const withArticlePage = async <T>(context: BrowserContext, handler: (page: Page) => Promise<T>): Promise<T> => {
-    const page = await context.newPage();
-    await page.route('**/*', route => {
-        const resourceType = route.request().resourceType();
-        if (NON_DOCUMENT_RESOURCE_TYPES.has(resourceType)) {
-            return route.abort();
-        }
-        return route.continue();
-    });
-    try {
-        return await handler(page);
-    } finally {
-        await page.close();
-    }
-};
+/**
+ * Visit a URL and extract content using Electron BrowserWindow
+ * Uses hidden window since no user interaction is needed
+ */
+const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
+    const window = createSearchWindow(false); // Hidden window for content extraction
 
-const visitAndExtract = async (context: BrowserContext, result: BaseResult): Promise<EnrichedResult> => {
     try {
-        return await withArticlePage(context, async page => {
-            await page.goto(result.url, { waitUntil: 'domcontentloaded', timeout: MAX_VISIT_TIMEOUT_MS });
-            await page.evaluate(selectors => {
+        // Load the URL with timeout
+        const loadPromise = window.loadURL(result.url);
+        const timeoutPromise = new Promise<void>((_, reject) => {
+            setTimeout(() => reject(new Error('Load timeout')), MAX_VISIT_TIMEOUT_MS);
+        });
+
+        try {
+            await Promise.race([loadPromise, timeoutPromise]);
+        } catch (error) {
+            return {
+                ...result,
+                error: error instanceof Error ? error.message : 'Failed to load page',
+            };
+        }
+
+        // Wait a bit for dynamic content
+        await new Promise(resolve => setTimeout(resolve, 1000));
+
+        // Remove unwanted elements
+        await window.webContents.executeJavaScript(`
+            (function() {
+                const selectors = ${JSON.stringify(SELECTORS_TO_REMOVE)};
                 selectors.forEach(selector => {
                     document.querySelectorAll(selector).forEach(el => el.remove());
                 });
-            }, SELECTORS_TO_REMOVE);
-            await page.addScriptTag({ content: getReadabilityBundle() });
-            const article = await page.evaluate(() => {
-                type ReadabilityCtor = typeof import('@mozilla/readability').Readability;
-                const readabilityCtor = (window as typeof window & { Readability?: ReadabilityCtor }).Readability;
-                if (typeof readabilityCtor !== 'function') return null;
-                const reader = new readabilityCtor(document);
+            })()
+        `);
+
+        // Inject Readability and extract article
+        await window.webContents.executeJavaScript(getReadabilityBundle());
+
+        const article = await window.webContents.executeJavaScript(`
+            (function() {
+                const Readability = window.Readability;
+                if (typeof Readability !== 'function') return null;
+                const reader = new Readability(document);
                 const parsed = reader.parse();
                 if (!parsed) return null;
                 return {
@@ -498,106 +601,357 @@ const visitAndExtract = async (context: BrowserContext, result: BaseResult): Pro
                     content: parsed.content,
                     textContent: parsed.textContent,
                 };
-            });
+            })()
+        `);
 
-            const htmlContent = article?.content ?? (await page.content());
-            const markdown = htmlToMarkdown(htmlContent);
-            const truncated = markdown.length > MAX_MARKDOWN_CHARS;
-            const limitedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
-            const snippet = buildSnippet(result.snippet, limitedMarkdown);
+        const htmlContent = article?.content ?? (await window.webContents.executeJavaScript('document.body.innerHTML'));
+        const markdown = htmlToMarkdown(htmlContent);
+        const truncated = markdown.length > MAX_MARKDOWN_CHARS;
+        const limitedMarkdown = truncated ? `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n…` : markdown;
+        const snippet = buildSnippet(result.snippet, limitedMarkdown);
 
-            return {
-                title: article?.title?.trim() || result.title,
-                url: result.url,
-                markdown: limitedMarkdown,
-                summary: buildSummary(limitedMarkdown),
-                snippet,
-                fetchedAt: new Date().toISOString(),
-                truncated,
-                wordCount: limitedMarkdown ? limitedMarkdown.split(/\s+/).filter(Boolean).length : undefined,
-            };
-        });
+        return {
+            title: article?.title?.trim() || result.title,
+            url: result.url,
+            markdown: limitedMarkdown,
+            summary: buildSummary(limitedMarkdown),
+            snippet,
+            fetchedAt: new Date().toISOString(),
+            truncated,
+            wordCount: limitedMarkdown ? limitedMarkdown.split(/\s+/).filter(Boolean).length : undefined,
+        };
     } catch (error) {
         return {
             ...result,
             error: error instanceof Error ? error.message : 'Failed to load page',
         };
+    } finally {
+        window.destroy();
     }
 };
 
-const collectSerpResults = async (context: BrowserContext, url: string, extractorSource: string): Promise<BaseResult[]> => {
-    const page = await context.newPage();
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: MAX_SERP_TIMEOUT_MS });
-    await page.waitForTimeout(1_000);
+/**
+ * Simulate page scrolling to trigger lazy-loaded content (like deepchat does)
+ */
+const simulatePageScrolling = async (window: BrowserWindow): Promise<void> => {
     try {
-        return await extractSerpResults(page, extractorSource);
+        const viewportHeight = await window.webContents.executeJavaScript('window.innerHeight');
+        const scrollIterations = 3;
+        const scrollDistance = viewportHeight * 0.8;
+
+        for (let i = 0; i < scrollIterations; i++) {
+            await window.webContents.executeJavaScript(`
+                new Promise((resolve) => {
+                    const currentScroll = window.scrollY || document.documentElement.scrollTop;
+                    const targetScroll = currentScroll + ${scrollDistance};
+                    window.scrollTo({
+                        top: targetScroll,
+                        behavior: 'smooth'
+                    });
+                    setTimeout(resolve, 300);
+                })
+            `);
+
+            // Wait for lazy-loaded content
+            await new Promise(resolve => setTimeout(resolve, 500));
+        }
+
+        // Final wait for page to settle
+        await new Promise(resolve => setTimeout(resolve, 500));
+    } catch (error) {
+        console.log('[WebSearch] Scroll simulation failed, continuing anyway');
+    }
+};
+
+/**
+ * Detect if the page shows a CAPTCHA or verification challenge
+ */
+const detectCaptcha = async (window: BrowserWindow): Promise<boolean> => {
+    try {
+        return await window.webContents.executeJavaScript(`
+            (function() {
+                // Google reCAPTCHA indicators
+                if (document.querySelector('iframe[src*="recaptcha"]')) return true;
+                if (document.querySelector('iframe[src*="google.com/recaptcha"]')) return true;
+                if (document.querySelector('.g-recaptcha')) return true;
+                if (document.querySelector('#recaptcha')) return true;
+
+                // Google verification page indicators
+                if (document.title.includes('unusual traffic')) return true;
+                if (document.body?.innerText?.includes('unusual traffic from your computer')) return true;
+                if (document.body?.innerText?.includes('我们的系统检测到您的计算机网络中存在异常流量')) return true;
+                if (document.body?.innerText?.includes('automated queries')) return true;
+
+                // Generic CAPTCHA indicators
+                if (document.querySelector('[id*="captcha"]')) return true;
+                if (document.querySelector('[class*="captcha"]')) return true;
+                if (document.querySelector('img[alt*="CAPTCHA"]')) return true;
+
+                // Cloudflare challenge
+                if (document.querySelector('#challenge-form')) return true;
+                if (document.title.includes('Just a moment')) return true;
+
+                return false;
+            })()
+        `);
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * Wait for a selector to appear in the page
+ * If CAPTCHA is detected, brings window to front and waits indefinitely until user solves it
+ */
+const waitForSelector = (window: BrowserWindow, selector: string, timeout: number = MAX_SERP_SELECTOR_TIMEOUT_MS): Promise<boolean> => {
+    return new Promise(resolve => {
+        let timeoutId: NodeJS.Timeout | null = setTimeout(() => {
+            console.log(`[WebSearch] Timeout waiting for selector: ${selector}`);
+            resolve(false);
+        }, timeout);
+
+        let captchaDetected = false;
+
+        const checkInterval = setInterval(async () => {
+            try {
+                // Check if results are found
+                const found = await window.webContents.executeJavaScript(`!!document.querySelector('${selector}')`);
+                if (found) {
+                    clearInterval(checkInterval);
+                    if (timeoutId) clearTimeout(timeoutId);
+                    console.log(`[WebSearch] Found selector: ${selector}`);
+                    resolve(true);
+                    return;
+                }
+
+                // Check for CAPTCHA - if found, bring window to front and disable timeout
+                if (!captchaDetected) {
+                    const hasCaptcha = await detectCaptcha(window);
+                    if (hasCaptcha) {
+                        captchaDetected = true;
+                        if (timeoutId) {
+                            clearTimeout(timeoutId);
+                            timeoutId = null;
+                        }
+                        console.log('[WebSearch] CAPTCHA detected, bringing window to front...');
+                        // Bring window to front for user to solve CAPTCHA
+                        window.moveTop();
+                        window.focus();
+                    }
+                }
+            } catch {
+                // Window might be destroyed, stop checking
+                clearInterval(checkInterval);
+                if (timeoutId) clearTimeout(timeoutId);
+                resolve(false);
+            }
+        }, 1000); // Check every second
+
+        // Handle window close event
+        window.once('closed', () => {
+            clearInterval(checkInterval);
+            if (timeoutId) clearTimeout(timeoutId);
+            resolve(false);
+        });
+    });
+};
+
+/**
+ * Simulate typing in Google search box and clicking search
+ * This avoids 403 errors from direct URL access
+ */
+const simulateGoogleSearch = async (window: BrowserWindow, query: string): Promise<boolean> => {
+    try {
+        // Wait for the search input to be ready
+        const inputReady = await window.webContents.executeJavaScript(`
+            new Promise((resolve) => {
+                const checkInput = () => {
+                    const input = document.querySelector('textarea[name="q"], input[name="q"]');
+                    if (input) {
+                        resolve(true);
+                    } else {
+                        setTimeout(checkInput, 100);
+                    }
+                };
+                checkInput();
+                // Timeout after 5 seconds
+                setTimeout(() => resolve(false), 5000);
+            })
+        `);
+
+        if (!inputReady) {
+            console.log('[WebSearch] Search input not found');
+            return false;
+        }
+
+        // Type the query into the search box and submit
+        const searchSuccess = await window.webContents.executeJavaScript(`
+            new Promise((resolve) => {
+                const input = document.querySelector('textarea[name="q"], input[name="q"]');
+                if (!input) {
+                    resolve(false);
+                    return;
+                }
+
+                // Focus and set value
+                input.focus();
+                input.value = ${JSON.stringify(query)};
+
+                // Trigger input event to simulate typing
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+
+                // Small delay then submit
+                setTimeout(() => {
+                    // Try to find and click the search button, or submit the form
+                    const form = input.closest('form');
+                    if (form) {
+                        form.submit();
+                        resolve(true);
+                    } else {
+                        // Fallback: press Enter
+                        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+                        resolve(true);
+                    }
+                }, 300);
+            })
+        `);
+
+        return searchSuccess;
+    } catch (error) {
+        console.error('[WebSearch] Failed to simulate search:', error);
+        return false;
+    }
+};
+
+/**
+ * Collect search results from a search engine using Electron BrowserWindow
+ * For Google: simulate typing in search box to avoid 403
+ */
+const collectSerpResults = async (url: string, extractorSource: string, waitSelector?: string): Promise<BaseResult[]> => {
+    const searchWindow = createSearchWindow(true); // Visible window for search (may need CAPTCHA solving)
+
+    // Use deepchat's timeout pattern: setTimeout + stop() instead of Promise.race
+    const loadTimeout = setTimeout(() => {
+        searchWindow.webContents.stop();
+    }, MAX_SERP_TIMEOUT_MS);
+
+    try {
+        // For Google: load homepage and simulate search to avoid 403
+        if (url.includes('google.com/search')) {
+            console.log('[WebSearch] Loading Google homepage...');
+            try {
+                await searchWindow.loadURL('https://www.google.com/');
+                console.log('[WebSearch] Google homepage loaded');
+
+                // Wait for page to be ready
+                await new Promise(resolve => setTimeout(resolve, 1000));
+
+                // Extract query from URL
+                const urlObj = new URL(url);
+                const query = urlObj.searchParams.get('q') || '';
+
+                if (query) {
+                    console.log(`[WebSearch] Simulating search for: ${query}`);
+                    const success = await simulateGoogleSearch(searchWindow, query);
+
+                    if (success) {
+                        console.log('[WebSearch] Search submitted, waiting for results...');
+                        // Wait for navigation to complete
+                        await new Promise(resolve => setTimeout(resolve, 2000));
+                    } else {
+                        console.log('[WebSearch] Simulation failed, falling back to direct URL');
+                        await searchWindow.loadURL(url);
+                    }
+                }
+            } catch (error) {
+                console.log('[WebSearch] Failed to load Google homepage:', error);
+                // Fallback to direct URL
+                await searchWindow.loadURL(url);
+            }
+        } else {
+            // Non-Google: load URL directly
+            try {
+                await searchWindow.loadURL(url);
+                console.log('[WebSearch] URL loaded successfully');
+            } catch (error) {
+                console.error('[WebSearch] Failed to load URL:', error);
+            }
+        }
+
+        clearTimeout(loadTimeout);
+
+        // Wait for search results to appear (long timeout to allow CAPTCHA solving)
+        if (waitSelector) {
+            await waitForSelector(searchWindow, waitSelector, MAX_SERP_SELECTOR_TIMEOUT_MS);
+        } else {
+            // Default: wait for h3 elements (common for search results)
+            await waitForSelector(searchWindow, 'h3', MAX_SERP_SELECTOR_TIMEOUT_MS);
+        }
+
+        // Simulate scrolling to load lazy content (like deepchat)
+        await simulatePageScrolling(searchWindow);
+
+        // Debug: log page title and URL
+        const pageTitle = await searchWindow.webContents.executeJavaScript('document.title');
+        const pageUrl = searchWindow.webContents.getURL();
+        console.log(`[WebSearch] Page loaded: "${pageTitle}" (${pageUrl})`);
+
+        // Extract results
+        const results = await extractSerpResults(searchWindow, extractorSource);
+
+        // If no results, log a snippet of the page content for debugging
+        if (results.length === 0) {
+            const bodyText = await searchWindow.webContents.executeJavaScript("document.body?.innerText?.slice(0, 500) || ''");
+            console.log(`[WebSearch] No results found. Page preview: ${bodyText.slice(0, 200)}...`);
+        }
+
+        return results;
     } finally {
-        await page.close();
+        // Clean up
+        searchWindow.destroy();
     }
 };
 
 const performSearch = async ({ query, allowed_domains, blocked_domains, max_results }: z.infer<typeof webSearchInputSchema>): Promise<EnrichedResult[]> => {
     const normalizedAllowed = new Set((allowed_domains ?? []).map(normalizeDomain).filter(Boolean));
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
+    const maxResults = max_results ?? 5;
 
-    const { browser, context } = await createBrowserContext();
-    try {
-        const blockedList = Array.from(normalizedBlocked);
-        const getSerpResults = async (url: string, extractorSource: string) => {
-            try {
-                return await collectSerpResults(context, url, extractorSource);
-            } catch {
-                return [];
-            }
-        };
+    // Use Google search - simple URL like deepchat to avoid bot detection
+    // Filter blocked domains from results instead
+    const googleUrl = buildGoogleSearchUrl(query);
+    console.log(`[WebSearch] Search URL: ${googleUrl}`);
+    console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
 
-        const searchUrl = buildSearchUrl(query, blockedList, max_results ?? 5);
-        let serpResults = await getSerpResults(searchUrl, DUCK_SERP_EXTRACTOR_SOURCE);
+    const serpResults = await collectSerpResults(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud');
+    console.log(`[WebSearch] Google returned ${serpResults.length} results`);
 
-        if (serpResults.length === 0) {
-            const liteUrl = buildLiteSearchUrl(query, blockedList);
-            serpResults = await getSerpResults(liteUrl, DUCK_SERP_EXTRACTOR_SOURCE);
-        }
+    const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, maxResults);
 
-        if (serpResults.length === 0) {
-            const braveUrl = buildBraveSearchUrl(query, blockedList, max_results ?? 5);
-            serpResults = await getSerpResults(braveUrl, BRAVE_SERP_EXTRACTOR_SOURCE);
-        }
-
-        if (serpResults.length === 0) {
-            const bingUrl = buildBingSearchUrl(query, blockedList, max_results ?? 5);
-            serpResults = await getSerpResults(bingUrl, BING_SERP_EXTRACTOR_SOURCE);
-        }
-
-        const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, max_results ?? 5);
-
-        const enriched: EnrichedResult[] = [];
-        for (const candidate of filtered) {
-            const detailed = await visitAndExtract(context, candidate);
-            enriched.push(detailed);
-        }
-
-        return enriched;
-    } finally {
-        await context.close();
-        await browser.close();
+    const enriched: EnrichedResult[] = [];
+    for (const candidate of filtered) {
+        const detailed = await visitAndExtract(candidate);
+        enriched.push(detailed);
     }
+
+    return enriched;
 };
 
 export const __webSearchTestUtils = {
-    duckDuckGoSerpExtractor,
-    braveSerpExtractor,
+    googleSerpExtractor,
     bingSerpExtractor,
+    braveSerpExtractor,
+    duckDuckGoSerpExtractor,
     sanitizeSerpResults,
     decodeDuckDuckGoRedirect,
 };
 
 export const __webSearchInternal = {
     performSearch,
-    __duckExtractorSource: DUCK_SERP_EXTRACTOR_SOURCE,
-    __braveExtractorSource: BRAVE_SERP_EXTRACTOR_SOURCE,
+    __googleExtractorSource: GOOGLE_SERP_EXTRACTOR_SOURCE,
     __bingExtractorSource: BING_SERP_EXTRACTOR_SOURCE,
-    __duckExtractorHelpers: DUCK_SERP_NAME_HELPERS,
+    __braveExtractorSource: BRAVE_SERP_EXTRACTOR_SOURCE,
+    __duckExtractorSource: DUCK_SERP_EXTRACTOR_SOURCE,
 };
 
 export const webSearchTool = tool<z.infer<typeof webSearchInputSchema>, z.infer<typeof webSearchOutputSchema>>({
