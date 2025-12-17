@@ -126,17 +126,6 @@ interface ShikiHighlighterProps {
     isDark: boolean;
 }
 
-// Add line numbers to shiki output by wrapping each line
-function addLineNumbers(html: string): string {
-    // Shiki wraps each line in <span class="line">...</span>
-    // We add line number spans before each line
-    let lineNum = 0;
-    return html.replace(/<span class="line">/g, () => {
-        lineNum++;
-        return `<span class="line"><span class="line-number">${lineNum}</span>`;
-    });
-}
-
 const ShikiHighlighter = memo(
     function ShikiHighlighter({ content, language, isDark }: ShikiHighlighterProps) {
         const [html, setHtml] = useState<string>('');
@@ -152,7 +141,7 @@ const ShikiHighlighter = memo(
             })
                 .then(result => {
                     if (!cancelled) {
-                        setHtml(addLineNumbers(result));
+                        setHtml(result);
                         setIsLoading(false);
                     }
                 })
@@ -173,7 +162,7 @@ const ShikiHighlighter = memo(
             // Show plain text while loading to avoid layout shift
             return (
                 <div className="p-4">
-                    <pre className="font-mono text-[0.8125rem] whitespace-pre-wrap break-words">{content}</pre>
+                    <pre className="font-mono text-[0.8125rem]">{content}</pre>
                 </div>
             );
         }
@@ -183,11 +172,13 @@ const ShikiHighlighter = memo(
                 className={cn(
                     'shiki-wrapper p-4 overflow-x-auto',
                     '[&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0',
-                    '[&_code]:font-mono [&_code]:text-[0.8125rem] [&_code]:grid',
-                    // Line styles
-                    '[&_.line]:flex [&_.line]:items-start',
-                    // Line numbers styles
-                    '[&_.line-number]:select-none [&_.line-number]:text-muted-foreground/50 [&_.line-number]:pr-4 [&_.line-number]:text-right [&_.line-number]:min-w-[2.5rem] [&_.line-number]:shrink-0'
+                    '[&_code]:font-mono [&_code]:text-[0.8125rem] [&_code]:block',
+                    // Line numbers using CSS counter
+                    '[&_code]:counter-reset-[line]',
+                    '[&_.line]:block',
+                    '[&_.line]:before:content-[counter(line)] [&_.line]:before:counter-increment-[line]',
+                    '[&_.line]:before:inline-block [&_.line]:before:w-[2.5rem] [&_.line]:before:pr-4 [&_.line]:before:mr-2',
+                    '[&_.line]:before:text-right [&_.line]:before:text-muted-foreground/50 [&_.line]:before:select-none'
                 )}
                 dangerouslySetInnerHTML={{ __html: html }}
             />
