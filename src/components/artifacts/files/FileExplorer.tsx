@@ -1,4 +1,4 @@
-import { memo, useState, useCallback, useMemo } from 'react';
+import { memo, useState, useCallback, useMemo, useEffect } from 'react';
 import { ChevronRight, ChevronDown, File, Folder, FolderOpen, RefreshCw, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -12,20 +12,22 @@ interface FileTreeItemProps {
     selectedPath: string | null;
     onSelect: (path: string) => void;
     isStreaming?: boolean;
+    expandedPaths: Set<string>;
+    onToggleExpand: (path: string) => void;
 }
 
-const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onSelect, isStreaming }: FileTreeItemProps) {
-    const [isExpanded, setIsExpanded] = useState(level === 0);
+const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onSelect, isStreaming, expandedPaths, onToggleExpand }: FileTreeItemProps) {
     const isDirectory = node.type === 'directory';
     const isSelected = selectedPath === node.path;
+    const isExpanded = expandedPaths.has(node.path);
 
     const handleClick = useCallback(() => {
         if (isDirectory) {
-            setIsExpanded(prev => !prev);
+            onToggleExpand(node.path);
         } else {
             onSelect(node.path);
         }
-    }, [isDirectory, onSelect, node.path]);
+    }, [isDirectory, onSelect, onToggleExpand, node.path]);
 
     // Get file icon based on extension
     const getFileIcon = () => {
@@ -63,13 +65,79 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
             {isDirectory && isExpanded && node.children && (
                 <div>
                     {node.children.map(child => (
-                        <FileTreeItem key={child.path} node={child} level={level + 1} selectedPath={selectedPath} onSelect={onSelect} />
+                        <FileTreeItem
+                            key={child.path}
+                            node={child}
+                            level={level + 1}
+                            selectedPath={selectedPath}
+                            onSelect={onSelect}
+                            expandedPaths={expandedPaths}
+                            onToggleExpand={onToggleExpand}
+                        />
                     ))}
                 </div>
             )}
         </>
     );
 });
+
+// Helper to insert a file node at the correct position in the tree based on path
+function insertNodeAtPath(tree: FileTreeNode[], pathParts: string[], fullPath: string, isFile: boolean): FileTreeNode[] {
+    if (pathParts.length === 0) return tree;
+
+    const [current, ...rest] = pathParts;
+    const existingIndex = tree.findIndex(n => n.name === current);
+
+    if (existingIndex >= 0) {
+        // Node exists, recurse into it if it's a directory
+        if (rest.length > 0 && tree[existingIndex].type === 'directory') {
+            const updatedChildren = insertNodeAtPath(tree[existingIndex].children || [], rest, fullPath, isFile);
+            const updatedTree = [...tree];
+            updatedTree[existingIndex] = { ...tree[existingIndex], children: updatedChildren };
+            return updatedTree;
+        }
+        return tree;
+    }
+
+    // Node doesn't exist, create it
+    if (rest.length === 0) {
+        // This is the file itself
+        const newNode: FileTreeNode = {
+            name: current,
+            path: fullPath,
+            type: isFile ? 'file' : 'directory',
+        };
+        return [...tree, newNode];
+    } else {
+        // This is an intermediate directory
+        const currentPath = fullPath.split('/').slice(0, -rest.length).join('/');
+        const newDir: FileTreeNode = {
+            name: current,
+            path: currentPath,
+            type: 'directory',
+            children: insertNodeAtPath([], rest, fullPath, isFile),
+        };
+        return [...tree, newDir];
+    }
+}
+
+// Helper to get all parent directory paths for a file path
+function getParentPaths(filePath: string, workspacePath: string | null): string[] {
+    let relativePath = filePath;
+    if (workspacePath && filePath.startsWith(workspacePath)) {
+        relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
+    }
+
+    const parts = relativePath.split('/');
+    const parentPaths: string[] = [];
+
+    // Build up parent paths (excluding the file itself)
+    for (let i = 1; i < parts.length; i++) {
+        parentPaths.push(parts.slice(0, i).join('/'));
+    }
+
+    return parentPaths;
+}
 
 // Helper to convert streaming files to file tree nodes and merge with existing tree
 function mergeStreamingFilesWithTree(
@@ -79,11 +147,13 @@ function mergeStreamingFilesWithTree(
 ): {
     mergedTree: FileTreeNode[];
     streamingPaths: Set<string>;
+    foldersToExpand: Set<string>;
 } {
     const streamingPaths = new Set<string>();
+    const foldersToExpand = new Set<string>();
 
     if (streamingFiles.length === 0) {
-        return { mergedTree: fileTree, streamingPaths };
+        return { mergedTree: fileTree, streamingPaths, foldersToExpand };
     }
 
     // Create a map of existing paths for quick lookup
@@ -98,8 +168,7 @@ function mergeStreamingFilesWithTree(
     };
     collectPaths(fileTree);
 
-    // Find streaming files that don't exist in the tree yet
-    const newStreamingNodes: FileTreeNode[] = [];
+    let mergedTree = [...fileTree];
 
     for (const sf of streamingFiles) {
         // Convert absolute path to relative path if workspace path is known
@@ -111,38 +180,92 @@ function mergeStreamingFilesWithTree(
         streamingPaths.add(sf.filePath);
         streamingPaths.add(relativePath);
 
+        // Add parent folders to expand set
+        const parentPaths = getParentPaths(sf.filePath, workspacePath);
+        for (const parentPath of parentPaths) {
+            foldersToExpand.add(parentPath);
+        }
+
         // Check if this file already exists in the tree
         if (!existingPaths.has(sf.filePath) && !existingPaths.has(relativePath)) {
-            // Create a new file node for the streaming file
-            const fileName = sf.filePath.split('/').pop() || sf.filePath;
-            newStreamingNodes.push({
-                name: fileName,
-                path: sf.filePath,
-                type: 'file',
-            });
+            // Insert the file at the correct position in the tree
+            const pathParts = relativePath.split('/');
+            mergedTree = insertNodeAtPath(mergedTree, pathParts, relativePath, true);
+            existingPaths.add(relativePath);
         }
     }
 
-    // If no new nodes, return original tree
-    if (newStreamingNodes.length === 0) {
-        return { mergedTree: fileTree, streamingPaths };
-    }
-
-    // Merge new nodes at the end of the root level (simplified approach)
     return {
-        mergedTree: [...fileTree, ...newStreamingNodes],
+        mergedTree,
         streamingPaths,
+        foldersToExpand,
     };
+}
+
+// Helper to collect all directory paths from tree for initial expansion
+function collectDirectoryPaths(nodes: FileTreeNode[], level: number, maxLevel: number): string[] {
+    const paths: string[] = [];
+    for (const node of nodes) {
+        if (node.type === 'directory') {
+            if (level < maxLevel) {
+                paths.push(node.path);
+            }
+            if (node.children) {
+                paths.push(...collectDirectoryPaths(node.children, level + 1, maxLevel));
+            }
+        }
+    }
+    return paths;
 }
 
 export const FileExplorer = memo(function FileExplorer() {
     const { fileTree, isLoadingFiles, selectedFilePath, selectFile, refreshFileTree, streamingFiles, workspacePath } = useArtifactWorkspaceContext();
 
+    // Track manually expanded/collapsed paths
+    const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
+
     // Merge streaming files with file tree
-    const { mergedTree, streamingPaths } = useMemo(
+    const { mergedTree, streamingPaths, foldersToExpand } = useMemo(
         () => mergeStreamingFilesWithTree(fileTree, streamingFiles, workspacePath),
         [fileTree, streamingFiles, workspacePath]
     );
+
+    // Auto-expand root level directories and folders containing streaming files
+    useEffect(() => {
+        setExpandedPaths(prev => {
+            const newSet = new Set(prev);
+
+            // Auto-expand root level directories
+            const rootDirs = collectDirectoryPaths(mergedTree, 0, 1);
+            for (const dir of rootDirs) {
+                newSet.add(dir);
+            }
+
+            // Auto-expand folders containing streaming files
+            for (const folder of foldersToExpand) {
+                newSet.add(folder);
+            }
+
+            // Only update if something changed
+            if (newSet.size !== prev.size || [...newSet].some(p => !prev.has(p))) {
+                return newSet;
+            }
+            return prev;
+        });
+    }, [mergedTree, foldersToExpand]);
+
+    // Toggle expand/collapse for a directory
+    const handleToggleExpand = useCallback((path: string) => {
+        setExpandedPaths(prev => {
+            const newSet = new Set(prev);
+            if (newSet.has(path)) {
+                newSet.delete(path);
+            } else {
+                newSet.add(path);
+            }
+            return newSet;
+        });
+    }, []);
 
     // Check if a node is streaming
     const isNodeStreaming = useCallback(
@@ -173,6 +296,8 @@ export const FileExplorer = memo(function FileExplorer() {
                             selectedPath={selectedFilePath}
                             onSelect={selectFile}
                             isStreaming={isNodeStreaming(node)}
+                            expandedPaths={expandedPaths}
+                            onToggleExpand={handleToggleExpand}
                         />
                     ))}
                 </div>
