@@ -966,14 +966,11 @@ const countPreviousWebSearchResults = (messages: Array<{ role: string; content: 
     for (const message of messages) {
         if (message.role === 'tool' && Array.isArray(message.content)) {
             for (const part of message.content) {
-                if (part && typeof part === 'object' && 'result' in part) {
-                    const result = part.result as { results?: unknown[] };
-                    if (result && Array.isArray(result.results)) {
-                        // Check if this looks like a WebSearch result (has citationIndex)
-                        const firstItem = result.results[0];
-                        if (firstItem && typeof firstItem === 'object' && 'citationIndex' in firstItem) {
-                            count += result.results.length;
-                        }
+                if (part && typeof part === 'object' && 'type' in part && part.type === 'tool-result') {
+                    const toolResult = part as { toolName?: string; output?: { type?: string; value?: { results?: unknown[] } } };
+                    // Check if this is a WebSearch tool result
+                    if (toolResult.toolName === 'WebSearch' && toolResult.output?.type === 'json' && Array.isArray(toolResult.output.value?.results)) {
+                        count += toolResult.output.value.results.length;
                     }
                 }
             }
