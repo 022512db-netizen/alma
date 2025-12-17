@@ -3,8 +3,10 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
+import { createAzure } from '@ai-sdk/azure';
 import { databaseService, type Provider } from './database-sqlite';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
@@ -138,6 +140,36 @@ function getAIModel(provider: Provider, modelId: string) {
                 fetch: networkFetch,
             });
             return deepseek(modelId);
+        }
+        case 'aihubmix': {
+            // Custom fetch wrapper to add APP-Code header
+            const aihubmixFetch: typeof fetch = (input, init) => {
+                const headers = new Headers(init?.headers);
+                headers.set('APP-Code', 'OJQA1051');
+                return networkFetch(input, { ...init, headers });
+            };
+            const aihubmix = createAihubmix({
+                apiKey: provider.apiKey,
+                fetch: aihubmixFetch,
+            });
+            return aihubmix(modelId);
+        }
+        case 'azure': {
+            if (!provider.baseURL) {
+                throw new Error('Base URL (Azure resource endpoint) is required for Azure provider');
+            }
+            const azure = createAzure({
+                resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
+                apiKey: provider.apiKey,
+                apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
+                useDeploymentBasedUrls: !provider.isResponseAPI,
+                fetch: networkFetch,
+            });
+            return azure(modelId);
+        }
+        case 'copilot': {
+            // GitHub Copilot uses OpenAI-compatible API with dynamic token
+            throw new Error('Copilot provider is not supported for tool analysis. Please use a different provider.');
         }
         case 'custom': {
             const openai = createOpenAICompatible({
