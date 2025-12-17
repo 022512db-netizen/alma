@@ -172,7 +172,6 @@ export const ResponseWithCitations = memo(
         const lastCursorPosRef = useRef<{ left: number; top: number } | null>(null);
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
-        const processedRef = useRef(false);
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -181,70 +180,50 @@ export const ResponseWithCitations = memo(
         const contentRef = useRef(children);
         const searchResultsLengthRef = useRef(searchResults.length);
 
-        // Process citations only after streaming is complete
+        // Process citations during streaming with delay to avoid conflicts with Streamdown
         useEffect(() => {
-            // Reset if content or search results changed
-            const contentChanged = contentRef.current !== children;
+            // Reset citation elements when search results change
             const searchResultsChanged = searchResultsLengthRef.current !== searchResults.length;
-
-            if (contentChanged || searchResultsChanged) {
-                processedRef.current = false;
+            if (searchResultsChanged) {
                 setCitationElements([]);
-                contentRef.current = children;
                 searchResultsLengthRef.current = searchResults.length;
             }
 
-            // Don't process if still streaming or no citations
-            if (citationMap.size === 0 || isStreaming) {
+            // Don't process if no citations
+            if (citationMap.size === 0) {
                 return;
             }
 
-            // Prevent double processing
-            if (processedRef.current) {
-                return;
-            }
+            // Track content changes
+            contentRef.current = children;
 
-            // Use requestAnimationFrame to ensure DOM is ready after React render
+            // Use setTimeout to delay processing slightly to avoid conflicts with Streamdown
+            // This allows Streamdown to complete its DOM updates first
             let cancelled = false;
-            let retryCount = 0;
-            const maxRetries = 20; // ~333ms at 60fps
-
-            const process = () => {
+            const timeoutId = setTimeout(() => {
                 if (cancelled) return;
 
                 const container = containerRef.current;
-                if (!container) {
-                    // Container not ready yet, try again
-                    if (retryCount++ < maxRetries) {
-                        requestAnimationFrame(process);
-                    }
-                    return;
-                }
+                if (!container) return;
 
-                // Check if container has any text content - this indicates Streamdown has rendered
+                // Check if container has content
                 const hasContent = container.textContent && container.textContent.trim().length > 0;
                 if (!hasContent && typeof children === 'string' && children.length > 0) {
-                    // Content not yet rendered, wait (but with a limit)
-                    if (retryCount++ < maxRetries) {
-                        requestAnimationFrame(process);
-                    }
                     return;
                 }
 
-                processedRef.current = true;
-                const elements = processCitations(container, citationMap);
-                setCitationElements(elements);
-            };
-
-            // Wait a frame for React to finish rendering
-            requestAnimationFrame(() => {
-                requestAnimationFrame(process);
-            });
+                // Process citations - this will only affect text nodes that haven't been processed
+                const newElements = processCitations(container, citationMap);
+                if (newElements.length > 0) {
+                    setCitationElements(prev => [...prev, ...newElements]);
+                }
+            }, 150); // 150ms delay to let Streamdown settle
 
             return () => {
                 cancelled = true;
+                clearTimeout(timeoutId);
             };
-        }, [citationMap, isStreaming, children, searchResults.length]);
+        }, [citationMap, children, searchResults.length]);
 
         // Create trail element for comet effect
         const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
