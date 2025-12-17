@@ -1163,7 +1163,10 @@ export function Chat({
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
                 }}
             >
-                <div ref={messagesContentRef} className={cn('space-y-4 pb-4', isArtifactModeEnabled && !isArtifactSidebarOpen && 'pr-14')}>
+                <div
+                    ref={messagesContentRef}
+                    className={cn('space-y-4 pb-4 transition-[margin] duration-200', isArtifactModeEnabled && !isArtifactSidebarOpen && 'mr-14')}
+                >
                     {currentThread.messages.length > 0 && (
                         <>
                             {currentThread.messages.map((message, index) => {
