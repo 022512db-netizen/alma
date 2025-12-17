@@ -104,41 +104,64 @@ export const FilePreview = memo(function FilePreview() {
                 )}
             </div>
 
-            {/* Code content */}
+            {/* Code content - use plain pre during streaming for performance */}
             <ScrollArea className="flex-1">
-                <SyntaxHighlighter
-                    className="overflow-hidden"
-                    codeTagProps={{
-                        className: 'font-mono text-sm',
-                    }}
-                    customStyle={{
-                        margin: 0,
-                        padding: '1rem',
-                        fontSize: '0.8125rem',
-                        background: 'transparent',
-                        whiteSpace: 'pre-wrap',
-                        wordWrap: 'break-word',
-                        overflowWrap: 'break-word',
-                    }}
-                    language={displayLanguage}
-                    showLineNumbers={true}
-                    lineNumberStyle={{
-                        color: 'hsl(var(--muted-foreground))',
-                        paddingRight: '1rem',
-                        minWidth: '2.5rem',
-                        whiteSpace: 'nowrap',
-                        opacity: 0.5,
-                    }}
-                    style={isDark ? oneDark : oneLight}
-                >
-                    {displayContent || ''}
-                </SyntaxHighlighter>
-                {isStreaming && (
-                    <div className="px-4 pb-2">
+                {isStreaming ? (
+                    // During streaming, use plain pre tag to avoid expensive syntax highlighting on every update
+                    <div className="p-4">
+                        <pre className="font-mono text-[0.8125rem] whitespace-pre-wrap break-words">{displayContent || ''}</pre>
                         <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm" />
                     </div>
+                ) : (
+                    // After streaming completes, use syntax highlighting
+                    <MemoizedSyntaxHighlighter content={displayContent || ''} language={displayLanguage} isDark={isDark} />
                 )}
             </ScrollArea>
         </div>
     );
 });
+
+// Memoized SyntaxHighlighter to prevent unnecessary re-renders
+interface MemoizedSyntaxHighlighterProps {
+    content: string;
+    language: string;
+    isDark: boolean;
+}
+
+const MemoizedSyntaxHighlighter = memo(
+    function MemoizedSyntaxHighlighter({ content, language, isDark }: MemoizedSyntaxHighlighterProps) {
+        return (
+            <SyntaxHighlighter
+                className="overflow-hidden"
+                codeTagProps={{
+                    className: 'font-mono text-sm',
+                }}
+                customStyle={{
+                    margin: 0,
+                    padding: '1rem',
+                    fontSize: '0.8125rem',
+                    background: 'transparent',
+                    whiteSpace: 'pre-wrap',
+                    wordWrap: 'break-word',
+                    overflowWrap: 'break-word',
+                }}
+                language={language}
+                showLineNumbers={true}
+                lineNumberStyle={{
+                    color: 'hsl(var(--muted-foreground))',
+                    paddingRight: '1rem',
+                    minWidth: '2.5rem',
+                    whiteSpace: 'nowrap',
+                    opacity: 0.5,
+                }}
+                style={isDark ? oneDark : oneLight}
+            >
+                {content}
+            </SyntaxHighlighter>
+        );
+    },
+    (prevProps, nextProps) => {
+        // Only re-render if content, language, or theme actually changed
+        return prevProps.content === nextProps.content && prevProps.language === nextProps.language && prevProps.isDark === nextProps.isDark;
+    }
+);
