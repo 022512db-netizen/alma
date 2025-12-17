@@ -177,6 +177,7 @@ const ShikiHighlighter = memo(
                     .shiki-line-numbers .line {
                         display: block;
                         line-height: 1.5;
+                        white-space: pre;
                     }
                     .shiki-line-numbers .line::before {
                         counter-increment: line;
