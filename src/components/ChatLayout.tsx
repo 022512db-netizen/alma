@@ -216,6 +216,14 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 enableArtifacts: currentThread?.enableArtifacts,
                 artifactWorkspaceId: currentThread?.artifactWorkspaceId,
             });
+
+            // If artifacts is disabled, cleanup the workspace
+            if (!currentThread?.enableArtifacts) {
+                console.log('[ChatLayout] Artifacts disabled, cleaning up workspace');
+                cleanupWorkspace();
+                return;
+            }
+
             if (currentThread?.enableArtifacts && currentThread.artifactWorkspaceId) {
                 try {
                     console.log('[ChatLayout] Fetching workspace:', currentThread.artifactWorkspaceId);
@@ -241,7 +249,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             }
         };
         initArtifactWorkspace();
-    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace]);
+    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace, cleanupWorkspace]);
 
     // Handle thread transition with fade animation
     useEffect(() => {
