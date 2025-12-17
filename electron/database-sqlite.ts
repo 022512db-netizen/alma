@@ -309,6 +309,14 @@ export class DatabaseService {
             )
         `;
 
+        // Migrations tracking table
+        const createMigrationsTable = `
+            CREATE TABLE IF NOT EXISTS migrations (
+                name TEXT PRIMARY KEY,
+                executed_at TEXT NOT NULL
+            )
+        `;
+
         // Base indexes that don't depend on migrations
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
@@ -347,6 +355,7 @@ export class DatabaseService {
         this.sqlite.exec(createMCPServersTable);
         this.sqlite.exec(createWorkspacesTable);
         this.sqlite.exec(createPromptsTable);
+        this.sqlite.exec(createMigrationsTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)
@@ -583,8 +592,34 @@ export class DatabaseService {
         }
     }
 
+    private hasMigrationRun(migrationName: string): boolean {
+        if (!this.sqlite) return false;
+        try {
+            const result = this.sqlite.prepare('SELECT 1 FROM migrations WHERE name = ?').get(migrationName);
+            return !!result;
+        } catch {
+            return false;
+        }
+    }
+
+    private markMigrationComplete(migrationName: string): void {
+        if (!this.sqlite) return;
+        try {
+            this.sqlite.prepare('INSERT OR REPLACE INTO migrations (name, executed_at) VALUES (?, ?)').run(migrationName, new Date().toISOString());
+        } catch (e) {
+            console.error(`Failed to mark migration ${migrationName} as complete:`, e);
+        }
+    }
+
     private migrateDuplicatePredefinedProviders(): void {
         if (!this.sqlite) return;
+
+        const MIGRATION_NAME = 'duplicate_predefined_providers_v1';
+
+        // Skip if migration has already been run
+        if (this.hasMigrationRun(MIGRATION_NAME)) {
+            return;
+        }
 
         const PREDEFINED_PROVIDER_IDS = ['openai', 'anthropic', 'gemini', 'openrouter'];
 
@@ -666,6 +701,9 @@ export class DatabaseService {
                 console.error(`Error migrating provider ${predefinedId}:`, err);
             }
         }
+
+        // Mark migration as complete so it doesn't run again on next startup
+        this.markMigrationComplete(MIGRATION_NAME);
     }
 
     /**
