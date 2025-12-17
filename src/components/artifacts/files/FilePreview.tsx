@@ -102,18 +102,9 @@ export const FilePreview = memo(function FilePreview() {
                 )}
             </div>
 
-            {/* Code content - use plain pre during streaming for performance */}
+            {/* Code content */}
             <div className="flex-1 overflow-auto">
-                {isStreaming ? (
-                    // During streaming, use plain pre tag to avoid expensive syntax highlighting on every update
-                    <div className="p-4">
-                        <pre className="font-mono text-[0.8125rem] whitespace-pre">{displayContent || ''}</pre>
-                        <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm" />
-                    </div>
-                ) : (
-                    // After streaming completes, use syntax highlighting
-                    <ShikiHighlighter content={displayContent || ''} language={displayLanguage} isDark={isDark} />
-                )}
+                <ShikiHighlighter content={displayContent || ''} language={displayLanguage} isDark={isDark} isStreaming={isStreaming} />
             </div>
         </div>
     );
@@ -124,16 +115,15 @@ interface ShikiHighlighterProps {
     content: string;
     language: string;
     isDark: boolean;
+    isStreaming?: boolean;
 }
 
 const ShikiHighlighter = memo(
-    function ShikiHighlighter({ content, language, isDark }: ShikiHighlighterProps) {
+    function ShikiHighlighter({ content, language, isDark, isStreaming }: ShikiHighlighterProps) {
         const [html, setHtml] = useState<string>('');
-        const [isLoading, setIsLoading] = useState(true);
 
         useEffect(() => {
             let cancelled = false;
-            setIsLoading(true);
 
             codeToHtml(content, {
                 lang: language,
@@ -142,14 +132,12 @@ const ShikiHighlighter = memo(
                 .then(result => {
                     if (!cancelled) {
                         setHtml(result);
-                        setIsLoading(false);
                     }
                 })
                 .catch(() => {
                     if (!cancelled) {
                         // Fallback to plain text on error
                         setHtml(`<pre><code>${content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`);
-                        setIsLoading(false);
                     }
                 });
 
@@ -158,13 +146,8 @@ const ShikiHighlighter = memo(
             };
         }, [content, language, isDark]);
 
-        if (isLoading) {
-            // Show plain text while loading to avoid layout shift
-            return (
-                <div className="p-4">
-                    <pre className="font-mono text-[0.8125rem]">{content}</pre>
-                </div>
-            );
+        if (!html) {
+            return null;
         }
 
         return (
@@ -195,10 +178,20 @@ const ShikiHighlighter = memo(
                     className="shiki-line-numbers p-4 overflow-x-auto [&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0 [&_code]:font-mono [&_code]:text-[0.8125rem]"
                     dangerouslySetInnerHTML={{ __html: html }}
                 />
+                {isStreaming && (
+                    <div className="px-4 pb-2">
+                        <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm" />
+                    </div>
+                )}
             </>
         );
     },
     (prevProps, nextProps) => {
-        return prevProps.content === nextProps.content && prevProps.language === nextProps.language && prevProps.isDark === nextProps.isDark;
+        return (
+            prevProps.content === nextProps.content &&
+            prevProps.language === nextProps.language &&
+            prevProps.isDark === nextProps.isDark &&
+            prevProps.isStreaming === nextProps.isStreaming
+        );
     }
 );
