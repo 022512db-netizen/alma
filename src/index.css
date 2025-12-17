@@ -51,39 +51,27 @@
     }
 }
 
-/* Collapsible animations - using Radix's built-in height custom property */
-@keyframes collapsible-slide-down {
-    from {
-        height: 0;
-        opacity: 0;
-    }
-    to {
-        height: var(--radix-collapsible-content-height);
-        opacity: 1;
-    }
-}
-
-@keyframes collapsible-slide-up {
-    from {
-        height: var(--radix-collapsible-content-height);
-        opacity: 1;
-    }
-    to {
-        height: 0;
-        opacity: 0;
-    }
-}
-
+/* Collapsible animations - using grid for smooth height transitions */
 .collapsible-content-wrapper {
-    overflow: hidden;
-}
-
-.collapsible-content-wrapper[data-state="open"] {
-    animation: collapsible-slide-down 0.25s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    display: grid;
+    transition:
+        grid-template-rows 0.3s cubic-bezier(0.33, 1, 0.68, 1),
+        opacity 0.3s cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 .collapsible-content-wrapper[data-state="closed"] {
-    animation: collapsible-slide-up 0.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    grid-template-rows: 0fr;
+    opacity: 0;
+}
+
+.collapsible-content-wrapper[data-state="open"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+}
+
+.collapsible-content-wrapper > * {
+    overflow: hidden;
+    min-height: 0;
 }
 
 @keyframes blink {
