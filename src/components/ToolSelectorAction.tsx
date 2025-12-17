@@ -683,7 +683,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, selected
                             </Tooltip>
                         </div>
                     </CollapsibleTrigger>
-                    <CollapsibleContent className="collapsible-content-wrapper">
+                    <CollapsibleContent forceMount className="collapsible-content-wrapper">
                         <div className="px-4 pb-3">
                             <p className="text-xs text-muted-foreground leading-snug mb-2">{t('chat.mcp.description')}</p>
 
