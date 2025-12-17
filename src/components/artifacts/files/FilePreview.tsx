@@ -182,10 +182,9 @@ const ShikiHighlighter = memo(
         return (
             <div
                 className={cn(
-                    'shiki-wrapper p-4',
+                    'shiki-wrapper p-4 overflow-x-auto',
                     '[&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0',
                     '[&_code]:font-mono [&_code]:text-[0.8125rem] [&_code]:grid',
-                    '[&_pre]:whitespace-pre-wrap [&_pre]:break-words',
                     // Line styles
                     '[&_.line]:flex [&_.line]:items-start',
                     // Line numbers styles
