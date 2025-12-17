@@ -186,8 +186,8 @@ const ShikiHighlighter = memo(
                     '[&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0',
                     '[&_code]:font-mono [&_code]:text-[0.8125rem] [&_code]:grid',
                     '[&_pre]:whitespace-pre-wrap [&_pre]:break-words',
-                    // Line styles - grid row with fixed height
-                    '[&_.line]:flex [&_.line]:items-start [&_.line]:leading-[1.4]',
+                    // Line styles
+                    '[&_.line]:flex [&_.line]:items-start',
                     // Line numbers styles
                     '[&_.line-number]:select-none [&_.line-number]:text-muted-foreground/50 [&_.line-number]:pr-4 [&_.line-number]:text-right [&_.line-number]:min-w-[2.5rem] [&_.line-number]:shrink-0'
                 )}
