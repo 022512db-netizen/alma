@@ -1,7 +1,6 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState, useEffect } from 'react';
 import { Loader2, FileCode, PenLine } from 'lucide-react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { codeToHtml } from 'shiki';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -114,54 +113,69 @@ export const FilePreview = memo(function FilePreview() {
                     </div>
                 ) : (
                     // After streaming completes, use syntax highlighting
-                    <MemoizedSyntaxHighlighter content={displayContent || ''} language={displayLanguage} isDark={isDark} />
+                    <ShikiHighlighter content={displayContent || ''} language={displayLanguage} isDark={isDark} />
                 )}
             </ScrollArea>
         </div>
     );
 });
 
-// Memoized SyntaxHighlighter to prevent unnecessary re-renders
-interface MemoizedSyntaxHighlighterProps {
+// Shiki-based syntax highlighter for better performance
+interface ShikiHighlighterProps {
     content: string;
     language: string;
     isDark: boolean;
 }
 
-const MemoizedSyntaxHighlighter = memo(
-    function MemoizedSyntaxHighlighter({ content, language, isDark }: MemoizedSyntaxHighlighterProps) {
+const ShikiHighlighter = memo(
+    function ShikiHighlighter({ content, language, isDark }: ShikiHighlighterProps) {
+        const [html, setHtml] = useState<string>('');
+        const [isLoading, setIsLoading] = useState(true);
+
+        useEffect(() => {
+            let cancelled = false;
+            setIsLoading(true);
+
+            codeToHtml(content, {
+                lang: language,
+                theme: isDark ? 'one-dark-pro' : 'one-light',
+            })
+                .then(result => {
+                    if (!cancelled) {
+                        setHtml(result);
+                        setIsLoading(false);
+                    }
+                })
+                .catch(() => {
+                    if (!cancelled) {
+                        // Fallback to plain text on error
+                        setHtml(`<pre><code>${content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`);
+                        setIsLoading(false);
+                    }
+                });
+
+            return () => {
+                cancelled = true;
+            };
+        }, [content, language, isDark]);
+
+        if (isLoading) {
+            // Show plain text while loading to avoid layout shift
+            return (
+                <div className="p-4">
+                    <pre className="font-mono text-[0.8125rem] whitespace-pre-wrap break-words">{content}</pre>
+                </div>
+            );
+        }
+
         return (
-            <SyntaxHighlighter
-                className="overflow-hidden"
-                codeTagProps={{
-                    className: 'font-mono text-sm',
-                }}
-                customStyle={{
-                    margin: 0,
-                    padding: '1rem',
-                    fontSize: '0.8125rem',
-                    background: 'transparent',
-                    whiteSpace: 'pre-wrap',
-                    wordWrap: 'break-word',
-                    overflowWrap: 'break-word',
-                }}
-                language={language}
-                showLineNumbers={true}
-                lineNumberStyle={{
-                    color: 'hsl(var(--muted-foreground))',
-                    paddingRight: '1rem',
-                    minWidth: '2.5rem',
-                    whiteSpace: 'nowrap',
-                    opacity: 0.5,
-                }}
-                style={isDark ? oneDark : oneLight}
-            >
-                {content}
-            </SyntaxHighlighter>
+            <div
+                className="shiki-wrapper p-4 [&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0 [&_code]:font-mono [&_code]:text-[0.8125rem] [&_pre]:whitespace-pre-wrap [&_pre]:break-words"
+                dangerouslySetInnerHTML={{ __html: html }}
+            />
         );
     },
     (prevProps, nextProps) => {
-        // Only re-render if content, language, or theme actually changed
         return prevProps.content === nextProps.content && prevProps.language === nextProps.language && prevProps.isDark === nextProps.isDark;
     }
 );
