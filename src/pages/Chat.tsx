@@ -160,8 +160,19 @@ export function Chat({
     const { t } = useI18n();
     const { settings } = useSettings();
     const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
-    const { updateStreamingFile, removeStreamingFile, clearStreamingFiles, selectFile, setIsOpen, setActiveTab, isArtifactModeEnabled } =
-        useArtifactWorkspaceContext();
+    const {
+        updateStreamingFile,
+        removeStreamingFile,
+        clearStreamingFiles,
+        selectFile,
+        setIsOpen,
+        setActiveTab,
+        isArtifactModeEnabled,
+        isOpen: isArtifactSidebarOpen,
+    } = useArtifactWorkspaceContext();
+
+    // Show floating artifact bar offset when artifact mode is enabled but sidebar is closed
+    const showFloatingArtifactBar = isArtifactModeEnabled && !isArtifactSidebarOpen;
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
     const [input, setInput] = useState('');
@@ -1149,7 +1160,10 @@ export function Chat({
         <div className="flex flex-col h-full px-3 pb-3 pt-0 min-w-0 relative">
             <div
                 ref={messagesContainerRef}
-                className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-opacity ease-out"
+                className={cn(
+                    'flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-opacity ease-out transition-[margin] duration-200',
+                    showFloatingArtifactBar && 'mr-14'
+                )}
                 style={{
                     opacity: messagesVisible ? 1 : 0,
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
