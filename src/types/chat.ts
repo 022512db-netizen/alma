@@ -175,5 +175,23 @@ export interface ThreadSearchResult extends ChatThread {
     messages: ChatMessage[];
 }
 
+// WebSearch result types
+export interface WebSearchResultItem {
+    title: string;
+    url: string;
+    snippet?: string;
+    markdown?: string;
+    summary?: string;
+    fetchedAt?: string;
+    truncated?: boolean;
+    wordCount?: number;
+    error?: string;
+}
+
+export interface WebSearchResult {
+    query: string;
+    results: WebSearchResultItem[];
+}
+
 // Re-export UI types from ai package for convenience
 export type { FileUIPart, TextUIPart, UIMessage, ToolUIPart, DynamicToolUIPart };

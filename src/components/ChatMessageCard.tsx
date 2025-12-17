@@ -1,10 +1,13 @@
 import type { ChatMessage, ChatThreadWithMessages } from '@/services';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
+import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput, type ToolState } from '@/components/ai-elements/tool';
 import { ToolPermission } from '@/components/ai-elements/tool-permission';
-import type { ToolPermissionRequest, PermissionDecisionAction } from '@/types/chat';
+import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
+import type { ToolPermissionRequest, PermissionDecisionAction, WebSearchResultItem } from '@/types/chat';
+import { collectWebSearchResults } from '@/lib/webSearchUtils';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -224,19 +227,32 @@ interface TextWithArtifactsProps {
     text: string;
     artifacts: Artifact[];
     isStreaming?: boolean;
+    searchResults?: WebSearchResultItem[];
 }
 
-function TextWithArtifacts({ text, artifacts, isStreaming }: TextWithArtifactsProps) {
+function TextWithArtifacts({ text, artifacts, isStreaming, searchResults = [] }: TextWithArtifactsProps) {
     // Use a non-global regex for test() to avoid lastIndex issues
     const hasPlaceholders = /<!--artifact:([a-zA-Z0-9-]+)-->/.test(text);
 
-    // If no placeholders, render normally
-    if (!hasPlaceholders) {
+    // Helper to render text with or without citations
+    const renderText = (content: string, key: string, streaming?: boolean) => {
+        if (searchResults.length > 0) {
+            return (
+                <ResponseWithCitations key={key} isStreaming={streaming} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
+                    {content}
+                </ResponseWithCitations>
+            );
+        }
         return (
-            <Response isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
-                {text}
+            <Response key={key} isStreaming={streaming} shikiTheme={DEFAULT_SHIKI_THEME}>
+                {content}
             </Response>
         );
+    };
+
+    // If no placeholders, render normally
+    if (!hasPlaceholders) {
+        return renderText(text, 'text-0', isStreaming);
     }
 
     // Create a map of artifact IDs to artifacts for quick lookup
@@ -253,11 +269,7 @@ function TextWithArtifacts({ text, artifacts, isStreaming }: TextWithArtifactsPr
         // Add text before the placeholder
         if (match.index > lastIndex) {
             const textBefore = text.slice(lastIndex, match.index);
-            parts.push(
-                <Response key={`text-${lastIndex}`} shikiTheme={DEFAULT_SHIKI_THEME}>
-                    {textBefore}
-                </Response>
-            );
+            parts.push(renderText(textBefore, `text-${lastIndex}`));
         }
 
         // Add the artifact indicator
@@ -277,11 +289,7 @@ function TextWithArtifacts({ text, artifacts, isStreaming }: TextWithArtifactsPr
     // Add remaining text after the last placeholder
     if (lastIndex < text.length) {
         const textAfter = text.slice(lastIndex);
-        parts.push(
-            <Response key={`text-${lastIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
-                {textAfter}
-            </Response>
-        );
+        parts.push(renderText(textAfter, `text-${lastIndex}`, isStreaming));
     }
 
     return <>{parts}</>;
@@ -580,10 +588,11 @@ interface TextPartProps {
     isUser: boolean;
     isStreaming: boolean;
     artifacts: Artifact[];
+    searchResults?: WebSearchResultItem[];
 }
 
 const MemoizedTextPart = memo(
-    function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts }: TextPartProps) {
+    function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts, searchResults = [] }: TextPartProps) {
         if (isUser) {
             return (
                 <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
@@ -593,7 +602,24 @@ const MemoizedTextPart = memo(
         }
         // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
         if (artifacts.length > 0) {
-            return <TextWithArtifacts key={`${messageId}-${partIndex}`} text={text} artifacts={artifacts} isStreaming={isStreaming} />;
+            return (
+                <TextWithArtifacts
+                    key={`${messageId}-${partIndex}`}
+                    text={text}
+                    artifacts={artifacts}
+                    isStreaming={isStreaming}
+                    searchResults={isStreaming ? [] : searchResults}
+                />
+            );
+        }
+        // Use ResponseWithCitations when we have search results (only after streaming is done)
+        // During streaming, use regular Response to avoid DOM recreation issues
+        if (searchResults.length > 0 && !isStreaming) {
+            return (
+                <ResponseWithCitations key={`${messageId}-${partIndex}`} isStreaming={false} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
+                    {text}
+                </ResponseWithCitations>
+            );
         }
         return (
             <Response key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
@@ -612,6 +638,10 @@ const MemoizedTextPart = memo(
         }
         // Re-render when artifacts count changes
         if (prevProps.artifacts.length !== nextProps.artifacts.length) {
+            return false;
+        }
+        // Re-render when search results change
+        if (prevProps.searchResults?.length !== nextProps.searchResults?.length) {
             return false;
         }
         return true;
@@ -922,6 +952,13 @@ const ChatMessageContent = memo(function ChatMessageContent({
         }
     }, [artifacts, message.id, addArtifacts, clearArtifacts, openArtifact]);
 
+    // Collect all WebSearch results from tool parts
+    const allSearchResults = useMemo(() => {
+        const parts = message.message.parts;
+        if (!parts || message.message.role !== 'assistant') return [];
+        return collectWebSearchResults(parts as Array<ToolUIPart | DynamicToolUIPart | { type: string; [key: string]: unknown }>);
+    }, [message.message.parts, message.message.role]);
+
     // Memoize grouped parts to avoid recalculating on every render
     // Use cleaned text parts when artifacts are present to avoid duplicate rendering
     const groupedParts = useMemo(() => {
@@ -1082,6 +1119,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             isUser={message.message.role === 'user'}
                                             isStreaming={showCursor}
                                             artifacts={artifacts}
+                                            searchResults={allSearchResults}
                                         />
                                     );
                                 }
@@ -1170,6 +1208,12 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     return null;
                             }
                         })}
+                    {/* Summary of all WebSearch sources at the bottom of assistant messages */}
+                    {message.message.role === 'assistant' && allSearchResults.length > 0 && !isStreaming && (
+                        <div className="mt-4 pt-3 border-t border-border/50">
+                            <WebSearchSources results={allSearchResults} />
+                        </div>
+                    )}
                 </MessageContent>
             </Message>
             {imageMenuPortal}
