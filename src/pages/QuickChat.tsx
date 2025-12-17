@@ -632,27 +632,11 @@ export function QuickChat() {
         const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
 
         try {
-            // Add user message
-            await chatThreadManager.addMessage(threadToUse.id, userMessage, {
+            // Send user message and trigger response generation in a single WebSocket request
+            await chatThreadManager.generateResponse(threadToUse.id, selectedModel, userMessage, {
                 tools: toolsForApi,
                 fromQuickChat: true,
-                model: selectedModel,
             });
-
-            // Get updated thread messages immediately
-            const updatedThread = await chatThreadManager.getThread(threadToUse.id);
-            if (updatedThread) {
-                setCurrentThread(applyPendingDeletions(updatedThread));
-            }
-
-            // Generate response
-            const messagesForGeneration = updatedThread?.messages ?? [];
-            await chatThreadManager.generateResponse(
-                threadToUse.id,
-                selectedModel,
-                messagesForGeneration.map(msg => msg.message),
-                { tools: toolsForApi }
-            );
 
             // Keep focus on input for continued conversation
             setTimeout(() => {

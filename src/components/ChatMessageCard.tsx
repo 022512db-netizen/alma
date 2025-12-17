@@ -1386,24 +1386,20 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             if (!modelForGeneration) return;
             // Optimistically set loading state immediately with the message being retried
             onRetryStart?.(targetMessage.id);
-            const depth =
-                typeof targetMessage.metadata?.depth === 'number'
-                    ? targetMessage.metadata.depth
-                    : currentThread.messages.findIndex(m => m.id === targetMessage.id);
-            const parentContext = currentThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
 
             // Convert ToolSelectionMode to array for API
             const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
 
             await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-            await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, parentContext, {
+            // Retry mode: pass null for userMessage, backend will read messages from DB up to retryOfMessageId
+            await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
                 retryOfMessageId: targetMessage.id,
                 tools: toolsForApi,
                 reasoningEffort,
                 enabledMCPServerIds: selectedMCPServers,
             });
         },
-        [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
+        [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
     );
 
     const retryFromConversationEnd = useCallback(async () => {
@@ -1415,12 +1411,13 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         // Convert ToolSelectionMode to array for API
         const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
         await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-        await chatThreadManager.generateResponse(
-            currentThread.id,
-            modelForGeneration,
-            currentThread.messages.map(m => m.message),
-            { tools: toolsForApi, reasoningEffort, enabledMCPServerIds: selectedMCPServers }
-        );
+        // Retry mode: pass null for userMessage with retryOfMessageId to regenerate last assistant response
+        await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
+            retryOfMessageId: lastAssistantMessage?.id,
+            tools: toolsForApi,
+            reasoningEffort,
+            enabledMCPServerIds: selectedMCPServers,
+        });
     }, [currentThread.id, currentThread.messages, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
 
     const markdownText = (message.message.parts || [])

@@ -440,18 +440,17 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 } as FileUIPart);
             }
 
-            await newChatThreadManager.addMessage(threadId, { role: 'user', parts });
-
+            // Send user message and trigger AI generation in a single request
             const updatedThread = await newChatThreadManager.getThread(threadId);
             const model = promptApp.model || updatedThread?.model || settings?.chat?.defaultModel;
 
-            if (model && updatedThread) {
+            if (model) {
                 const toolsForApi = promptApp.tools ? (promptApp.tools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : promptApp.tools) : undefined;
 
                 await newChatThreadManager.generateResponse(
                     threadId,
                     model,
-                    updatedThread.messages.map(msg => msg.message),
+                    { role: 'user', parts },
                     {
                         tools: toolsForApi,
                         reasoningEffort: promptApp.reasoningEffort || undefined,
@@ -493,32 +492,20 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
 
                 if (messageToRetry) {
                     // If we have an existing assistant message, retry it (create new version)
-                    const depth =
-                        typeof messageToRetry.metadata?.depth === 'number'
-                            ? messageToRetry.metadata.depth
-                            : updatedThread.messages.findIndex(m => m.id === messageToRetry.id);
-                    const parentContext = updatedThread.messages.slice(0, Math.max(0, depth)).map(m => m.message);
-
-                    await newChatThreadManager.generateResponse(generatedThreadId, model, parentContext, {
+                    // Retry mode: pass null for userMessage, backend will read messages from DB
+                    await newChatThreadManager.generateResponse(generatedThreadId, model, null, {
                         tools: toolsForApi,
                         reasoningEffort: promptApp.reasoningEffort || undefined,
                         retryOfMessageId: messageToRetry.id,
                     });
                 } else {
-                    // No assistant message exists, retry the user message
+                    // No assistant message exists, find user message and retry from there
                     const userMessage = updatedThread.messages.find(m => m.message.role === 'user');
                     if (userMessage) {
-                        const depth =
-                            typeof userMessage.metadata?.depth === 'number'
-                                ? userMessage.metadata.depth
-                                : updatedThread.messages.findIndex(m => m.id === userMessage.id);
-                        // Include user message in context (depth + 1) since we're retrying from user message
-                        const parentContext = updatedThread.messages.slice(0, Math.max(0, depth + 1)).map(m => m.message);
-
-                        await newChatThreadManager.generateResponse(generatedThreadId, model, parentContext, {
+                        // Retry mode: regenerate response after user message
+                        await newChatThreadManager.generateResponse(generatedThreadId, model, null, {
                             tools: toolsForApi,
                             reasoningEffort: promptApp.reasoningEffort || undefined,
-                            retryOfMessageId: userMessage.id,
                         });
                     }
                 }

@@ -160,11 +160,20 @@ class ChatAPIClient {
     }
 
     // Chat generation via WebSocket
+    // Two modes:
+    // 1. Send new message: pass userMessage, backend saves it and generates response
+    // 2. Retry mode: pass retryOfMessageId without userMessage, backend reads from DB
     async generateResponse(
         threadId: string,
         model: string,
-        messages: Array<UIMessage>,
-        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort; enabledMCPServerIds?: string[] }
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null,
+        options?: {
+            retryOfMessageId?: string;
+            tools?: string[];
+            reasoningEffort?: ReasoningEffort;
+            enabledMCPServerIds?: string[];
+            replaceMessageId?: string;
+        }
     ) {
         const ws = this.threadSyncWs;
         if (ws && ws.readyState === WebSocket.OPEN) {
@@ -174,8 +183,9 @@ class ChatAPIClient {
                     data: {
                         threadId,
                         model,
-                        messages,
+                        userMessage,
                         retryOfMessageId: options?.retryOfMessageId,
+                        replaceMessageId: options?.replaceMessageId,
                         tools: options?.tools,
                         reasoningEffort: options?.reasoningEffort,
                         enabledMCPServerIds: options?.enabledMCPServerIds,

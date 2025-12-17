@@ -1065,77 +1065,22 @@ export function Chat({
             // Convert ToolSelectionMode to array for API
             const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
 
-            const createdMessage = await chatThreadManager.addMessage(currentThread.id, userMessage, {
-                replaceMessageId: editingTargetIdSnapshot ?? undefined,
-                tools: toolsForApi,
-                reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
-                model: selectedModel,
-            });
-
-            if (!createdMessage) {
-                throw new Error('Failed to add message');
-            }
-
             setEditingTargetId(null);
             // Reset input height if exiting edit mode
             if (wasEditing) {
                 textAreaRef.current?.resetHeight?.();
             }
 
-            if (updateThread) {
-                updateThread(thread => {
-                    if (thread.id !== activeThreadId) return thread;
-                    const targetId = wasEditing && editingTargetIdSnapshot ? editingTargetIdSnapshot : optimisticMessageId;
-                    const targetIdx = thread.messages.findIndex(m => m.id === targetId);
-                    if (targetIdx !== -1) {
-                        const syncedMessages = [...thread.messages];
-                        // Preserve slotId from optimistic message to keep React key stable
-                        const originalSlotId = thread.messages[targetIdx].metadata?.slotId;
-                        syncedMessages[targetIdx] = {
-                            ...createdMessage,
-                            metadata: {
-                                ...createdMessage.metadata,
-                                slotId: originalSlotId || createdMessage.metadata?.slotId,
-                            },
-                        };
-                        return { ...thread, messages: syncedMessages };
-                    }
-
-                    const existingIdx = thread.messages.findIndex(m => m.id === createdMessage.id);
-                    if (existingIdx !== -1) {
-                        const syncedMessages = [...thread.messages];
-                        const originalSlotId = thread.messages[existingIdx].metadata?.slotId;
-                        syncedMessages[existingIdx] = {
-                            ...createdMessage,
-                            metadata: {
-                                ...createdMessage.metadata,
-                                slotId: originalSlotId || createdMessage.metadata?.slotId,
-                            },
-                        };
-                        return { ...thread, messages: syncedMessages };
-                    }
-
-                    return { ...thread, messages: [...thread.messages, createdMessage] };
-                });
-            }
+            // Send user message and trigger response generation in a single WebSocket request
+            // Backend will save the message and broadcast message_added event
+            await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
+                replaceMessageId: editingTargetIdSnapshot ?? undefined,
+                tools: toolsForApi,
+                reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                enabledMCPServerIds: selectedMCPServers,
+            });
 
             shouldRollbackOptimistic = false;
-
-            // Get updated thread messages
-            const updatedThread = await chatThreadManager.getThread(currentThread.id);
-            if (!updatedThread) return;
-
-            // Generate response via WebSocket
-            await chatThreadManager.generateResponse(
-                currentThread.id,
-                selectedModel,
-                updatedThread.messages.map(msg => msg.message),
-                {
-                    tools: toolsForApi,
-                    reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
-                    enabledMCPServerIds: selectedMCPServers,
-                }
-            );
         } catch (error) {
             console.error('Chat error:', error);
             if (shouldRollbackOptimistic) {

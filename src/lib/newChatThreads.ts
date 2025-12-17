@@ -298,15 +298,41 @@ class NewChatThreadManager {
         }
     }
 
-    // Chat generation
+    // Chat generation - two modes:
+    // 1. Send new message: pass userMessage, backend saves it and generates response
+    // 2. Retry mode: pass null userMessage with retryOfMessageId, backend reads from DB
     async generateResponse(
         threadId: string,
         model: string,
-        messages: Array<UIMessage>,
-        options?: { retryOfMessageId?: string; tools?: string[]; reasoningEffort?: ReasoningEffort; enabledMCPServerIds?: string[] }
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null,
+        options?: {
+            retryOfMessageId?: string;
+            tools?: string[];
+            reasoningEffort?: ReasoningEffort;
+            enabledMCPServerIds?: string[];
+            replaceMessageId?: string;
+            fromQuickChat?: boolean;
+        }
     ): Promise<void> {
         try {
-            await chatApiClient.generateResponse(threadId, model, messages, options);
+            // Track message sent analytics (only for new user messages, not retries)
+            if (userMessage && userMessage.role === 'user') {
+                const textLength = userMessage.parts.filter(p => p.type === 'text').reduce((sum, p) => sum + ((p as { text?: string }).text?.length ?? 0), 0);
+                // Parse model string format: "providerId:modelId"
+                const [providerName, modelName] = model?.split(':') ?? [undefined, undefined];
+                posthog.capture(AnalyticsEvents.MESSAGE_SENT, {
+                    thread_id: threadId,
+                    has_attachments: userMessage.parts.some(p => p.type !== 'text'),
+                    text_length: textLength,
+                    enabled_tools_count: options?.tools?.length ?? 0,
+                    reasoning_effort: options?.reasoningEffort,
+                    from_quickchat: options?.fromQuickChat ?? false,
+                    provider_name: providerName,
+                    model_name: modelName,
+                });
+            }
+
+            await chatApiClient.generateResponse(threadId, model, userMessage, options);
         } catch (error) {
             console.error('Failed to generate response:', error);
             throw error;

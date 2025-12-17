@@ -2540,9 +2540,11 @@ Do NOT include any explanation, just output the title directly.`,
                     try {
                         const payload = JSON.parse(data.toString());
                         if (payload.type === 'generate_response') {
-                            const { threadId, model, messages, retryOfMessageId, tools, reasoningEffort, enabledMCPServerIds } = payload.data;
-                            await this.generateChatResponse(threadId, model, messages, {
+                            const { threadId, model, userMessage, retryOfMessageId, replaceMessageId, tools, reasoningEffort, enabledMCPServerIds } =
+                                payload.data;
+                            await this.generateChatResponse(threadId, model, userMessage, {
                                 retryOfMessageId,
+                                replaceMessageId,
                                 toolKeys: tools,
                                 reasoningEffort,
                                 enabledMCPServerIds,
@@ -3559,12 +3561,16 @@ ${memoryList}`;
     }
 
     // WebSocket-based chat generation
+    // Two modes:
+    // 1. Send new message: pass userMessage, save it to DB, then generate response
+    // 2. Retry mode: pass null userMessage with retryOfMessageId, read from DB directly
     async generateChatResponse(
         threadId: string,
         model: string,
-        messages: UIMessage[],
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null,
         opts?: {
             retryOfMessageId?: string | null;
+            replaceMessageId?: string | null;
             toolKeys?: string[];
             reasoningEffort?: 'off' | 'low' | 'medium' | 'high';
             enabledMCPServerIds?: string[];
@@ -3574,7 +3580,79 @@ ${memoryList}`;
         console.log('=== GENERATE CHAT RESPONSE DEBUG ===');
         console.log('Thread ID:', threadId);
         console.log('Model:', model);
-        console.log('Messages count:', messages.length);
+        console.log('Mode:', userMessage ? 'new message' : 'retry');
+        if (userMessage) {
+            console.log('User message role:', userMessage.role);
+            console.log('User message parts count:', userMessage.parts?.length);
+        }
+
+        // Step 1: If new message mode, save the user message to the database
+        if (userMessage) {
+            const uiMessage: UIMessage = {
+                id: `user-${Date.now()}`,
+                role: userMessage.role,
+                parts: userMessage.parts,
+            };
+
+            let userInsertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
+                appendToActivePath: true,
+            };
+
+            if (opts?.replaceMessageId) {
+                const target = databaseService.getMessageById(opts.replaceMessageId);
+                if (!target) {
+                    throw new Error('Target message for replace not found');
+                }
+                databaseService.beginReplaceAtSlot(threadId, opts.replaceMessageId);
+                this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
+                userInsertOptions = {
+                    parentId: target.parentId ?? null,
+                    slotId: target.slotId ?? target.id,
+                    depth: typeof target.depth === 'number' ? target.depth : null,
+                    appendToActivePath: true,
+                };
+            } else {
+                const threadForPath = databaseService.getThreadById(threadId);
+                const meta = (threadForPath?.metadata || {}) as Record<string, unknown>;
+                const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+                userInsertOptions = {
+                    parentId: activePath.length > 0 ? activePath[activePath.length - 1] : null,
+                    slotId: null,
+                    depth: activePath.length,
+                    appendToActivePath: true,
+                };
+            }
+
+            const [savedUserMessage] = databaseService.addMessage(threadId, uiMessage, userInsertOptions);
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
+
+            // Auto title generation when first user message is added
+            if (userMessage.role === 'user' && !opts?.replaceMessageId) {
+                const threadForTitle = databaseService.getThreadById(threadId);
+                if (threadForTitle && threadForTitle.title === 'New Chat') {
+                    const allMessages = databaseService.getMessagesByThreadId(threadId);
+                    const userMessages = allMessages.filter(m => m.message.role === 'user');
+                    if (userMessages.length === 1) {
+                        this.generateThreadTitle(threadId, [uiMessage]).catch(err => {
+                            console.error('Background title generation failed:', err);
+                        });
+                    }
+                }
+            }
+        }
+
+        // Step 2: Read messages from database for generation
+        // For retry mode, we read up to the retry target message
+        let dbMessages = databaseService.getMessagesByThreadId(threadId);
+        if (opts?.retryOfMessageId) {
+            // Find the index of the message being retried and include only messages before it
+            const retryIndex = dbMessages.findIndex(m => m.id === opts.retryOfMessageId);
+            if (retryIndex > 0) {
+                dbMessages = dbMessages.slice(0, retryIndex);
+            }
+        }
+        const messages: UIMessage[] = dbMessages.map(m => m.message);
+        console.log('Messages count from DB:', messages.length);
 
         const abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
