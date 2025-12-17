@@ -56,12 +56,17 @@ class ChatAPIClient {
         };
 
         this.threadSyncWs.onmessage = event => {
-            try {
-                const message = JSON.parse(event.data);
-                this.handleThreadSyncMessage(message);
-            } catch (error) {
-                console.error('Thread sync message error:', error);
-            }
+            // Use requestIdleCallback to parse JSON during idle time, avoiding UI blocking
+            // For large messages (like Write tool with big content), JSON.parse can be slow
+            const scheduleCallback = window.requestIdleCallback || ((cb: () => void) => setTimeout(cb, 0));
+            scheduleCallback(() => {
+                try {
+                    const message = JSON.parse(event.data);
+                    this.handleThreadSyncMessage(message);
+                } catch (error) {
+                    console.error('Thread sync message error:', error);
+                }
+            });
         };
 
         this.threadSyncWs.onclose = () => {

@@ -404,6 +404,14 @@ export function Chat({
         [threadId, saveThreadState, prompts.length]
     );
 
+    // Stable callback for textarea onChange to avoid unnecessary re-renders
+    const handleTextareaChange = useCallback(
+        (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+            handleInputChange(e.target.value);
+        },
+        [handleInputChange]
+    );
+
     // Handle prompt selection from picker - auto-submit the prompt content
     const handlePromptSelect = useCallback(
         (prompt: Prompt) => {
@@ -467,6 +475,14 @@ export function Chat({
             });
         },
         [threadId, saveThreadState]
+    );
+
+    // Handle image paste from textarea - stable callback to avoid re-renders
+    const handleImagePaste = useCallback(
+        (file: File, dataUrl: string) => {
+            handleFileSelect(file, dataUrl, file.type || 'image/png');
+        },
+        [handleFileSelect]
     );
 
     // Handle file removal
@@ -778,8 +794,8 @@ export function Chat({
     // Throttled to reduce re-renders during rapid streaming updates
     const lastAutoSelectedFileRef = useRef<string | null>(null);
     const lastStreamingUpdateRef = useRef<{ [toolCallId: string]: { contentLength: number; time: number } }>({});
-    const STREAMING_UPDATE_THROTTLE_MS = 100; // Throttle updates to max 10 per second
-    const STREAMING_UPDATE_MIN_CHARS = 50; // Only update if content changed by at least this many chars
+    const STREAMING_UPDATE_THROTTLE_MS = 200; // Throttle updates to max 5 per second for better performance
+    const STREAMING_UPDATE_MIN_CHARS = 200; // Only update if content changed by at least this many chars
 
     useEffect(() => {
         if (!isArtifactModeEnabled || !currentThread?.enableArtifacts) {
@@ -1309,8 +1325,8 @@ export function Chat({
                     <PromptInputTextarea
                         ref={textAreaRef}
                         value={input}
-                        onChange={e => handleInputChange(e.target.value)}
-                        onImagePaste={(file, dataUrl) => handleFileSelect(file, dataUrl, file.type || 'image/png')}
+                        onChange={handleTextareaChange}
+                        onImagePaste={handleImagePaste}
                         placeholder={t('chat.typing')}
                         disabled={!selectedModel}
                         resizable

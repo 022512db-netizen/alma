@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect } from 'react';
+import { memo, useMemo, useState, useEffect, useDeferredValue } from 'react';
 import { Loader2, FileCode, PenLine } from 'lucide-react';
 import { codeToHtml } from 'shiki';
 import { useTheme } from '@/hooks';
@@ -66,9 +66,13 @@ export const FilePreview = memo(function FilePreview() {
     }, [selectedFilePath, streamingFiles, workspacePath]);
 
     // Determine the content and language to display
-    const displayContent = streamingFile ? streamingFile.content : selectedFileContent;
+    const rawContent = streamingFile ? streamingFile.content : selectedFileContent;
     const displayLanguage = streamingFile ? getLanguageFromPath(streamingFile.filePath) : selectedFileLanguage || 'plaintext';
     const isStreaming = streamingFile?.isStreaming ?? false;
+
+    // Use deferred value for content to allow UI to remain responsive during rapid updates
+    // This lets React deprioritize content updates in favor of user interactions
+    const displayContent = useDeferredValue(rawContent);
 
     if (isLoadingFileContent && !streamingFile) {
         return (
@@ -110,6 +114,25 @@ export const FilePreview = memo(function FilePreview() {
     );
 });
 
+// Plain text renderer for streaming content - avoids expensive syntax highlighting
+// Uses a simple pre tag without line-by-line DOM elements for better performance
+interface PlainTextRendererProps {
+    content: string;
+}
+
+const PlainTextRenderer = memo(function PlainTextRenderer({ content }: PlainTextRendererProps) {
+    return (
+        <>
+            <div className="p-4 overflow-x-auto">
+                <pre className="!bg-transparent !m-0 !p-0 font-mono text-[0.8125rem] whitespace-pre leading-[1.5]">{content}</pre>
+            </div>
+            <div className="px-4 pb-2">
+                <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm" />
+            </div>
+        </>
+    );
+});
+
 // Shiki-based syntax highlighter for better performance
 interface ShikiHighlighterProps {
     content: string;
@@ -121,11 +144,25 @@ interface ShikiHighlighterProps {
 const ShikiHighlighter = memo(
     function ShikiHighlighter({ content, language, isDark, isStreaming }: ShikiHighlighterProps) {
         const [html, setHtml] = useState<string>('');
+        // Track content from when streaming ended to trigger highlight
+        const [contentToHighlight, setContentToHighlight] = useState<string>('');
 
+        // When streaming ends, capture the content to highlight
         useEffect(() => {
+            if (!isStreaming && content) {
+                setContentToHighlight(content);
+            }
+        }, [isStreaming, content]);
+
+        // Only run syntax highlighting when not streaming
+        useEffect(() => {
+            if (isStreaming || !contentToHighlight) {
+                return;
+            }
+
             let cancelled = false;
 
-            codeToHtml(content, {
+            codeToHtml(contentToHighlight, {
                 lang: language,
                 theme: isDark ? 'one-dark-pro' : 'one-light',
             })
@@ -137,17 +174,27 @@ const ShikiHighlighter = memo(
                 .catch(() => {
                     if (!cancelled) {
                         // Fallback to plain text on error
-                        setHtml(`<pre><code>${content.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`);
+                        setHtml(`<pre><code>${contentToHighlight.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`);
                     }
                 });
 
             return () => {
                 cancelled = true;
             };
-        }, [content, language, isDark]);
+        }, [contentToHighlight, language, isDark, isStreaming]);
+
+        // During streaming, use plain text renderer for performance
+        if (isStreaming) {
+            return <PlainTextRenderer content={content} />;
+        }
 
         if (!html) {
-            return null;
+            // Show plain text while waiting for syntax highlighting to complete
+            return (
+                <div className="p-4 overflow-x-auto">
+                    <pre className="!bg-transparent !m-0 !p-0 font-mono text-[0.8125rem] whitespace-pre">{content}</pre>
+                </div>
+            );
         }
 
         return (
@@ -178,15 +225,14 @@ const ShikiHighlighter = memo(
                     className="shiki-line-numbers p-4 overflow-x-auto [&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0 [&_code]:font-mono [&_code]:text-[0.8125rem]"
                     dangerouslySetInnerHTML={{ __html: html }}
                 />
-                {isStreaming && (
-                    <div className="px-4 pb-2">
-                        <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm" />
-                    </div>
-                )}
             </>
         );
     },
     (prevProps, nextProps) => {
+        // During streaming, only compare isStreaming flag to avoid expensive re-renders
+        if (prevProps.isStreaming && nextProps.isStreaming) {
+            return prevProps.content === nextProps.content;
+        }
         return (
             prevProps.content === nextProps.content &&
             prevProps.language === nextProps.language &&

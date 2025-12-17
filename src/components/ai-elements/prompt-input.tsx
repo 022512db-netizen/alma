@@ -198,7 +198,7 @@ const DEFAULT_MIN_HEIGHT = 44;
 const DEFAULT_MAX_HEIGHT = 400;
 const DEFAULT_HEIGHT = 44;
 
-export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInputTextareaProps>(
+const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputTextareaProps>(
     (
         {
             onChange,
@@ -583,6 +583,10 @@ export const PromptInputTextarea = forwardRef<PromptInputTextareaRef, PromptInpu
         );
     }
 );
+
+PromptInputTextareaInner.displayName = 'PromptInputTextarea';
+
+export const PromptInputTextarea = memo(PromptInputTextareaInner);
 
 export type PromptInputToolbarProps = HTMLAttributes<HTMLDivElement>;
 

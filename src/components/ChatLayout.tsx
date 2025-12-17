@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
 import { useParams } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
@@ -434,13 +434,18 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     return;
                 }
 
-                setCurrentThread(prevThread => {
-                    if (!prevThread) return prevThread;
-                    const idx = prevThread.messages.findIndex(m => m.id === messageData.id);
-                    if (idx === -1) return prevThread;
-                    const updatedMessages = [...prevThread.messages];
-                    updatedMessages[idx] = messageData;
-                    return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                // Use startTransition to mark streaming updates as low priority
+                // This allows the UI to remain responsive during rapid updates
+                // (especially important for large Write tool content)
+                startTransition(() => {
+                    setCurrentThread(prevThread => {
+                        if (!prevThread) return prevThread;
+                        const idx = prevThread.messages.findIndex(m => m.id === messageData.id);
+                        if (idx === -1) return prevThread;
+                        const updatedMessages = [...prevThread.messages];
+                        updatedMessages[idx] = messageData;
+                        return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                    });
                 });
             }
         });

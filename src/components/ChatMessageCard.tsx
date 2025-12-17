@@ -2164,6 +2164,20 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     );
 }, chatMessageCardPropsAreEqual);
 
+// Helper to check if all tool parts are in input-streaming state
+function isOnlyToolInputStreaming(parts: NonNullable<ChatMessage['message']['parts']> | undefined): boolean {
+    if (!parts || parts.length === 0) return false;
+
+    // Check if there's any tool part that's input-streaming
+    const hasInputStreaming = parts.some(
+        part => (part.type.startsWith('tool-') || part.type === 'dynamic-tool') && (part as { state?: string }).state === 'input-streaming'
+    );
+
+    // If there's input-streaming, check that no tool has changed state to something else
+    // (like input-available, which would need re-render to show execution)
+    return hasInputStreaming;
+}
+
 // Custom comparison function for ChatMessageCard memo
 function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
     // Always re-render if message ID changes
@@ -2178,6 +2192,33 @@ function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: Ch
 
     // Check if message parts reference changed (for streaming updates)
     if (prevProps.message.message.parts !== nextProps.message.message.parts) {
+        // Optimization: Skip re-render if only tool input is streaming
+        // Tool input content changes don't need immediate visual updates
+        // (the tool is collapsed by default, and ToolCallBlock handles its own memo)
+        const prevParts = prevProps.message.message.parts;
+        const nextParts = nextProps.message.message.parts;
+
+        // If both are in tool input streaming state, skip the re-render
+        if (isOnlyToolInputStreaming(prevParts) && isOnlyToolInputStreaming(nextParts)) {
+            // But still check if the number of parts changed (new tool started)
+            if (prevParts?.length === nextParts?.length) {
+                // Check if any tool state changed (input-streaming -> input-available means execution started)
+                const statesMatch = prevParts?.every((prevPart, i) => {
+                    const nextPart = nextParts?.[i];
+                    if (!nextPart) return false;
+                    // Only compare state for tool parts
+                    if (prevPart.type.startsWith('tool-') || prevPart.type === 'dynamic-tool') {
+                        return (prevPart as { state?: string }).state === (nextPart as { state?: string }).state;
+                    }
+                    return true;
+                });
+                if (statesMatch) {
+                    // Skip re-render - tool input is just streaming more content
+                    // The actual content will be shown when user expands the tool
+                    return true;
+                }
+            }
+        }
         return false;
     }
 
