@@ -684,7 +684,7 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, selected
                         </div>
                     </CollapsibleTrigger>
                     <CollapsibleContent className="collapsible-content-wrapper">
-                        <div className="px-4 pb-3">
+                        <div className="px-4 py-3">
                             <p className="text-xs text-muted-foreground leading-snug mb-2">{t('chat.mcp.description')}</p>
 
                             {isMCPLoading ? (
