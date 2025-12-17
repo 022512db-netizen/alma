@@ -41,6 +41,7 @@ import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { threadStates } from '@/lib/threadState';
+import { cn } from '@/lib/utils';
 import { PromptsPicker } from '@/components/PromptsPicker';
 import type { Prompt } from '@/types/prompt';
 
