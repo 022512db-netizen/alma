@@ -79,7 +79,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         return (
             <div
                 className={cn(
-                    'fixed right-2 top-14 z-40',
+                    'fixed right-3 bottom-24 z-40',
                     'flex flex-col items-center px-1 py-1.5 gap-0.5',
                     'bg-background/95 backdrop-blur-sm',
                     'border border-border/60 rounded-xl shadow-lg'
