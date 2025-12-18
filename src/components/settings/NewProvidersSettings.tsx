@@ -1171,7 +1171,7 @@ export function NewProvidersSettings() {
                                                                     </li>
                                                                     <li>
                                                                         <strong>Codex CLI:</strong>{' '}
-                                                                        <code className="bg-muted px-1 rounded">npm i -g @openai/codex</code>
+                                                                        <code className="bg-muted px-1 rounded">npm i -g @zed-industries/codex-acp</code>
                                                                     </li>
                                                                 </ul>
                                                             </div>
@@ -1873,7 +1873,8 @@ export function NewProvidersSettings() {
                                                             <code className="bg-muted px-1 rounded">npm i -g @google/gemini-cli</code>
                                                         </li>
                                                         <li>
-                                                            <strong>Codex CLI:</strong> <code className="bg-muted px-1 rounded">npm i -g @openai/codex</code>
+                                                            <strong>Codex CLI:</strong>{' '}
+                                                            <code className="bg-muted px-1 rounded">npm i -g @zed-industries/codex-acp</code>
                                                         </li>
                                                     </ul>
                                                 </div>
