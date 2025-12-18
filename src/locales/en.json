@@ -251,6 +251,14 @@
                 }
             }
         },
+        "skills": {
+            "title": "Skills",
+            "selectAll": "Select all",
+            "clearAll": "Clear all",
+            "personal": "Personal Skills",
+            "project": "Project Skills",
+            "noSkills": "No skills available"
+        },
         "mcp": {
             "button": "MCP Servers",
             "title": "MCP Servers",
@@ -822,6 +830,21 @@
             "requiredFieldsError": "Name and command/URL are required",
             "fromClipboard": "From Clipboard",
             "invalidClipboardJson": "Invalid MCP server JSON in clipboard"
+        },
+        "skills": {
+            "title": "Skills",
+            "description": "Manage Claude Skills for specialized AI capabilities",
+            "noSkills": "No skills found",
+            "skillsCount": "{{count}} skill(s) available",
+            "refresh": "Refresh",
+            "openFolder": "Open Folder",
+            "noSkillsHint": "No skills installed yet",
+            "addSkillsHint": "Add skills by placing SKILL.md folders in ~/.config/alma/skills/",
+            "personalSkills": "Personal Skills",
+            "projectSkills": "Project Skills",
+            "viewContent": "View Content",
+            "deleteConfirmTitle": "Delete Skill",
+            "deleteConfirmDesc": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone."
         }
     },
     "main": {

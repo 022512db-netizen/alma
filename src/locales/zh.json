@@ -251,6 +251,14 @@
                 }
             }
         },
+        "skills": {
+            "title": "技能",
+            "selectAll": "全选",
+            "clearAll": "清除全部",
+            "personal": "个人技能",
+            "project": "项目技能",
+            "noSkills": "暂无可用技能"
+        },
         "mcp": {
             "button": "MCP 服务器",
             "title": "MCP 服务器",

@@ -1,0 +1,513 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { app } from 'electron';
+import { createHash } from 'crypto';
+import * as yaml from 'yaml';
+
+// Skill metadata from YAML frontmatter
+export interface SkillMetadata {
+    name: string;
+    description: string;
+    license?: string;
+    'allowed-tools'?: string[];
+    metadata?: Record<string, unknown>;
+}
+
+// Full skill representation
+export interface Skill {
+    id: string;
+    name: string;
+    description: string;
+    license?: string;
+    allowedTools?: string[];
+    metadata?: Record<string, unknown>;
+    content: string; // Markdown content (without frontmatter)
+    fullContent: string; // Full SKILL.md content including frontmatter
+    path: string; // Skill directory path
+    source: 'personal' | 'project';
+    enabled: boolean;
+    sortOrder: number;
+    updatedAt: string;
+}
+
+// Skill from filesystem (before merging with DB state)
+export interface FileSystemSkill {
+    id: string;
+    name: string;
+    description: string;
+    license?: string;
+    allowedTools?: string[];
+    metadata?: Record<string, unknown>;
+    content: string;
+    fullContent: string;
+    path: string;
+    source: 'personal' | 'project';
+}
+
+// Database skill state
+export interface SkillDBState {
+    id: string;
+    path: string;
+    enabled: boolean;
+    sortOrder: number;
+    updatedAt: string;
+}
+
+// Callback type for database operations
+type GetSkillStatesCallback = () => Promise<SkillDBState[]>;
+type SaveSkillStateCallback = (state: SkillDBState) => Promise<void>;
+
+class SkillsManager {
+    private skills: Map<string, Skill> = new Map();
+    private personalSkillsPath: string;
+    private initialized = false;
+    private getSkillStates: GetSkillStatesCallback | null = null;
+    private saveSkillState: SaveSkillStateCallback | null = null;
+
+    constructor() {
+        // Personal skills location: ~/.config/alma/skills/
+        this.personalSkillsPath = path.join(app.getPath('home'), '.config', 'alma', 'skills');
+    }
+
+    /**
+     * Set database callbacks for persistence
+     */
+    setDBCallbacks(getStates: GetSkillStatesCallback, saveState: SaveSkillStateCallback): void {
+        this.getSkillStates = getStates;
+        this.saveSkillState = saveState;
+    }
+
+    /**
+     * Get personal skills directory path
+     */
+    getPersonalSkillsPath(): string {
+        return this.personalSkillsPath;
+    }
+
+    /**
+     * Get project skills directory path for a workspace
+     */
+    getProjectSkillsPath(workspacePath: string): string {
+        return path.join(workspacePath, '.alma', 'skills');
+    }
+
+    /**
+     * Generate a unique ID for a skill based on its path
+     */
+    private generateSkillId(skillPath: string): string {
+        return createHash('sha256').update(skillPath).digest('hex').substring(0, 16);
+    }
+
+    /**
+     * Parse SKILL.md file content
+     */
+    private parseSkillMd(content: string): { metadata: SkillMetadata; content: string } | null {
+        // Check for YAML frontmatter
+        const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+
+        if (!frontmatterMatch) {
+            console.warn('[Skills] SKILL.md does not have valid YAML frontmatter');
+            return null;
+        }
+
+        const [, yamlContent, markdownContent] = frontmatterMatch;
+
+        try {
+            const metadata = yaml.parse(yamlContent) as SkillMetadata;
+
+            // Validate required fields
+            if (!metadata.name || typeof metadata.name !== 'string') {
+                console.warn('[Skills] SKILL.md missing required "name" field');
+                return null;
+            }
+            if (!metadata.description || typeof metadata.description !== 'string') {
+                console.warn('[Skills] SKILL.md missing required "description" field');
+                return null;
+            }
+
+            return {
+                metadata,
+                content: markdownContent.trim(),
+            };
+        } catch (error) {
+            console.error('[Skills] Failed to parse YAML frontmatter:', error);
+            return null;
+        }
+    }
+
+    /**
+     * Scan a directory for skill folders
+     */
+    private async scanSkillsDirectory(dirPath: string, source: 'personal' | 'project'): Promise<FileSystemSkill[]> {
+        const skills: FileSystemSkill[] = [];
+
+        if (!fs.existsSync(dirPath)) {
+            return skills;
+        }
+
+        try {
+            const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+
+            for (const entry of entries) {
+                if (!entry.isDirectory()) continue;
+
+                const skillDir = path.join(dirPath, entry.name);
+                const skillMdPath = path.join(skillDir, 'SKILL.md');
+
+                if (!fs.existsSync(skillMdPath)) {
+                    continue;
+                }
+
+                try {
+                    const fullContent = fs.readFileSync(skillMdPath, 'utf-8');
+                    const parsed = this.parseSkillMd(fullContent);
+
+                    if (!parsed) {
+                        console.warn(`[Skills] Failed to parse skill: ${skillDir}`);
+                        continue;
+                    }
+
+                    const skill: FileSystemSkill = {
+                        id: this.generateSkillId(skillDir),
+                        name: parsed.metadata.name,
+                        description: parsed.metadata.description,
+                        license: parsed.metadata.license,
+                        allowedTools: parsed.metadata['allowed-tools'],
+                        metadata: parsed.metadata.metadata,
+                        content: parsed.content,
+                        fullContent,
+                        path: skillDir,
+                        source,
+                    };
+
+                    skills.push(skill);
+                } catch (error) {
+                    console.error(`[Skills] Error reading skill ${skillDir}:`, error);
+                }
+            }
+        } catch (error) {
+            console.error(`[Skills] Error scanning directory ${dirPath}:`, error);
+        }
+
+        return skills;
+    }
+
+    /**
+     * Load all skills from filesystem and merge with DB state
+     */
+    async loadSkills(workspacePath?: string): Promise<Skill[]> {
+        console.log('[Skills] Loading skills...');
+
+        // Scan personal skills
+        const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
+        console.log(`[Skills] Found ${personalSkills.length} personal skills`);
+
+        // Scan project skills if workspace provided
+        let projectSkills: FileSystemSkill[] = [];
+        if (workspacePath) {
+            const projectPath = this.getProjectSkillsPath(workspacePath);
+            projectSkills = await this.scanSkillsDirectory(projectPath, 'project');
+            console.log(`[Skills] Found ${projectSkills.length} project skills`);
+        }
+
+        // Combine all filesystem skills
+        const allFsSkills = [...personalSkills, ...projectSkills];
+
+        // Get DB states if callback is available
+        let dbStates: Map<string, SkillDBState> = new Map();
+        if (this.getSkillStates) {
+            try {
+                const states = await this.getSkillStates();
+                dbStates = new Map(states.map(s => [s.id, s]));
+            } catch (error) {
+                console.error('[Skills] Failed to get DB states:', error);
+            }
+        }
+
+        // Merge filesystem skills with DB states
+        const now = new Date().toISOString();
+        const mergedSkills: Skill[] = allFsSkills.map((fsSkill, index) => {
+            const dbState = dbStates.get(fsSkill.id);
+            return {
+                ...fsSkill,
+                enabled: dbState?.enabled ?? true,
+                sortOrder: dbState?.sortOrder ?? index,
+                updatedAt: dbState?.updatedAt ?? now,
+            };
+        });
+
+        // Update internal cache
+        this.skills.clear();
+        for (const skill of mergedSkills) {
+            this.skills.set(skill.id, skill);
+        }
+
+        this.initialized = true;
+        console.log(`[Skills] Loaded ${this.skills.size} total skills`);
+
+        return mergedSkills;
+    }
+
+    /**
+     * Refresh skills from filesystem
+     */
+    async refresh(workspacePath?: string): Promise<Skill[]> {
+        this.initialized = false;
+        return this.loadSkills(workspacePath);
+    }
+
+    /**
+     * Get all loaded skills
+     */
+    getAllSkills(): Skill[] {
+        return Array.from(this.skills.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+    }
+
+    /**
+     * Get enabled skills only
+     */
+    getEnabledSkills(): Skill[] {
+        return this.getAllSkills().filter(s => s.enabled);
+    }
+
+    /**
+     * Get a skill by ID
+     */
+    getSkillById(id: string): Skill | undefined {
+        return this.skills.get(id);
+    }
+
+    /**
+     * Get a skill by name
+     */
+    getSkillByName(name: string): Skill | undefined {
+        const normalizedName = name.toLowerCase().trim();
+        return Array.from(this.skills.values()).find(s => s.name.toLowerCase() === normalizedName);
+    }
+
+    /**
+     * Update skill enabled state
+     */
+    async updateSkillEnabled(id: string, enabled: boolean): Promise<Skill | null> {
+        const skill = this.skills.get(id);
+        if (!skill) return null;
+
+        skill.enabled = enabled;
+        skill.updatedAt = new Date().toISOString();
+
+        // Persist to DB if callback available
+        if (this.saveSkillState) {
+            await this.saveSkillState({
+                id: skill.id,
+                path: skill.path,
+                enabled: skill.enabled,
+                sortOrder: skill.sortOrder,
+                updatedAt: skill.updatedAt,
+            });
+        }
+
+        return skill;
+    }
+
+    /**
+     * Update skill sort order
+     */
+    async updateSkillSortOrder(id: string, sortOrder: number): Promise<Skill | null> {
+        const skill = this.skills.get(id);
+        if (!skill) return null;
+
+        skill.sortOrder = sortOrder;
+        skill.updatedAt = new Date().toISOString();
+
+        // Persist to DB if callback available
+        if (this.saveSkillState) {
+            await this.saveSkillState({
+                id: skill.id,
+                path: skill.path,
+                enabled: skill.enabled,
+                sortOrder: skill.sortOrder,
+                updatedAt: skill.updatedAt,
+            });
+        }
+
+        return skill;
+    }
+
+    /**
+     * Build skills context for system prompt injection
+     * Uses XML format as per Anthropic's skill-client-integration spec
+     */
+    buildSkillsContext(skillIds?: string[]): string {
+        let skillsToInclude: Skill[];
+
+        if (skillIds && skillIds.length > 0) {
+            // Include only specified skills
+            skillsToInclude = skillIds.map(id => this.skills.get(id)).filter((s): s is Skill => s !== undefined && s.enabled);
+        } else {
+            // Include all enabled skills
+            skillsToInclude = this.getEnabledSkills();
+        }
+
+        if (skillsToInclude.length === 0) {
+            return '';
+        }
+
+        // Build XML-formatted skills context
+        const skillsXml = skillsToInclude
+            .map(skill => {
+                const parts = [
+                    `<skill>`,
+                    `  <name>${escapeXml(skill.name)}</name>`,
+                    `  <description>${escapeXml(skill.description)}</description>`,
+                    `  <location>${escapeXml(path.join(skill.path, 'SKILL.md'))}</location>`,
+                ];
+
+                if (skill.allowedTools && skill.allowedTools.length > 0) {
+                    parts.push(`  <allowed-tools>${skill.allowedTools.join(', ')}</allowed-tools>`);
+                }
+
+                parts.push(`</skill>`);
+                return parts.join('\n');
+            })
+            .join('\n');
+
+        return skillsXml;
+    }
+
+    /**
+     * Build full skill content for AI context
+     * Returns the markdown content of a skill
+     */
+    getSkillContent(skillId: string): string | null {
+        const skill = this.skills.get(skillId);
+        if (!skill) return null;
+
+        // Return the markdown content (with frontmatter stripped)
+        return `# ${skill.name}\n\n${skill.content}`;
+    }
+
+    /**
+     * Get skills for a specific thread based on thread's skill IDs
+     */
+    getSkillsForThread(skillIds: string[]): Skill[] {
+        return skillIds.map(id => this.skills.get(id)).filter((s): s is Skill => s !== undefined && s.enabled);
+    }
+
+    /**
+     * Ensure the personal skills directory exists
+     */
+    ensurePersonalSkillsDir(): void {
+        if (!fs.existsSync(this.personalSkillsPath)) {
+            fs.mkdirSync(this.personalSkillsPath, { recursive: true });
+            console.log(`[Skills] Created personal skills directory: ${this.personalSkillsPath}`);
+        }
+    }
+
+    /**
+     * Import a skill from a ZIP file or directory
+     */
+    async importSkill(sourcePath: string, destination: 'personal' | 'project', workspacePath?: string): Promise<Skill | null> {
+        // Determine destination directory
+        let destDir: string;
+        if (destination === 'personal') {
+            this.ensurePersonalSkillsDir();
+            destDir = this.personalSkillsPath;
+        } else if (destination === 'project' && workspacePath) {
+            destDir = this.getProjectSkillsPath(workspacePath);
+            if (!fs.existsSync(destDir)) {
+                fs.mkdirSync(destDir, { recursive: true });
+            }
+        } else {
+            console.error('[Skills] Invalid destination or missing workspace path');
+            return null;
+        }
+
+        // Handle ZIP files vs directories
+        if (sourcePath.endsWith('.zip')) {
+            // TODO: Implement ZIP extraction
+            console.error('[Skills] ZIP import not yet implemented');
+            return null;
+        }
+
+        // Verify source is a valid skill directory
+        const sourceSkillMd = path.join(sourcePath, 'SKILL.md');
+        if (!fs.existsSync(sourceSkillMd)) {
+            console.error('[Skills] Source directory does not contain SKILL.md');
+            return null;
+        }
+
+        // Get skill name from SKILL.md
+        const content = fs.readFileSync(sourceSkillMd, 'utf-8');
+        const parsed = this.parseSkillMd(content);
+        if (!parsed) {
+            console.error('[Skills] Failed to parse source SKILL.md');
+            return null;
+        }
+
+        // Create destination directory
+        const skillDirName = parsed.metadata.name.toLowerCase().replace(/\s+/g, '-');
+        const skillDestPath = path.join(destDir, skillDirName);
+
+        // Copy skill directory
+        if (fs.existsSync(skillDestPath)) {
+            console.error(`[Skills] Skill already exists at: ${skillDestPath}`);
+            return null;
+        }
+
+        fs.cpSync(sourcePath, skillDestPath, { recursive: true });
+        console.log(`[Skills] Imported skill to: ${skillDestPath}`);
+
+        // Reload skills and return the new one
+        await this.refresh(workspacePath);
+        const newSkillId = this.generateSkillId(skillDestPath);
+        return this.skills.get(newSkillId) || null;
+    }
+
+    /**
+     * Delete a skill (only for personal skills)
+     */
+    async deleteSkill(id: string): Promise<boolean> {
+        const skill = this.skills.get(id);
+        if (!skill) {
+            console.error(`[Skills] Skill not found: ${id}`);
+            return false;
+        }
+
+        // Only allow deleting personal skills
+        if (skill.source !== 'personal') {
+            console.error('[Skills] Can only delete personal skills');
+            return false;
+        }
+
+        try {
+            // Remove from filesystem
+            fs.rmSync(skill.path, { recursive: true, force: true });
+
+            // Remove from cache
+            this.skills.delete(id);
+
+            console.log(`[Skills] Deleted skill: ${skill.name}`);
+            return true;
+        } catch (error) {
+            console.error(`[Skills] Failed to delete skill:`, error);
+            return false;
+        }
+    }
+
+    /**
+     * Check if initialized
+     */
+    isInitialized(): boolean {
+        return this.initialized;
+    }
+}
+
+/**
+ * Escape special XML characters
+ */
+function escapeXml(str: string): string {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+// Singleton instance
+export const skillsManager = new SkillsManager();

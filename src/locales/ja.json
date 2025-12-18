@@ -251,6 +251,14 @@
                 }
             }
         },
+        "skills": {
+            "title": "スキル",
+            "selectAll": "すべて選択",
+            "clearAll": "すべてクリア",
+            "personal": "個人スキル",
+            "project": "プロジェクトスキル",
+            "noSkills": "利用可能なスキルがありません"
+        },
         "mcp": {
             "button": "MCPサーバー",
             "title": "MCPサーバー",

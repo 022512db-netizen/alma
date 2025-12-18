@@ -1,0 +1,94 @@
+import useSWR from 'swr';
+import { useCallback, useState } from 'react';
+import type { Skill, UpdateSkillInput } from '@/types/skill';
+import { skillsApiClient } from '@/services/skillsApiClient';
+
+const SKILLS_KEY = '/api/skills';
+
+export function useSkills() {
+    const { data, error, isLoading, mutate } = useSWR<Skill[]>(SKILLS_KEY, () => skillsApiClient.getSkills(), {
+        revalidateOnFocus: false,
+    });
+    const [isRefreshing, setIsRefreshing] = useState(false);
+
+    const updateSkill = useCallback(
+        async (id: string, input: UpdateSkillInput) => {
+            const updatedSkill = await skillsApiClient.updateSkill(id, input);
+            mutate(current => current?.map(skill => (skill.id === id ? updatedSkill : skill)), false);
+            return updatedSkill;
+        },
+        [mutate]
+    );
+
+    const deleteSkill = useCallback(
+        async (id: string) => {
+            await skillsApiClient.deleteSkill(id);
+            mutate(current => current?.filter(skill => skill.id !== id), false);
+        },
+        [mutate]
+    );
+
+    const toggleSkill = useCallback(
+        async (id: string, enabled: boolean) => {
+            const updatedSkill = await skillsApiClient.updateSkill(id, { enabled });
+            mutate(current => current?.map(skill => (skill.id === id ? updatedSkill : skill)), false);
+            return updatedSkill;
+        },
+        [mutate]
+    );
+
+    const refreshSkills = useCallback(async () => {
+        setIsRefreshing(true);
+        try {
+            const skills = await skillsApiClient.refreshSkills();
+            mutate(skills, false);
+            return skills;
+        } finally {
+            setIsRefreshing(false);
+        }
+    }, [mutate]);
+
+    const enabledSkills = data?.filter(skill => skill.enabled) ?? [];
+    const personalSkills = data?.filter(skill => skill.source === 'personal') ?? [];
+    const projectSkills = data?.filter(skill => skill.source === 'project') ?? [];
+
+    return {
+        skills: data ?? [],
+        enabledSkills,
+        personalSkills,
+        projectSkills,
+        isLoading,
+        isRefreshing,
+        error,
+        mutate,
+        updateSkill,
+        deleteSkill,
+        toggleSkill,
+        refreshSkills,
+    };
+}
+
+export function useSkill(id: string | undefined) {
+    const { data, error, isLoading, mutate } = useSWR<Skill>(id ? `/api/skills/${id}` : null, () => (id ? skillsApiClient.getSkill(id) : Promise.reject()), {
+        revalidateOnFocus: false,
+    });
+
+    return {
+        skill: data,
+        isLoading,
+        error,
+        mutate,
+    };
+}
+
+export function useSkillsPath() {
+    const { data, error, isLoading } = useSWR<string>('/api/skills-path', () => skillsApiClient.getSkillsPath(), {
+        revalidateOnFocus: false,
+    });
+
+    return {
+        skillsPath: data,
+        isLoading,
+        error,
+    };
+}

@@ -1,0 +1,153 @@
+import { useMemo } from 'react';
+import { Wand2, User, FolderGit2 } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+
+import { Action } from '@/components/ai-elements/actions';
+import { Checkbox } from '@/components/ui/checkbox';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Badge } from '@/components/ui/badge';
+import { useI18n, useSkills } from '@/hooks';
+import { cn } from '@/lib/utils';
+import type { Skill } from '@/types/skill';
+
+type SkillSelectorActionProps = {
+    selectedSkillIds: string[];
+    onChange: (skillIds: string[]) => void;
+    disabled?: boolean;
+};
+
+export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: SkillSelectorActionProps) {
+    const { t } = useI18n();
+    const { enabledSkills, isLoading } = useSkills();
+
+    const selectedCount = selectedSkillIds.length;
+    const hasSelection = selectedCount > 0;
+
+    const handleToggleSkill = (skillId: string, checked: boolean) => {
+        if (checked) {
+            onChange([...selectedSkillIds, skillId]);
+        } else {
+            onChange(selectedSkillIds.filter(id => id !== skillId));
+        }
+    };
+
+    const handleSelectAll = () => {
+        onChange(enabledSkills.map(s => s.id));
+    };
+
+    const handleClearAll = () => {
+        onChange([]);
+    };
+
+    // Group skills by source
+    const groupedSkills = useMemo(() => {
+        const personal = enabledSkills.filter(s => s.source === 'personal');
+        const project = enabledSkills.filter(s => s.source === 'project');
+        return { personal, project };
+    }, [enabledSkills]);
+
+    const renderSkillItem = (skill: Skill) => {
+        const isSelected = selectedSkillIds.includes(skill.id);
+
+        return (
+            <motion.div
+                key={skill.id}
+                layout
+                initial={{ opacity: 0, y: -5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 5 }}
+                className="flex items-start gap-2 py-1.5 px-2 rounded hover:bg-muted/50 cursor-pointer"
+                onClick={() => handleToggleSkill(skill.id, !isSelected)}
+            >
+                <Checkbox checked={isSelected} className="mt-0.5" disabled={disabled} />
+                <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-medium truncate">{skill.name}</span>
+                        {skill.license && (
+                            <Badge variant="outline" className="text-[10px] px-1 py-0 h-4">
+                                {skill.license}
+                            </Badge>
+                        )}
+                    </div>
+                    <p className="text-xs text-muted-foreground line-clamp-2">{skill.description}</p>
+                </div>
+            </motion.div>
+        );
+    };
+
+    // Don't show if no skills available
+    if (enabledSkills.length === 0 && !isLoading) {
+        return null;
+    }
+
+    return (
+        <HoverCard openDelay={150} closeDelay={100}>
+            <HoverCardTrigger asChild>
+                <Action disabled={disabled || isLoading}>
+                    <Wand2 size={14} className={cn(hasSelection && 'text-primary')} />
+                    {hasSelection && (
+                        <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[10px] font-medium ml-0.5">
+                            {selectedCount}
+                        </Badge>
+                    )}
+                </Action>
+            </HoverCardTrigger>
+
+            <HoverCardContent side="top" align="start" className="w-72 p-0" sideOffset={8}>
+                <div className="p-3 border-b">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                            <Wand2 size={16} className="text-muted-foreground" />
+                            <span className="font-medium text-sm">{t('chat.skills.title')}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                            <button
+                                className="text-xs text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-muted"
+                                onClick={handleSelectAll}
+                                disabled={disabled}
+                            >
+                                {t('chat.skills.selectAll')}
+                            </button>
+                            <span className="text-muted-foreground/50">|</span>
+                            <button
+                                className="text-xs text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-muted"
+                                onClick={handleClearAll}
+                                disabled={disabled}
+                            >
+                                {t('chat.skills.clearAll')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div className="max-h-[300px] overflow-y-auto p-2">
+                    <AnimatePresence mode="popLayout">
+                        {/* Personal Skills */}
+                        {groupedSkills.personal.length > 0 && (
+                            <div className="mb-2">
+                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                    <User size={12} />
+                                    <span>{t('chat.skills.personal')}</span>
+                                </div>
+                                {groupedSkills.personal.map(renderSkillItem)}
+                            </div>
+                        )}
+
+                        {/* Project Skills */}
+                        {groupedSkills.project.length > 0 && (
+                            <div>
+                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                    <FolderGit2 size={12} />
+                                    <span>{t('chat.skills.project')}</span>
+                                </div>
+                                {groupedSkills.project.map(renderSkillItem)}
+                            </div>
+                        )}
+
+                        {enabledSkills.length === 0 && <div className="py-4 text-center text-sm text-muted-foreground">{t('chat.skills.noSkills')}</div>}
+                    </AnimatePresence>
+                </div>
+            </HoverCardContent>
+        </HoverCard>
+    );
+}

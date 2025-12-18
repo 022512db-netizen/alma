@@ -88,6 +88,7 @@
     "undici": "^7.16.0",
     "utf-8-validate": "^6.0.5",
     "ws": "^8.18.3",
+    "yaml": "^2.8.2",
     "zod": "^4.0.17"
   },
   "devDependencies": {

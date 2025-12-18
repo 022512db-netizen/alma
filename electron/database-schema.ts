@@ -116,6 +116,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
     enableArtifacts: integer('enable_artifacts', { mode: 'boolean' }).default(false), // Artifacts mode: enables rich content preview
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
+    skillIds: text('skill_ids', { mode: 'json' }).$type<string[]>(), // Enabled skill IDs for this thread
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     metadata: text('metadata', { mode: 'json' }).$type<any>().notNull(),
     createdAt: text('created_at').notNull(),
@@ -387,3 +388,15 @@ export const mcpServers = sqliteTable('mcp_servers', {
 
 export type MCPServer = InferSelectModel<typeof mcpServers>;
 export type NewMCPServer = InferInsertModel<typeof mcpServers>;
+
+// Skills - stores user preferences for Claude Skills
+export const skills = sqliteTable('skills', {
+    id: text('id').primaryKey(), // Hash of skill path
+    path: text('path').notNull(), // Skill directory path
+    enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
+    sortOrder: integer('sort_order').default(0).notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type SkillDBRecord = InferSelectModel<typeof skills>;
+export type NewSkillDBRecord = InferInsertModel<typeof skills>;

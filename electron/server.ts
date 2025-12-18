@@ -64,6 +64,7 @@ import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
+import { skillsManager, type Skill } from './skills/skillsManager';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
@@ -410,6 +411,14 @@ export class APIServer {
         this.app.get('/api/mcp-client/tools', this.getMCPClientTools.bind(this));
         this.app.post('/api/mcp-client/refresh', this.refreshMCPClient.bind(this));
         this.app.post('/api/mcp-client/reconnect/:name', this.reconnectMCPServer.bind(this));
+
+        // Skills routes
+        this.app.get('/api/skills', this.getSkills.bind(this));
+        this.app.get('/api/skills/:id', this.getSkill.bind(this));
+        this.app.put('/api/skills/:id', this.updateSkill.bind(this));
+        this.app.delete('/api/skills/:id', this.deleteSkill.bind(this));
+        this.app.post('/api/skills/refresh', this.refreshSkills.bind(this));
+        this.app.get('/api/skills-path', this.getSkillsPath.bind(this));
 
         // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
@@ -3969,6 +3978,16 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     console.log('Injected artifacts mode guidance into system prompt');
                 }
 
+                // Add Skills context if any skills are enabled for this thread
+                const threadSkillIds = threadForArtifactTools?.skillIds;
+                if (threadSkillIds && threadSkillIds.length > 0) {
+                    const skillsContext = skillsManager.buildSkillsContext(threadSkillIds);
+                    if (skillsContext) {
+                        systemPrompt = `${systemPrompt}\n\n<available-skills>\n${skillsContext}\n</available-skills>\n\nYou have access to the skills listed above. Each skill provides specialized instructions for specific tasks. When the user's request aligns with a skill's description, you should invoke the Skill tool with the skill name to load its detailed instructions.`;
+                        console.log('Injected skills context into system prompt');
+                    }
+                }
+
                 // Keep messages as-is (no longer injecting system messages into the array)
                 const messagesWithMemory = messages;
                 console.log('System prompt:', systemPrompt);
@@ -4977,6 +4996,17 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         });
         mcpClientManager.initialize().catch(error => {
             console.error('[MCP] Background initialization failed:', error);
+        });
+
+        // Initialize skills manager with database callbacks
+        skillsManager.setDBCallbacks(
+            async () => databaseService.getAllSkillStates(),
+            async state => {
+                databaseService.upsertSkillState(state);
+            }
+        );
+        skillsManager.loadSkills().catch(error => {
+            console.error('[Skills] Background initialization failed:', error);
         });
 
         // Find an available port before starting
@@ -6045,6 +6075,100 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
         } catch (error) {
             console.error('Error reconnecting MCP server:', error);
             res.status(500).json({ error: 'Failed to reconnect MCP server' });
+        }
+    }
+
+    // Skills API methods
+    private async getSkills(_req: express.Request, res: express.Response) {
+        try {
+            // Ensure skills are loaded
+            if (!skillsManager.isInitialized()) {
+                await skillsManager.loadSkills();
+            }
+            const skills = skillsManager.getAllSkills();
+            res.json({ skills });
+        } catch (error) {
+            console.error('Error getting skills:', error);
+            res.status(500).json({ error: 'Failed to get skills' });
+        }
+    }
+
+    private async getSkill(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const skill = skillsManager.getSkillById(id);
+            if (!skill) {
+                res.status(404).json({ error: 'Skill not found' });
+                return;
+            }
+            res.json(skill);
+        } catch (error) {
+            console.error('Error getting skill:', error);
+            res.status(500).json({ error: 'Failed to get skill' });
+        }
+    }
+
+    private async updateSkill(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { enabled, sortOrder } = req.body;
+
+            let skill: Skill | null = null;
+
+            if (enabled !== undefined) {
+                skill = await skillsManager.updateSkillEnabled(id, enabled);
+            }
+
+            if (sortOrder !== undefined) {
+                skill = await skillsManager.updateSkillSortOrder(id, sortOrder);
+            }
+
+            if (!skill) {
+                res.status(404).json({ error: 'Skill not found' });
+                return;
+            }
+
+            res.json(skill);
+        } catch (error) {
+            console.error('Error updating skill:', error);
+            res.status(500).json({ error: 'Failed to update skill' });
+        }
+    }
+
+    private async deleteSkill(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = await skillsManager.deleteSkill(id);
+
+            if (!success) {
+                res.status(404).json({ error: 'Skill not found or cannot be deleted' });
+                return;
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting skill:', error);
+            res.status(500).json({ error: 'Failed to delete skill' });
+        }
+    }
+
+    private async refreshSkills(_req: express.Request, res: express.Response) {
+        try {
+            const skills = await skillsManager.refresh();
+            res.json({ skills });
+        } catch (error) {
+            console.error('Error refreshing skills:', error);
+            res.status(500).json({ error: 'Failed to refresh skills' });
+        }
+    }
+
+    private getSkillsPath(_req: express.Request, res: express.Response) {
+        try {
+            const personalPath = skillsManager.getPersonalSkillsPath();
+            res.json({ personalPath });
+        } catch (error) {
+            console.error('Error getting skills path:', error);
+            res.status(500).json({ error: 'Failed to get skills path' });
         }
     }
 

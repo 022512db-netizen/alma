@@ -50,6 +50,9 @@ import {
     type Prompt,
     type NewPrompt,
     ChatMessageMetadata,
+    skills,
+    type SkillDBRecord,
+    type NewSkillDBRecord,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -87,6 +90,7 @@ export type {
     MCPServerStatus,
     Workspace,
     Prompt,
+    SkillDBRecord,
 };
 
 export interface ThreadSearchResult {
@@ -309,6 +313,17 @@ export class DatabaseService {
             )
         `;
 
+        // Skills table for storing Claude Skills preferences
+        const createSkillsTable = `
+            CREATE TABLE IF NOT EXISTS skills (
+                id TEXT PRIMARY KEY,
+                path TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Migrations tracking table
         const createMigrationsTable = `
             CREATE TABLE IF NOT EXISTS migrations (
@@ -341,6 +356,8 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_workspaces_show_in_list ON workspaces(show_in_list)',
             'CREATE INDEX IF NOT EXISTS idx_prompts_sort_order ON prompts(sort_order)',
             'CREATE INDEX IF NOT EXISTS idx_prompts_name ON prompts(name)',
+            'CREATE INDEX IF NOT EXISTS idx_skills_enabled ON skills(enabled)',
+            'CREATE INDEX IF NOT EXISTS idx_skills_path ON skills(path)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -355,6 +372,7 @@ export class DatabaseService {
         this.sqlite.exec(createMCPServersTable);
         this.sqlite.exec(createWorkspacesTable);
         this.sqlite.exec(createPromptsTable);
+        this.sqlite.exec(createSkillsTable);
         this.sqlite.exec(createMigrationsTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
@@ -2840,6 +2858,105 @@ export class DatabaseService {
 
         const now = new Date().toISOString();
         const updateStmt = this.sqlite.prepare('UPDATE prompts SET sort_order = ?, updated_at = ? WHERE id = ?');
+
+        const transaction = this.sqlite.transaction(() => {
+            orderedIds.forEach((id, index) => {
+                updateStmt.run(index, now, id);
+            });
+        });
+
+        transaction();
+    }
+
+    // Skills CRUD
+    getAllSkillStates(): SkillDBRecord[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(skills).orderBy(asc(skills.sortOrder)).all();
+    }
+
+    getSkillStateById(id: string): SkillDBRecord | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(skills).where(eq(skills.id, id)).get();
+    }
+
+    getSkillStateByPath(path: string): SkillDBRecord | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(skills).where(eq(skills.path, path)).get();
+    }
+
+    upsertSkillState(data: { id: string; path: string; enabled?: boolean; sortOrder?: number }): SkillDBRecord {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const existing = this.getSkillStateById(data.id);
+
+        if (existing) {
+            // Update existing record
+            return this.db
+                .update(skills)
+                .set({
+                    path: data.path,
+                    enabled: data.enabled ?? existing.enabled,
+                    sortOrder: data.sortOrder ?? existing.sortOrder,
+                    updatedAt: now,
+                })
+                .where(eq(skills.id, data.id))
+                .returning()
+                .get();
+        } else {
+            // Insert new record
+            const newRecord: NewSkillDBRecord = {
+                id: data.id,
+                path: data.path,
+                enabled: data.enabled ?? true,
+                sortOrder: data.sortOrder ?? 0,
+                updatedAt: now,
+            };
+            return this.db.insert(skills).values(newRecord).returning().get();
+        }
+    }
+
+    updateSkillState(id: string, updates: Partial<Omit<SkillDBRecord, 'id'>>): SkillDBRecord | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        return this.db
+            .update(skills)
+            .set({
+                ...updates,
+                updatedAt: now,
+            })
+            .where(eq(skills.id, id))
+            .returning()
+            .get();
+    }
+
+    deleteSkillState(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(skills).where(eq(skills.id, id)).run();
+        return result.changes > 0;
+    }
+
+    reorderSkills(orderedIds: string[]): void {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateStmt = this.sqlite.prepare('UPDATE skills SET sort_order = ?, updated_at = ? WHERE id = ?');
 
         const transaction = this.sqlite.transaction(() => {
             orderedIds.forEach((id, index) => {

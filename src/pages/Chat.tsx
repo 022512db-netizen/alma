@@ -31,6 +31,7 @@ import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
+import { SkillSelectorAction } from '@/components/SkillSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
 import { ArtifactsAction } from '@/components/ArtifactsAction';
@@ -590,6 +591,15 @@ export function Chat({
         async (value: boolean) => {
             if (threadId) {
                 await chatThreadManager.updateThread(threadId, { enableArtifacts: value });
+            }
+        },
+        [threadId]
+    );
+
+    const handleSkillsChange = useCallback(
+        async (skillIds: string[]) => {
+            if (threadId) {
+                await chatThreadManager.updateThread(threadId, { skillIds });
             }
         },
         [threadId]
@@ -1300,6 +1310,9 @@ export function Chat({
                                     selectedMCPServers={selectedMCPServers}
                                     onMCPServersChange={handleSelectedMCPServersChange}
                                 />
+                            )}
+                            {selectedModelSupportsTools && (
+                                <SkillSelectorAction selectedSkillIds={currentThread?.skillIds ?? []} onChange={handleSkillsChange} disabled={localIsLoading} />
                             )}
                             {selectedModelSupportsReasoning && (
                                 <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />

@@ -162,6 +162,7 @@ export interface ChatThread {
     isIncognito?: boolean;
     enableArtifacts?: boolean;
     reasoningEffort?: ReasoningEffort;
+    skillIds?: string[];
     createdAt: string;
     updatedAt: string;
 }
