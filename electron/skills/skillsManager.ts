@@ -335,7 +335,7 @@ class SkillsManager {
 
     /**
      * Build skills context for system prompt injection
-     * Uses XML format as per Anthropic's skill-client-integration spec
+     * Only includes metadata - AI should call Skill tool to get full content
      */
     buildSkillsContext(skillIds?: string[]): string {
         let skillsToInclude: Skill[];
@@ -352,26 +352,10 @@ class SkillsManager {
             return '';
         }
 
-        // Build XML-formatted skills context
-        const skillsXml = skillsToInclude
-            .map(skill => {
-                const parts = [
-                    `<skill>`,
-                    `  <name>${escapeXml(skill.name)}</name>`,
-                    `  <description>${escapeXml(skill.description)}</description>`,
-                    `  <location>${escapeXml(path.join(skill.path, 'SKILL.md'))}</location>`,
-                ];
+        // Build skills list with metadata only
+        const skillsList = skillsToInclude.map(skill => `- "${skill.name}": ${skill.description}`).join('\n');
 
-                if (skill.allowedTools && skill.allowedTools.length > 0) {
-                    parts.push(`  <allowed-tools>${skill.allowedTools.join(', ')}</allowed-tools>`);
-                }
-
-                parts.push(`</skill>`);
-                return parts.join('\n');
-            })
-            .join('\n');
-
-        return skillsXml;
+        return skillsList;
     }
 
     /**
@@ -501,13 +485,5 @@ class SkillsManager {
         return this.initialized;
     }
 }
-
-/**
- * Escape special XML characters
- */
-function escapeXml(str: string): string {
-    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
-}
-
 // Singleton instance
 export const skillsManager = new SkillsManager();

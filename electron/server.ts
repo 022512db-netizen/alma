@@ -3983,7 +3983,24 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 if (threadSkillIds && threadSkillIds.length > 0) {
                     const skillsContext = skillsManager.buildSkillsContext(threadSkillIds);
                     if (skillsContext) {
-                        systemPrompt = `${systemPrompt}\n\n<available-skills>\n${skillsContext}\n</available-skills>\n\nYou have access to the skills listed above. Each skill provides specialized instructions for specific tasks. When the user's request aligns with a skill's description, you should invoke the Skill tool with the skill name to load its detailed instructions.`;
+                        const skillsPrompt = `<skills_instructions>
+When users ask you to perform tasks, check if any of the available skills below can help complete the task more effectively. Skills provide specialized capabilities and domain knowledge.
+
+How to invoke:
+- Use the Skill tool with the skill name only (no arguments)
+- Example: skill: "test-skill"
+
+Important:
+- When a skill is relevant, you must invoke the Skill tool IMMEDIATELY as your first action
+- NEVER just announce or mention a skill in your text response without actually calling the Skill tool
+- This is a BLOCKING REQUIREMENT: invoke the relevant Skill tool BEFORE generating any other response about the task
+- Only use skills listed in <available_skills> below
+</skills_instructions>
+
+<available_skills>
+${skillsContext}
+</available_skills>`;
+                        systemPrompt = `${systemPrompt}\n\n${skillsPrompt}`;
                         const skillNames = threadSkillIds.map(id => skillsManager.getEnabledSkills().find(s => s.id === id)?.name).filter(Boolean);
                         console.log(`[Skills] ✨ Injected ${skillNames.length} skill(s): ${skillNames.join(', ')}`);
                     }
