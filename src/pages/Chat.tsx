@@ -1320,7 +1320,7 @@ export function Chat({
                             <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
                             <PromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
                         </PromptInputTools>
-                        <div className="absolute right-1.5 bottom-1.5 flex items-center gap-1">
+                        <div className="flex items-center gap-1 shrink-0 ml-auto">
                             <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
                             <SpeechInputAction
                                 onTranscript={text => {
