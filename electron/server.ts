@@ -3984,7 +3984,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     const skillsContext = skillsManager.buildSkillsContext(threadSkillIds);
                     if (skillsContext) {
                         systemPrompt = `${systemPrompt}\n\n<available-skills>\n${skillsContext}\n</available-skills>\n\nYou have access to the skills listed above. Each skill provides specialized instructions for specific tasks. When the user's request aligns with a skill's description, you should invoke the Skill tool with the skill name to load its detailed instructions.`;
-                        console.log('Injected skills context into system prompt');
+                        const skillNames = threadSkillIds.map(id => skillsManager.getEnabledSkills().find(s => s.id === id)?.name).filter(Boolean);
+                        console.log(`[Skills] ✨ Injected ${skillNames.length} skill(s): ${skillNames.join(', ')}`);
                     }
                 }
 
