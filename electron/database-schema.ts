@@ -183,6 +183,7 @@ export const providers = sqliteTable('providers', {
     acpCommand: text('acp_command'), // The command to run (e.g., 'claude-code-acp', 'gemini')
     acpArgs: text('acp_args', { mode: 'json' }).$type<string[]>(), // Command arguments (e.g., ['--experimental-acp'])
     acpMcpServerIds: text('acp_mcp_server_ids', { mode: 'json' }).$type<string[]>(), // IDs of MCP servers to include in session
+    acpAuthMethodId: text('acp_auth_method_id'), // Authentication method ID for ACP provider (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

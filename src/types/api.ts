@@ -44,6 +44,7 @@ export interface ProviderConfig {
     acpCommand?: string | null; // The command to run (e.g., 'claude-code-acp', 'gemini')
     acpArgs?: string[] | null; // Command arguments (e.g., ['--experimental-acp'])
     acpMcpServerIds?: string[] | null; // IDs of MCP servers to include in session
+    acpAuthMethodId?: string | null; // Authentication method ID for ACP provider (e.g., 'chatgpt', 'codex-api-key')
     models: ProviderModel[];
     availableModels?: ProviderModel[]; // All available models (fetched + manual)
     enabled: boolean;

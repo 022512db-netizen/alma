@@ -642,6 +642,14 @@ export function NewProvidersSettings() {
         }
     };
 
+    const handleAcpAuthMethodIdChange = async (providerId: string, acpAuthMethodId: string | null) => {
+        try {
+            await apiClient.updateProvider(providerId, { acpAuthMethodId });
+        } catch (error) {
+            console.error('Failed to update ACP auth method ID:', error);
+        }
+    };
+
     const handleProviderNameChange = async (providerId: string, name: string) => {
         try {
             await apiClient.updateProvider(providerId, { name });
@@ -1117,6 +1125,31 @@ export function NewProvidersSettings() {
                                                                     }
                                                                 />
                                                                 <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                                                            </div>
+
+                                                            {/* ACP Auth Method */}
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">Authentication Method</label>
+                                                                <Select
+                                                                    value={provider.acpAuthMethodId || 'none'}
+                                                                    onValueChange={value =>
+                                                                        handleAcpAuthMethodIdChange(provider.id, value === 'none' ? null : value)
+                                                                    }
+                                                                >
+                                                                    <SelectTrigger>
+                                                                        <SelectValue placeholder="Select authentication method" />
+                                                                    </SelectTrigger>
+                                                                    <SelectContent>
+                                                                        <SelectItem value="none">None (skip authentication)</SelectItem>
+                                                                        <SelectItem value="chatgpt">ChatGPT Login</SelectItem>
+                                                                        <SelectItem value="openai-api-key">OpenAI API Key (OPENAI_API_KEY)</SelectItem>
+                                                                        <SelectItem value="codex-api-key">Codex API Key (CODEX_API_KEY)</SelectItem>
+                                                                        <SelectItem value="anthropic-api-key">Anthropic API Key (ANTHROPIC_API_KEY)</SelectItem>
+                                                                    </SelectContent>
+                                                                </Select>
+                                                                <p className="text-xs text-muted-foreground mt-1.5">
+                                                                    Authentication method for the ACP agent (set env vars for API keys)
+                                                                </p>
                                                             </div>
 
                                                             {/* MCP Servers Selection */}
@@ -1823,6 +1856,28 @@ export function NewProvidersSettings() {
                                                         placeholder="e.g., --acp --experimental-acp"
                                                     />
                                                     <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">Authentication Method</label>
+                                                    <Select
+                                                        value={provider.acpAuthMethodId || 'none'}
+                                                        onValueChange={value => handleAcpAuthMethodIdChange(provider.id, value === 'none' ? null : value)}
+                                                    >
+                                                        <SelectTrigger>
+                                                            <SelectValue placeholder="Select authentication method" />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            <SelectItem value="none">None (skip authentication)</SelectItem>
+                                                            <SelectItem value="chatgpt">ChatGPT Login</SelectItem>
+                                                            <SelectItem value="openai-api-key">OpenAI API Key (OPENAI_API_KEY)</SelectItem>
+                                                            <SelectItem value="codex-api-key">Codex API Key (CODEX_API_KEY)</SelectItem>
+                                                            <SelectItem value="anthropic-api-key">Anthropic API Key (ANTHROPIC_API_KEY)</SelectItem>
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <p className="text-xs text-muted-foreground mt-1.5">
+                                                        Authentication method for the ACP agent (set env vars for API keys)
+                                                    </p>
                                                 </div>
 
                                                 {mcpServers.length > 0 && (

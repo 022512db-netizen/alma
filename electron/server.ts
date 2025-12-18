@@ -861,11 +861,15 @@ export class APIServer {
                     // Test ACP provider by trying to initialize a session
                     try {
                         console.log(`[ACP] Testing provider ${provider.name} (command: ${provider.acpCommand})`);
-                        const tempProvider = createACPProvider({
+                        const acpOptions: Parameters<typeof createACPProvider>[0] = {
                             command: provider.acpCommand!,
                             args: provider.acpArgs || [],
                             session: { cwd: process.cwd(), mcpServers: [] },
-                        });
+                        };
+                        if (provider.acpAuthMethodId) {
+                            (acpOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
+                        }
+                        const tempProvider = createACPProvider(acpOptions);
 
                         try {
                             const session = await tempProvider.initSession();
@@ -1410,11 +1414,15 @@ export class APIServer {
                     try {
                         console.log(`[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand})`);
                         // Create a temporary provider to discover models
-                        const tempProvider = createACPProvider({
+                        const acpDiscoverOptions: Parameters<typeof createACPProvider>[0] = {
                             command: provider.acpCommand,
                             args: provider.acpArgs || [],
                             session: { cwd: process.cwd(), mcpServers: [] },
-                        });
+                        };
+                        if (provider.acpAuthMethodId) {
+                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
+                        }
+                        const tempProvider = createACPProvider(acpDiscoverOptions);
 
                         // Helper to add timeout to promise
                         const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> => {
@@ -1731,6 +1739,7 @@ export class APIServer {
                     args: provider.acpArgs || [],
                     cwd: options.workspacePath || process.cwd(),
                     mcpServers,
+                    authMethodId: provider.acpAuthMethodId || undefined,
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);

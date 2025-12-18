@@ -17,6 +17,7 @@ export interface ACPSessionConfig {
     args: string[];
     cwd: string;
     mcpServers: MCPServer[];
+    authMethodId?: string; // Authentication method ID (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
 }
 
 interface ACPSession {
@@ -101,10 +102,11 @@ class ACPSessionManager {
         console.log(`[ACP] Command: ${config.command}, Args: ${JSON.stringify(config.args)}`);
         console.log(`[ACP] CWD: ${config.cwd}`);
         console.log(`[ACP] MCP Servers: ${config.mcpServers.length}`);
+        console.log(`[ACP] Auth Method ID: ${config.authMethodId || 'none'}`);
 
         const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers);
 
-        const provider = createACPProvider({
+        const providerOptions: Parameters<typeof createACPProvider>[0] = {
             command: config.command,
             args: config.args,
             session: {
@@ -114,7 +116,14 @@ class ACPSessionManager {
                 mcpServers: mcpServersConfig as Parameters<typeof createACPProvider>[0]['session']['mcpServers'],
             },
             persistSession: true,
-        });
+        };
+
+        // Add authMethodId if provided
+        if (config.authMethodId) {
+            (providerOptions as unknown as Record<string, unknown>).authMethodId = config.authMethodId;
+        }
+
+        const provider = createACPProvider(providerOptions);
 
         const session: ACPSession = {
             provider,
