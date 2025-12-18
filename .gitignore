@@ -31,9 +31,3 @@ out
 *.njsproj
 *.sln
 *.sw?
-
-# Claude Code / Beads
-.beads/
-.gitattributes
-@AGENTS.md
-AGENTS.md
