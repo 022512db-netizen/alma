@@ -1487,7 +1487,7 @@ export class APIServer {
                         const installInstructions = {
                             'claude-code-acp': 'npm install -g @zed-industries/claude-code-acp',
                             gemini: 'npm install -g @google/gemini-cli',
-                            codex: 'npm install -g @zed-industries/codex-acp',
+                            'codex-acp': 'npm install -g @zed-industries/codex-acp',
                         };
 
                         const command = provider.acpCommand || '';
