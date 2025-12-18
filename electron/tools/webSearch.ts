@@ -673,8 +673,56 @@ const filterSerpResults = (candidates: BaseResult[], allowed: Set<string>, block
 };
 
 /**
+ * Wait for captcha to be resolved by user
+ * Shows the window and waits until captcha is no longer detected
+ */
+const waitForCaptchaResolution = async (window: BrowserWindow, maxWaitMs: number = 120000): Promise<boolean> => {
+    return new Promise(resolve => {
+        const startTime = Date.now();
+        let resolved = false;
+
+        const checkInterval = setInterval(async () => {
+            if (resolved) return;
+
+            try {
+                const hasCaptcha = await detectCaptcha(window);
+                if (!hasCaptcha) {
+                    resolved = true;
+                    clearInterval(checkInterval);
+                    console.log('[WebSearch] Captcha resolved by user');
+                    resolve(true);
+                    return;
+                }
+
+                // Check timeout
+                if (Date.now() - startTime > maxWaitMs) {
+                    resolved = true;
+                    clearInterval(checkInterval);
+                    console.log('[WebSearch] Captcha resolution timeout');
+                    resolve(false);
+                }
+            } catch {
+                // Window might be destroyed
+                resolved = true;
+                clearInterval(checkInterval);
+                resolve(false);
+            }
+        }, 1000);
+
+        // Handle window close
+        window.once('closed', () => {
+            if (!resolved) {
+                resolved = true;
+                clearInterval(checkInterval);
+                resolve(false);
+            }
+        });
+    });
+};
+
+/**
  * Visit a URL and extract content using Electron BrowserWindow
- * Uses hidden window since no user interaction is needed
+ * Uses hidden window since no user interaction is needed, but shows if captcha detected
  */
 const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
     const window = createSearchWindow(false); // Hidden window for content extraction
@@ -697,6 +745,27 @@ const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
 
         // Wait a bit for dynamic content
         await new Promise(resolve => setTimeout(resolve, 1000));
+
+        // Check for captcha/verification - if detected, show window for user to solve
+        const hasCaptcha = await detectCaptcha(window);
+        if (hasCaptcha) {
+            console.log('[WebSearch] Captcha detected on page visit, showing window for user...');
+            window.show();
+            window.moveTop();
+            window.focus();
+
+            // Wait for user to solve captcha
+            const captchaResolved = await waitForCaptchaResolution(window);
+            if (!captchaResolved) {
+                return {
+                    ...result,
+                    error: 'Captcha verification required but not completed',
+                };
+            }
+
+            // Wait a bit after captcha resolution for page to load
+            await new Promise(resolve => setTimeout(resolve, 2000));
+        }
 
         // Remove unwanted elements
         await window.webContents.executeJavaScript(`
@@ -812,6 +881,13 @@ const detectCaptcha = async (window: BrowserWindow): Promise<boolean> => {
                 // Cloudflare challenge
                 if (document.querySelector('#challenge-form')) return true;
                 if (document.title.includes('Just a moment')) return true;
+
+                // Xiaohongshu captcha/login indicators
+                if (window.location.href.includes('web-login/captcha')) return true;
+                if (window.location.href.includes('verifyType=')) return true;
+                if (document.querySelector('[class*="verify"]')) return true;
+                if (document.body?.innerText?.includes('当前笔记暂时无法浏览')) return true;
+                if (document.body?.innerText?.includes('请完成验证')) return true;
 
                 return false;
             })()
