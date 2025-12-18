@@ -3895,12 +3895,34 @@ ${memoryList}`;
                     console.log('Effective tool keys after artifact injection:', effectiveToolKeys);
                 }
 
-                // Auto-inject Skill tool when skills are selected for the thread
+                // Auto-inject ALL built-in tools when skills are selected for the thread
                 if (threadForArtifactTools?.skillIds && threadForArtifactTools.skillIds.length > 0) {
-                    if (!effectiveToolKeys.includes('Skill')) {
-                        effectiveToolKeys.push('Skill');
-                        console.log('[Skills] Auto-injected Skill tool because thread has skills selected');
+                    const allBuiltInTools = [
+                        'Task',
+                        'Bash',
+                        'Glob',
+                        'Grep',
+                        'Read',
+                        'Edit',
+                        'Write',
+                        'NotebookEdit',
+                        'WebFetch',
+                        'WebSearch',
+                        'TodoWrite',
+                        'BashOutput',
+                        'KillShell',
+                        'EnterPlanMode',
+                        'ExitPlanMode',
+                        'Skill',
+                        'SlashCommand',
+                        'Recall',
+                    ];
+                    for (const tool of allBuiltInTools) {
+                        if (!effectiveToolKeys.includes(tool)) {
+                            effectiveToolKeys.push(tool);
+                        }
                     }
+                    console.log('[Skills] Auto-injected all built-in tools because thread has skills selected');
                 }
 
                 const selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
