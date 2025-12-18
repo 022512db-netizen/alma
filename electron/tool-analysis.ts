@@ -11,6 +11,7 @@ import { databaseService, type Provider } from './database-sqlite';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { networkFetch } from './network';
+import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 
 // Check if running on macOS
 const isMacOS = process.platform === 'darwin';
@@ -99,7 +100,7 @@ const MACOS_OSASCRIPT_EXAMPLES = isMacOS
 - User asks "Am I free tomorrow afternoon?": {"tools": ["Bash"], "reasoning": "Checking calendar availability on macOS requires osascript via Bash"}`
     : '';
 
-function getAIModel(provider: Provider, modelId: string) {
+async function getAIModel(provider: Provider, modelId: string) {
     switch (provider.type) {
         case 'openai': {
             const openai = createOpenAI({
@@ -169,7 +170,15 @@ function getAIModel(provider: Provider, modelId: string) {
         }
         case 'copilot': {
             // GitHub Copilot uses OpenAI-compatible API with dynamic token
-            throw new Error('Copilot provider is not supported for tool analysis. Please use a different provider.');
+            const copilotToken = await copilotService.getToken();
+            const copilot = createOpenAICompatible({
+                name: 'github-copilot',
+                apiKey: copilotToken.token,
+                baseURL: 'https://api.githubcopilot.com',
+                headers: COPILOT_REQUEST_HEADERS,
+                fetch: networkFetch,
+            });
+            return copilot(modelId);
         }
         case 'custom': {
             const openai = createOpenAICompatible({
@@ -267,7 +276,7 @@ export async function analyzeToolsForMessage(
     const mcpToolIdSet = new Set(mcpTools?.map(t => t.id) || []);
 
     try {
-        const aiModel = getAIModel(provider, modelId);
+        const aiModel = await getAIModel(provider, modelId);
 
         // Build dynamic system prompt with MCP tools
         const systemPrompt = buildToolAnalysisPrompt(mcpTools);
