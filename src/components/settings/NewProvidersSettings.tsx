@@ -434,11 +434,33 @@ export function NewProvidersSettings() {
         setSearchQuery('');
     }, [activeTab]);
 
+    // Auto-fill ACP command from predefined provider if empty
+    useEffect(() => {
+        providers.forEach(provider => {
+            if (provider.type === 'acp' && !provider.acpCommand) {
+                const predefined = PREDEFINED_PROVIDERS.find(p => p.id === provider.id);
+                if (predefined && 'acpCommand' in predefined && predefined.acpCommand) {
+                    handleAcpCommandChange(provider.id, predefined.acpCommand);
+                    // Also fill args if empty
+                    if ((!provider.acpArgs || provider.acpArgs.length === 0) && 'acpArgs' in predefined && predefined.acpArgs) {
+                        handleAcpArgsChange(provider.id, predefined.acpArgs as string[]);
+                    }
+                }
+            }
+        });
+    }, [providers]);
+
     const getProviderForPredefined = useCallback(
         (predefinedProvider: (typeof PREDEFINED_PROVIDERS)[number]) => {
             // First try to match by id (for predefined providers that were created with their predefined id)
             const byId = providers.find(p => p.id === predefinedProvider.id);
             if (byId) return byId;
+
+            // For ACP providers, only match by ID (no fallback) since multiple ACP providers exist
+            if (predefinedProvider.type === 'acp') {
+                return undefined;
+            }
+
             // Fallback: match by type for legacy providers or providers without matching id
             // Only match if baseURL is empty/default OR matches the predefined baseURL
             return providers.find(p => p.type === predefinedProvider.type && (!p.baseURL || p.baseURL === predefinedProvider.baseURL));
@@ -1076,9 +1098,8 @@ export function NewProvidersSettings() {
                                                                     onChange={value => handleAcpCommandChange(provider.id, value)}
                                                                     placeholder={
                                                                         ('acpCommand' in predefinedProvider ? predefinedProvider.acpCommand : '') ||
-                                                                        'e.g., claude, gemini, codex'
+                                                                        'e.g., claude-code-acp, gemini, codex'
                                                                     }
-                                                                    disabled={!('isCustomACP' in predefinedProvider && predefinedProvider.isCustomACP)}
                                                                 />
                                                                 <p className="text-xs text-muted-foreground mt-1.5">The CLI command to spawn the ACP agent</p>
                                                             </div>
@@ -1136,12 +1157,23 @@ export function NewProvidersSettings() {
                                                                 </div>
                                                             )}
 
-                                                            <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
-                                                                <p className="font-medium mb-1">Note:</p>
-                                                                <p>
-                                                                    ACP providers spawn local CLI processes. Make sure the command is installed and accessible
-                                                                    in your PATH.
-                                                                </p>
+                                                            <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
+                                                                <p className="font-medium">Installation:</p>
+                                                                <p>ACP providers spawn local CLI processes. Install the required CLI first:</p>
+                                                                <ul className="list-disc list-inside space-y-1 ml-1">
+                                                                    <li>
+                                                                        <strong>Claude Code:</strong>{' '}
+                                                                        <code className="bg-muted px-1 rounded">npm i -g @zed-industries/claude-code-acp</code>
+                                                                    </li>
+                                                                    <li>
+                                                                        <strong>Gemini CLI:</strong>{' '}
+                                                                        <code className="bg-muted px-1 rounded">npm i -g @google/gemini-cli</code>
+                                                                    </li>
+                                                                    <li>
+                                                                        <strong>Codex CLI:</strong>{' '}
+                                                                        <code className="bg-muted px-1 rounded">npm i -g @openai/codex</code>
+                                                                    </li>
+                                                                </ul>
                                                             </div>
                                                         </div>
                                                     ) : (
@@ -1828,11 +1860,22 @@ export function NewProvidersSettings() {
                                                     </div>
                                                 )}
 
-                                                <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
-                                                    <p className="font-medium mb-1">Note:</p>
-                                                    <p>
-                                                        ACP providers spawn local CLI processes. Make sure the command is installed and accessible in your PATH.
-                                                    </p>
+                                                <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
+                                                    <p className="font-medium">Installation:</p>
+                                                    <p>ACP providers spawn local CLI processes. Install the required CLI first:</p>
+                                                    <ul className="list-disc list-inside space-y-1 ml-1">
+                                                        <li>
+                                                            <strong>Claude Code:</strong>{' '}
+                                                            <code className="bg-muted px-1 rounded">npm i -g @zed-industries/claude-code-acp</code>
+                                                        </li>
+                                                        <li>
+                                                            <strong>Gemini CLI:</strong>{' '}
+                                                            <code className="bg-muted px-1 rounded">npm i -g @google/gemini-cli</code>
+                                                        </li>
+                                                        <li>
+                                                            <strong>Codex CLI:</strong> <code className="bg-muted px-1 rounded">npm i -g @openai/codex</code>
+                                                        </li>
+                                                    </ul>
                                                 </div>
                                             </div>
                                         </div>
@@ -1927,8 +1970,8 @@ export function NewProvidersSettings() {
                             />
                             <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
                         </div>
-                        <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
-                            <p className="font-medium mb-1">Note:</p>
+                        <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-1">
+                            <p className="font-medium">Note:</p>
                             <p>
                                 ACP providers spawn local CLI processes. Make sure the command is installed and accessible in your PATH. You can configure MCP
                                 servers after creating the provider.

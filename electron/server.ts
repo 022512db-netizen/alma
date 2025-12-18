@@ -1416,14 +1416,44 @@ export class APIServer {
                             session: { cwd: process.cwd(), mcpServers: [] },
                         });
 
-                        try {
-                            const session = await tempProvider.initSession();
-                            const availableModels = session.models?.availableModels || [];
-                            console.log(`[ACP] Discovered ${availableModels.length} models:`, availableModels);
+                        // Helper to add timeout to promise
+                        const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, errorMessage: string): Promise<T> => {
+                            return Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error(errorMessage)), timeoutMs))]);
+                        };
 
-                            modelsWithCapabilities = availableModels.map((m: string | { id?: string; name?: string }) => {
-                                const modelId = typeof m === 'string' ? m : m.id || '';
-                                const modelName = typeof m === 'string' ? m : m.name || m.id || '';
+                        try {
+                            const session = await withTimeout(
+                                tempProvider.initSession(),
+                                10000, // 10 second timeout
+                                `Timeout: "${provider.acpCommand}" did not respond. Make sure it is installed and working.`
+                            );
+                            const availableModels = session.models?.availableModels || [];
+                            console.log(`[ACP] Discovered ${availableModels.length} models:`, JSON.stringify(availableModels, null, 2));
+
+                            // Helper to normalize model ID from display name to actual ID
+                            // e.g., "Default (recommended)" -> "default", "Opus" -> "opus"
+                            const normalizeModelId = (displayName: string): string => {
+                                // Extract the first word and lowercase it
+                                return displayName.split(/[\s(]/)[0].toLowerCase();
+                            };
+
+                            modelsWithCapabilities = availableModels.map((m: string | { id?: string; name?: string }, index: number) => {
+                                // Handle different formats: string, { id, name }, { name only }
+                                let modelId: string;
+                                let modelName: string;
+
+                                if (typeof m === 'string') {
+                                    // If string looks like a display name, normalize it
+                                    modelId = m.includes(' ') || /^[A-Z]/.test(m) ? normalizeModelId(m) : m;
+                                    modelName = m;
+                                } else {
+                                    // The ACP provider may return display name as id, so normalize it
+                                    const rawId = m.id || m.name || `model-${index}`;
+                                    modelId = rawId.includes(' ') || /^[A-Z]/.test(rawId) ? normalizeModelId(rawId) : rawId;
+                                    modelName = m.name || m.id || `Model ${index + 1}`;
+                                }
+
+                                console.log(`[ACP] Model ${index}: id="${modelId}", name="${modelName}", raw=`, m);
                                 return {
                                     id: modelId,
                                     name: modelName,
@@ -1439,9 +1469,40 @@ export class APIServer {
                     } catch (error) {
                         console.error('Error discovering ACP models:', error);
                         const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                        const errorCode = (error as NodeJS.ErrnoException)?.code || '';
+                        const errorName = (error as Error)?.name || '';
+
+                        const isCommandNotFound =
+                            errorMessage.includes('ENOENT') ||
+                            errorMessage.includes('not found') ||
+                            errorMessage.includes('AbortError') ||
+                            errorMessage.includes('operation was aborted') ||
+                            errorMessage.includes('Timeout:') ||
+                            errorMessage.includes('did not respond') ||
+                            errorCode === 'ENOENT' ||
+                            errorCode === 'ABORT_ERR' ||
+                            errorCode === 'ERR_STREAM_PREMATURE_CLOSE' ||
+                            errorName === 'AbortError';
+
+                        const installInstructions = {
+                            'claude-code-acp': 'npm install -g @zed-industries/claude-code-acp',
+                            gemini: 'npm install -g @google/gemini-cli',
+                            codex: 'npm install -g @openai/codex',
+                        };
+
+                        const command = provider.acpCommand || '';
+                        const installCmd = installInstructions[command as keyof typeof installInstructions] || `Install the "${command}" CLI`;
+
+                        const isTimeout = errorMessage.includes('Timeout:') || errorMessage.includes('did not respond');
+
                         return res.status(500).json({
-                            error: `Failed to discover ACP models: ${errorMessage}`,
-                            details: 'Make sure the ACP command is installed and accessible',
+                            error: isTimeout
+                                ? errorMessage
+                                : isCommandNotFound
+                                  ? `Command "${provider.acpCommand}" not found. Please install it first.`
+                                  : `Failed to discover ACP models: ${errorMessage}`,
+                            details:
+                                isCommandNotFound || isTimeout ? `Run: ${installCmd}` : 'Make sure the ACP command is installed and accessible in your PATH',
                         });
                     }
                     break;
@@ -1673,7 +1734,17 @@ export class APIServer {
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
-                model = acpProvider.languageModel(modelId);
+
+                // Normalize model ID - handle cases where display name was used instead of actual ID
+                // e.g., "Default (recommended)" -> "default", "Opus" -> "opus"
+                let normalizedModelId = modelId;
+                if (modelId.includes('(') || /^[A-Z]/.test(modelId)) {
+                    // Extract the first word and lowercase it
+                    normalizedModelId = modelId.split(/[\s(]/)[0].toLowerCase();
+                    console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
+                }
+
+                model = acpProvider.languageModel(normalizedModelId);
                 break;
             }
             default:
