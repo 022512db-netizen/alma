@@ -40,7 +40,8 @@ export function useSkills() {
     const refreshSkills = useCallback(async () => {
         setIsRefreshing(true);
         try {
-            const skills = await skillsApiClient.refreshSkills();
+            // Run refresh and minimum delay in parallel to ensure animation is visible
+            const [skills] = await Promise.all([skillsApiClient.refreshSkills(), new Promise(resolve => setTimeout(resolve, 500))]);
             mutate(skills, false);
             return skills;
         } finally {
