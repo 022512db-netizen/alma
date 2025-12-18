@@ -13,6 +13,9 @@ export interface SkillMetadata {
     metadata?: Record<string, unknown>;
 }
 
+// Skill source types
+export type SkillSource = 'personal' | 'project' | 'claude-code';
+
 // Full skill representation
 export interface Skill {
     id: string;
@@ -24,7 +27,7 @@ export interface Skill {
     content: string; // Markdown content (without frontmatter)
     fullContent: string; // Full SKILL.md content including frontmatter
     path: string; // Skill directory path
-    source: 'personal' | 'project';
+    source: SkillSource;
     enabled: boolean;
     sortOrder: number;
     updatedAt: string;
@@ -41,7 +44,7 @@ export interface FileSystemSkill {
     content: string;
     fullContent: string;
     path: string;
-    source: 'personal' | 'project';
+    source: SkillSource;
 }
 
 // Database skill state
@@ -60,6 +63,7 @@ type SaveSkillStateCallback = (state: SkillDBState) => Promise<void>;
 class SkillsManager {
     private skills: Map<string, Skill> = new Map();
     private personalSkillsPath: string;
+    private claudeCodeSkillsPath: string;
     private initialized = false;
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
@@ -67,6 +71,8 @@ class SkillsManager {
     constructor() {
         // Personal skills location: ~/.config/alma/skills/
         this.personalSkillsPath = path.join(app.getPath('home'), '.config', 'alma', 'skills');
+        // Claude Code skills location: ~/.claude/skills/
+        this.claudeCodeSkillsPath = path.join(app.getPath('home'), '.claude', 'skills');
     }
 
     /**
@@ -138,7 +144,7 @@ class SkillsManager {
     /**
      * Scan a directory for skill folders
      */
-    private async scanSkillsDirectory(dirPath: string, source: 'personal' | 'project'): Promise<FileSystemSkill[]> {
+    private async scanSkillsDirectory(dirPath: string, source: SkillSource): Promise<FileSystemSkill[]> {
         const skills: FileSystemSkill[] = [];
 
         if (!fs.existsSync(dirPath)) {
@@ -202,6 +208,10 @@ class SkillsManager {
         const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
         console.log(`[Skills] Found ${personalSkills.length} personal skills`);
 
+        // Scan Claude Code skills
+        const claudeCodeSkills = await this.scanSkillsDirectory(this.claudeCodeSkillsPath, 'claude-code');
+        console.log(`[Skills] Found ${claudeCodeSkills.length} Claude Code skills`);
+
         // Scan project skills if workspace provided
         let projectSkills: FileSystemSkill[] = [];
         if (workspacePath) {
@@ -210,8 +220,19 @@ class SkillsManager {
             console.log(`[Skills] Found ${projectSkills.length} project skills`);
         }
 
-        // Combine all filesystem skills
-        const allFsSkills = [...personalSkills, ...projectSkills];
+        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > project)
+        const skillsByName = new Map<string, FileSystemSkill>();
+        // Add in reverse priority order so higher priority overwrites
+        for (const skill of projectSkills) {
+            skillsByName.set(skill.name.toLowerCase(), skill);
+        }
+        for (const skill of claudeCodeSkills) {
+            skillsByName.set(skill.name.toLowerCase(), skill);
+        }
+        for (const skill of personalSkills) {
+            skillsByName.set(skill.name.toLowerCase(), skill);
+        }
+        const allFsSkills = Array.from(skillsByName.values());
 
         // Get DB states if callback is available
         let dbStates: Map<string, SkillDBState> = new Map();

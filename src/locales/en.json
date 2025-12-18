@@ -256,6 +256,7 @@
             "selectAll": "Select all",
             "clearAll": "Clear all",
             "personal": "Personal Skills",
+            "claudeCode": "Claude Code Skills",
             "project": "Project Skills",
             "noSkills": "No skills available"
         },
@@ -841,6 +842,7 @@
             "noSkillsHint": "No skills installed yet",
             "addSkillsHint": "Add skills by placing SKILL.md folders in ~/.config/alma/skills/",
             "personalSkills": "Personal Skills",
+            "claudeCodeSkills": "Claude Code Skills",
             "projectSkills": "Project Skills",
             "viewContent": "View Content",
             "deleteConfirmTitle": "Delete Skill",

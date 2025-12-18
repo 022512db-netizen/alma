@@ -256,6 +256,7 @@
             "selectAll": "全选",
             "clearAll": "清除全部",
             "personal": "个人技能",
+            "claudeCode": "Claude Code 技能",
             "project": "项目技能",
             "noSkills": "暂无可用技能"
         },
@@ -830,6 +831,22 @@
             "requiredFieldsError": "名称和命令/URL 为必填项",
             "fromClipboard": "从剪贴板导入",
             "invalidClipboardJson": "剪贴板中的 MCP 服务器 JSON 格式无效"
+        },
+        "skills": {
+            "title": "技能",
+            "description": "管理 Claude 技能以获取专业 AI 能力",
+            "noSkills": "未找到技能",
+            "skillsCount": "{{count}} 个技能可用",
+            "refresh": "刷新",
+            "openFolder": "打开文件夹",
+            "noSkillsHint": "尚未安装技能",
+            "addSkillsHint": "将包含 SKILL.md 的文件夹放入 ~/.config/alma/skills/ 来添加技能",
+            "personalSkills": "个人技能",
+            "claudeCodeSkills": "Claude Code 技能",
+            "projectSkills": "项目技能",
+            "viewContent": "查看内容",
+            "deleteConfirmTitle": "删除技能",
+            "deleteConfirmDesc": "确定要删除 \"{{name}}\" 吗？此操作无法撤销。"
         }
     },
     "main": {

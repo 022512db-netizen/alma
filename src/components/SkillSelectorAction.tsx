@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Wand2, User, FolderGit2 } from 'lucide-react';
+import { Wand2, User, FolderGit2, Terminal } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -42,8 +42,9 @@ export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: Sk
     // Group skills by source
     const groupedSkills = useMemo(() => {
         const personal = enabledSkills.filter(s => s.source === 'personal');
+        const claudeCode = enabledSkills.filter(s => s.source === 'claude-code');
         const project = enabledSkills.filter(s => s.source === 'project');
-        return { personal, project };
+        return { personal, claudeCode, project };
     }, [enabledSkills]);
 
     const renderSkillItem = (skill: Skill) => {
@@ -127,6 +128,17 @@ export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: Sk
                                     <span>{t('chat.skills.personal')}</span>
                                 </div>
                                 {groupedSkills.personal.map(renderSkillItem)}
+                            </div>
+                        )}
+
+                        {/* Claude Code Skills */}
+                        {groupedSkills.claudeCode.length > 0 && (
+                            <div className="mb-2">
+                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                    <Terminal size={12} />
+                                    <span>{t('chat.skills.claudeCode')}</span>
+                                </div>
+                                {groupedSkills.claudeCode.map(renderSkillItem)}
                             </div>
                         )}
 

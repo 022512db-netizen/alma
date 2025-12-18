@@ -256,6 +256,7 @@
             "selectAll": "すべて選択",
             "clearAll": "すべてクリア",
             "personal": "個人スキル",
+            "claudeCode": "Claude Code スキル",
             "project": "プロジェクトスキル",
             "noSkills": "利用可能なスキルがありません"
         },
@@ -825,6 +826,22 @@
             "requiredFieldsError": "名前とコマンド/URLは必須です",
             "fromClipboard": "クリップボードから",
             "invalidClipboardJson": "クリップボードのMCPサーバーJSONが無効です"
+        },
+        "skills": {
+            "title": "スキル",
+            "description": "専門的なAI機能のためのClaudeスキルを管理",
+            "noSkills": "スキルが見つかりません",
+            "skillsCount": "{{count}}個のスキルが利用可能",
+            "refresh": "更新",
+            "openFolder": "フォルダを開く",
+            "noSkillsHint": "まだスキルがインストールされていません",
+            "addSkillsHint": "~/.config/alma/skills/にSKILL.mdフォルダを配置してスキルを追加",
+            "personalSkills": "個人スキル",
+            "claudeCodeSkills": "Claude Code スキル",
+            "projectSkills": "プロジェクトスキル",
+            "viewContent": "内容を表示",
+            "deleteConfirmTitle": "スキルを削除",
+            "deleteConfirmDesc": "\"{{name}}\"を削除してもよろしいですか？この操作は取り消せません。"
         }
     },
     "main": {

@@ -1,5 +1,7 @@
 // Skill type definitions matching backend
 
+export type SkillSource = 'personal' | 'project' | 'claude-code';
+
 export interface Skill {
     id: string;
     name: string;
@@ -10,7 +12,7 @@ export interface Skill {
     content: string;
     fullContent: string;
     path: string;
-    source: 'personal' | 'project';
+    source: SkillSource;
     enabled: boolean;
     sortOrder: number;
     updatedAt: string;
