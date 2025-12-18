@@ -1,7 +1,8 @@
 'use client';
 
+import { memo } from 'react';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { ComponentProps } from 'react';
 
@@ -18,7 +19,7 @@ export type ActionProps = ComponentProps<typeof Button> & {
     label?: string;
 };
 
-export const Action = ({ tooltip, children, label, className, variant = 'ghost', size = 'sm', ...props }: ActionProps) => {
+export const Action = memo(function Action({ tooltip, children, label, className, variant = 'ghost', size = 'sm', ...props }: ActionProps) {
     const button = (
         <Button
             className={cn('size-9 p-1.5 text-muted-foreground hover:text-foreground relative', className)}
@@ -34,16 +35,14 @@ export const Action = ({ tooltip, children, label, className, variant = 'ghost',
 
     if (tooltip) {
         return (
-            <TooltipProvider>
-                <Tooltip>
-                    <TooltipTrigger asChild>{button}</TooltipTrigger>
-                    <TooltipContent>
-                        <p>{tooltip}</p>
-                    </TooltipContent>
-                </Tooltip>
-            </TooltipProvider>
+            <Tooltip>
+                <TooltipTrigger asChild>{button}</TooltipTrigger>
+                <TooltipContent>
+                    <p>{tooltip}</p>
+                </TooltipContent>
+            </Tooltip>
         );
     }
 
     return button;
-};
+});

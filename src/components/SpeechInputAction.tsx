@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, memo } from 'react';
 import { Mic, MicOff, Loader2 } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -64,7 +64,7 @@ function SoundWave({ level }: { level: number }) {
     );
 }
 
-export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionProps) {
+export const SpeechInputAction = memo(function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
 
@@ -419,4 +419,4 @@ export function SpeechInputAction({ onTranscript, disabled }: SpeechInputActionP
             </Action>
         </div>
     );
-}
+});

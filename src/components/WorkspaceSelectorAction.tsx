@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, memo } from 'react';
 import { FolderOpenIcon, PlusIcon, RefreshCwIcon, CheckIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -16,7 +16,12 @@ type WorkspaceSelectorActionProps = {
     disabled?: boolean;
 };
 
-export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages, onWorkspaceChange, disabled }: WorkspaceSelectorActionProps) {
+export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
+    currentWorkspaceId,
+    threadHasMessages,
+    onWorkspaceChange,
+    disabled,
+}: WorkspaceSelectorActionProps) {
     const { t } = useI18n();
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(null);
@@ -213,4 +218,4 @@ export function WorkspaceSelectorAction({ currentWorkspaceId, threadHasMessages,
             </HoverCardContent>
         </HoverCard>
     );
-}
+});

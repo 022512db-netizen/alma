@@ -1,3 +1,4 @@
+import { memo, useCallback } from 'react';
 import { Blocks } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -10,20 +11,24 @@ type ArtifactsActionProps = {
     disabled?: boolean;
 };
 
-export function ArtifactsAction({ value, onChange, disabled }: ArtifactsActionProps) {
+export const ArtifactsAction = memo(function ArtifactsAction({ value, onChange, disabled }: ArtifactsActionProps) {
     const { t } = useI18n();
 
     const tooltip = value ? t('chat.artifacts.enabled') : t('chat.artifacts.disabled');
+
+    const handleClick = useCallback(() => {
+        onChange(!value);
+    }, [onChange, value]);
 
     return (
         <Action
             tooltip={tooltip}
             label={t('chat.artifacts.button')}
             disabled={disabled}
-            onClick={() => onChange(!value)}
+            onClick={handleClick}
             className={cn(value ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
         >
             <Blocks className="size-4" />
         </Action>
     );
-}
+});

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, memo } from 'react';
 import { BanIcon, LightbulbIcon } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -22,7 +22,7 @@ const EFFORT_OPTIONS: { value: ReasoningEffort; iconClass?: string }[] = [
     { value: 'high', iconClass: 'opacity-100' },
 ];
 
-export function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEffortActionProps) {
+export const ReasoningEffortAction = memo(function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEffortActionProps) {
     const { t } = useI18n();
 
     const handleSelect = useCallback(
@@ -104,4 +104,4 @@ export function ReasoningEffortAction({ value, onChange, disabled }: ReasoningEf
             </HoverCardContent>
         </HoverCard>
     );
-}
+});

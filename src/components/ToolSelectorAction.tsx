@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, memo } from 'react';
 import {
     CheckSquareIcon,
     SquareMinusIcon,
@@ -99,7 +99,13 @@ type ToolSelectorActionProps = {
     onMCPServersChange: (serverIds: string[]) => void;
 };
 
-export function ToolSelectorAction({ selectedTools, onChange, disabled, selectedMCPServers, onMCPServersChange }: ToolSelectorActionProps) {
+export const ToolSelectorAction = memo(function ToolSelectorAction({
+    selectedTools,
+    onChange,
+    disabled,
+    selectedMCPServers,
+    onMCPServersChange,
+}: ToolSelectorActionProps) {
     const { t } = useI18n();
     const [isCompactView, setIsCompactView] = useState(false);
     const [isRefreshingMCP, setIsRefreshingMCP] = useState(false);
@@ -777,4 +783,4 @@ export function ToolSelectorAction({ selectedTools, onChange, disabled, selected
             </HoverCardContent>
         </HoverCard>
     );
-}
+});

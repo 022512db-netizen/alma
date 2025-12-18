@@ -11,6 +11,7 @@ import { ChatLayout } from '@/components/ChatLayout';
 import { PersistentSidebar } from '@/components/PersistentSidebar';
 import { PostHogPageView } from '@/components/PostHogPageView';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { RevealProvider } from '@/contexts/RevealContext';
 import { useReveal } from '@/contexts/useRevealContext';
 import { PromptAppsProvider } from '@/contexts/PromptAppsContext';
@@ -214,17 +215,19 @@ function AppWithProviders() {
     return (
         <SWRConfig value={swrConfig}>
             <ThemeProvider>
-                <RevealProvider initialRevealed={false}>
-                    <PromptAppsProvider>
-                        <SidebarProvider>
-                            <ArtifactPanelProvider>
-                                <ArtifactWorkspaceProvider>
-                                    <AppContent />
-                                </ArtifactWorkspaceProvider>
-                            </ArtifactPanelProvider>
-                        </SidebarProvider>
-                    </PromptAppsProvider>
-                </RevealProvider>
+                <TooltipProvider delayDuration={300}>
+                    <RevealProvider initialRevealed={false}>
+                        <PromptAppsProvider>
+                            <SidebarProvider>
+                                <ArtifactPanelProvider>
+                                    <ArtifactWorkspaceProvider>
+                                        <AppContent />
+                                    </ArtifactWorkspaceProvider>
+                                </ArtifactPanelProvider>
+                            </SidebarProvider>
+                        </PromptAppsProvider>
+                    </RevealProvider>
+                </TooltipProvider>
             </ThemeProvider>
         </SWRConfig>
     );

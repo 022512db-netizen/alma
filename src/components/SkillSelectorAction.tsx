@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, memo, useCallback } from 'react';
 import { Wand2, User, FolderGit2, Terminal, Store } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -16,28 +16,31 @@ type SkillSelectorActionProps = {
     disabled?: boolean;
 };
 
-export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: SkillSelectorActionProps) {
+export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: SkillSelectorActionProps) {
     const { t } = useI18n();
     const { enabledSkills, isLoading } = useSkills();
 
     const selectedCount = selectedSkillIds.length;
     const hasSelection = selectedCount > 0;
 
-    const handleToggleSkill = (skillId: string, checked: boolean) => {
-        if (checked) {
-            onChange([...selectedSkillIds, skillId]);
-        } else {
-            onChange(selectedSkillIds.filter(id => id !== skillId));
-        }
-    };
+    const handleToggleSkill = useCallback(
+        (skillId: string, checked: boolean) => {
+            if (checked) {
+                onChange([...selectedSkillIds, skillId]);
+            } else {
+                onChange(selectedSkillIds.filter(id => id !== skillId));
+            }
+        },
+        [onChange, selectedSkillIds]
+    );
 
-    const handleSelectAll = () => {
+    const handleSelectAll = useCallback(() => {
         onChange(enabledSkills.map(s => s.id));
-    };
+    }, [onChange, enabledSkills]);
 
-    const handleClearAll = () => {
+    const handleClearAll = useCallback(() => {
         onChange([]);
-    };
+    }, [onChange]);
 
     // Group skills by source
     const groupedSkills = useMemo(() => {
@@ -171,4 +174,4 @@ export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: Sk
             </HoverCardContent>
         </HoverCard>
     );
-}
+});
