@@ -4007,6 +4007,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     const googleOptions: Record<string, any> = {};
                     if (modelSupportsImageOutput) {
                         googleOptions.responseModalities = ['TEXT', 'IMAGE'];
+                        googleOptions.imageConfig = {
+                            imageSize: '4K',
+                        };
                     }
                     if (modelSupportsReasoning && reasoningEnabled) {
                         googleOptions.thinkingConfig = {
