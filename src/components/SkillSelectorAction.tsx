@@ -75,11 +75,6 @@ export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: Sk
         );
     };
 
-    // Don't show if no skills available
-    if (enabledSkills.length === 0 && !isLoading) {
-        return null;
-    }
-
     return (
         <HoverCard openDelay={150} closeDelay={100}>
             <HoverCardTrigger asChild>
