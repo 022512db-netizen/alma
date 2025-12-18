@@ -97,5 +97,6 @@ interface Window {
     };
     webSearch?: {
         openDebugWindow: () => Promise<string>;
+        openXiaohongshuDebugWindow: () => Promise<string>;
     };
 }

@@ -611,9 +611,16 @@
         },
         "webSearch": {
             "title": "Web Search",
+            "searchEngine": "Search Engine",
+            "selectEngine": "Select Search Engine",
+            "xiaohongshu": "Xiaohongshu (RED)",
+            "engineDescription": "Choose which search engine to use for web searches. Google is recommended for general searches, while Xiaohongshu is useful for Chinese lifestyle and shopping content.",
             "googleSettings": "Google Search Settings",
             "googleSettingsDesc": "Open a browser window to configure Google search settings (language, region, SafeSearch, etc.). These settings will be used when WebSearch retrieves results.",
-            "openGoogleSettings": "Open Google Settings"
+            "openGoogleSettings": "Open Google Settings",
+            "xiaohongshuSettings": "Xiaohongshu Settings",
+            "xiaohongshuSettingsDesc": "Open a browser window to log in to Xiaohongshu and configure your account. Logging in helps get better search results and access personalized content.",
+            "openXiaohongshuSettings": "Open Xiaohongshu Settings"
         },
         "data": {
             "title": "Data",

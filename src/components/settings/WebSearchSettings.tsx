@@ -1,22 +1,74 @@
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 
-export function WebSearchSettings() {
+interface WebSearchSettingsProps {
+    settings: AppSettings;
+    onUpdate: (updates: Partial<AppSettings>) => void;
+}
+
+export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps) {
     const { t } = useI18n();
+    const currentEngine = settings.webSearch?.engine || 'google';
+
+    const handleEngineChange = (engine: 'google' | 'xiaohongshu') => {
+        onUpdate({
+            webSearch: {
+                ...settings.webSearch,
+                engine,
+            },
+        });
+    };
 
     return (
         <div className="space-y-6">
-            {/* Google Settings */}
+            {/* Search Engine Selection */}
             <Card className="p-6">
-                <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.googleSettings')}</h3>
+                <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.searchEngine')}</h3>
                 <div className="space-y-4">
-                    <p className="text-sm text-muted-foreground">{t('settings.webSearch.googleSettingsDesc')}</p>
-                    <Button variant="outline" onClick={() => window.webSearch?.openDebugWindow()}>
-                        {t('settings.webSearch.openGoogleSettings')}
-                    </Button>
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.webSearch.selectEngine')}</label>
+                        <Select value={currentEngine} onValueChange={handleEngineChange}>
+                            <SelectTrigger className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="google">Google</SelectItem>
+                                <SelectItem value="xiaohongshu">{t('settings.webSearch.xiaohongshu')}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground mt-2">{t('settings.webSearch.engineDescription')}</p>
+                    </div>
                 </div>
             </Card>
+
+            {/* Google Settings - shown when Google is selected */}
+            {currentEngine === 'google' && (
+                <Card className="p-6">
+                    <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.googleSettings')}</h3>
+                    <div className="space-y-4">
+                        <p className="text-sm text-muted-foreground">{t('settings.webSearch.googleSettingsDesc')}</p>
+                        <Button variant="outline" onClick={() => window.webSearch?.openDebugWindow()}>
+                            {t('settings.webSearch.openGoogleSettings')}
+                        </Button>
+                    </div>
+                </Card>
+            )}
+
+            {/* Xiaohongshu Settings - shown when Xiaohongshu is selected */}
+            {currentEngine === 'xiaohongshu' && (
+                <Card className="p-6">
+                    <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.xiaohongshuSettings')}</h3>
+                    <div className="space-y-4">
+                        <p className="text-sm text-muted-foreground">{t('settings.webSearch.xiaohongshuSettingsDesc')}</p>
+                        <Button variant="outline" onClick={() => window.webSearch?.openXiaohongshuDebugWindow()}>
+                            {t('settings.webSearch.openXiaohongshuSettings')}
+                        </Button>
+                    </div>
+                </Card>
+            )}
         </div>
     );
 }

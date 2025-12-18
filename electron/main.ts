@@ -1316,6 +1316,39 @@ ipcMain.handle('websearch-open-debug-window', () => {
     return 'opened';
 });
 
+// WebSearch debug window for Xiaohongshu - opens Xiaohongshu in a browser window for login and preferences
+ipcMain.handle('websearch-open-xiaohongshu-debug-window', () => {
+    const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const mainBounds = mainWindow?.getBounds();
+
+    const debugWindow = new BrowserWindow({
+        width: mainBounds?.width ?? 1280,
+        height: mainBounds?.height ?? 800,
+        x: mainBounds?.x,
+        y: mainBounds?.y,
+        show: true,
+        title: 'WebSearch Debug - Xiaohongshu',
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+        },
+    });
+
+    // Session-level User-Agent spoofing (same as webSearch tool)
+    debugWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+        const headers = {
+            ...details.requestHeaders,
+            'User-Agent': USER_AGENT_FOR_WEBSEARCH,
+        };
+        callback({ requestHeaders: headers });
+    });
+
+    // Load Xiaohongshu
+    debugWindow.loadURL('https://www.xiaohongshu.com/');
+
+    return 'opened';
+});
+
 // Open file in system's default application IPC handler
 ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
     try {

@@ -611,9 +611,16 @@
         },
         "webSearch": {
             "title": "网络搜索",
+            "searchEngine": "搜索引擎",
+            "selectEngine": "选择搜索引擎",
+            "xiaohongshu": "小红书",
+            "engineDescription": "选择用于网络搜索的搜索引擎。Google 适用于通用搜索，小红书适用于中文生活方式和购物内容。",
             "googleSettings": "Google 搜索设置",
             "googleSettingsDesc": "打开浏览器窗口以配置 Google 搜索设置（语言、地区、安全搜索等）。这些设置将在网络搜索获取结果时使用。",
-            "openGoogleSettings": "打开 Google 设置"
+            "openGoogleSettings": "打开 Google 设置",
+            "xiaohongshuSettings": "小红书设置",
+            "xiaohongshuSettingsDesc": "打开浏览器窗口登录小红书并配置您的账户。登录后可以获得更好的搜索结果和个性化内容。",
+            "openXiaohongshuSettings": "打开小红书设置"
         },
         "data": {
             "title": "数据",

@@ -606,9 +606,16 @@
         },
         "webSearch": {
             "title": "Web検索",
+            "searchEngine": "検索エンジン",
+            "selectEngine": "検索エンジンを選択",
+            "xiaohongshu": "小红书（RED）",
+            "engineDescription": "Web検索に使用する検索エンジンを選択します。Googleは一般的な検索に推奨され、小红书は中国のライフスタイルやショッピングコンテンツに適しています。",
             "googleSettings": "Google検索設定",
             "googleSettingsDesc": "ブラウザウィンドウを開いてGoogle検索設定（言語、地域、セーフサーチなど）を構成します。これらの設定はWeb検索の結果取得時に使用されます。",
-            "openGoogleSettings": "Google設定を開く"
+            "openGoogleSettings": "Google設定を開く",
+            "xiaohongshuSettings": "小红书設定",
+            "xiaohongshuSettingsDesc": "ブラウザウィンドウを開いて小红书にログインし、アカウントを設定します。ログインすると、より良い検索結果とパーソナライズされたコンテンツにアクセスできます。",
+            "openXiaohongshuSettings": "小红书設定を開く"
         },
         "data": {
             "title": "データ",

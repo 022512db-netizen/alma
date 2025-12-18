@@ -248,4 +248,5 @@ contextBridge.exposeInMainWorld('whisper', {
 // Expose WebSearch debug API
 contextBridge.exposeInMainWorld('webSearch', {
     openDebugWindow: () => ipcRenderer.invoke('websearch-open-debug-window') as Promise<string>,
+    openXiaohongshuDebugWindow: () => ipcRenderer.invoke('websearch-open-xiaohongshu-debug-window') as Promise<string>,
 });

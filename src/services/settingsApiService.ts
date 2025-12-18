@@ -100,6 +100,9 @@ const defaultSettings: AppSettings = {
         model: 'base',
         language: 'auto',
     },
+    webSearch: {
+        engine: 'google',
+    },
 };
 
 export class SettingsAPIService {

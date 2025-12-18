@@ -125,6 +125,11 @@ export interface AppSettings {
         model: string; // Selected model name (e.g., 'base', 'small', 'medium')
         language: string; // Language code (e.g., 'en', 'zh', 'auto')
     };
+
+    // Web Search settings
+    webSearch: {
+        engine: 'google' | 'xiaohongshu'; // Search engine to use
+    };
 }
 
 // Re-export API types

@@ -3,6 +3,9 @@ import { BrowserWindow } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
+import { databaseService } from '../database-sqlite';
+
+type SearchEngine = 'google' | 'xiaohongshu';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -218,6 +221,27 @@ const buildGoogleSearchUrl = (query: string) => {
         q: query,
     });
     return `https://www.google.com/search?${searchParams.toString()}`;
+};
+
+const buildXiaohongshuSearchUrl = (query: string) => {
+    const searchParams = new URLSearchParams({
+        keyword: query,
+        source: 'web_search_result_notes',
+    });
+    return `https://www.xiaohongshu.com/search_result?${searchParams.toString()}`;
+};
+
+const getSearchEngineFromSettings = (): SearchEngine => {
+    try {
+        const settings = databaseService.getSettings();
+        if (settings?.settingsData) {
+            const parsed = JSON.parse(settings.settingsData);
+            return parsed?.webSearch?.engine || 'google';
+        }
+    } catch (error) {
+        console.log('[WebSearch] Failed to get search engine from settings:', error);
+    }
+    return 'google';
 };
 
 function googleSerpExtractor(): BaseResult[] {
@@ -488,6 +512,100 @@ function bingSerpExtractor(): BaseResult[] {
     return results;
 }
 
+function xiaohongshuSerpExtractor(): BaseResult[] {
+    function collapse(value?: string | null): string {
+        return (value ?? '').replace(/\s+/g, ' ').trim();
+    }
+
+    const results: BaseResult[] = [];
+    const seen = new Set<string>();
+
+    // Xiaohongshu search results - note cards
+    // Try multiple selectors for different page layouts
+    const noteSelectors = [
+        'section.note-item',
+        '[data-v-a264b01a].note-item',
+        '.feeds-container .note-item',
+        'a.cover[href*="/explore/"]',
+        'a.cover[href*="/search_result/"]',
+    ];
+
+    for (const selector of noteSelectors) {
+        if (results.length > 0) break;
+
+        document.querySelectorAll(selector).forEach(item => {
+            // Find the link - it might be the item itself or a child
+            let anchor: HTMLAnchorElement | null = null;
+            if (item.tagName === 'A') {
+                anchor = item as HTMLAnchorElement;
+            } else {
+                anchor = item.querySelector<HTMLAnchorElement>('a.cover, a[href*="/explore/"], a[href*="/search_result/"]');
+            }
+
+            if (!anchor) return;
+
+            const url = anchor.href;
+            if (!url || seen.has(url)) return;
+
+            // Get title from various possible elements
+            const titleEl = item.querySelector('.title, .note-title, span.title, .footer .title');
+            let title = collapse(titleEl?.textContent);
+
+            // Fallback: try to get title from image alt or other attributes
+            if (!title) {
+                const img = item.querySelector('img');
+                title = collapse(img?.alt);
+            }
+
+            // Skip if no meaningful title
+            if (!title) {
+                title = 'Xiaohongshu Note';
+            }
+
+            seen.add(url);
+
+            // Get snippet/description if available
+            const descEl = item.querySelector('.desc, .note-desc, .content');
+            const snippet = collapse(descEl?.textContent);
+
+            // Get author info if available
+            const authorEl = item.querySelector('.author-wrapper .name, .nickname, .author');
+            const author = collapse(authorEl?.textContent);
+
+            results.push({
+                title: author ? `${title} - ${author}` : title,
+                url,
+                snippet: snippet || undefined,
+            });
+        });
+    }
+
+    // Fallback: try to find any links that look like note URLs
+    if (results.length === 0) {
+        document.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').forEach(anchor => {
+            const a = anchor as HTMLAnchorElement;
+            const url = a.href;
+            if (!url || seen.has(url)) return;
+            if (url.includes('/search_result')) return; // Skip search result page links
+
+            seen.add(url);
+
+            // Try to find title in parent container
+            const container = a.closest('.note-item, section, article') || a.parentElement;
+            const titleEl = container?.querySelector('.title, span, h3');
+            const title = collapse(titleEl?.textContent) || 'Xiaohongshu Note';
+
+            results.push({
+                title,
+                url,
+                snippet: undefined,
+            });
+        });
+    }
+
+    return results;
+}
+
 const sanitizeSerpResults = (rawResults: BaseResult[]): BaseResult[] => {
     const sanitized: BaseResult[] = [];
     const seen = new Set<string>();
@@ -515,6 +633,7 @@ const GOOGLE_SERP_EXTRACTOR_SOURCE = googleSerpExtractor.toString().replace(/__n
 const BING_SERP_EXTRACTOR_SOURCE = bingSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const BRAVE_SERP_EXTRACTOR_SOURCE = braveSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 const DUCK_SERP_EXTRACTOR_SOURCE = duckDuckGoSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
+const XIAOHONGSHU_SERP_EXTRACTOR_SOURCE = xiaohongshuSerpExtractor.toString().replace(/__name\d*\([^)]*\);?/g, '');
 
 /**
  * Extract search results using Electron's executeJavaScript
@@ -920,14 +1039,29 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
     const normalizedBlocked = new Set([...DEFAULT_SKIPPED_DOMAINS, ...(blocked_domains ?? [])].map(normalizeDomain).filter(Boolean));
     const maxResults = max_results ?? 5;
 
-    // Use Google search - simple URL like deepchat to avoid bot detection
-    // Filter blocked domains from results instead
-    const googleUrl = buildGoogleSearchUrl(query);
-    console.log(`[WebSearch] Search URL: ${googleUrl}`);
-    console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
+    // Get search engine from settings
+    const searchEngine = getSearchEngineFromSettings();
+    console.log(`[WebSearch] Using search engine: ${searchEngine}`);
 
-    const serpResults = await collectSerpResults(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud');
-    console.log(`[WebSearch] Google returned ${serpResults.length} results`);
+    let serpResults: BaseResult[];
+
+    if (searchEngine === 'xiaohongshu') {
+        const xiaohongshuUrl = buildXiaohongshuSearchUrl(query);
+        console.log(`[WebSearch] Search URL: ${xiaohongshuUrl}`);
+        console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
+
+        // Xiaohongshu uses different selectors
+        serpResults = await collectSerpResults(xiaohongshuUrl, XIAOHONGSHU_SERP_EXTRACTOR_SOURCE, '.note-item, section.note-item, a.cover');
+        console.log(`[WebSearch] Xiaohongshu returned ${serpResults.length} results`);
+    } else {
+        // Use Google search - simple URL like deepchat to avoid bot detection
+        const googleUrl = buildGoogleSearchUrl(query);
+        console.log(`[WebSearch] Search URL: ${googleUrl}`);
+        console.log(`[WebSearch] User-Agent: ${USER_AGENT}`);
+
+        serpResults = await collectSerpResults(googleUrl, GOOGLE_SERP_EXTRACTOR_SOURCE, '#search .MjjYud');
+        console.log(`[WebSearch] Google returned ${serpResults.length} results`);
+    }
 
     const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, maxResults);
 
@@ -941,6 +1075,7 @@ export const __webSearchTestUtils = {
     bingSerpExtractor,
     braveSerpExtractor,
     duckDuckGoSerpExtractor,
+    xiaohongshuSerpExtractor,
     sanitizeSerpResults,
     decodeDuckDuckGoRedirect,
 };
@@ -951,6 +1086,7 @@ export const __webSearchInternal = {
     __bingExtractorSource: BING_SERP_EXTRACTOR_SOURCE,
     __braveExtractorSource: BRAVE_SERP_EXTRACTOR_SOURCE,
     __duckExtractorSource: DUCK_SERP_EXTRACTOR_SOURCE,
+    __xiaohongshuExtractorSource: XIAOHONGSHU_SERP_EXTRACTOR_SOURCE,
 };
 
 /**
