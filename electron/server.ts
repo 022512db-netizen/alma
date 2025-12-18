@@ -3984,17 +3984,19 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     const skillsContext = skillsManager.buildSkillsContext(threadSkillIds);
                     if (skillsContext) {
                         const skillsPrompt = `<skills_instructions>
-When users ask you to perform tasks, check if any of the available skills below can help complete the task more effectively. Skills provide specialized capabilities and domain knowledge.
+The user has enabled the skills listed below for this conversation. Skills provide specialized instructions and domain knowledge.
+
+CRITICAL: You MUST invoke the Skill tool for EVERY message in this conversation to load the skill's instructions before responding.
 
 How to invoke:
-- Use the Skill tool with the skill name only (no arguments)
-- Example: skill: "test-skill"
+- Call the Skill tool with the skill parameter set to the skill name
+- Example: Skill tool with skill: "test-skill"
 
-Important:
-- When a skill is relevant, you must invoke the Skill tool IMMEDIATELY as your first action
-- NEVER just announce or mention a skill in your text response without actually calling the Skill tool
-- This is a BLOCKING REQUIREMENT: invoke the relevant Skill tool BEFORE generating any other response about the task
-- Only use skills listed in <available_skills> below
+Rules:
+1. ALWAYS invoke the Skill tool as your FIRST action before responding to any user message
+2. NEVER respond without first calling the Skill tool
+3. After receiving the skill instructions, follow them EXACTLY for your response
+4. This applies to EVERY message, not just the first one
 </skills_instructions>
 
 <available_skills>
