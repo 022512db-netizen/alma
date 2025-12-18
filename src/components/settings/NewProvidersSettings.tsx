@@ -36,6 +36,32 @@ import { ProviderLogo } from '@/components/ui/provider-logo';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { Checkbox } from '@/components/ui/checkbox';
 
+// ACP authentication method options per command
+interface ACPAuthMethod {
+    id: string;
+    name: string;
+    description: string;
+}
+
+const ACP_AUTH_METHODS: Record<string, ACPAuthMethod[]> = {
+    'claude-code-acp': [{ id: 'anthropic-api-key', name: 'Anthropic API Key', description: 'Requires ANTHROPIC_API_KEY env var' }],
+    gemini: [
+        { id: 'google-account', name: 'Google Account', description: 'Login with your Google account' },
+        { id: 'gemini-api-key', name: 'Gemini API Key', description: 'Requires GEMINI_API_KEY env var' },
+    ],
+    'codex-acp': [
+        { id: 'chatgpt', name: 'ChatGPT Login', description: 'Use your ChatGPT login (requires paid subscription)' },
+        { id: 'codex-api-key', name: 'Codex API Key', description: 'Requires CODEX_API_KEY env var' },
+        { id: 'openai-api-key', name: 'OpenAI API Key', description: 'Requires OPENAI_API_KEY env var' },
+    ],
+};
+
+// Get auth methods for a given ACP command, with fallback for custom commands
+function getACPAuthMethods(acpCommand: string | null | undefined): ACPAuthMethod[] {
+    if (!acpCommand) return [];
+    return ACP_AUTH_METHODS[acpCommand] || [];
+}
+
 interface ProviderWithModels extends Omit<ProviderConfig, 'availableModels'> {
     availableModels: ProviderModel[];
     availableModelsWithCapabilities: ModelWithCapabilities[];
@@ -1128,29 +1154,37 @@ export function NewProvidersSettings() {
                                                             </div>
 
                                                             {/* ACP Auth Method */}
-                                                            <div>
-                                                                <label className="block text-sm font-medium mb-2">Authentication Method</label>
-                                                                <Select
-                                                                    value={provider.acpAuthMethodId || 'none'}
-                                                                    onValueChange={value =>
-                                                                        handleAcpAuthMethodIdChange(provider.id, value === 'none' ? null : value)
-                                                                    }
-                                                                >
-                                                                    <SelectTrigger>
-                                                                        <SelectValue placeholder="Select authentication method" />
-                                                                    </SelectTrigger>
-                                                                    <SelectContent>
-                                                                        <SelectItem value="none">None (skip authentication)</SelectItem>
-                                                                        <SelectItem value="chatgpt">ChatGPT Login</SelectItem>
-                                                                        <SelectItem value="openai-api-key">OpenAI API Key (OPENAI_API_KEY)</SelectItem>
-                                                                        <SelectItem value="codex-api-key">Codex API Key (CODEX_API_KEY)</SelectItem>
-                                                                        <SelectItem value="anthropic-api-key">Anthropic API Key (ANTHROPIC_API_KEY)</SelectItem>
-                                                                    </SelectContent>
-                                                                </Select>
-                                                                <p className="text-xs text-muted-foreground mt-1.5">
-                                                                    Authentication method for the ACP agent (set env vars for API keys)
-                                                                </p>
-                                                            </div>
+                                                            {(() => {
+                                                                const authMethods = getACPAuthMethods(provider.acpCommand);
+                                                                if (authMethods.length === 0) return null;
+                                                                return (
+                                                                    <div>
+                                                                        <label className="block text-sm font-medium mb-2">Authentication Method</label>
+                                                                        <Select
+                                                                            value={provider.acpAuthMethodId || 'none'}
+                                                                            onValueChange={value =>
+                                                                                handleAcpAuthMethodIdChange(provider.id, value === 'none' ? null : value)
+                                                                            }
+                                                                        >
+                                                                            <SelectTrigger>
+                                                                                <SelectValue placeholder="Select authentication method" />
+                                                                            </SelectTrigger>
+                                                                            <SelectContent>
+                                                                                <SelectItem value="none">None (skip authentication)</SelectItem>
+                                                                                {authMethods.map(method => (
+                                                                                    <SelectItem key={method.id} value={method.id}>
+                                                                                        {method.name}
+                                                                                    </SelectItem>
+                                                                                ))}
+                                                                            </SelectContent>
+                                                                        </Select>
+                                                                        <p className="text-xs text-muted-foreground mt-1.5">
+                                                                            {authMethods.find(m => m.id === provider.acpAuthMethodId)?.description ||
+                                                                                'Select an authentication method for this ACP agent'}
+                                                                        </p>
+                                                                    </div>
+                                                                );
+                                                            })()}
 
                                                             {/* MCP Servers Selection */}
                                                             {mcpServers.length > 0 && (
@@ -1858,27 +1892,45 @@ export function NewProvidersSettings() {
                                                     <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
                                                 </div>
 
-                                                <div>
-                                                    <label className="block text-sm font-medium mb-2">Authentication Method</label>
-                                                    <Select
-                                                        value={provider.acpAuthMethodId || 'none'}
-                                                        onValueChange={value => handleAcpAuthMethodIdChange(provider.id, value === 'none' ? null : value)}
-                                                    >
-                                                        <SelectTrigger>
-                                                            <SelectValue placeholder="Select authentication method" />
-                                                        </SelectTrigger>
-                                                        <SelectContent>
-                                                            <SelectItem value="none">None (skip authentication)</SelectItem>
-                                                            <SelectItem value="chatgpt">ChatGPT Login</SelectItem>
-                                                            <SelectItem value="openai-api-key">OpenAI API Key (OPENAI_API_KEY)</SelectItem>
-                                                            <SelectItem value="codex-api-key">Codex API Key (CODEX_API_KEY)</SelectItem>
-                                                            <SelectItem value="anthropic-api-key">Anthropic API Key (ANTHROPIC_API_KEY)</SelectItem>
-                                                        </SelectContent>
-                                                    </Select>
-                                                    <p className="text-xs text-muted-foreground mt-1.5">
-                                                        Authentication method for the ACP agent (set env vars for API keys)
-                                                    </p>
-                                                </div>
+                                                {/* ACP Auth Method - show options based on command */}
+                                                {(() => {
+                                                    const authMethods = getACPAuthMethods(provider.acpCommand);
+                                                    // For custom providers, show all available methods if command not recognized
+                                                    const allMethods =
+                                                        authMethods.length > 0
+                                                            ? authMethods
+                                                            : Object.values(ACP_AUTH_METHODS)
+                                                                  .flat()
+                                                                  .filter((m, i, arr) => arr.findIndex(x => x.id === m.id) === i);
+                                                    if (allMethods.length === 0) return null;
+                                                    return (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">Authentication Method</label>
+                                                            <Select
+                                                                value={provider.acpAuthMethodId || 'none'}
+                                                                onValueChange={value =>
+                                                                    handleAcpAuthMethodIdChange(provider.id, value === 'none' ? null : value)
+                                                                }
+                                                            >
+                                                                <SelectTrigger>
+                                                                    <SelectValue placeholder="Select authentication method" />
+                                                                </SelectTrigger>
+                                                                <SelectContent>
+                                                                    <SelectItem value="none">None (skip authentication)</SelectItem>
+                                                                    {allMethods.map(method => (
+                                                                        <SelectItem key={method.id} value={method.id}>
+                                                                            {method.name}
+                                                                        </SelectItem>
+                                                                    ))}
+                                                                </SelectContent>
+                                                            </Select>
+                                                            <p className="text-xs text-muted-foreground mt-1.5">
+                                                                {allMethods.find(m => m.id === provider.acpAuthMethodId)?.description ||
+                                                                    'Select an authentication method for this ACP agent'}
+                                                            </p>
+                                                        </div>
+                                                    );
+                                                })()}
 
                                                 {mcpServers.length > 0 && (
                                                     <div>
