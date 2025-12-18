@@ -3895,6 +3895,14 @@ ${memoryList}`;
                     console.log('Effective tool keys after artifact injection:', effectiveToolKeys);
                 }
 
+                // Auto-inject Skill tool when skills are selected for the thread
+                if (threadForArtifactTools?.skillIds && threadForArtifactTools.skillIds.length > 0) {
+                    if (!effectiveToolKeys.includes('Skill')) {
+                        effectiveToolKeys.push('Skill');
+                        console.log('[Skills] Auto-injected Skill tool because thread has skills selected');
+                    }
+                }
+
                 const selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
 
                 // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
