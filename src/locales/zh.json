@@ -66,6 +66,14 @@
             "affiliateLinkText": "此链接",
             "affiliateNoteAfter": "注册可以帮助 Alma 获得一点收益以持续开发，感谢您的支持！"
         },
+        "moonshot": {
+            "name": "Moonshot",
+            "description": "月之暗面 (Kimi) 模型，支持超长上下文",
+            "region": "区域",
+            "regionChina": "中国大陆 (api.moonshot.cn)",
+            "regionInternational": "国际版 (api.moonshot.ai)",
+            "regionHint": "中国大陆用户选择中国大陆，其他地区用户选择国际版"
+        },
         "baseUrlOptional": "（可选，留空使用默认值）",
         "baseUrlOptionalDescription": "可选，留空使用官方 API 地址",
         "modelPlaceholder": "例如：gpt-4o, claude-sonnet-4",

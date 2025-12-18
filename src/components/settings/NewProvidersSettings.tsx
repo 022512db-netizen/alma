@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
@@ -148,6 +149,14 @@ const PREDEFINED_PROVIDERS = [
         models: ['deepseek-chat', 'deepseek-reasoner'],
     },
     {
+        id: 'moonshot',
+        name: 'Moonshot',
+        type: 'moonshot' as const,
+        description: 'Moonshot AI (Kimi) models with long context support',
+        baseURL: 'https://api.moonshot.cn/v1',
+        models: [],
+    },
+    {
         id: 'openrouter',
         name: 'OpenRouter',
         type: 'openrouter' as const,
@@ -185,6 +194,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     anthropic: { url: 'https://console.anthropic.com/settings/keys', label: 'Anthropic Console' },
     gemini: { url: 'https://aistudio.google.com/apikey', label: 'Google AI Studio' },
     deepseek: { url: 'https://platform.deepseek.com/api_keys', label: 'DeepSeek Platform' },
+    moonshot: { url: 'https://platform.moonshot.cn/console/api-keys', label: 'Moonshot Console' },
     aihubmix: { url: 'https://aihubmix.com/?aff=pb1N', label: 'AiHubMix' },
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
@@ -576,7 +586,7 @@ export function NewProvidersSettings() {
     const createPredefinedProvider = async (predefinedProvider: {
         id: string;
         name: string;
-        type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'custom';
+        type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom';
         baseURL: string;
     }) => {
         try {
@@ -1038,6 +1048,40 @@ export function NewProvidersSettings() {
                                                                 </div>
                                                             )}
                                                         </>
+                                                    )}
+
+                                                    {predefinedProvider.type === 'moonshot' && (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">
+                                                                {t('providers.moonshot.region') || 'Region'}
+                                                            </label>
+                                                            <Select
+                                                                value={provider.baseURL === 'https://api.moonshot.ai/v1' ? 'international' : 'china'}
+                                                                onValueChange={value => {
+                                                                    if (value === 'china') {
+                                                                        handleBaseURLChange(provider.id, 'https://api.moonshot.cn/v1');
+                                                                    } else if (value === 'international') {
+                                                                        handleBaseURLChange(provider.id, 'https://api.moonshot.ai/v1');
+                                                                    }
+                                                                }}
+                                                            >
+                                                                <SelectTrigger className="w-full">
+                                                                    <SelectValue />
+                                                                </SelectTrigger>
+                                                                <SelectContent>
+                                                                    <SelectItem value="china">
+                                                                        {t('providers.moonshot.regionChina') || 'China (api.moonshot.cn)'}
+                                                                    </SelectItem>
+                                                                    <SelectItem value="international">
+                                                                        {t('providers.moonshot.regionInternational') || 'International (api.moonshot.ai)'}
+                                                                    </SelectItem>
+                                                                </SelectContent>
+                                                            </Select>
+                                                            <p className="text-xs text-gray-500 mt-1">
+                                                                {t('providers.moonshot.regionHint') ||
+                                                                    'Select China for mainland China users, International for users outside China'}
+                                                            </p>
+                                                        </div>
                                                     )}
 
                                                     {provider.apiKey && (

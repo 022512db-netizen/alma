@@ -593,6 +593,7 @@ export class APIServer {
             switch (provider.type) {
                 case 'openai':
                 case 'deepseek':
+                case 'moonshot':
                 case 'openrouter':
                 case 'custom': {
                     const baseURL =
@@ -601,9 +602,11 @@ export class APIServer {
                             ? 'https://api.openai.com/v1'
                             : provider.type === 'deepseek'
                               ? 'https://api.deepseek.com'
-                              : provider.type === 'openrouter'
-                                ? 'https://openrouter.ai/api/v1'
-                                : '');
+                              : provider.type === 'moonshot'
+                                ? 'https://api.moonshot.cn/v1'
+                                : provider.type === 'openrouter'
+                                  ? 'https://openrouter.ai/api/v1'
+                                  : '');
 
                     if (!baseURL) {
                         return res.status(400).json({ error: 'Base URL is required for custom providers' });
@@ -1253,6 +1256,34 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'moonshot': {
+                    const baseURL = provider.baseURL || 'https://api.moonshot.cn/v1';
+                    const response = await networkFetch(`${baseURL}/models`, {
+                        headers: {
+                            Authorization: `Bearer ${provider.apiKey}`,
+                            'Content-Type': 'application/json',
+                        },
+                    });
+
+                    if (response.ok) {
+                        const data = await response.json();
+                        const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                        modelsWithCapabilities = await Promise.all(
+                            modelIds.map(async (id: string) => ({
+                                id,
+                                name: id,
+                                capabilities: await getModelCapabilitiesForApi(id, 'moonshot'),
+                            }))
+                        );
+                    } else {
+                        const errorText = await response.text().catch(() => response.statusText);
+                        return res.status(response.status).json({
+                            error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                            details: errorText,
+                        });
+                    }
+                    break;
+                }
                 case 'copilot': {
                     // GitHub Copilot - dynamically fetch models from API
                     const copilotModels = await copilotService.getModels();
@@ -1460,6 +1491,19 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 model = deepseek(modelId);
+                break;
+            }
+            case 'moonshot': {
+                // Moonshot uses OpenAI-compatible API
+                const moonshotBaseURL = provider.baseURL || 'https://api.moonshot.cn/v1';
+                console.log(`[Moonshot] Using baseURL: ${moonshotBaseURL}, model: ${modelId}`);
+                const moonshot = createOpenAICompatible({
+                    name: 'moonshot',
+                    apiKey: provider.apiKey,
+                    baseURL: moonshotBaseURL,
+                    fetch: networkFetch,
+                });
+                model = moonshot(modelId);
                 break;
             }
             case 'copilot': {

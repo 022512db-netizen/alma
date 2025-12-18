@@ -169,7 +169,7 @@ export interface StoredProviderModel {
 export const providers = sqliteTable('providers', {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
-    type: text('type', { enum: ['openai', 'anthropic', 'google', 'aihubmix', 'openrouter', 'deepseek', 'copilot', 'azure', 'custom'] }).notNull(),
+    type: text('type', { enum: ['openai', 'anthropic', 'google', 'aihubmix', 'openrouter', 'deepseek', 'copilot', 'azure', 'moonshot', 'custom'] }).notNull(),
     models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(), // Enabled models
     availableModels: text('available_models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull().default([]), // All available models (fetched + manual)
     apiKey: text('api_key').notNull(),

@@ -66,6 +66,14 @@
             "affiliateLinkText": "このリンク",
             "affiliateNoteAfter": "から登録していただくと、Almaの継続的な開発を支援できます。ご協力ありがとうございます！"
         },
+        "moonshot": {
+            "name": "Moonshot",
+            "description": "Moonshot AI（Kimi）モデル、長文コンテキスト対応",
+            "region": "リージョン",
+            "regionChina": "中国 (api.moonshot.cn)",
+            "regionInternational": "国際版 (api.moonshot.ai)",
+            "regionHint": "中国本土のユーザーは中国を、その他の地域のユーザーは国際版を選択してください"
+        },
         "baseUrlOptional": "（オプション、空白の場合はデフォルトを使用）",
         "baseUrlOptionalDescription": "オプション、空白の場合は公式APIアドレスを使用",
         "modelPlaceholder": "例：gpt-4o, claude-sonnet-4",
