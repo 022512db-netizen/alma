@@ -70,9 +70,12 @@ export const FilePreview = memo(function FilePreview() {
     const displayLanguage = streamingFile ? getLanguageFromPath(streamingFile.filePath) : selectedFileLanguage || 'plaintext';
     const isStreaming = streamingFile?.isStreaming ?? false;
 
-    // Use deferred value for content to allow UI to remain responsive during rapid updates
-    // This lets React deprioritize content updates in favor of user interactions
-    const displayContent = useDeferredValue(rawContent);
+    // Use deferred value for content ONLY when not streaming
+    // During streaming, we need immediate content updates to show progress
+    // Using deferred value during streaming causes isStreaming and content to become out of sync,
+    // which leads to flickering between highlighted and plain text states
+    const deferredContent = useDeferredValue(rawContent);
+    const displayContent = isStreaming ? rawContent : deferredContent;
 
     if (isLoadingFileContent && !streamingFile) {
         return (

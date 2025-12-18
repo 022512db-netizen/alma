@@ -33,6 +33,31 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
 
     const isDark = theme === 'dark';
 
+    // During streaming, render plain text to avoid syntax highlighter flickering
+    // SyntaxHighlighter re-parses and re-renders the entire content on each update,
+    // which causes visible flickering between highlighted and unhighlighted states
+    if (artifact.isStreaming) {
+        return (
+            <ScrollArea className="h-full" ref={scrollRef}>
+                <pre
+                    className="font-mono text-sm overflow-hidden"
+                    style={{
+                        margin: 0,
+                        padding: '1rem',
+                        fontSize: '0.8125rem',
+                        background: 'transparent',
+                        whiteSpace: 'pre-wrap',
+                        wordWrap: 'break-word',
+                        overflowWrap: 'break-word',
+                        color: isDark ? '#abb2bf' : '#383a42',
+                    }}
+                >
+                    {artifact.content}
+                </pre>
+            </ScrollArea>
+        );
+    }
+
     return (
         <ScrollArea className="h-full" ref={scrollRef}>
             <SyntaxHighlighter
