@@ -3897,27 +3897,7 @@ ${memoryList}`;
 
                 // Auto-inject ALL built-in tools when skills are selected for the thread
                 if (threadForArtifactTools?.skillIds && threadForArtifactTools.skillIds.length > 0) {
-                    const allBuiltInTools = [
-                        'Task',
-                        'Bash',
-                        'Glob',
-                        'Grep',
-                        'Read',
-                        'Edit',
-                        'Write',
-                        'NotebookEdit',
-                        'WebFetch',
-                        'WebSearch',
-                        'TodoWrite',
-                        'BashOutput',
-                        'KillShell',
-                        'EnterPlanMode',
-                        'ExitPlanMode',
-                        'Skill',
-                        'SlashCommand',
-                        'Recall',
-                    ];
-                    for (const tool of allBuiltInTools) {
+                    for (const tool of Object.keys(builtInTools)) {
                         if (!effectiveToolKeys.includes(tool)) {
                             effectiveToolKeys.push(tool);
                         }
