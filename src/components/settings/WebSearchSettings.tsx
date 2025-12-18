@@ -44,31 +44,27 @@ export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps
                 </div>
             </Card>
 
-            {/* Google Settings - shown when Google is selected */}
-            {currentEngine === 'google' && (
-                <Card className="p-6">
-                    <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.googleSettings')}</h3>
-                    <div className="space-y-4">
-                        <p className="text-sm text-muted-foreground">{t('settings.webSearch.googleSettingsDesc')}</p>
-                        <Button variant="outline" onClick={() => window.webSearch?.openDebugWindow()}>
-                            {t('settings.webSearch.openGoogleSettings')}
-                        </Button>
-                    </div>
-                </Card>
-            )}
+            {/* Google Settings */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.googleSettings')}</h3>
+                <div className="space-y-4">
+                    <p className="text-sm text-muted-foreground">{t('settings.webSearch.googleSettingsDesc')}</p>
+                    <Button variant="outline" onClick={() => window.webSearch?.openDebugWindow()}>
+                        {t('settings.webSearch.openGoogleSettings')}
+                    </Button>
+                </div>
+            </Card>
 
-            {/* Xiaohongshu Settings - shown when Xiaohongshu is selected */}
-            {currentEngine === 'xiaohongshu' && (
-                <Card className="p-6">
-                    <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.xiaohongshuSettings')}</h3>
-                    <div className="space-y-4">
-                        <p className="text-sm text-muted-foreground">{t('settings.webSearch.xiaohongshuSettingsDesc')}</p>
-                        <Button variant="outline" onClick={() => window.webSearch?.openXiaohongshuDebugWindow()}>
-                            {t('settings.webSearch.openXiaohongshuSettings')}
-                        </Button>
-                    </div>
-                </Card>
-            )}
+            {/* Xiaohongshu Settings */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.xiaohongshuSettings')}</h3>
+                <div className="space-y-4">
+                    <p className="text-sm text-muted-foreground">{t('settings.webSearch.xiaohongshuSettingsDesc')}</p>
+                    <Button variant="outline" onClick={() => window.webSearch?.openXiaohongshuDebugWindow()}>
+                        {t('settings.webSearch.openXiaohongshuSettings')}
+                    </Button>
+                </div>
+            </Card>
         </div>
     );
 }
