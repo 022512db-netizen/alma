@@ -793,6 +793,8 @@ export type PromptInputModelComboboxProps = {
     disabled?: boolean;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
+    /** Always show label/chevron (for use outside toolbar context) */
+    showLabel?: boolean;
 };
 
 // Group models by provider
@@ -813,6 +815,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
     disabled,
     open: controlledOpen,
     onOpenChange,
+    showLabel = false,
 }: PromptInputModelComboboxProps) {
     const [internalOpen, setInternalOpen] = useState(false);
 
@@ -884,8 +887,10 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
                     )}
                 >
                     <ProviderLogo providerType={selectedModel?.providerType} />
-                    <span className="truncate max-w-[200px] hidden @xl/toolbar:inline">{selectedModel?.label || placeholder}</span>
-                    <ChevronDownIcon className="h-3 w-3 shrink-0 opacity-50 hidden @xl/toolbar:inline" />
+                    <span className={cn('truncate max-w-[200px]', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')}>
+                        {selectedModel?.label || placeholder}
+                    </span>
+                    <ChevronDownIcon className={cn('h-3 w-3 shrink-0 opacity-50', showLabel ? 'inline' : 'hidden @xl/toolbar:inline')} />
                 </Button>
             </PopoverTrigger>
             <PopoverContent className="w-[300px] p-0" align="start">

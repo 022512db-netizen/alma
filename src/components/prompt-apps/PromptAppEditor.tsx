@@ -499,6 +499,7 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
                                     })) ?? []
                                 }
                                 placeholder={t('promptApps.editor.selectModel') || 'Select a model'}
+                                showLabel
                             />
                             {selectedModel && selectedModelSupportsTools && (
                                 <ToolSelectorAction
