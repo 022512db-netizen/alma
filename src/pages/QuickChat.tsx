@@ -488,7 +488,7 @@ export function QuickChat() {
             if (suppressBlurHideRef.current) return;
             if (isModelSelectOpen) return;
             // Hide the quick chat window when it loses focus
-            window.quickChatWindow?.toggle().catch(() => void 0);
+            window.quickChatWindow?.hide().catch(() => void 0);
         };
         window.addEventListener('blur', handleBlur);
         return () => window.removeEventListener('blur', handleBlur);

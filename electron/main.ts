@@ -278,8 +278,11 @@ app.on('window-all-closed', async () => {
 app.on('activate', () => {
     // On OS X it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) {
+    if (!win || win.isDestroyed()) {
         createWindow();
+    } else {
+        win.show();
+        win.focus();
     }
 });
 
@@ -305,7 +308,19 @@ ipcMain.handle('window-maximize', () => {
 
 ipcMain.handle('window-close', () => {
     if (win) {
-        win.close();
+        // On macOS, hide window instead of closing (standard macOS behavior)
+        // The app stays in dock and can be re-activated
+        if (process.platform === 'darwin') {
+            win.hide();
+        } else {
+            win.close();
+        }
+    }
+});
+
+ipcMain.handle('window-hide', () => {
+    if (win) {
+        win.hide();
     }
 });
 
@@ -609,12 +624,8 @@ function createQuickChatWindow() {
         }
     });
 
-    // Handle window blur - hide when clicking outside
-    quickChatWin.on('blur', () => {
-        if (quickChatWin && !quickChatWin.isDestroyed()) {
-            quickChatWin.hide();
-        }
-    });
+    // Note: blur handling is controlled by the renderer process based on settings
+    // (settings.general.quickChatHideOnBlur). Do not add a blur handler here.
 
     // Clean up reference when window is closed
     quickChatWin.on('closed', () => {
@@ -660,27 +671,40 @@ ipcMain.handle('quick-chat-window-close', () => {
     }
 });
 
-ipcMain.handle('quick-chat-window-expand', (_, threadId?: string) => {
+ipcMain.handle('quick-chat-window-hide', () => {
     if (quickChatWin && !quickChatWin.isDestroyed()) {
-        // Hide quick chat window
         quickChatWin.hide();
-
-        // Show or focus main window
-        if (win && !win.isDestroyed()) {
-            if (win.isMinimized()) {
-                win.restore();
-            }
-            win.show();
-            win.focus();
-
-            // Navigate to the thread if provided
-            if (threadId) {
-                win.webContents.send('navigate-to-thread', threadId);
-            }
-
-            return 'expanded';
-        }
+        return 'hidden';
     }
+    return 'not_found';
+});
+
+ipcMain.handle('quick-chat-window-expand', (_, threadId?: string) => {
+    // Hide quick chat window first
+    if (quickChatWin && !quickChatWin.isDestroyed()) {
+        quickChatWin.hide();
+    }
+
+    // Show or focus main window, create if needed
+    if (!win || win.isDestroyed()) {
+        createWindow();
+    }
+
+    if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) {
+            win.restore();
+        }
+        win.show();
+        win.focus();
+
+        // Navigate to the thread if provided
+        if (threadId) {
+            win.webContents.send('navigate-to-thread', threadId);
+        }
+
+        return 'expanded';
+    }
+
     return 'failed';
 });
 

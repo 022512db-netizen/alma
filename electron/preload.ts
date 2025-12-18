@@ -76,6 +76,7 @@ contextBridge.exposeInMainWorld('promptAppRunner', {
 contextBridge.exposeInMainWorld('quickChatWindow', {
     toggle: () => ipcRenderer.invoke('quick-chat-window-toggle'),
     close: () => ipcRenderer.invoke('quick-chat-window-close'),
+    hide: () => ipcRenderer.invoke('quick-chat-window-hide'),
     expand: (threadId?: string) => ipcRenderer.invoke('quick-chat-window-expand', threadId),
     updateShortcut: (shortcut: string) => ipcRenderer.invoke('update-quick-chat-shortcut', shortcut),
     initializeShortcut: (shortcut?: string) => ipcRenderer.invoke('initialize-quick-chat-shortcut', shortcut),

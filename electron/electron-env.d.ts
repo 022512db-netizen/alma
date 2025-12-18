@@ -47,6 +47,7 @@ interface Window {
     quickChatWindow: {
         toggle: () => Promise<string>;
         close: () => Promise<void>;
+        hide: () => Promise<string>;
         expand: (threadId?: string) => Promise<string>;
         updateShortcut: (shortcut: string) => Promise<boolean>;
         initializeShortcut: (shortcut?: string) => Promise<boolean>;
