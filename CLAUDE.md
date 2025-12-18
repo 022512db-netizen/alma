@@ -145,3 +145,4 @@ The Express API server (port 23001) provides the following key endpoints:
 - **Generation Management**: Active generations tracked with AbortController for cancellation
 - **Multi-Window Support**: Separate settings window with IPC communication for window management
 - **Internationalization**: Uses i18next with language detection, supports EN/JA/ZH locales
+Use 'bd' for task tracking
