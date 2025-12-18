@@ -484,6 +484,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN artifact_workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL');
         } catch {}
+        // Migration: Add skill_ids column to chat_threads for Claude Skills support
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN skill_ids TEXT');
+        } catch {}
         // Migration: Create preview_servers table for artifact workspace live preview
         try {
             this.sqlite.exec(`
