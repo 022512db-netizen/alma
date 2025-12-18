@@ -513,6 +513,16 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN is_response_api INTEGER DEFAULT 0');
         } catch {}
+        // Migration: Add ACP (Agent Communication Protocol) provider columns
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_command TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_args TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_mcp_server_ids TEXT');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {

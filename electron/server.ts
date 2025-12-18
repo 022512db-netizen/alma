@@ -13,6 +13,7 @@ import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
+import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import {
     streamText,
     generateText,
@@ -70,6 +71,7 @@ import { workspaceFileWatcher, buildFileTree, getFileContent, type FileChangeEve
 import { terminalManager } from './terminalManager';
 import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
+import { acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -592,7 +594,12 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            if (!provider.apiKey) {
+            // ACP providers don't need API keys, they need acpCommand
+            if (provider.type === 'acp') {
+                if (!provider.acpCommand) {
+                    return res.status(400).json({ error: 'ACP command is required' });
+                }
+            } else if (!provider.apiKey) {
                 return res.status(400).json({ error: 'API key is required' });
             }
 
@@ -844,6 +851,37 @@ export class APIServer {
                         testResult = {
                             success: false,
                             error: error instanceof Error ? error.message : 'Connection failed',
+                            latencyMs: Date.now() - startTime,
+                        };
+                    }
+                    break;
+                }
+
+                case 'acp': {
+                    // Test ACP provider by trying to initialize a session
+                    try {
+                        console.log(`[ACP] Testing provider ${provider.name} (command: ${provider.acpCommand})`);
+                        const tempProvider = createACPProvider({
+                            command: provider.acpCommand!,
+                            args: provider.acpArgs || [],
+                            session: { cwd: process.cwd(), mcpServers: [] },
+                        });
+
+                        try {
+                            const session = await tempProvider.initSession();
+                            const modelCount = session.models?.availableModels?.length || 0;
+                            testResult = {
+                                success: true,
+                                latencyMs: Date.now() - startTime,
+                                error: modelCount > 0 ? undefined : 'No models discovered',
+                            };
+                        } finally {
+                            tempProvider.cleanup();
+                        }
+                    } catch (error) {
+                        testResult = {
+                            success: false,
+                            error: error instanceof Error ? error.message : 'Failed to initialize ACP session',
                             latencyMs: Date.now() - startTime,
                         };
                     }
@@ -1364,6 +1402,50 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'acp': {
+                    // ACP providers discover models via initSession()
+                    if (!provider.acpCommand) {
+                        return res.status(400).json({ error: 'ACP command is required for ACP providers' });
+                    }
+                    try {
+                        console.log(`[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand})`);
+                        // Create a temporary provider to discover models
+                        const tempProvider = createACPProvider({
+                            command: provider.acpCommand,
+                            args: provider.acpArgs || [],
+                            session: { cwd: process.cwd(), mcpServers: [] },
+                        });
+
+                        try {
+                            const session = await tempProvider.initSession();
+                            const availableModels = session.models?.availableModels || [];
+                            console.log(`[ACP] Discovered ${availableModels.length} models:`, availableModels);
+
+                            modelsWithCapabilities = availableModels.map((m: string | { id?: string; name?: string }) => {
+                                const modelId = typeof m === 'string' ? m : m.id || '';
+                                const modelName = typeof m === 'string' ? m : m.name || m.id || '';
+                                return {
+                                    id: modelId,
+                                    name: modelName,
+                                    capabilities: {
+                                        streaming: true,
+                                        functionCalling: true,
+                                    },
+                                };
+                            });
+                        } finally {
+                            tempProvider.cleanup();
+                        }
+                    } catch (error) {
+                        console.error('Error discovering ACP models:', error);
+                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                        return res.status(500).json({
+                            error: `Failed to discover ACP models: ${errorMessage}`,
+                            details: 'Make sure the ACP command is installed and accessible',
+                        });
+                    }
+                    break;
+                }
                 default:
                     return res.status(400).json({ error: 'Unsupported provider type' });
             }
@@ -1437,7 +1519,17 @@ export class APIServer {
         }
     }
 
-    private async getAIModel(provider: Provider, modelId: string, options?: { parallelToolCalls?: boolean; withTools?: boolean }): Promise<LanguageModel> {
+    private async getAIModel(
+        provider: Provider,
+        modelId: string,
+        options?: {
+            parallelToolCalls?: boolean;
+            withTools?: boolean;
+            // ACP-specific options
+            threadId?: string;
+            workspacePath?: string;
+        }
+    ): Promise<LanguageModel> {
         let model: LanguageModel;
 
         switch (provider.type) {
@@ -1557,6 +1649,31 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 model = openai(modelId);
+                break;
+            }
+            case 'acp': {
+                // ACP (Agent Communication Protocol) provider - spawns AI agents as child processes
+                if (!provider.acpCommand) {
+                    throw new Error('ACP command is required for ACP provider');
+                }
+                if (!options?.threadId) {
+                    throw new Error('Thread ID is required for ACP provider');
+                }
+
+                // Get MCP servers for this ACP provider
+                const mcpServers = provider.acpMcpServerIds?.length
+                    ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s !== null)
+                    : [];
+
+                const acpConfig: ACPSessionConfig = {
+                    command: provider.acpCommand,
+                    args: provider.acpArgs || [],
+                    cwd: options.workspacePath || process.cwd(),
+                    mcpServers,
+                };
+
+                const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
+                model = acpProvider.languageModel(modelId);
                 break;
             }
             default:
@@ -2006,6 +2123,11 @@ export class APIServer {
             if (!success) {
                 return res.status(404).json({ error: 'Thread not found' });
             }
+
+            // Clean up any ACP sessions associated with this thread
+            acpSessionManager.cleanupSession(id).catch(error => {
+                console.error('[ACP] Error cleaning up sessions for deleted thread:', error);
+            });
 
             // Notify thread sync clients
             this.broadcastThreadSync('thread_deleted', { id });
@@ -4134,6 +4256,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 const aiModel = await this.getAIModel(provider, modelId, {
                     parallelToolCalls: disableParallelToolCalls ? false : undefined,
                     withTools: hasTools,
+                    // ACP-specific options
+                    threadId,
+                    workspacePath: workspacePath || undefined,
                 });
 
                 // Stream the response with abort controller

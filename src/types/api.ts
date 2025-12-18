@@ -12,7 +12,7 @@ export interface ModelCapabilities {
 export interface ModelWithProvider {
     providerId: string;
     providerName: string;
-    providerType: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom';
+    providerType: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom' | 'acp';
     id: string;
     name: string;
     capabilities?: ModelCapabilities;
@@ -35,11 +35,15 @@ export interface ModelWithCapabilities {
 export interface ProviderConfig {
     id: string;
     name: string;
-    type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom';
+    type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom' | 'acp';
     apiKey: string;
     baseURL?: string | null;
     apiVersion?: string | null; // API version for Azure OpenAI
     isResponseAPI?: boolean | null; // Use Azure OpenAI Responses API instead of Chat Completions API
+    // ACP (Agent Communication Protocol) provider fields
+    acpCommand?: string | null; // The command to run (e.g., 'claude-code-acp', 'gemini')
+    acpArgs?: string[] | null; // Command arguments (e.g., ['--experimental-acp'])
+    acpMcpServerIds?: string[] | null; // IDs of MCP servers to include in session
     models: ProviderModel[];
     availableModels?: ProviderModel[]; // All available models (fetched + manual)
     enabled: boolean;

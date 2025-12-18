@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { Blocks } from 'lucide-react';
+import { Blocks, Terminal } from 'lucide-react';
 import OpenAIMono from '@lobehub/icons/es/OpenAI/components/Mono';
 import AnthropicMono from '@lobehub/icons/es/Anthropic/components/Mono';
 import GeminiMono from '@lobehub/icons/es/Gemini/components/Mono';
@@ -42,6 +42,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <AzureAIMono className={iconClassName} />;
         case 'moonshot':
             return <MoonshotMono className={iconClassName} />;
+        case 'acp':
+            return <Terminal className={iconClassName} />;
         case 'custom':
         default:
             return <Blocks className={iconClassName} />;

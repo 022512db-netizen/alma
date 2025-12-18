@@ -170,13 +170,19 @@ export interface StoredProviderModel {
 export const providers = sqliteTable('providers', {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
-    type: text('type', { enum: ['openai', 'anthropic', 'google', 'aihubmix', 'openrouter', 'deepseek', 'copilot', 'azure', 'moonshot', 'custom'] }).notNull(),
+    type: text('type', {
+        enum: ['openai', 'anthropic', 'google', 'aihubmix', 'openrouter', 'deepseek', 'copilot', 'azure', 'moonshot', 'custom', 'acp'],
+    }).notNull(),
     models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(), // Enabled models
     availableModels: text('available_models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull().default([]), // All available models (fetched + manual)
     apiKey: text('api_key').notNull(),
     baseURL: text('base_url'),
     apiVersion: text('api_version'), // API version for Azure OpenAI
     isResponseAPI: integer('is_response_api', { mode: 'boolean' }).default(false), // Use Azure OpenAI Responses API instead of Chat Completions API
+    // ACP (Agent Communication Protocol) provider fields
+    acpCommand: text('acp_command'), // The command to run (e.g., 'claude-code-acp', 'gemini')
+    acpArgs: text('acp_args', { mode: 'json' }).$type<string[]>(), // Command arguments (e.g., ['--experimental-acp'])
+    acpMcpServerIds: text('acp_mcp_server_ids', { mode: 'json' }).$type<string[]>(), // IDs of MCP servers to include in session
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
+import { useMCPServers } from '@/hooks/useMCPServers';
 import {
     Search,
     Trash2,
@@ -28,10 +29,12 @@ import {
     CheckCircle2,
     XCircle,
     Zap,
+    Terminal,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
+import { Checkbox } from '@/components/ui/checkbox';
 
 interface ProviderWithModels extends Omit<ProviderConfig, 'availableModels'> {
     availableModels: ProviderModel[];
@@ -182,6 +185,40 @@ const PREDEFINED_PROVIDERS = [
         models: ['gpt-4o', 'gpt-4o-mini', 'claude-3.5-sonnet', 'claude-sonnet-4', 'o1', 'o1-mini', 'o3-mini'],
         isOAuth: true, // Special flag to indicate OAuth-based authentication
     },
+    // ACP (Agent Communication Protocol) Providers
+    {
+        id: 'claude-code-acp',
+        name: 'Claude Code (ACP)',
+        type: 'acp' as const,
+        description: 'Claude Code agent via ACP protocol - spawns local Claude Code process',
+        baseURL: '',
+        acpCommand: 'claude-code-acp',
+        acpArgs: [] as string[],
+        models: [],
+        isACP: true, // Flag to indicate ACP-based provider (no API key needed)
+    },
+    {
+        id: 'gemini-acp',
+        name: 'Gemini CLI (ACP)',
+        type: 'acp' as const,
+        description: 'Gemini CLI agent via ACP protocol - spawns local Gemini process',
+        baseURL: '',
+        acpCommand: 'gemini',
+        acpArgs: ['--experimental-acp'] as string[],
+        models: [],
+        isACP: true,
+    },
+    {
+        id: 'codex-acp',
+        name: 'Codex CLI (ACP)',
+        type: 'acp' as const,
+        description: 'OpenAI Codex CLI agent via ACP protocol - spawns local Codex process',
+        baseURL: '',
+        acpCommand: 'codex',
+        acpArgs: ['--acp'] as string[],
+        models: [],
+        isACP: true,
+    },
 ] as const;
 
 const PREDEFINED_PROVIDER_ORDER = PREDEFINED_PROVIDERS.reduce<Record<string, number>>((acc, provider, index) => {
@@ -308,14 +345,18 @@ export function NewProvidersSettings() {
     const { t } = useI18n();
     const { track } = useAnalytics();
     const { providers: rawProviders } = useProvidersWithSync();
+    const { mcpServers } = useMCPServers();
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('openai');
     const [showCustomDialog, setShowCustomDialog] = useState(false);
     const [customProvider, setCustomProvider] = useState({ name: '', baseURL: '', apiKey: '' });
+    const [showCustomACPDialog, setShowCustomACPDialog] = useState(false);
+    const [customACPProvider, setCustomACPProvider] = useState({ name: '', acpCommand: '', acpArgs: '' });
     const [searchQuery, setSearchQuery] = useState('');
     const [providerSearchQuery, setProviderSearchQuery] = useState('');
     const deferredProviderSearchQuery = useDeferredValue(providerSearchQuery);
     const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
+    const customACPProvidersList = useMemo(() => providers.filter(p => p.type === 'acp' && !PREDEFINED_PROVIDERS.some(pp => pp.id === p.id)), [providers]);
 
     // Fetch models from provider API and store in database
     const fetchProviderModels = useCallback(async (providerId: string) => {
@@ -433,6 +474,17 @@ export function NewProvidersSettings() {
         [customProvidersList]
     );
 
+    const sortedCustomACPProviders = useMemo(
+        () =>
+            [...customACPProvidersList].sort((a, b) => {
+                if (a.enabled === b.enabled) {
+                    return a.name.localeCompare(b.name);
+                }
+                return a.enabled ? -1 : 1;
+            }),
+        [customACPProvidersList]
+    );
+
     const sidebarProviders = useMemo(() => {
         const normalizedProviderSearch = deferredProviderSearchQuery.trim().toLowerCase();
         const filteredPredefinedProviders = sortedPredefinedProviders.filter(provider => {
@@ -440,6 +492,10 @@ export function NewProvidersSettings() {
             return provider.name.toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredCustomProviders = sortedCustomProviders.filter(provider => {
+            if (!normalizedProviderSearch) return true;
+            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+        });
+        const filteredCustomACPProviders = sortedCustomACPProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
             return provider.name.toLowerCase().includes(normalizedProviderSearch);
         });
@@ -460,6 +516,13 @@ export function NewProvidersSettings() {
                 providerType: 'custom' as const,
                 providerInstance: provider,
             })),
+            ...filteredCustomACPProviders.map(provider => ({
+                type: 'customACP' as const,
+                id: provider.id,
+                label: provider.name,
+                providerType: 'acp' as const,
+                providerInstance: provider,
+            })),
         ].sort((a, b) => {
             const aEnabled = a.providerInstance?.enabled ? 1 : 0;
             const bEnabled = b.providerInstance?.enabled ? 1 : 0;
@@ -467,8 +530,10 @@ export function NewProvidersSettings() {
                 return bEnabled - aEnabled;
             }
 
+            // Type priority: predefined > custom > customACP
+            const typeOrder = { predefined: 0, custom: 1, customACP: 2 };
             if (a.type !== b.type) {
-                return a.type === 'predefined' ? -1 : 1;
+                return typeOrder[a.type] - typeOrder[b.type];
             }
 
             if (a.type === 'predefined' && b.type === 'predefined') {
@@ -477,7 +542,7 @@ export function NewProvidersSettings() {
 
             return a.label.localeCompare(b.label);
         });
-    }, [deferredProviderSearchQuery, sortedPredefinedProviders, sortedCustomProviders, getProviderForPredefined]);
+    }, [deferredProviderSearchQuery, sortedPredefinedProviders, sortedCustomProviders, sortedCustomACPProviders, getProviderForPredefined]);
 
     const handleProviderToggle = async (providerId: string, enabled: boolean) => {
         try {
@@ -527,6 +592,31 @@ export function NewProvidersSettings() {
             await apiClient.updateProvider(providerId, { isResponseAPI });
         } catch (error) {
             console.error('Failed to update Response API setting:', error);
+        }
+    };
+
+    // ACP Provider handlers
+    const handleAcpCommandChange = async (providerId: string, acpCommand: string) => {
+        try {
+            await apiClient.updateProvider(providerId, { acpCommand: acpCommand || null });
+        } catch (error) {
+            console.error('Failed to update ACP command:', error);
+        }
+    };
+
+    const handleAcpArgsChange = async (providerId: string, acpArgs: string[]) => {
+        try {
+            await apiClient.updateProvider(providerId, { acpArgs });
+        } catch (error) {
+            console.error('Failed to update ACP args:', error);
+        }
+    };
+
+    const handleAcpMcpServerIdsChange = async (providerId: string, acpMcpServerIds: string[]) => {
+        try {
+            await apiClient.updateProvider(providerId, { acpMcpServerIds });
+        } catch (error) {
+            console.error('Failed to update ACP MCP server IDs:', error);
         }
     };
 
@@ -586,18 +676,26 @@ export function NewProvidersSettings() {
     const createPredefinedProvider = async (predefinedProvider: {
         id: string;
         name: string;
-        type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom';
+        type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom' | 'acp';
         baseURL: string;
+        // ACP-specific optional fields
+        acpCommand?: string;
+        acpArgs?: string[];
     }) => {
         try {
             await apiClient.createProvider({
                 id: predefinedProvider.id,
                 name: predefinedProvider.name,
                 type: predefinedProvider.type,
-                apiKey: '',
+                apiKey: predefinedProvider.type === 'acp' ? 'acp-provider' : '', // ACP providers don't need API keys
                 baseURL: predefinedProvider.baseURL || undefined,
                 models: [],
-                enabled: false, // Start disabled until API key is provided
+                enabled: predefinedProvider.type === 'acp' ? true : false, // ACP providers can start enabled
+                // ACP-specific fields
+                ...(predefinedProvider.type === 'acp' && {
+                    acpCommand: predefinedProvider.acpCommand || undefined,
+                    acpArgs: predefinedProvider.acpArgs || [],
+                }),
             });
         } catch (error) {
             console.error('Failed to create provider:', error);
@@ -626,6 +724,29 @@ export function NewProvidersSettings() {
             setShowCustomDialog(false);
         } catch (error) {
             console.error('Failed to create custom provider:', error);
+        }
+    };
+
+    const createCustomACPProvider = async () => {
+        if (!customACPProvider.name.trim() || !customACPProvider.acpCommand.trim()) {
+            return;
+        }
+
+        try {
+            await apiClient.createProvider({
+                name: customACPProvider.name.trim(),
+                type: 'acp',
+                apiKey: 'acp-provider', // ACP providers don't need API keys
+                baseURL: '',
+                models: [],
+                enabled: true,
+                acpCommand: customACPProvider.acpCommand.trim(),
+                acpArgs: customACPProvider.acpArgs.split(' ').filter(Boolean),
+            });
+            setCustomACPProvider({ name: '', acpCommand: '', acpArgs: '' });
+            setShowCustomACPDialog(false);
+        } catch (error) {
+            console.error('Failed to create custom ACP provider:', error);
         }
     };
 
@@ -797,9 +918,13 @@ export function NewProvidersSettings() {
                         className="pl-10"
                     />
                 </div>
-                <Button onClick={() => setShowCustomDialog(true)} className="ml-auto flex-shrink-0">
-                    Add Custom Provider
-                </Button>
+                <div className="ml-auto flex-shrink-0 flex gap-2">
+                    <Button variant="outline" onClick={() => setShowCustomACPDialog(true)}>
+                        <Terminal className="h-4 w-4 mr-1.5" />
+                        Add Custom ACP Provider
+                    </Button>
+                    <Button onClick={() => setShowCustomDialog(true)}>Add Custom Provider</Button>
+                </div>
             </div>
 
             <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
@@ -825,6 +950,11 @@ export function NewProvidersSettings() {
                                             {item.type === 'custom' && (
                                                 <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
                                                     Custom
+                                                </Badge>
+                                            )}
+                                            {item.type === 'customACP' && (
+                                                <Badge variant="secondary" className="ml-auto shrink-0 text-[10px] uppercase tracking-wide">
+                                                    ACP
                                                 </Badge>
                                             )}
                                         </div>
@@ -883,7 +1013,11 @@ export function NewProvidersSettings() {
                                                                         variant="outline"
                                                                         size="sm"
                                                                         onClick={() => handleTestProvider(provider.id)}
-                                                                        disabled={!provider.apiKey || testingProvider[provider.id]}
+                                                                        disabled={
+                                                                            provider.type === 'acp'
+                                                                                ? !provider.acpCommand || testingProvider[provider.id]
+                                                                                : !provider.apiKey || testingProvider[provider.id]
+                                                                        }
                                                                     >
                                                                         {testingProvider[provider.id] ? (
                                                                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -928,6 +1062,88 @@ export function NewProvidersSettings() {
                                                                 handleApiKeyChange(provider.id, '');
                                                             }}
                                                         />
+                                                    ) : predefinedProvider.type === 'acp' ? (
+                                                        /* ACP providers use local CLI commands instead of API keys */
+                                                        <div className="space-y-4">
+                                                            {/* ACP Command */}
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">
+                                                                    <Terminal className="h-4 w-4 inline mr-1.5" />
+                                                                    Command
+                                                                </label>
+                                                                <DebouncedInput
+                                                                    value={provider.acpCommand || ''}
+                                                                    onChange={value => handleAcpCommandChange(provider.id, value)}
+                                                                    placeholder={
+                                                                        ('acpCommand' in predefinedProvider ? predefinedProvider.acpCommand : '') ||
+                                                                        'e.g., claude, gemini, codex'
+                                                                    }
+                                                                    disabled={!('isCustomACP' in predefinedProvider && predefinedProvider.isCustomACP)}
+                                                                />
+                                                                <p className="text-xs text-muted-foreground mt-1.5">The CLI command to spawn the ACP agent</p>
+                                                            </div>
+
+                                                            {/* ACP Arguments */}
+                                                            <div>
+                                                                <label className="block text-sm font-medium mb-2">Arguments</label>
+                                                                <DebouncedInput
+                                                                    value={(provider.acpArgs || []).join(' ')}
+                                                                    onChange={value => handleAcpArgsChange(provider.id, value.split(' ').filter(Boolean))}
+                                                                    placeholder={
+                                                                        ('acpArgs' in predefinedProvider
+                                                                            ? (predefinedProvider.acpArgs as string[]).join(' ')
+                                                                            : '') || 'e.g., --acp --experimental-acp'
+                                                                    }
+                                                                />
+                                                                <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                                                            </div>
+
+                                                            {/* MCP Servers Selection */}
+                                                            {mcpServers.length > 0 && (
+                                                                <div>
+                                                                    <label className="block text-sm font-medium mb-2">MCP Servers</label>
+                                                                    <div className="border rounded-md p-3 space-y-2 max-h-40 overflow-y-auto">
+                                                                        {mcpServers.map(server => (
+                                                                            <div key={server.id} className="flex items-center gap-2">
+                                                                                <Checkbox
+                                                                                    id={`acp-mcp-${provider.id}-${server.id}`}
+                                                                                    checked={(provider.acpMcpServerIds || []).includes(server.id)}
+                                                                                    onCheckedChange={checked => {
+                                                                                        const currentIds = provider.acpMcpServerIds || [];
+                                                                                        const newIds = checked
+                                                                                            ? [...currentIds, server.id]
+                                                                                            : currentIds.filter(id => id !== server.id);
+                                                                                        handleAcpMcpServerIdsChange(provider.id, newIds);
+                                                                                    }}
+                                                                                />
+                                                                                <label
+                                                                                    htmlFor={`acp-mcp-${provider.id}-${server.id}`}
+                                                                                    className="text-sm cursor-pointer flex-1"
+                                                                                >
+                                                                                    {server.name}
+                                                                                </label>
+                                                                                {!server.enabled && (
+                                                                                    <Badge variant="secondary" className="text-xs">
+                                                                                        Disabled
+                                                                                    </Badge>
+                                                                                )}
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                    <p className="text-xs text-muted-foreground mt-1.5">
+                                                                        Select MCP servers the ACP agent can access
+                                                                    </p>
+                                                                </div>
+                                                            )}
+
+                                                            <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
+                                                                <p className="font-medium mb-1">Note:</p>
+                                                                <p>
+                                                                    ACP providers spawn local CLI processes. Make sure the command is installed and accessible
+                                                                    in your PATH.
+                                                                </p>
+                                                            </div>
+                                                        </div>
                                                     ) : (
                                                         <div>
                                                             <label className="block text-sm font-medium mb-2">API Key</label>
@@ -1469,6 +1685,162 @@ export function NewProvidersSettings() {
                             </TabsContent>
                         );
                     })}
+
+                    {sortedCustomACPProviders.map(provider => {
+                        const isActive = activeTab === provider.id;
+                        return (
+                            <TabsContent
+                                key={provider.id}
+                                value={provider.id}
+                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                forceMount={isActive ? true : undefined}
+                            >
+                                {isActive && (
+                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div className="min-w-0 flex-1">
+                                                <h3 className="flex items-center gap-2 text-lg font-medium">
+                                                    {provider.name}
+                                                    <Badge variant="secondary" className="text-[10px] uppercase">
+                                                        ACP
+                                                    </Badge>
+                                                    <Badge variant={provider.enabled ? 'default' : 'secondary'}>
+                                                        {provider.enabled ? 'Active' : 'Inactive'}
+                                                    </Badge>
+                                                </h3>
+                                                <p className="mt-1 text-sm text-gray-600">
+                                                    {provider.acpCommand} {(provider.acpArgs || []).join(' ')}
+                                                </p>
+                                                {testResult[provider.id] && (
+                                                    <p
+                                                        className={`mt-2 text-sm break-all ${testResult[provider.id]?.success ? 'text-emerald-600/70' : 'text-red-600'}`}
+                                                    >
+                                                        {testResult[provider.id]?.success
+                                                            ? `${t('providers.connectionSuccess')}${testResult[provider.id]?.latencyMs ? ` (${testResult[provider.id]?.latencyMs}ms)` : ''}`
+                                                            : `${t('providers.connectionFailed')}: ${testResult[provider.id]?.error || 'Unknown error'}`}
+                                                    </p>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-2 flex-shrink-0">
+                                                <Button
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => deleteProvider(provider.id)}
+                                                    className="text-red-600 hover:text-red-700"
+                                                >
+                                                    <Trash2 className="h-4 w-4" />
+                                                </Button>
+                                                <TooltipProvider>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => handleTestProvider(provider.id)}
+                                                                disabled={!provider.acpCommand || testingProvider[provider.id]}
+                                                            >
+                                                                {testingProvider[provider.id] ? (
+                                                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                                                ) : testResult[provider.id]?.success ? (
+                                                                    <CheckCircle2 className="h-4 w-4 text-emerald-600/70" />
+                                                                ) : testResult[provider.id]?.success === false ? (
+                                                                    <XCircle className="h-4 w-4 text-red-500" />
+                                                                ) : (
+                                                                    <Zap className="h-4 w-4" />
+                                                                )}
+                                                            </Button>
+                                                        </TooltipTrigger>
+                                                        <TooltipContent>
+                                                            <p>{t('providers.testConnection')}</p>
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                </TooltipProvider>
+                                                <Switch checked={provider.enabled} onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)} />
+                                            </div>
+                                        </div>
+
+                                        <div className="flex-1 min-h-0 overflow-hidden mt-6">
+                                            <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">Provider Name</label>
+                                                    <Input
+                                                        value={provider.name}
+                                                        onChange={e => handleProviderNameChange(provider.id, e.target.value)}
+                                                        placeholder="Provider name"
+                                                    />
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">
+                                                        <Terminal className="h-4 w-4 inline mr-1.5" />
+                                                        Command
+                                                    </label>
+                                                    <DebouncedInput
+                                                        value={provider.acpCommand || ''}
+                                                        onChange={value => handleAcpCommandChange(provider.id, value)}
+                                                        placeholder="e.g., claude-code-acp, gemini, codex"
+                                                    />
+                                                    <p className="text-xs text-muted-foreground mt-1.5">The CLI command to spawn the ACP agent</p>
+                                                </div>
+
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">Arguments</label>
+                                                    <DebouncedInput
+                                                        value={(provider.acpArgs || []).join(' ')}
+                                                        onChange={value => handleAcpArgsChange(provider.id, value.split(' ').filter(Boolean))}
+                                                        placeholder="e.g., --acp --experimental-acp"
+                                                    />
+                                                    <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                                                </div>
+
+                                                {mcpServers.length > 0 && (
+                                                    <div>
+                                                        <label className="block text-sm font-medium mb-2">MCP Servers</label>
+                                                        <div className="border rounded-md p-3 space-y-2 max-h-40 overflow-y-auto">
+                                                            {mcpServers.map(server => (
+                                                                <div key={server.id} className="flex items-center gap-2">
+                                                                    <Checkbox
+                                                                        id={`acp-mcp-${provider.id}-${server.id}`}
+                                                                        checked={(provider.acpMcpServerIds || []).includes(server.id)}
+                                                                        onCheckedChange={checked => {
+                                                                            const currentIds = provider.acpMcpServerIds || [];
+                                                                            const newIds = checked
+                                                                                ? [...currentIds, server.id]
+                                                                                : currentIds.filter(id => id !== server.id);
+                                                                            handleAcpMcpServerIdsChange(provider.id, newIds);
+                                                                        }}
+                                                                    />
+                                                                    <label
+                                                                        htmlFor={`acp-mcp-${provider.id}-${server.id}`}
+                                                                        className="text-sm cursor-pointer flex-1"
+                                                                    >
+                                                                        {server.name}
+                                                                    </label>
+                                                                    {!server.enabled && (
+                                                                        <Badge variant="secondary" className="text-xs">
+                                                                            Disabled
+                                                                        </Badge>
+                                                                    )}
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                        <p className="text-xs text-muted-foreground mt-1.5">Select MCP servers the ACP agent can access</p>
+                                                    </div>
+                                                )}
+
+                                                <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
+                                                    <p className="font-medium mb-1">Note:</p>
+                                                    <p>
+                                                        ACP providers spawn local CLI processes. Make sure the command is installed and accessible in your PATH.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </Card>
+                                )}
+                            </TabsContent>
+                        );
+                    })}
                 </Tabs>
             </div>
 
@@ -1514,6 +1886,61 @@ export function NewProvidersSettings() {
                             disabled={!customProvider.name.trim() || !customProvider.baseURL.trim() || !customProvider.apiKey.trim()}
                         >
                             Add Provider
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Custom ACP Provider Dialog */}
+            <Dialog open={showCustomACPDialog} onOpenChange={setShowCustomACPDialog}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>
+                            <Terminal className="h-5 w-5 inline mr-2" />
+                            Add Custom ACP Provider
+                        </DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 px-6 pb-6">
+                        <div>
+                            <label className="block text-sm font-medium mb-2">Provider Name</label>
+                            <Input
+                                value={customACPProvider.name}
+                                onChange={e => setCustomACPProvider(prev => ({ ...prev, name: e.target.value }))}
+                                placeholder="My Custom ACP Provider"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium mb-2">Command</label>
+                            <Input
+                                value={customACPProvider.acpCommand}
+                                onChange={e => setCustomACPProvider(prev => ({ ...prev, acpCommand: e.target.value }))}
+                                placeholder="e.g., claude-code-acp, gemini, codex"
+                            />
+                            <p className="text-xs text-muted-foreground mt-1.5">The CLI command to spawn the ACP agent</p>
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium mb-2">Arguments (optional)</label>
+                            <Input
+                                value={customACPProvider.acpArgs}
+                                onChange={e => setCustomACPProvider(prev => ({ ...prev, acpArgs: e.target.value }))}
+                                placeholder="e.g., --acp --experimental-acp"
+                            />
+                            <p className="text-xs text-muted-foreground mt-1.5">Command line arguments (space-separated)</p>
+                        </div>
+                        <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
+                            <p className="font-medium mb-1">Note:</p>
+                            <p>
+                                ACP providers spawn local CLI processes. Make sure the command is installed and accessible in your PATH. You can configure MCP
+                                servers after creating the provider.
+                            </p>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setShowCustomACPDialog(false)}>
+                            Cancel
+                        </Button>
+                        <Button onClick={createCustomACPProvider} disabled={!customACPProvider.name.trim() || !customACPProvider.acpCommand.trim()}>
+                            Add Custom ACP Provider
                         </Button>
                     </DialogFooter>
                 </DialogContent>

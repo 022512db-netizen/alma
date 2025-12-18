@@ -11,6 +11,7 @@ import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { copilotService } from './copilot-service';
 import { whisperService } from './whisper-service';
+import { acpSessionManager } from './acp-session-manager';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -1453,4 +1454,9 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
     // Unregister all global shortcuts
     globalShortcut.unregisterAll();
+
+    // Clean up all ACP sessions
+    acpSessionManager.cleanupAllSessions().catch(error => {
+        console.error('[ACP] Error cleaning up sessions on quit:', error);
+    });
 });
