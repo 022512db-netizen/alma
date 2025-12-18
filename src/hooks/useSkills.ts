@@ -52,6 +52,7 @@ export function useSkills() {
     const enabledSkills = data?.filter(skill => skill.enabled) ?? [];
     const personalSkills = data?.filter(skill => skill.source === 'personal') ?? [];
     const claudeCodeSkills = data?.filter(skill => skill.source === 'claude-code') ?? [];
+    const marketplaceSkills = data?.filter(skill => skill.source === 'marketplace') ?? [];
     const projectSkills = data?.filter(skill => skill.source === 'project') ?? [];
 
     return {
@@ -59,6 +60,7 @@ export function useSkills() {
         enabledSkills,
         personalSkills,
         claudeCodeSkills,
+        marketplaceSkills,
         projectSkills,
         isLoading,
         isRefreshing,

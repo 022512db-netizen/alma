@@ -257,6 +257,7 @@
             "clearAll": "清除全部",
             "personal": "个人技能",
             "claudeCode": "Claude Code 技能",
+            "marketplace": "应用商店技能",
             "project": "项目技能",
             "noSkills": "暂无可用技能"
         },
@@ -843,6 +844,7 @@
             "addSkillsHint": "将包含 SKILL.md 的文件夹放入 ~/.config/alma/skills/ 来添加技能",
             "personalSkills": "个人技能",
             "claudeCodeSkills": "Claude Code 技能",
+            "marketplaceSkills": "应用商店技能",
             "projectSkills": "项目技能",
             "viewContent": "查看内容",
             "deleteConfirmTitle": "删除技能",

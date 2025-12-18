@@ -257,6 +257,7 @@
             "clearAll": "すべてクリア",
             "personal": "個人スキル",
             "claudeCode": "Claude Code スキル",
+            "marketplace": "マーケットプレイススキル",
             "project": "プロジェクトスキル",
             "noSkills": "利用可能なスキルがありません"
         },
@@ -838,6 +839,7 @@
             "addSkillsHint": "~/.config/alma/skills/にSKILL.mdフォルダを配置してスキルを追加",
             "personalSkills": "個人スキル",
             "claudeCodeSkills": "Claude Code スキル",
+            "marketplaceSkills": "マーケットプレイススキル",
             "projectSkills": "プロジェクトスキル",
             "viewContent": "内容を表示",
             "deleteConfirmTitle": "スキルを削除",

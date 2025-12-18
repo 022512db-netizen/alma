@@ -14,7 +14,23 @@ export interface SkillMetadata {
 }
 
 // Skill source types
-export type SkillSource = 'personal' | 'project' | 'claude-code';
+export type SkillSource = 'personal' | 'project' | 'claude-code' | 'marketplace';
+
+// Claude Code installed plugins JSON structure
+interface InstalledPluginsJson {
+    version: number;
+    plugins: Record<
+        string,
+        Array<{
+            scope: string;
+            installPath: string;
+            version: string;
+            installedAt: string;
+            lastUpdated?: string;
+            isLocal?: boolean;
+        }>
+    >;
+}
 
 // Full skill representation
 export interface Skill {
@@ -64,6 +80,7 @@ class SkillsManager {
     private skills: Map<string, Skill> = new Map();
     private personalSkillsPath: string;
     private claudeCodeSkillsPath: string;
+    private claudePluginsPath: string;
     private initialized = false;
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
@@ -73,6 +90,8 @@ class SkillsManager {
         this.personalSkillsPath = path.join(app.getPath('home'), '.config', 'alma', 'skills');
         // Claude Code skills location: ~/.claude/skills/
         this.claudeCodeSkillsPath = path.join(app.getPath('home'), '.claude', 'skills');
+        // Claude Code plugins location: ~/.claude/plugins/
+        this.claudePluginsPath = path.join(app.getPath('home'), '.claude', 'plugins');
     }
 
     /**
@@ -199,6 +218,44 @@ class SkillsManager {
     }
 
     /**
+     * Scan Claude Code marketplace plugins for skills
+     */
+    private async scanMarketplacePlugins(): Promise<FileSystemSkill[]> {
+        const skills: FileSystemSkill[] = [];
+        const installedPluginsPath = path.join(this.claudePluginsPath, 'installed_plugins.json');
+
+        if (!fs.existsSync(installedPluginsPath)) {
+            console.log('[Skills] No installed_plugins.json found');
+            return skills;
+        }
+
+        try {
+            const content = fs.readFileSync(installedPluginsPath, 'utf-8');
+            const installedPlugins: InstalledPluginsJson = JSON.parse(content);
+
+            // Iterate over all installed plugins
+            for (const [pluginKey, installations] of Object.entries(installedPlugins.plugins || {})) {
+                for (const installation of installations) {
+                    const skillsDir = path.join(installation.installPath, 'skills');
+
+                    if (!fs.existsSync(skillsDir)) {
+                        continue;
+                    }
+
+                    // Scan the skills directory within this plugin
+                    const pluginSkills = await this.scanSkillsDirectory(skillsDir, 'marketplace');
+                    console.log(`[Skills] Found ${pluginSkills.length} skills in marketplace plugin: ${pluginKey}`);
+                    skills.push(...pluginSkills);
+                }
+            }
+        } catch (error) {
+            console.error('[Skills] Error scanning marketplace plugins:', error);
+        }
+
+        return skills;
+    }
+
+    /**
      * Load all skills from filesystem and merge with DB state
      */
     async loadSkills(workspacePath?: string): Promise<Skill[]> {
@@ -212,6 +269,10 @@ class SkillsManager {
         const claudeCodeSkills = await this.scanSkillsDirectory(this.claudeCodeSkillsPath, 'claude-code');
         console.log(`[Skills] Found ${claudeCodeSkills.length} Claude Code skills`);
 
+        // Scan marketplace plugins for skills
+        const marketplaceSkills = await this.scanMarketplacePlugins();
+        console.log(`[Skills] Found ${marketplaceSkills.length} marketplace skills`);
+
         // Scan project skills if workspace provided
         let projectSkills: FileSystemSkill[] = [];
         if (workspacePath) {
@@ -220,10 +281,13 @@ class SkillsManager {
             console.log(`[Skills] Found ${projectSkills.length} project skills`);
         }
 
-        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > project)
+        // Combine all filesystem skills (dedupe by name, prefer personal > claude-code > marketplace > project)
         const skillsByName = new Map<string, FileSystemSkill>();
         // Add in reverse priority order so higher priority overwrites
         for (const skill of projectSkills) {
+            skillsByName.set(skill.name.toLowerCase(), skill);
+        }
+        for (const skill of marketplaceSkills) {
             skillsByName.set(skill.name.toLowerCase(), skill);
         }
         for (const skill of claudeCodeSkills) {

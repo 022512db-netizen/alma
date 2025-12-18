@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Wand2, User, FolderGit2, Terminal } from 'lucide-react';
+import { Wand2, User, FolderGit2, Terminal, Store } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 import { Action } from '@/components/ai-elements/actions';
@@ -43,8 +43,9 @@ export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: Sk
     const groupedSkills = useMemo(() => {
         const personal = enabledSkills.filter(s => s.source === 'personal');
         const claudeCode = enabledSkills.filter(s => s.source === 'claude-code');
+        const marketplace = enabledSkills.filter(s => s.source === 'marketplace');
         const project = enabledSkills.filter(s => s.source === 'project');
-        return { personal, claudeCode, project };
+        return { personal, claudeCode, marketplace, project };
     }, [enabledSkills]);
 
     const renderSkillItem = (skill: Skill) => {
@@ -139,6 +140,17 @@ export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: Sk
                                     <span>{t('chat.skills.claudeCode')}</span>
                                 </div>
                                 {groupedSkills.claudeCode.map(renderSkillItem)}
+                            </div>
+                        )}
+
+                        {/* Marketplace Skills */}
+                        {groupedSkills.marketplace.length > 0 && (
+                            <div className="mb-2">
+                                <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                                    <Store size={12} />
+                                    <span>{t('chat.skills.marketplace')}</span>
+                                </div>
+                                {groupedSkills.marketplace.map(renderSkillItem)}
                             </div>
                         )}
 

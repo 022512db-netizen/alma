@@ -257,6 +257,7 @@
             "clearAll": "Clear all",
             "personal": "Personal Skills",
             "claudeCode": "Claude Code Skills",
+            "marketplace": "Marketplace Skills",
             "project": "Project Skills",
             "noSkills": "No skills available"
         },
@@ -843,6 +844,7 @@
             "addSkillsHint": "Add skills by placing SKILL.md folders in ~/.config/alma/skills/",
             "personalSkills": "Personal Skills",
             "claudeCodeSkills": "Claude Code Skills",
+            "marketplaceSkills": "Marketplace Skills",
             "projectSkills": "Project Skills",
             "viewContent": "View Content",
             "deleteConfirmTitle": "Delete Skill",

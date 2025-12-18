@@ -16,12 +16,13 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Sparkles, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, User, FolderGit2, Terminal } from 'lucide-react';
+import { Sparkles, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, User, FolderGit2, Terminal, Store } from 'lucide-react';
 import type { Skill } from '@/types/skill';
 
 export function SkillsSettings() {
     const { t } = useI18n();
-    const { skills, personalSkills, claudeCodeSkills, projectSkills, isLoading, isRefreshing, toggleSkill, deleteSkill, refreshSkills } = useSkills();
+    const { skills, personalSkills, claudeCodeSkills, marketplaceSkills, projectSkills, isLoading, isRefreshing, toggleSkill, deleteSkill, refreshSkills } =
+        useSkills();
     const { skillsPath } = useSkillsPath();
 
     const [skillToDelete, setSkillToDelete] = useState<Skill | null>(null);
@@ -171,6 +172,20 @@ export function SkillsSettings() {
                                     </Badge>
                                 </div>
                                 <div className="space-y-2">{claudeCodeSkills.map(renderSkillCard)}</div>
+                            </div>
+                        )}
+
+                        {/* Marketplace Skills */}
+                        {marketplaceSkills.length > 0 && (
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                                    <Store size={14} />
+                                    <span>{t('settings.skills.marketplaceSkills')}</span>
+                                    <Badge variant="secondary" className="text-xs">
+                                        {marketplaceSkills.length}
+                                    </Badge>
+                                </div>
+                                <div className="space-y-2">{marketplaceSkills.map(renderSkillCard)}</div>
                             </div>
                         )}
 
