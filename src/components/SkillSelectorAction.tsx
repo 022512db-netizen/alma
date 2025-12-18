@@ -78,14 +78,16 @@ export function SkillSelectorAction({ selectedSkillIds, onChange, disabled }: Sk
     return (
         <HoverCard openDelay={150} closeDelay={100}>
             <HoverCardTrigger asChild>
-                <Action disabled={disabled || isLoading}>
-                    <Wand2 size={14} className={cn(hasSelection && 'text-primary')} />
-                    {hasSelection && (
-                        <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[10px] font-medium ml-0.5">
-                            {selectedCount}
-                        </Badge>
-                    )}
-                </Action>
+                <div>
+                    <Action disabled={disabled || isLoading} className={cn(hasSelection && 'text-primary')}>
+                        <Wand2 size={14} />
+                        {hasSelection && (
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[8px] leading-none min-w-3 h-3 flex items-center justify-center">
+                                {selectedCount}
+                            </span>
+                        )}
+                    </Action>
+                </div>
             </HoverCardTrigger>
 
             <HoverCardContent side="top" align="start" className="w-72 p-0" sideOffset={8}>
