@@ -523,6 +523,9 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_mcp_server_ids TEXT');
         } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_auth_method_id TEXT');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {
