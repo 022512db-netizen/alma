@@ -3873,10 +3873,10 @@ ${memoryList}`;
                     }
                 }
 
-                // Auto-inject artifact tools (Write, Edit, Read, Glob) when artifact mode is enabled
+                // Auto-inject artifact tools when artifact mode is enabled
                 const threadForArtifactTools = databaseService.getThreadById(threadId);
                 if (threadForArtifactTools?.enableArtifacts) {
-                    const artifactTools = ['Write', 'Edit', 'Read', 'Glob'];
+                    const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch'];
                     for (const tool of artifactTools) {
                         if (!effectiveToolKeys.includes(tool)) {
                             effectiveToolKeys.push(tool);
