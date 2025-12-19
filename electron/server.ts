@@ -5041,6 +5041,23 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     }
                 }
 
+                // Merge user-configured providerOptions from model settings
+                // User options override auto-generated options (deep merge)
+                if (enabledModel.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {
+                    for (const [key, value] of Object.entries(enabledModel.providerOptions)) {
+                        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+                            // Deep merge for nested objects
+                            providerOptions[key] = {
+                                ...(providerOptions[key] || {}),
+                                ...value,
+                            };
+                        } else {
+                            providerOptions[key] = value;
+                        }
+                    }
+                    console.log(`[ProviderOptions] Merged user-configured options for model ${modelId}:`, enabledModel.providerOptions);
+                }
+
                 // Get AI model instance
                 // Disable parallel tool calls for OpenRouter + reasoning + tools to avoid
                 // "thinking blocks cannot be modified" error. When thinking is enabled,

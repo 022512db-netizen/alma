@@ -23,6 +23,8 @@ export interface ProviderModel {
     name: string;
     capabilities?: ModelCapabilities;
     isManual?: boolean;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    providerOptions?: Record<string, any>; // AI SDK provider-specific options
 }
 
 export interface ModelWithCapabilities {

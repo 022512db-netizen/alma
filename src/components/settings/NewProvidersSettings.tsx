@@ -30,6 +30,7 @@ import {
     XCircle,
     Zap,
     Terminal,
+    Settings2,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
@@ -271,9 +272,17 @@ interface VirtualModelsListProps {
     modelsWithCapabilities: ModelWithCapabilities[];
     onToggle: (modelId: string, enabled: boolean) => void;
     onDelete?: (modelId: string) => void;
+    onEditOptions?: (model: ProviderModel) => void;
 }
 
-const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModels, modelsWithCapabilities, onToggle, onDelete }: VirtualModelsListProps) {
+const VirtualModelsList = memo(function VirtualModelsList({
+    models,
+    enabledModels,
+    modelsWithCapabilities,
+    onToggle,
+    onDelete,
+    onEditOptions,
+}: VirtualModelsListProps) {
     const parentRef = useRef<HTMLDivElement>(null);
 
     const virtualizer = useVirtualizer({
@@ -347,6 +356,26 @@ const VirtualModelsList = memo(function VirtualModelsList({ models, enabledModel
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
+                                    {isEnabled && onEditOptions && (
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        const enabledModel = enabledModels.find(m => m.id === model.id);
+                                                        if (enabledModel) onEditOptions(enabledModel);
+                                                    }}
+                                                    className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                                                >
+                                                    <Settings2 className="h-3.5 w-3.5" />
+                                                </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top">
+                                                <p>Provider Options</p>
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    )}
                                     {isManual && onDelete && (
                                         <Button
                                             variant="ghost"
@@ -384,6 +413,11 @@ export function NewProvidersSettings() {
     const deferredProviderSearchQuery = useDeferredValue(providerSearchQuery);
     const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
     const customACPProvidersList = useMemo(() => providers.filter(p => p.type === 'acp' && !PREDEFINED_PROVIDERS.some(pp => pp.id === p.id)), [providers]);
+
+    // Model options editing state
+    const [editingModelOptions, setEditingModelOptions] = useState<{ providerId: string; model: ProviderModel } | null>(null);
+    const [modelOptionsJson, setModelOptionsJson] = useState('');
+    const [modelOptionsError, setModelOptionsError] = useState<string | null>(null);
 
     // Fetch models from provider API and store in database
     const fetchProviderModels = useCallback(async (providerId: string) => {
@@ -727,6 +761,55 @@ export function NewProvidersSettings() {
                     return p;
                 })
             );
+        }
+    };
+
+    // Handle opening model options editor
+    const handleEditModelOptions = (providerId: string, model: ProviderModel) => {
+        setEditingModelOptions({ providerId, model });
+        setModelOptionsJson(model.providerOptions ? JSON.stringify(model.providerOptions, null, 2) : '{\n  \n}');
+        setModelOptionsError(null);
+    };
+
+    // Handle saving model options
+    const handleSaveModelOptions = async () => {
+        if (!editingModelOptions) return;
+
+        const { providerId, model } = editingModelOptions;
+
+        // Parse and validate JSON
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let parsedOptions: Record<string, any> | undefined;
+        const trimmedJson = modelOptionsJson.trim();
+        if (trimmedJson && trimmedJson !== '{}' && trimmedJson !== '{\n  \n}') {
+            try {
+                parsedOptions = JSON.parse(trimmedJson);
+                if (typeof parsedOptions !== 'object' || Array.isArray(parsedOptions)) {
+                    setModelOptionsError('Provider options must be a JSON object');
+                    return;
+                }
+            } catch (e) {
+                setModelOptionsError('Invalid JSON syntax');
+                return;
+            }
+        }
+
+        // Update the model with new providerOptions
+        const provider = providers.find(p => p.id === providerId);
+        if (!provider) return;
+
+        const updatedModels = provider.models.map(m => (m.id === model.id ? { ...m, providerOptions: parsedOptions } : m));
+
+        // Update local state
+        setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, models: updatedModels } : p)));
+
+        // Save to backend
+        try {
+            await apiClient.updateProviderModels(providerId, updatedModels);
+            setEditingModelOptions(null);
+        } catch (error) {
+            console.error('Failed to update model options:', error);
+            setModelOptionsError('Failed to save options');
         }
     };
 
@@ -1533,6 +1616,7 @@ export function NewProvidersSettings() {
                                                                                     handleModelToggle(provider.id, modelId, enabled)
                                                                                 }
                                                                                 onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
+                                                                                onEditOptions={model => handleEditModelOptions(provider.id, model)}
                                                                             />
                                                                         </TooltipProvider>
                                                                     </div>
@@ -1780,6 +1864,7 @@ export function NewProvidersSettings() {
                                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities}
                                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
                                                                         onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
+                                                                        onEditOptions={model => handleEditModelOptions(provider.id, model)}
                                                                     />
                                                                 </TooltipProvider>
                                                             </div>
@@ -2074,6 +2159,7 @@ export function NewProvidersSettings() {
                                                                     modelsWithCapabilities={provider.availableModelsWithCapabilities}
                                                                     onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
                                                                     onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
+                                                                    onEditOptions={model => handleEditModelOptions(provider.id, model)}
                                                                 />
                                                             </TooltipProvider>
                                                         </div>
@@ -2206,6 +2292,46 @@ export function NewProvidersSettings() {
                         <Button onClick={createCustomACPProvider} disabled={!customACPProvider.name.trim() || !customACPProvider.acpCommand.trim()}>
                             Add Custom ACP Provider
                         </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Model Provider Options Dialog */}
+            <Dialog open={!!editingModelOptions} onOpenChange={open => !open && setEditingModelOptions(null)}>
+                <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Settings2 className="h-5 w-5" />
+                            Provider Options
+                        </DialogTitle>
+                    </DialogHeader>
+                    <div className="space-y-4 px-6 pb-6">
+                        <p className="text-sm text-muted-foreground">
+                            Configure AI SDK provider options for <code className="text-foreground bg-muted px-1 rounded">{editingModelOptions?.model.id}</code>
+                        </p>
+                        <div className="space-y-2">
+                            <label className="text-sm font-medium">Provider Options (JSON)</label>
+                            <textarea
+                                className="w-full h-48 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+                                value={modelOptionsJson}
+                                onChange={e => {
+                                    setModelOptionsJson(e.target.value);
+                                    setModelOptionsError(null);
+                                }}
+                                placeholder='{\n  "thinking": { "type": "disabled" }\n}'
+                                spellCheck={false}
+                            />
+                            {modelOptionsError && <p className="text-sm text-destructive">{modelOptionsError}</p>}
+                            <p className="text-xs text-muted-foreground">
+                                Example: <code>{'{ "thinking": { "type": "disabled" } }'}</code> to disable reasoning for models like doubao-seed-1.8
+                            </p>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setEditingModelOptions(null)}>
+                            Cancel
+                        </Button>
+                        <Button onClick={handleSaveModelOptions}>Save</Button>
                     </DialogFooter>
                 </DialogContent>
             </Dialog>

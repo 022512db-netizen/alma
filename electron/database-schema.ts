@@ -165,6 +165,8 @@ export interface StoredProviderModel {
     name: string;
     capabilities?: StoredModelCapabilities;
     isManual?: boolean; // true if manually added by user, won't be overwritten by fetch
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    providerOptions?: Record<string, any>; // AI SDK provider-specific options (e.g., { thinking: { type: 'disabled' } })
 }
 
 export const providers = sqliteTable('providers', {
