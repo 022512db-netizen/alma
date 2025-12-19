@@ -174,9 +174,20 @@ class SkillsManager {
             const entries = fs.readdirSync(dirPath, { withFileTypes: true });
 
             for (const entry of entries) {
-                if (!entry.isDirectory()) continue;
-
                 const skillDir = path.join(dirPath, entry.name);
+
+                // Check if entry is a directory or a symbolic link pointing to a directory
+                let isDir = entry.isDirectory();
+                if (!isDir && entry.isSymbolicLink()) {
+                    try {
+                        const stat = fs.statSync(skillDir);
+                        isDir = stat.isDirectory();
+                    } catch {
+                        // Broken symlink, skip it
+                        continue;
+                    }
+                }
+                if (!isDir) continue;
                 const skillMdPath = path.join(skillDir, 'SKILL.md');
 
                 if (!fs.existsSync(skillMdPath)) {
