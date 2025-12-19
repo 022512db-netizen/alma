@@ -1769,7 +1769,14 @@ export class APIServer {
                     console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
                 }
 
-                model = acpProvider.languageModel(normalizedModelId);
+                // If model ID is "default", don't pass it to languageModel() - use the agent's default
+                // Some ACP agents don't support session/set_model method
+                if (normalizedModelId === 'default') {
+                    console.log('[ACP] Using default model (no model ID passed)');
+                    model = acpProvider.languageModel();
+                } else {
+                    model = acpProvider.languageModel(normalizedModelId);
+                }
                 break;
             }
             default:
