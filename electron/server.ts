@@ -161,7 +161,7 @@ async function* processACPFullStream(
             toolCallId: string;
             toolName: string;
             args: any;
-            state: 'pending' | 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
+            state: 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
             output?: any;
             error?: string;
             partIndex: number;
@@ -326,7 +326,7 @@ async function* processACPFullStream(
                         toolCallId: part.id,
                         toolName: part.toolName,
                         input: {},
-                        state: 'pending',
+                        state: 'input-streaming',
                         ...(part.providerExecuted !== undefined ? { providerExecuted: part.providerExecuted } : {}),
                     } as unknown as UIPart);
 
@@ -335,7 +335,7 @@ async function* processACPFullStream(
                         toolCallId: part.id,
                         toolName: part.toolName,
                         args: {},
-                        state: 'pending',
+                        state: 'input-streaming',
                         partIndex: toolPartIndex,
                         providerExecuted: part.providerExecuted,
                     });
