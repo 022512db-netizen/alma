@@ -1475,6 +1475,18 @@ export class APIServer {
                                     capabilities: { streaming: true, functionCalling: true },
                                 };
                             });
+
+                            // If no models discovered, add a "default" fallback model so users can still use the provider
+                            if (modelsWithCapabilities.length === 0) {
+                                console.log('[ACP] No models discovered, adding default fallback model');
+                                modelsWithCapabilities = [
+                                    {
+                                        id: 'default',
+                                        name: 'Default',
+                                        capabilities: { streaming: true, functionCalling: true },
+                                    },
+                                ];
+                            }
                         } finally {
                             tempProvider.cleanup();
                         }
