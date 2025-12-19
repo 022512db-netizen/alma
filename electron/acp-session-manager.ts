@@ -210,14 +210,29 @@ class ACPSessionManager {
 
     /**
      * Get an existing session or create a new one for a thread
+     * If the cwd has changed (e.g., artifact workspace enabled), recreate the session
      */
     async getOrCreateSession(threadId: string, providerId: string, config: ACPSessionConfig): Promise<ACPProviderInstance> {
         const sessionKey = this.getSessionKey(threadId, providerId);
         const existingSession = this.sessions.get(sessionKey);
 
         if (existingSession) {
-            console.log(`[ACP] Reusing existing session for thread ${threadId}, provider ${providerId}`);
-            return existingSession.provider;
+            // Check if cwd has changed - if so, we need to recreate the session
+            if (existingSession.config.cwd !== config.cwd) {
+                console.log(`[ACP] CWD changed from ${existingSession.config.cwd} to ${config.cwd}, recreating session`);
+                // Clean up existing session
+                try {
+                    existingSession.provider.cleanup();
+                } catch (error) {
+                    console.error(`[ACP] Error cleaning up old session:`, error);
+                }
+                this.sessions.delete(sessionKey);
+                // Remove any command update listeners
+                this.commandUpdateListeners.delete(sessionKey);
+            } else {
+                console.log(`[ACP] Reusing existing session for thread ${threadId}, provider ${providerId}`);
+                return existingSession.provider;
+            }
         }
 
         console.log(`[ACP] Creating new session for thread ${threadId}, provider ${providerId}`);
