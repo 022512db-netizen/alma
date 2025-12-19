@@ -3981,8 +3981,9 @@ ${memoryList}`;
                 }
 
                 // === AUTO TOOL SELECTION: If auto mode, analyze the message to select tools ===
+                // Skip auto tool selection for ACP providers - they manage their own tools via MCP
                 let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
-                if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
+                if (provider.type !== 'acp' && opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
                     // Get user message text for analysis
                     const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
                     const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
@@ -4089,30 +4090,34 @@ ${memoryList}`;
                     }
                 }
 
-                // Auto-inject artifact tools when artifact mode is enabled
+                // Skip tool injection for ACP providers - they manage their own tools via MCP
                 const threadForArtifactTools = databaseService.getThreadById(threadId);
-                if (threadForArtifactTools?.enableArtifacts) {
-                    const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch'];
-                    for (const tool of artifactTools) {
-                        if (!effectiveToolKeys.includes(tool)) {
-                            effectiveToolKeys.push(tool);
+                if (provider.type !== 'acp') {
+                    // Auto-inject artifact tools when artifact mode is enabled
+                    if (threadForArtifactTools?.enableArtifacts) {
+                        const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch'];
+                        for (const tool of artifactTools) {
+                            if (!effectiveToolKeys.includes(tool)) {
+                                effectiveToolKeys.push(tool);
+                            }
                         }
+                        console.log('Injected artifact tools:', artifactTools);
+                        console.log('Effective tool keys after artifact injection:', effectiveToolKeys);
                     }
-                    console.log('Injected artifact tools:', artifactTools);
-                    console.log('Effective tool keys after artifact injection:', effectiveToolKeys);
+
+                    // Auto-inject ALL built-in tools when skills are selected for the thread
+                    if (threadForArtifactTools?.skillIds && threadForArtifactTools.skillIds.length > 0) {
+                        for (const tool of Object.keys(builtInTools)) {
+                            if (!effectiveToolKeys.includes(tool)) {
+                                effectiveToolKeys.push(tool);
+                            }
+                        }
+                        console.log('[Skills] Auto-injected all built-in tools because thread has skills selected');
+                    }
                 }
 
-                // Auto-inject ALL built-in tools when skills are selected for the thread
-                if (threadForArtifactTools?.skillIds && threadForArtifactTools.skillIds.length > 0) {
-                    for (const tool of Object.keys(builtInTools)) {
-                        if (!effectiveToolKeys.includes(tool)) {
-                            effectiveToolKeys.push(tool);
-                        }
-                    }
-                    console.log('[Skills] Auto-injected all built-in tools because thread has skills selected');
-                }
-
-                const selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
+                // For ACP providers, don't pass any tools - they handle tools internally via MCP
+                const selectedTools = provider.type === 'acp' ? undefined : this.resolveToolSelection(effectiveToolKeys, threadId);
 
                 // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
                 const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
