@@ -1001,6 +1001,20 @@ export class APIServer {
             if (needsInit) {
                 console.log(`[ACP] Creating session for commands request: thread=${threadId}, provider=${providerId}`);
 
+                // Get the thread's workspace for ACP session context
+                const thread = databaseService.getThreadById(threadId);
+                let workspacePath: string | null = null;
+
+                // If artifacts mode is enabled, use the artifact workspace
+                if (thread?.enableArtifacts && thread?.artifactWorkspaceId) {
+                    const artifactWorkspace = databaseService.getWorkspaceById(thread.artifactWorkspaceId);
+                    workspacePath = artifactWorkspace?.path || null;
+                    console.log(`[ACP] Using artifact workspace for thread ${threadId}: ${workspacePath}`);
+                } else if (thread?.workspaceId) {
+                    const workspace = databaseService.getWorkspaceById(thread.workspaceId);
+                    workspacePath = workspace?.path || null;
+                }
+
                 // Get MCP servers for this ACP provider
                 const mcpServers = provider.acpMcpServerIds?.length
                     ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s !== null)
@@ -1011,7 +1025,7 @@ export class APIServer {
                 const acpConfig: ACPSessionConfig = {
                     command: provider.acpCommand,
                     args: provider.acpArgs || [],
-                    cwd: process.cwd(),
+                    cwd: workspacePath || process.cwd(),
                     mcpServers,
                     authMethodId: shouldSkipAuth ? undefined : provider.acpAuthMethodId || undefined,
                 };
