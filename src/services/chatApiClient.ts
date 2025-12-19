@@ -56,17 +56,33 @@ class ChatAPIClient {
         };
 
         this.threadSyncWs.onmessage = event => {
-            // Use requestIdleCallback to parse JSON during idle time, avoiding UI blocking
-            // For large messages (like Write tool with big content), JSON.parse can be slow
-            const scheduleCallback = window.requestIdleCallback || ((cb: () => void) => setTimeout(cb, 0));
-            scheduleCallback(() => {
+            // Try to quickly peek at message type to determine priority
+            // Permission messages need immediate handling for responsive UI
+            const rawData = event.data;
+            const isHighPriority =
+                typeof rawData === 'string' &&
+                (rawData.includes('"type":"permission_request"') ||
+                    rawData.includes('"type":"permission_decision"') ||
+                    rawData.includes('"type":"generation_stopped"'));
+
+            const processMessage = () => {
                 try {
-                    const message = JSON.parse(event.data);
+                    const message = JSON.parse(rawData);
                     this.handleThreadSyncMessage(message);
                 } catch (error) {
                     console.error('Thread sync message error:', error);
                 }
-            });
+            };
+
+            if (isHighPriority) {
+                // Process high-priority messages immediately for responsive UI
+                processMessage();
+            } else {
+                // Use requestIdleCallback for low-priority messages to avoid UI blocking
+                // For large messages (like Write tool with big content), JSON.parse can be slow
+                const scheduleCallback = window.requestIdleCallback || ((cb: () => void) => setTimeout(cb, 0));
+                scheduleCallback(processMessage);
+            }
         };
 
         this.threadSyncWs.onclose = () => {

@@ -496,12 +496,57 @@ export function Chat({
         [currentThread, navigate]
     );
 
-    // Handle tool permission decision
+    // Handle tool permission decision with optimistic update
     const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => {
+        // Optimistic update: immediately update UI before API call completes
+        setPendingPermissionRequests(prev => {
+            const next = new Map(prev);
+            if (decision === 'approved_all') {
+                // For "approved_all", update all pending requests in this thread
+                next.forEach((request, key) => {
+                    if (request.decision === 'pending') {
+                        next.set(key, {
+                            ...request,
+                            decision: 'approved_all',
+                            decidedAt: new Date().toISOString(),
+                        });
+                    }
+                });
+            } else {
+                const existingRequest = next.get(toolCallId);
+                if (existingRequest) {
+                    next.set(toolCallId, {
+                        ...existingRequest,
+                        decision,
+                        denialReason: reason,
+                        decidedAt: new Date().toISOString(),
+                    });
+                }
+            }
+            return next;
+        });
+
         try {
             await chatThreadManager.submitToolPermissionDecision(toolCallId, decision, reason);
         } catch (error) {
             console.error('Failed to submit permission decision:', error);
+            // Rollback on error: revert to pending state
+            setPendingPermissionRequests(prev => {
+                const next = new Map(prev);
+                if (decision === 'approved_all') {
+                    next.forEach((request, key) => {
+                        if (request.decision === 'approved_all') {
+                            next.set(key, { ...request, decision: 'pending', decidedAt: undefined });
+                        }
+                    });
+                } else {
+                    const existingRequest = next.get(toolCallId);
+                    if (existingRequest) {
+                        next.set(toolCallId, { ...existingRequest, decision: 'pending', denialReason: undefined, decidedAt: undefined });
+                    }
+                }
+                return next;
+            });
         }
     }, []);
 

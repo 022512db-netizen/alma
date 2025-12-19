@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { Loader2, Check, CheckCheck, X } from 'lucide-react';
+import { Check, CheckCheck, X } from 'lucide-react';
 import { useState, type ComponentProps } from 'react';
 import type { ToolPermissionRequest, PermissionDecisionAction } from '@/types/chat';
 import { useI18n } from '@/hooks';
@@ -20,16 +20,11 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
     const isPending = permissionRequest.decision === 'pending';
     const [showRejectInput, setShowRejectInput] = useState(false);
     const [rejectReason, setRejectReason] = useState('');
-    const [isSubmitting, setIsSubmitting] = useState<'approved' | 'approved_all' | 'denied' | null>(null);
 
-    const handleDecision = async (decision: PermissionDecisionAction, reason?: string) => {
+    const handleDecision = (decision: PermissionDecisionAction, reason?: string) => {
         if (!onDecision) return;
-        setIsSubmitting(decision);
-        try {
-            await onDecision(toolCallId, decision, reason);
-        } finally {
-            setIsSubmitting(null);
-        }
+        // No need to wait - parent uses optimistic update so UI updates immediately
+        onDecision(toolCallId, decision, reason);
     };
 
     const handleReject = () => {
@@ -87,15 +82,15 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
                     value={rejectReason}
                     onChange={e => setRejectReason(e.target.value)}
                     className="min-h-[60px] text-sm"
-                    disabled={disabled || isSubmitting !== null}
+                    disabled={disabled}
                     autoFocus
                 />
                 <div className="flex items-center gap-2">
-                    <Button size="sm" variant="ghost" disabled={disabled || isSubmitting !== null} onClick={handleReject}>
-                        {isSubmitting === 'denied' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <X className="size-3.5 mr-1" />}
+                    <Button size="sm" variant="ghost" disabled={disabled} onClick={handleReject}>
+                        <X className="size-3.5 mr-1" />
                         {t('chat.permission.reject')}
                     </Button>
-                    <Button size="sm" variant="ghost" disabled={disabled || isSubmitting !== null} onClick={handleCancelReject}>
+                    <Button size="sm" variant="ghost" disabled={disabled} onClick={handleCancelReject}>
                         {t('common.cancel')}
                     </Button>
                 </div>
@@ -112,27 +107,27 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
                     size="sm"
                     variant="ghost"
                     className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
-                    disabled={disabled || isSubmitting !== null}
+                    disabled={disabled}
                     onClick={() => handleDecision('approved')}
                 >
-                    {isSubmitting === 'approved' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <Check className="size-3.5 mr-1" />}
+                    <Check className="size-3.5 mr-1" />
                     {t('chat.permission.accept')}
                 </Button>
                 <Button
                     size="sm"
                     variant="ghost"
                     className="bg-green-700/5 hover:bg-green-700/10 dark:bg-green-300/5 dark:hover:bg-green-300/10 text-green-800/60 dark:text-green-200/60"
-                    disabled={disabled || isSubmitting !== null}
+                    disabled={disabled}
                     onClick={() => handleDecision('approved_all')}
                 >
-                    {isSubmitting === 'approved_all' ? <Loader2 className="size-3.5 mr-1 animate-spin" /> : <CheckCheck className="size-3.5 mr-1" />}
+                    <CheckCheck className="size-3.5 mr-1" />
                     {t('chat.permission.acceptAll')}
                 </Button>
                 <Button
                     size="sm"
                     variant="ghost"
                     className="bg-red-700/5 hover:bg-red-700/10 dark:bg-red-300/5 dark:hover:bg-red-300/10 text-red-800/60 dark:text-red-200/60"
-                    disabled={disabled || isSubmitting !== null}
+                    disabled={disabled}
                     onClick={() => setShowRejectInput(true)}
                 >
                     <X className="size-3.5 mr-1" />
