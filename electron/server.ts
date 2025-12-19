@@ -1445,7 +1445,6 @@ export class APIServer {
                                 return displayName.split(/[\s(]/)[0].toLowerCase();
                             };
 
-                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
                             modelsWithCapabilities = availableModels.map((m: any, index: number) => {
                                 // Handle different formats:
                                 // - string: "model-name"
