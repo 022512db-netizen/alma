@@ -157,7 +157,7 @@ export function WorkspaceSettings() {
                 ) : (
                     <div className="space-y-2">
                         {filteredWorkspaces.map(workspace => (
-                            <div key={workspace.id} className="flex items-center gap-3 p-3 rounded-lg border bg-card hover:bg-accent/50 transition-colors">
+                            <div key={workspace.id} className="flex items-center gap-3 p-3 rounded-lg border bg-card hover:bg-muted transition-colors">
                                 <FolderOpenIcon size={20} className="flex-shrink-0 text-muted-foreground" />
                                 <div className="flex-1 min-w-0">
                                     {editingId === workspace.id ? (
