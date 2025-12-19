@@ -29,6 +29,8 @@ import {
     LanguageModelUsage,
     wrapLanguageModel,
     LanguageModel,
+    type TextStreamPart,
+    type ToolSet,
 } from 'ai';
 import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -132,6 +134,344 @@ const mergeUsageMetrics = (base?: LanguageModelUsage, addition?: LanguageModelUs
 const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): LanguageModelUsage | undefined => {
     return steps.reduce<LanguageModelUsage | undefined>((acc, step) => mergeUsageMetrics(acc, step.usage), undefined);
 };
+
+/**
+ * Custom stream processor for ACP providers.
+ * The AI SDK's readUIMessageStream has a bug where it merges all text into a single part,
+ * ignoring tool call boundaries. This causes text after tool calls to be merged into text
+ * before tool calls, making tools appear at the end of the message.
+ *
+ * This processor correctly maintains separate text parts before and after tool calls.
+ */
+async function* processACPFullStream(
+    fullStream: AsyncIterable<TextStreamPart<ToolSet>>,
+    options?: { onError?: (error: unknown) => void }
+): AsyncGenerator<UIMessage> {
+    const parts: UIPart[] = [];
+    let currentTextId: string | null = null;
+    let currentTextContent = '';
+    let currentReasoningId: string | null = null;
+    let currentReasoningContent = '';
+
+    // Track tool calls by id
+    const toolCalls = new Map<
+        string,
+        {
+            type: string;
+            toolCallId: string;
+            toolName: string;
+            args: any;
+            state: 'pending' | 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
+            output?: any;
+            error?: string;
+            partIndex: number;
+            providerExecuted?: boolean;
+        }
+    >();
+
+    // Helper to flush current text to parts
+    const flushCurrentText = () => {
+        if (currentTextId && currentTextContent) {
+            parts.push({
+                type: 'text',
+                text: currentTextContent,
+                state: 'done',
+            } as UIPart);
+            currentTextId = null;
+            currentTextContent = '';
+        }
+    };
+
+    // Helper to flush current reasoning to parts
+    const flushCurrentReasoning = () => {
+        if (currentReasoningId && currentReasoningContent) {
+            parts.push({
+                type: 'reasoning',
+                text: currentReasoningContent,
+                state: 'done',
+            } as UIPart);
+            currentReasoningId = null;
+            currentReasoningContent = '';
+        }
+    };
+
+    // Helper to build current UIMessage
+    const buildUIMessage = (): UIMessage => {
+        const messageParts: UIPart[] = [...parts];
+
+        // Add current streaming text if any
+        if (currentTextId) {
+            messageParts.push({
+                type: 'text',
+                text: currentTextContent,
+                state: 'streaming',
+            } as UIPart);
+        }
+
+        // Add current streaming reasoning if any
+        if (currentReasoningId) {
+            messageParts.push({
+                type: 'reasoning',
+                text: currentReasoningContent,
+                state: 'streaming',
+            } as UIPart);
+        }
+
+        // Update tool parts in place
+        for (const [, tool] of toolCalls) {
+            const existingIndex = messageParts.findIndex(
+                p => (p as any).toolCallId === tool.toolCallId && (p.type.startsWith('tool-') || p.type === 'dynamic-tool')
+            );
+            const toolPart = {
+                type: `tool-${tool.toolName}`,
+                toolCallId: tool.toolCallId,
+                toolName: tool.toolName,
+                input: tool.args,
+                state: tool.state,
+                ...(tool.output !== undefined ? { output: tool.output } : {}),
+                ...(tool.error !== undefined ? { errorText: tool.error } : {}),
+                ...(tool.providerExecuted !== undefined ? { providerExecuted: tool.providerExecuted } : {}),
+            } as unknown as UIPart;
+
+            if (existingIndex >= 0) {
+                messageParts[existingIndex] = toolPart;
+            }
+        }
+
+        return {
+            role: 'assistant',
+            parts: messageParts,
+        } as UIMessage;
+    };
+
+    try {
+        for await (const part of fullStream) {
+            // Debug: log raw stream events
+            if (part.type === 'text-start' || part.type === 'text-end' || part.type === 'text-delta') {
+                const textPart = part as { id?: string; text?: string };
+                console.log(`[ACP-STREAM] ${part.type}: id=${textPart.id}, text="${textPart.text?.substring(0, 30) || ''}"`);
+            } else if (part.type === 'tool-input-start' || part.type === 'tool-result') {
+                console.log(`[ACP-STREAM] ${part.type}: id=${(part as any).id || (part as any).toolCallId}`);
+            }
+
+            switch (part.type) {
+                case 'start-step':
+                    // Add step-start part
+                    parts.push({ type: 'step-start' } as UIPart);
+                    yield buildUIMessage();
+                    break;
+
+                case 'text-start':
+                    // Flush any previous text and start new text segment
+                    flushCurrentText();
+                    currentTextId = part.id;
+                    currentTextContent = '';
+                    break;
+
+                case 'text-delta':
+                    // Handle id mismatch - ACP provider may send text-delta with different id
+                    if (currentTextId !== part.id) {
+                        // Flush any existing text and start new segment with this id
+                        flushCurrentText();
+                        currentTextId = part.id;
+                        currentTextContent = '';
+                    }
+                    currentTextContent += part.text;
+                    yield buildUIMessage();
+                    break;
+
+                case 'text-end':
+                    if (currentTextId === part.id) {
+                        // Finalize current text part
+                        if (currentTextContent) {
+                            parts.push({
+                                type: 'text',
+                                text: currentTextContent,
+                                state: 'done',
+                            } as UIPart);
+                        }
+                        currentTextId = null;
+                        currentTextContent = '';
+                        yield buildUIMessage();
+                    }
+                    break;
+
+                case 'reasoning-start':
+                    flushCurrentReasoning();
+                    currentReasoningId = part.id;
+                    currentReasoningContent = '';
+                    break;
+
+                case 'reasoning-delta':
+                    if (currentReasoningId === part.id) {
+                        currentReasoningContent += part.text;
+                        yield buildUIMessage();
+                    }
+                    break;
+
+                case 'reasoning-end':
+                    if (currentReasoningId === part.id) {
+                        if (currentReasoningContent) {
+                            parts.push({
+                                type: 'reasoning',
+                                text: currentReasoningContent,
+                                state: 'done',
+                            } as UIPart);
+                        }
+                        currentReasoningId = null;
+                        currentReasoningContent = '';
+                        yield buildUIMessage();
+                    }
+                    break;
+
+                case 'tool-input-start': {
+                    // Flush current text before tool - this ensures text before tool is finalized
+                    flushCurrentText();
+
+                    const toolPartIndex = parts.length;
+                    parts.push({
+                        type: `tool-${part.toolName}`,
+                        toolCallId: part.id,
+                        toolName: part.toolName,
+                        input: {},
+                        state: 'pending',
+                        ...(part.providerExecuted !== undefined ? { providerExecuted: part.providerExecuted } : {}),
+                    } as unknown as UIPart);
+
+                    toolCalls.set(part.id, {
+                        type: `tool-${part.toolName}`,
+                        toolCallId: part.id,
+                        toolName: part.toolName,
+                        args: {},
+                        state: 'pending',
+                        partIndex: toolPartIndex,
+                        providerExecuted: part.providerExecuted,
+                    });
+                    yield buildUIMessage();
+                    break;
+                }
+
+                case 'tool-input-delta': {
+                    const tool = toolCalls.get(part.id);
+                    if (tool) {
+                        tool.state = 'input-streaming';
+                        // Parse delta as JSON and merge with existing args
+                        try {
+                            // Tool input comes as JSON string chunks, we need to accumulate
+                            // For now, just update state
+                        } catch {
+                            // Ignore parse errors during streaming
+                        }
+                        // Update the part in parts array
+                        if (parts[tool.partIndex]) {
+                            (parts[tool.partIndex] as any).state = 'input-streaming';
+                        }
+                        yield buildUIMessage();
+                    }
+                    break;
+                }
+
+                case 'tool-input-end': {
+                    const tool = toolCalls.get(part.id);
+                    if (tool) {
+                        tool.state = 'input-available';
+                        if (parts[tool.partIndex]) {
+                            (parts[tool.partIndex] as any).state = 'input-available';
+                        }
+                        yield buildUIMessage();
+                    }
+                    break;
+                }
+
+                case 'tool-call': {
+                    const tool = toolCalls.get(part.toolCallId);
+                    if (tool) {
+                        // AI SDK uses 'input' for tool arguments
+                        const toolInput = (part as any).input ?? (part as any).args ?? {};
+                        tool.args = toolInput;
+                        tool.state = 'input-available';
+                        if (parts[tool.partIndex]) {
+                            (parts[tool.partIndex] as any).input = toolInput;
+                            (parts[tool.partIndex] as any).state = 'input-available';
+                        }
+                        yield buildUIMessage();
+                    }
+                    break;
+                }
+
+                case 'tool-result': {
+                    const tool = toolCalls.get(part.toolCallId);
+                    if (tool) {
+                        // AI SDK uses 'output' for tool results
+                        const toolOutput = (part as any).output ?? (part as any).result;
+                        tool.output = toolOutput;
+                        tool.state = 'output-available';
+                        if (parts[tool.partIndex]) {
+                            (parts[tool.partIndex] as any).output = toolOutput;
+                            (parts[tool.partIndex] as any).state = 'output-available';
+                        }
+                        yield buildUIMessage();
+                    }
+                    break;
+                }
+
+                case 'tool-error': {
+                    const tool = toolCalls.get(part.toolCallId);
+                    if (tool) {
+                        const errorText = typeof part.error === 'string' ? part.error : String(part.error);
+                        tool.error = errorText;
+                        tool.state = 'output-error';
+                        if (parts[tool.partIndex]) {
+                            (parts[tool.partIndex] as any).errorText = errorText;
+                            (parts[tool.partIndex] as any).state = 'output-error';
+                        }
+                        yield buildUIMessage();
+                    }
+                    break;
+                }
+
+                case 'file': {
+                    // File parts need url property - construct from base64 if available
+                    const fileData = part.file as any;
+                    parts.push({
+                        type: 'file',
+                        url: fileData.url || (fileData.base64 ? `data:${fileData.mediaType};base64,${fileData.base64}` : ''),
+                        mediaType: fileData.mediaType,
+                    } as unknown as UIPart);
+                    yield buildUIMessage();
+                    break;
+                }
+
+                case 'source':
+                    // Handle source parts if needed
+                    break;
+
+                case 'finish-step':
+                case 'finish':
+                    // Flush any remaining text/reasoning
+                    flushCurrentText();
+                    flushCurrentReasoning();
+                    yield buildUIMessage();
+                    break;
+
+                case 'error':
+                    options?.onError?.(part.error);
+                    break;
+
+                case 'abort':
+                    return;
+            }
+        }
+
+        // Final flush
+        flushCurrentText();
+        flushCurrentReasoning();
+        yield buildUIMessage();
+    } catch (error) {
+        options?.onError?.(error);
+        throw error;
+    }
+}
 
 export class APIServer {
     private app: express.Application;
@@ -1135,8 +1475,7 @@ export class APIServer {
                     });
 
                     // Consume stream in background to keep it running, but don't block
-                    // eslint-disable-next-line @typescript-eslint/no-floating-promises
-                    (async () => {
+                    void (async () => {
                         try {
                             // eslint-disable-next-line @typescript-eslint/no-unused-vars
                             for await (const _ of textStream) {
@@ -4399,8 +4738,17 @@ ${memoryList}`;
                     }
                 }
 
-                // For ACP providers, don't pass any tools - they handle tools internally via MCP
-                const selectedTools = provider.type === 'acp' ? undefined : this.resolveToolSelection(effectiveToolKeys, threadId);
+                // For ACP providers, use provider.tools (provider-defined tools)
+                // For other providers, resolve tools from effectiveToolKeys
+                let selectedTools: Record<string, any> | undefined;
+                if (provider.type === 'acp') {
+                    // Get ACP provider's tools from session
+                    const acpSession = acpSessionManager.getSession(threadId, provider.id);
+                    selectedTools = acpSession?.provider.tools;
+                    console.log(`[ACP] Using provider.tools for ACP provider, tools available: ${!!selectedTools}`);
+                } else {
+                    selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
+                }
 
                 // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
                 const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
@@ -4704,17 +5052,49 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     return cachedActivePath;
                 };
 
-                for await (const uiMessage of readUIMessageStream({
-                    stream: result.toUIMessageStream(),
-                    terminateOnError: true,
-                    onError: streamError => {
-                        console.error('UI message stream error:', streamError);
-                        // Only capture if we don't already have an error from streamText
-                        if (!capturedStreamError) {
-                            capturedStreamError = streamError;
-                        }
-                    },
-                })) {
+                // Use custom stream processor for ACP providers to fix text/tool ordering issue
+                // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
+                const messageStream = isAcpProvider
+                    ? processACPFullStream(result.fullStream, {
+                          onError: streamError => {
+                              console.error('ACP stream error:', streamError);
+                              if (!capturedStreamError) {
+                                  capturedStreamError = streamError;
+                              }
+                          },
+                      })
+                    : readUIMessageStream({
+                          stream: result.toUIMessageStream(),
+                          terminateOnError: true,
+                          onError: streamError => {
+                              console.error('UI message stream error:', streamError);
+                              if (!capturedStreamError) {
+                                  capturedStreamError = streamError;
+                              }
+                          },
+                      });
+
+                for await (const uiMessage of messageStream) {
+                    // Debug: Log parts order as they come from stream
+                    if (isAcpProvider && uiMessage.parts) {
+                        console.log(`[ACP-DEBUG] ====== Stream yielded message with ${uiMessage.parts.length} parts ======`);
+                        uiMessage.parts.forEach((part, i) => {
+                            const partType = part.type;
+                            if (partType === 'text') {
+                                const textPart = part as { text?: string; state?: string };
+                                const textLen = textPart.text?.length || 0;
+                                const preview = textPart.text?.substring(0, 50) || '(empty)';
+                                console.log(`[ACP-DEBUG]   [${i}] text: len=${textLen}, state=${textPart.state}, preview="${preview}"`);
+                            } else if (partType.startsWith('tool-') || partType === 'dynamic-tool') {
+                                const toolPart = part as { toolCallId?: string; toolName?: string; state?: string };
+                                console.log(`[ACP-DEBUG]   [${i}] ${partType}: id=${toolPart.toolCallId}, name=${toolPart.toolName}, state=${toolPart.state}`);
+                            } else {
+                                console.log(`[ACP-DEBUG]   [${i}] ${partType}`);
+                            }
+                        });
+                        console.log(`[ACP-DEBUG] ====== End of parts ======`);
+                    }
+
                     // Check if generation was aborted
                     if (abortController.signal.aborted) {
                         console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
