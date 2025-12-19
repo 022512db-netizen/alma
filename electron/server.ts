@@ -2856,11 +2856,11 @@ export class APIServer {
                 return res.status(400).json({ error: 'Title is required' });
             }
 
-            // Use provided workspaceId, or default workspace if not specified
+            // Use provided workspaceId, or create a temporary workspace if not specified
             let finalWorkspaceId = workspaceId;
             if (!finalWorkspaceId) {
-                const defaultWorkspace = databaseService.getOrCreateDefaultWorkspace();
-                finalWorkspaceId = defaultWorkspace.id;
+                const tempWorkspace = databaseService.createTemporaryWorkspace();
+                finalWorkspaceId = tempWorkspace.id;
             }
 
             const thread = databaseService.createThread(title, model, finalWorkspaceId, enableArtifacts);
