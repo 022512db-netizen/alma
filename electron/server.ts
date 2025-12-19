@@ -136,6 +136,43 @@ const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): 
 };
 
 /**
+ * Normalizes UIMessage tool parts for conversion to model messages.
+ * The AI SDK's convertToModelMessages doesn't support 'input-streaming' or 'input-available' states.
+ * These states occur when tool input is incomplete or ready but the tool hasn't executed yet.
+ * This function converts such tool parts to 'output-error' state to indicate interrupted execution.
+ */
+const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
+    return messages.map(message => {
+        if (!message.parts || message.role !== 'assistant') {
+            return message;
+        }
+
+        const normalizedParts = message.parts.map(part => {
+            // Check if this is a tool part that needs normalization
+            if (isToolUIPart(part)) {
+                const toolPart = part as any;
+                const state = toolPart.state;
+
+                // Convert incomplete tool states to output-error
+                if (state === 'input-streaming' || state === 'input-available') {
+                    return {
+                        ...toolPart,
+                        state: 'output-error',
+                        errorText: 'Tool execution was interrupted',
+                    };
+                }
+            }
+            return part;
+        });
+
+        return {
+            ...message,
+            parts: normalizedParts,
+        };
+    });
+};
+
+/**
  * Custom stream processor for ACP providers.
  * The AI SDK's readUIMessageStream has a bug where it merges all text into a single part,
  * ignoring tool call boundaries. This causes text after tool calls to be merged into text
@@ -2592,7 +2629,8 @@ export class APIServer {
                 });
 
                 try {
-                    let convertedMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
+                    const normalizedMessages = normalizeMessagesForConversion(messages);
+                    let convertedMessages = convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     // Use AI SDK to generate streaming response
@@ -2671,7 +2709,8 @@ export class APIServer {
                 // Non-streaming response
                 try {
                     // Convert messages to ensure image support
-                    let convertedMessages = convertToModelMessages(messages, selectedTools ? { tools: selectedTools } : undefined);
+                    const normalizedMessages = normalizeMessagesForConversion(messages);
+                    let convertedMessages = convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     const result = await generateText({
@@ -4836,8 +4875,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 const messagesWithMemory = messages;
                 console.log('System prompt:', systemPrompt);
 
-                // Normalize then convert messages to ensure image support
-                let modelMessages = convertToModelMessages(messagesWithMemory, selectedTools ? { tools: selectedTools } : undefined);
+                // Normalize tool part states then convert messages to ensure image support
+                const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);
+                let modelMessages = convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
                 console.log('Model messages after conversion:', modelMessages.length, 'messages');
 
