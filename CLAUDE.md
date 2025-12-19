@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+**Note**: This project uses [bd (beads)](https://github.com/steveyegge/beads) for issue tracking. Use `bd` commands instead of markdown TODOs. See AGENTS.md for workflow details.
+
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 ## Development Commands
@@ -42,6 +44,10 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 - **Styling**: Tailwind CSS with dark mode support, utility classes
 - **Type Safety**: Strict TypeScript configuration with path mapping
 - **Electron IPC**: Main process communicates with renderer via preload script
+
+### UI Style Guidelines
+
+- **Menu/Dropdown hover states**: Use `focus:bg-muted focus:text-foreground` instead of `focus:bg-accent focus:text-accent-foreground`. The `--accent` color in dark mode is a bright green (#98c379) which is too vibrant for hover backgrounds. The `--muted` color provides a subtle, consistent hover effect across light and dark modes.
 
 ### AI Provider Management System
 
