@@ -117,6 +117,32 @@ class SkillsManager {
     }
 
     /**
+     * Get all skill root directories (for path validation)
+     * Returns directories where skills can be loaded from
+     */
+    getAllSkillRootPaths(): string[] {
+        return [this.personalSkillsPath, this.claudeCodeSkillsPath, this.claudePluginsPath];
+    }
+
+    /**
+     * Check if a path is inside any skill directory
+     */
+    isInsideSkillDirectory(targetPath: string): boolean {
+        const normalizedPath = path.resolve(targetPath);
+        for (const skillRoot of this.getAllSkillRootPaths()) {
+            const normalizedRoot = path.resolve(skillRoot);
+            if (normalizedPath === normalizedRoot) {
+                return true;
+            }
+            const rootWithSep = normalizedRoot.endsWith(path.sep) ? normalizedRoot : `${normalizedRoot}${path.sep}`;
+            if (normalizedPath.startsWith(rootWithSep)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Generate a unique ID for a skill based on its path
      */
     private generateSkillId(skillPath: string): string {

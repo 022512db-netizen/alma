@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { skillsManager } from '../skills/skillsManager';
 
 // AsyncLocalStorage to store the current thread's workspace
 // This allows async tool executions to maintain correct workspace context
@@ -47,6 +48,16 @@ export function resolveWorkspacePath(targetPath: string): string {
     if (!targetPath || !targetPath.trim()) {
         throw new Error('Path is required.');
     }
+
+    // Check if the path is absolute and inside a skill directory
+    // This allows tools to access files in skill directories when skills are being used
+    if (path.isAbsolute(targetPath)) {
+        const resolved = path.resolve(targetPath);
+        if (skillsManager.isInsideSkillDirectory(resolved)) {
+            return resolved;
+        }
+    }
+
     const workspaceRoot = getWorkspaceRoot();
     const resolved = path.resolve(workspaceRoot, targetPath);
     ensureInsideWorkspace(resolved);
