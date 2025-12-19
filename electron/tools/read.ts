@@ -6,7 +6,7 @@ import { resolveWorkspacePath, relativeToWorkspace, assertFileExists, DEFAULT_MA
 const readInputSchema = z.object({
     file_path: z.string(),
     offset: z.number().int().nonnegative().optional().default(0),
-    limit: z.number().int().positive().max(5000).optional().default(500),
+    limit: z.number().int().positive().max(10000).optional().default(500),
     max_bytes: z.number().int().positive().max(1_000_000).optional().default(DEFAULT_MAX_BYTES),
 });
 
@@ -20,7 +20,7 @@ const readOutputSchema = z.object({
 });
 
 export const readTool = tool<z.infer<typeof readInputSchema>, z.infer<typeof readOutputSchema>>({
-    description: 'Read text from a workspace file with optional offset/limit controls.',
+    description: 'Read text from a workspace file with optional offset/limit controls. Limit must be <= 10000 lines.',
     inputSchema: zodSchema(readInputSchema),
     outputSchema: zodSchema(readOutputSchema),
     execute: async ({ file_path, offset = 0, limit = 500, max_bytes }) => {
