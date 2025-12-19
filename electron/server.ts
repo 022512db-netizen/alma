@@ -1205,7 +1205,9 @@ export class APIServer {
                             testUrl = `${provider.baseURL}/openai/deployments/${deploymentName}/chat/completions?api-version=${apiVersion}`;
                             testBody = {
                                 messages: [{ role: 'user', content: 'Hi' }],
-                                max_tokens: 1,
+                                // Use max_completion_tokens for newer models (gpt-5.2 family, o-series)
+                                // Older models also support this parameter in newer API versions
+                                max_completion_tokens: 1,
                             };
                         }
 
