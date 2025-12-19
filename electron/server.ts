@@ -5466,19 +5466,16 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                             streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
                         } else {
                             // Edge case: tracker doesn't have message but DB says it exists
-                            // Initialize tracker and send deltas
-                            if (isInActivePath) {
-                                streamingDeltaTracker.initMessage(uiMessageId, threadId);
-                                const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || [], messageStorageId);
-                                if (deltas.length > 0) {
-                                    const deltaPayload: MessageDeltaPayload = {
-                                        messageId: messageStorageId,
-                                        threadId,
-                                        deltas,
-                                    };
-                                    this.broadcastThreadSync('message_delta', deltaPayload);
-                                }
-                            }
+                            // This can happen with ACP providers or retries
+                            // IMPORTANT: Frontend needs message_added to initialize deltaAccumulator
+                            // so we must send it even if the message exists in DB
+                            const mForBroadcast = this.extractAndPersistImages(m);
+                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
+                            this.broadcastThreadSync('message_added', enrichedMessage);
+                            // Initialize delta tracking
+                            streamingDeltaTracker.initMessage(uiMessageId, threadId);
+                            // Set initial state with current parts
+                            streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
                         }
                     }
                 }
