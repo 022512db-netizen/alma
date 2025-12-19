@@ -5317,6 +5317,22 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 let firstTokenTimestamp: number | null = null;
                 let lastStreamTimestamp: number | null = null;
 
+                // Cache active path to avoid repeated database queries during streaming
+                // Refresh periodically to detect version switches
+                let cachedActivePath: string[] = [];
+                let lastActivePathRefresh = 0;
+                const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
+
+                const refreshActivePath = () => {
+                    const now = Date.now();
+                    if (now - lastActivePathRefresh > ACTIVE_PATH_REFRESH_INTERVAL) {
+                        const thread = databaseService.getThreadById(threadId);
+                        cachedActivePath = (thread?.metadata as any)?.activePath || [];
+                        lastActivePathRefresh = now;
+                    }
+                    return cachedActivePath;
+                };
+
                 // Use custom stream processor for ACP providers to fix text/tool ordering issue
                 // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
                 const messageStream = isAcpProvider
@@ -5383,8 +5399,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
                     if (isStreamingUpdate) {
                         // STREAMING UPDATE: Write to DB first, then send delta
-                        // This ensures activePath is up-to-date for the isInActivePath check,
-                        // which prevents sending deltas when user switches to a different message version
                         databaseService.addMessage(threadId, uiMessage, insertOptions);
 
                         // Update reasoning duration if needed
@@ -5400,9 +5414,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                         prevIsReasoning = isReasoning;
 
                         // Check if message is still in active path (user may have switched versions)
-                        const thread = databaseService.getThreadById(threadId);
-                        const activePath: string[] = (thread?.metadata as any)?.activePath || [];
-                        const isInActivePath = activePath.length === 0 || activePath.includes(messageStorageId);
+                        // Use cached activePath with 500ms refresh to reduce DB queries
+                        const currentActivePath = refreshActivePath();
+                        const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
 
                         if (isInActivePath) {
                             // Compute and send deltas
