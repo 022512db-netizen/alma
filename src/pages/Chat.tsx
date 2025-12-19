@@ -43,8 +43,8 @@ import { useReveal } from '@/contexts/useRevealContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
-import { PromptsPicker } from '@/components/PromptsPicker';
-import type { Prompt } from '@/types/prompt';
+import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
+import { useACPCommands } from '@/hooks';
 
 const extractResponseBodyError = (responseBodyJson: string): string | null => {
     // Fix invalid JSON escape sequences (e.g., \` which is not valid in JSON)
@@ -235,6 +235,20 @@ export function Chat({
         return model?.capabilities?.functionCalling === true;
     }, [selectedModel, models]);
 
+    // Extract provider info from selected model to check if it's ACP
+    const selectedProviderInfo = useMemo(() => {
+        if (!selectedModel || !models) return { providerId: null, isAcp: false };
+        const model = models.find(m => `${m.providerId}:${m.id}` === selectedModel);
+        if (!model) return { providerId: null, isAcp: false };
+        return {
+            providerId: model.providerId,
+            isAcp: model.providerType === 'acp',
+        };
+    }, [selectedModel, models]);
+
+    // Fetch ACP commands if the current provider is ACP
+    const { commands: acpCommands } = useACPCommands(threadId ?? null, selectedProviderInfo.providerId, selectedProviderInfo.isAcp);
+
     // Memoize model options for the combobox to prevent re-renders during streaming
     const modelOptions = useMemo(
         () =>
@@ -413,27 +427,56 @@ export function Chat({
         [handleInputChange]
     );
 
-    // Handle prompt selection from picker - auto-submit the prompt content
+    // Handle prompt/command selection from picker
     const handlePromptSelect = useCallback(
-        (prompt: Prompt) => {
-            // Remove the "/" trigger text and replace with prompt content
-            const newInput = input.replace(/(?:^|\s)\/\S*$/, '').trim();
-            const finalContent = newInput ? `${newInput} ${prompt.content}` : prompt.content;
+        (result: PickerSelectResult) => {
+            // Remove the "/" trigger text
+            const baseInput = input.replace(/(?:^|\s)\/\S*$/, '').trim();
 
-            // Store the content in ref for immediate use by sendMessage
-            pendingPromptContentRef.current = finalContent;
-            setInput(finalContent);
-            setPromptsPickerOpen(false);
-            setPromptsSearchValue('');
+            if (result.type === 'prompt') {
+                // For prompts: replace with content and auto-submit
+                const prompt = result.prompt;
+                const finalContent = baseInput ? `${baseInput} ${prompt.content}` : prompt.content;
 
-            // Auto-submit after a short delay to ensure UI updates
-            setTimeout(() => {
-                // Find the form and submit it
-                const form = document.querySelector('form[data-slot="prompt-input"]');
-                if (form) {
-                    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                // Store the content in ref for immediate use by sendMessage
+                pendingPromptContentRef.current = finalContent;
+                setInput(finalContent);
+                setPromptsPickerOpen(false);
+                setPromptsSearchValue('');
+
+                // Auto-submit after a short delay to ensure UI updates
+                setTimeout(() => {
+                    const form = document.querySelector('form[data-slot="prompt-input"]');
+                    if (form) {
+                        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    }
+                }, 50);
+            } else {
+                // For ACP commands: insert command text
+                const command = result.command;
+                const commandText = `/${command.name}`;
+
+                // If command expects input, add trailing space and don't auto-submit
+                // If command has no input, auto-submit immediately
+                const hasInputHint = Boolean(command.input?.hint);
+                const finalContent = baseInput ? `${baseInput} ${commandText}${hasInputHint ? ' ' : ''}` : `${commandText}${hasInputHint ? ' ' : ''}`;
+
+                setInput(finalContent);
+                setPromptsPickerOpen(false);
+                setPromptsSearchValue('');
+
+                if (!hasInputHint) {
+                    // Auto-submit commands that don't require input
+                    pendingPromptContentRef.current = finalContent;
+                    setTimeout(() => {
+                        const form = document.querySelector('form[data-slot="prompt-input"]');
+                        if (form) {
+                            form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                        }
+                    }, 50);
                 }
-            }, 50);
+                // If has input hint, user will type the input and submit manually
+            }
         },
         [input]
     );
@@ -1342,6 +1385,7 @@ export function Chat({
                         onOpenChange={setPromptsPickerOpen}
                         onSelect={handlePromptSelect}
                         searchValue={promptsSearchValue}
+                        acpCommands={acpCommands}
                     />
                 </PromptInput>
             </div>

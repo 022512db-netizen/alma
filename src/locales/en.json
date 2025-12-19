@@ -282,7 +282,9 @@
             "button": "Incognito Mode",
             "enabled": "Incognito mode is ON - Memory features are disabled for this chat",
             "disabled": "Incognito mode is OFF - Click to disable memory features"
-        }
+        },
+        "commands": "Commands",
+        "commandsAndPrompts": "Commands & Prompts"
     },
     "reasoning": {
         "thinking": "Thinking...",

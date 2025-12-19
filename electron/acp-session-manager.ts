@@ -12,6 +12,29 @@ import { isMCPStdioConfig } from './database-schema';
 // Type for the ACP provider instance returned by createACPProvider
 type ACPProviderInstance = ReturnType<typeof createACPProvider>;
 
+/**
+ * ACP Available Command structure (from ACP protocol)
+ * @see https://agentclientprotocol.com/protocol/slash-commands
+ */
+export interface ACPAvailableCommand {
+    name: string;
+    description: string;
+    input?: {
+        hint: string;
+    } | null;
+}
+
+/**
+ * Type for session update notifications from ACP protocol
+ */
+interface ACPSessionUpdateNotification {
+    update: {
+        sessionUpdate: string;
+        availableCommands?: ACPAvailableCommand[];
+        [key: string]: unknown;
+    };
+}
+
 export interface ACPSessionConfig {
     command: string;
     args: string[];
@@ -26,6 +49,8 @@ interface ACPSession {
     providerId: string;
     createdAt: Date;
     config: ACPSessionConfig;
+    availableCommands: ACPAvailableCommand[];
+    handlerSetUp: boolean;
 }
 
 /**
@@ -78,12 +103,109 @@ function convertMcpServersToACPFormat(mcpServers: MCPServer[]): ACPMcpServer[] {
 
 class ACPSessionManager {
     private sessions: Map<string, ACPSession> = new Map();
+    private commandUpdateListeners: Map<string, Set<(commands: ACPAvailableCommand[]) => void>> = new Map();
 
     /**
      * Generate a unique session key from threadId and providerId
      */
     private getSessionKey(threadId: string, providerId: string): string {
         return `${threadId}:${providerId}`;
+    }
+
+    /**
+     * Set up session update handler to capture available commands
+     * Must be called AFTER initSession() has been called on the provider
+     * Uses internal ACP provider client API
+     *
+     * Note: The ACP provider's doStream() sets a new handler on every message,
+     * so we wrap the setSessionUpdateHandler method to intercept all notifications.
+     */
+    setupSessionUpdateHandler(threadId: string, providerId: string): boolean {
+        const sessionKey = this.getSessionKey(threadId, providerId);
+        const session = this.sessions.get(sessionKey);
+
+        if (!session) {
+            console.log(`[ACP] Cannot set up handler - session not found for ${sessionKey}`);
+            return false;
+        }
+
+        // Check if handler is already set up
+        if (session.handlerSetUp) {
+            return true;
+        }
+
+        // Access internal client through the language model instance
+        // The ACP provider stores the client internally but doesn't expose it publicly
+        try {
+            // Get the language model (should already be created after initSession)
+            const languageModel = session.provider.languageModel();
+
+            // Access the internal client (this is accessing internal implementation)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const internalModel = languageModel as any;
+            const client = internalModel.client;
+
+            if (client && typeof client.setSessionUpdateHandler === 'function') {
+                // Wrap the setSessionUpdateHandler method to intercept all notifications
+                // This is necessary because doStream() sets a new handler on every message
+                const originalSetHandler = client.setSessionUpdateHandler.bind(client);
+                const commandUpdateListeners = this.commandUpdateListeners;
+
+                client.setSessionUpdateHandler = (handler: (notification: ACPSessionUpdateNotification) => void) => {
+                    // Wrap the handler to also capture available_commands_update
+                    const wrappedHandler = (notification: ACPSessionUpdateNotification) => {
+                        // Log all session updates for debugging
+                        console.log(`[ACP] Session update for ${sessionKey}:`, notification.update?.sessionUpdate);
+
+                        // Handle available_commands_update before passing to original handler
+                        if (notification.update?.sessionUpdate === 'available_commands_update') {
+                            const commands = notification.update.availableCommands || [];
+                            console.log(
+                                `[ACP] Received available commands update for ${sessionKey}:`,
+                                commands.map(c => c.name)
+                            );
+
+                            // Update the session's available commands
+                            session.availableCommands = commands;
+
+                            // Notify listeners
+                            const listeners = commandUpdateListeners.get(sessionKey);
+                            if (listeners) {
+                                for (const listener of listeners) {
+                                    listener(commands);
+                                }
+                            }
+                        }
+
+                        // Call the original handler
+                        if (handler) {
+                            handler(notification);
+                        }
+                    };
+
+                    // Call the original setSessionUpdateHandler with our wrapped handler
+                    originalSetHandler(wrappedHandler);
+                };
+
+                session.handlerSetUp = true;
+                console.log(`[ACP] Set up session update handler wrapper for ${sessionKey}`);
+
+                // Immediately set our own handler to be ready for notifications
+                // This triggers the wrapper and ensures we capture future notifications
+                client.setSessionUpdateHandler((notification: ACPSessionUpdateNotification) => {
+                    // The wrapper will handle this - this is just to register our interest
+                    console.log(`[ACP] Received notification in initial handler:`, notification.update?.sessionUpdate);
+                });
+
+                return true;
+            } else {
+                console.log(`[ACP] Could not set up session update handler - client not available yet for ${sessionKey}`);
+                return false;
+            }
+        } catch (error) {
+            console.error(`[ACP] Error setting up session update handler:`, error);
+            return false;
+        }
     }
 
     /**
@@ -131,9 +253,15 @@ class ACPSessionManager {
             providerId,
             createdAt: new Date(),
             config,
+            availableCommands: [],
+            handlerSetUp: false,
         };
 
         this.sessions.set(sessionKey, session);
+
+        // Note: setupSessionUpdateHandler() must be called AFTER initSession() is called
+        // from server.ts, as the internal client is only available after connection
+
         return provider;
     }
 
@@ -213,6 +341,46 @@ class ACPSessionManager {
      */
     hasSession(threadId: string, providerId: string): boolean {
         return this.sessions.has(this.getSessionKey(threadId, providerId));
+    }
+
+    /**
+     * Get available commands for a session
+     */
+    getAvailableCommands(threadId: string, providerId: string): ACPAvailableCommand[] {
+        const sessionKey = this.getSessionKey(threadId, providerId);
+        const session = this.sessions.get(sessionKey);
+        return session?.availableCommands || [];
+    }
+
+    /**
+     * Subscribe to command updates for a session
+     * Returns an unsubscribe function
+     */
+    subscribeToCommandUpdates(threadId: string, providerId: string, callback: (commands: ACPAvailableCommand[]) => void): () => void {
+        const sessionKey = this.getSessionKey(threadId, providerId);
+
+        if (!this.commandUpdateListeners.has(sessionKey)) {
+            this.commandUpdateListeners.set(sessionKey, new Set());
+        }
+
+        const listeners = this.commandUpdateListeners.get(sessionKey)!;
+        listeners.add(callback);
+
+        // Return unsubscribe function
+        return () => {
+            listeners.delete(callback);
+            if (listeners.size === 0) {
+                this.commandUpdateListeners.delete(sessionKey);
+            }
+        };
+    }
+
+    /**
+     * Get session for accessing provider instance
+     */
+    getSession(threadId: string, providerId: string): ACPSession | undefined {
+        const sessionKey = this.getSessionKey(threadId, providerId);
+        return this.sessions.get(sessionKey);
     }
 }
 

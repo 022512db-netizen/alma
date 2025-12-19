@@ -44,7 +44,8 @@ interface ACPAuthMethod {
 }
 
 const ACP_AUTH_METHODS: Record<string, ACPAuthMethod[]> = {
-    'claude-code-acp': [{ id: 'anthropic-api-key', name: 'Anthropic API Key', description: 'Requires ANTHROPIC_API_KEY env var' }],
+    // Claude Code ACP handles auth externally via `claude /login` - no ACP authenticate method needed
+    'claude-code-acp': [],
     gemini: [
         { id: 'google-account', name: 'Google Account', description: 'Login with your Google account' },
         { id: 'gemini-api-key', name: 'Gemini API Key', description: 'Requires GEMINI_API_KEY env var' },

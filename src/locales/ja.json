@@ -282,7 +282,9 @@
             "button": "シークレットモード",
             "enabled": "シークレットモードがON - このチャットのメモリ機能は無効です",
             "disabled": "シークレットモードがOFF - クリックしてメモリ機能を無効にします"
-        }
+        },
+        "commands": "コマンド",
+        "commandsAndPrompts": "コマンド＆プロンプト"
     },
     "reasoning": {
         "thinking": "考え中...",

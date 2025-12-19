@@ -282,7 +282,9 @@
             "button": "隐身模式",
             "enabled": "隐身模式已开启 - 此对话的记忆功能已禁用",
             "disabled": "隐身模式已关闭 - 点击禁用记忆功能"
-        }
+        },
+        "commands": "命令",
+        "commandsAndPrompts": "命令和提示词"
     },
     "reasoning": {
         "thinking": "思考中...",

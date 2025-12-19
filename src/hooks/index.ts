@@ -17,3 +17,4 @@ export { useMCPMarketplace } from './useMCPMarketplace';
 export { useMCPClientTools, useMCPClientStatus } from './useMCPClientTools';
 export { usePrompts } from './usePrompts';
 export { useSkills, useSkill, useSkillsPath } from './useSkills';
+export { useACPCommands } from './useACPCommands';

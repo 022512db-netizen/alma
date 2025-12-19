@@ -1,4 +1,5 @@
 import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest, APIServerInfo, ModelWithCapabilities } from '@/types';
+import type { ACPCommandsResponse } from '@/types/acp';
 
 class APIClient {
     private baseURL: string | null = null;
@@ -100,6 +101,11 @@ class APIClient {
             method: 'PUT',
             body: JSON.stringify({ models }),
         });
+    }
+
+    // ACP commands
+    async getACPCommands(threadId: string, providerId: string): Promise<ACPCommandsResponse> {
+        return this.request<ACPCommandsResponse>(`/api/threads/${threadId}/providers/${providerId}/acp-commands`);
     }
 
     // Chat completions

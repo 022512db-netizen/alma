@@ -356,6 +356,9 @@ export class APIServer {
         this.app.post('/api/providers/:id/models/fetch', this.fetchProviderModels.bind(this));
         this.app.put('/api/providers/:id/models', this.updateProviderModels.bind(this));
 
+        // ACP commands endpoint
+        this.app.get('/api/threads/:threadId/providers/:providerId/acp-commands', this.getACPCommands.bind(this));
+
         // Chat completions endpoint
         this.app.post('/api/chat/completions', this.chatCompletions.bind(this));
 
@@ -866,7 +869,8 @@ export class APIServer {
                             args: provider.acpArgs || [],
                             session: { cwd: process.cwd(), mcpServers: [] },
                         };
-                        if (provider.acpAuthMethodId) {
+                        // Claude Code ACP handles auth externally - don't pass authMethodId
+                        if (provider.acpAuthMethodId && provider.acpCommand !== 'claude-code-acp') {
                             (acpOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                         }
                         const tempProvider = createACPProvider(acpOptions);
@@ -966,6 +970,174 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting provider models:', error);
             res.status(500).json({ error: 'Failed to get provider models' });
+        }
+    }
+
+    /**
+     * Get ACP available commands for a thread/provider session
+     * Creates and initializes the session if it doesn't exist yet
+     */
+    private async getACPCommands(req: express.Request, res: express.Response) {
+        try {
+            const { threadId, providerId } = req.params;
+
+            // Check if the provider exists and is an ACP provider
+            const provider = databaseService.getProviderById(providerId);
+            if (!provider) {
+                return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            if (provider.type !== 'acp') {
+                return res.status(400).json({ error: 'Provider is not an ACP provider' });
+            }
+
+            if (!provider.acpCommand) {
+                return res.status(400).json({ error: 'ACP command is not configured' });
+            }
+
+            // Check if session exists, if not create and initialize it
+            const needsInit = !acpSessionManager.hasSession(threadId, providerId);
+
+            if (needsInit) {
+                console.log(`[ACP] Creating session for commands request: thread=${threadId}, provider=${providerId}`);
+
+                // Get MCP servers for this ACP provider
+                const mcpServers = provider.acpMcpServerIds?.length
+                    ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s !== null)
+                    : [];
+
+                // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
+                const shouldSkipAuth = provider.acpCommand === 'claude-code-acp';
+                const acpConfig: ACPSessionConfig = {
+                    command: provider.acpCommand,
+                    args: provider.acpArgs || [],
+                    cwd: process.cwd(),
+                    mcpServers,
+                    authMethodId: shouldSkipAuth ? undefined : provider.acpAuthMethodId || undefined,
+                };
+
+                const acpProvider = await acpSessionManager.getOrCreateSession(threadId, providerId, acpConfig);
+
+                // Initialize the session to establish connection and trigger available_commands_update
+                try {
+                    const session = await acpProvider.initSession();
+                    console.log(`[ACP] Session initialized for commands request. Session keys:`, Object.keys(session || {}));
+
+                    // Check if session object contains available commands directly
+
+                    const sessionAny = session as any;
+                    if (sessionAny?.availableCommands?.length > 0) {
+                        console.log(`[ACP] Found commands in session object:`, sessionAny.availableCommands.length);
+                        // Store these commands in the session manager
+                        const acpSession = acpSessionManager.getSession(threadId, providerId);
+                        if (acpSession) {
+                            acpSession.availableCommands = sessionAny.availableCommands;
+                        }
+                    }
+
+                    // Set up the session update handler to capture future available commands
+                    acpSessionManager.setupSessionUpdateHandler(threadId, providerId);
+                } catch (initError) {
+                    console.error('[ACP] Error initializing session for commands:', initError);
+                    // Continue anyway - might get commands later
+                }
+            }
+
+            // Get or wait for available commands
+            // Commands are sent asynchronously via session/update notification AFTER a message is sent
+            let commands = acpSessionManager.getAvailableCommands(threadId, providerId);
+
+            // If no commands yet, we need to trigger the agent to send available_commands_update
+            // This is done by sending a minimal message to the agent
+            if (commands.length === 0) {
+                console.log(`[ACP] No commands yet, triggering command discovery...`);
+
+                // Set up subscription before sending trigger message
+                const commandPromise = new Promise<typeof commands>(resolve => {
+                    const maxWaitTime = 10000; // 10 seconds max
+                    const checkInterval = 100;
+                    let elapsed = 0;
+                    let resolved = false;
+
+                    const unsubscribe = acpSessionManager.subscribeToCommandUpdates(threadId, providerId, newCommands => {
+                        if (!resolved) {
+                            resolved = true;
+                            console.log(`[ACP] Commands received via subscription: ${newCommands.length}`);
+                            unsubscribe();
+                            resolve(newCommands);
+                        }
+                    });
+
+                    // Also poll in case commands were already received
+                    const interval = setInterval(() => {
+                        if (resolved) {
+                            clearInterval(interval);
+                            return;
+                        }
+                        elapsed += checkInterval;
+                        const currentCommands = acpSessionManager.getAvailableCommands(threadId, providerId);
+                        if (currentCommands.length > 0) {
+                            resolved = true;
+                            clearInterval(interval);
+                            unsubscribe();
+                            resolve(currentCommands);
+                        } else if (elapsed >= maxWaitTime) {
+                            resolved = true;
+                            clearInterval(interval);
+                            unsubscribe();
+                            console.log(`[ACP] Timeout waiting for commands`);
+                            resolve([]);
+                        }
+                    }, checkInterval);
+                });
+
+                // Send a minimal trigger message to the agent to get available_commands_update
+                // We use streamText with a simple system message that asks for available commands
+                try {
+                    const acpSession = acpSessionManager.getSession(threadId, providerId);
+                    if (acpSession) {
+                        console.log(`[ACP] Sending trigger message to discover commands...`);
+                        const model = acpSession.provider.languageModel();
+
+                        // Use streamText to trigger the agent - this will cause available_commands_update to be sent
+                        const { textStream } = streamText({
+                            model,
+                            messages: [
+                                {
+                                    role: 'user',
+                                    content: 'What slash commands are available? Just list them briefly.',
+                                },
+                            ],
+                        });
+
+                        // Consume the stream to trigger the request (but don't use the response)
+                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                        for await (const _ of textStream) {
+                            // Just consume to trigger the request
+                            // Check if we got commands already
+                            const currentCommands = acpSessionManager.getAvailableCommands(threadId, providerId);
+                            if (currentCommands.length > 0) {
+                                console.log(`[ACP] Got commands during stream, breaking early`);
+                                break;
+                            }
+                        }
+                    }
+                } catch (triggerError) {
+                    console.error(`[ACP] Error triggering command discovery:`, triggerError);
+                }
+
+                // Wait for commands to arrive
+                commands = await commandPromise;
+            }
+
+            res.json({
+                commands,
+                threadId,
+                providerId,
+            });
+        } catch (error) {
+            console.error('Error getting ACP commands:', error);
+            res.status(500).json({ error: 'Failed to get ACP commands' });
         }
     }
 
@@ -1419,7 +1591,8 @@ export class APIServer {
                             args: provider.acpArgs || [],
                             session: { cwd: process.cwd(), mcpServers: [] },
                         };
-                        if (provider.acpAuthMethodId) {
+                        // Claude Code ACP handles auth externally - don't pass authMethodId
+                        if (provider.acpAuthMethodId && provider.acpCommand !== 'claude-code-acp') {
                             (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
                         }
                         const tempProvider = createACPProvider(acpDiscoverOptions);
@@ -1750,15 +1923,28 @@ export class APIServer {
                     ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s !== null)
                     : [];
 
+                // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
+                const shouldSkipAuthForChat = provider.acpCommand === 'claude-code-acp';
                 const acpConfig: ACPSessionConfig = {
                     command: provider.acpCommand,
                     args: provider.acpArgs || [],
                     cwd: options.workspacePath || process.cwd(),
                     mcpServers,
-                    authMethodId: provider.acpAuthMethodId || undefined,
+                    authMethodId: shouldSkipAuthForChat ? undefined : provider.acpAuthMethodId || undefined,
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
+
+                // Initialize the session explicitly to ensure the connection is established
+                // This also allows us to set up the command handler after the client is ready
+                try {
+                    await acpProvider.initSession();
+                    // Set up the session update handler to capture available commands
+                    acpSessionManager.setupSessionUpdateHandler(options.threadId, provider.id);
+                } catch (initError) {
+                    console.error('[ACP] Error initializing session:', initError);
+                    // Continue anyway - the session might still work
+                }
 
                 // Normalize model ID - handle cases where display name was used instead of actual ID
                 // e.g., "Default (recommended)" -> "default", "Opus" -> "opus"
