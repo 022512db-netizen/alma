@@ -73,6 +73,28 @@ function getDataUrlCacheKey(dataUrl: string): string {
     return `${dataUrl.slice(0, 100)}_${dataUrl.length}`;
 }
 
+// Convert base64 data URL to Blob directly (faster than fetch for large data URLs)
+function dataUrlToBlob(dataUrl: string): Blob | null {
+    try {
+        const [header, base64Data] = dataUrl.split(',');
+        if (!base64Data) return null;
+
+        const mimeMatch = header.match(/data:([^;]+)/);
+        const mimeType = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+
+        const binaryString = atob(base64Data);
+        const len = binaryString.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+            bytes[i] = binaryString.charCodeAt(i);
+        }
+
+        return new Blob([bytes], { type: mimeType });
+    } catch {
+        return null;
+    }
+}
+
 // Convert data URL to Blob URL asynchronously with caching
 async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
     const cacheKey = getDataUrlCacheKey(dataUrl);
@@ -85,9 +107,14 @@ async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
     }
 
     try {
-        // Use fetch to convert data URL to blob - this is async and doesn't block UI
-        const response = await fetch(dataUrl);
-        const blob = await response.blob();
+        // Use direct base64 decoding instead of fetch (faster for large data URLs)
+        // Yield to the event loop to avoid blocking UI
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        const blob = dataUrlToBlob(dataUrl);
+        if (!blob) {
+            throw new Error('Failed to decode data URL');
+        }
         const blobUrl = URL.createObjectURL(blob);
 
         // Cache the result

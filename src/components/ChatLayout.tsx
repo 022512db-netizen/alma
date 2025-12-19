@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
 import { useParams } from 'react-router-dom';
+import useSWR from 'swr';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient } from '@/services';
@@ -11,6 +12,13 @@ import { ArtifactPanel } from '@/components/artifacts';
 import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+
+// SWR fetcher for thread data
+const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> => {
+    if (!id) return null;
+    const thread = await chatThreadManager.getThread(id);
+    return thread ?? null;
+};
 
 const THREAD_TRANSITION_DURATION = 150;
 
@@ -46,6 +54,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // Track the current active path to filter streaming events during version switches
     // This is updated synchronously when thread_updated arrives to avoid race conditions
     const activePathRef = useRef<string[]>([]);
+
+    // Use SWR for thread data fetching (automatic deduplication, caching)
+    const { data: swrThread } = useSWR(threadId ? `thread-${threadId}` : null, () => fetchThread(threadId!), {
+        revalidateOnFocus: false,
+        revalidateOnReconnect: false,
+        dedupingInterval: 2000, // Dedupe requests within 2 seconds
+    });
 
     const clearDeletionState = useCallback(() => {
         setDeletingMessageIds(() => new Set());
@@ -251,29 +266,22 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         initArtifactWorkspace();
     }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace, cleanupWorkspace]);
 
+    // Sync SWR thread data to local state (for real-time updates from WebSocket)
+    useEffect(() => {
+        if (swrThread) {
+            activePathRef.current = swrThread.messages.map(m => m.id);
+            setCurrentThread(applyPendingDeletions(swrThread));
+            if (swrThread.model) {
+                setSelectedModel(swrThread.model);
+            }
+        } else if (swrThread === null) {
+            activePathRef.current = [];
+            setCurrentThread(null);
+        }
+    }, [swrThread, applyPendingDeletions]);
+
     // Handle thread transition with fade animation
     useEffect(() => {
-        const loadThread = async (id: string | undefined) => {
-            if (id) {
-                const thread = await chatThreadManager.getThread(id);
-                if (thread) {
-                    // Initialize activePathRef from thread messages
-                    activePathRef.current = thread.messages.map(m => m.id);
-                    setCurrentThread(applyPendingDeletions(thread));
-                    if (thread.model) {
-                        setSelectedModel(thread.model);
-                    }
-                } else {
-                    console.warn('Thread not found:', id);
-                    activePathRef.current = [];
-                    setCurrentThread(null);
-                }
-            } else {
-                activePathRef.current = [];
-                setCurrentThread(null);
-            }
-        };
-
         // If threadId changed and we have a previous thread, animate the transition
         if (threadId !== prevThreadIdRef.current && prevThreadIdRef.current !== undefined) {
             // Start fade out
@@ -281,27 +289,23 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             setContentOpacity(0);
             pendingThreadIdRef.current = threadId;
 
-            // After fade out completes, load new thread and fade in
+            // After fade out completes, fade in (SWR handles the data fetching)
             const timer = setTimeout(() => {
-                loadThread(pendingThreadIdRef.current).then(() => {
-                    // Small delay to ensure content is rendered before fading in
-                    requestAnimationFrame(() => {
-                        setContentOpacity(1);
-                        setTimeout(() => {
-                            setIsTransitioning(false);
-                        }, THREAD_TRANSITION_DURATION);
-                    });
+                // Small delay to ensure content is rendered before fading in
+                requestAnimationFrame(() => {
+                    setContentOpacity(1);
+                    setTimeout(() => {
+                        setIsTransitioning(false);
+                    }, THREAD_TRANSITION_DURATION);
                 });
             }, THREAD_TRANSITION_DURATION);
 
             prevThreadIdRef.current = threadId;
             return () => clearTimeout(timer);
         } else {
-            // Initial load or no previous thread - just load directly
             prevThreadIdRef.current = threadId;
-            loadThread(threadId);
         }
-    }, [threadId, applyPendingDeletions]);
+    }, [threadId]);
 
     useEffect(() => {
         if (!threadId) return;

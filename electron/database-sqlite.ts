@@ -6,7 +6,7 @@ import fs from 'fs';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, desc, asc, isNull } from 'drizzle-orm';
+import { eq, desc, asc, isNull, inArray } from 'drizzle-orm';
 import imageSize from 'image-size';
 import {
     chatThreads,
@@ -1357,36 +1357,55 @@ export class DatabaseService {
         if (Array.isArray(metadata.activePath) && metadata.activePath.length > 0) {
             activePath = metadata.activePath;
         } else {
-            // Fallback: linearize by timestamp order
-            const linear = this.db.select().from(chatMessages).where(eq(chatMessages.threadId, id)).orderBy(asc(chatMessages.timestamp)).all();
+            // Fallback: linearize by timestamp order - use lightweight query (no message content)
+            const linear = this.db
+                .select({ id: chatMessages.id })
+                .from(chatMessages)
+                .where(eq(chatMessages.threadId, id))
+                .orderBy(asc(chatMessages.timestamp))
+                .all();
             activePath = linear.map(m => m.id);
             // Save back for future use
             const newMeta = { ...(thread.metadata || {}), activePath } as any;
             this.updateThread(thread.id, { metadata: newMeta });
         }
 
-        // Fetch only messages in the active path
-        const all = this.db.select().from(chatMessages).where(eq(chatMessages.threadId, id)).orderBy(asc(chatMessages.timestamp)).all();
-        const mapById = new Map<string, ChatMessage>(all.map(m => [m.id, m]));
-        const messages: ChatMessage[] = [];
-        for (const mid of activePath) {
-            const m = mapById.get(mid);
-            if (m) messages.push(m);
-        }
+        // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
+        const versionInfo = this.db
+            .select({
+                id: chatMessages.id,
+                slotId: chatMessages.slotId,
+                createdAt: chatMessages.createdAt,
+            })
+            .from(chatMessages)
+            .where(eq(chatMessages.threadId, id))
+            .orderBy(asc(chatMessages.timestamp))
+            .all();
 
-        // Enrich metadata for version UI: slotId/depth/versionIndex/versionCount
-        const bySlot = new Map<string, ChatMessage[]>();
-        for (const m of all) {
+        // Build version metadata from lightweight query
+        const bySlot = new Map<string, { id: string; createdAt: string }[]>();
+        for (const m of versionInfo) {
             const slot = m.slotId || m.id;
             if (!bySlot.has(slot)) bySlot.set(slot, []);
-            bySlot.get(slot)!.push(m);
+            bySlot.get(slot)!.push({ id: m.id, createdAt: m.createdAt });
         }
         for (const [, siblings] of bySlot) {
             siblings.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         }
+
+        // Now fetch ONLY the messages in activePath (with full content) using IN clause
+        let messages: ChatMessage[] = [];
+        if (activePath.length > 0) {
+            const fetchedMessages = this.db.select().from(chatMessages).where(inArray(chatMessages.id, activePath)).all();
+            // Sort by activePath order
+            const mapById = new Map(fetchedMessages.map(m => [m.id, m]));
+            messages = activePath.map(mid => mapById.get(mid)).filter((m): m is ChatMessage => m !== undefined);
+        }
+
+        // Enrich metadata for version UI
         for (const m of messages) {
             const slot = m.slotId || m.id;
-            const siblings = bySlot.get(slot) || [m];
+            const siblings = bySlot.get(slot) || [{ id: m.id, createdAt: m.createdAt }];
             const idx = siblings.findIndex(s => s.id === m.id);
             const meta = (m.metadata || {}) as any;
             m.metadata = {
