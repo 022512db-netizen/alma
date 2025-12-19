@@ -1445,8 +1445,12 @@ export class APIServer {
                                 return displayName.split(/[\s(]/)[0].toLowerCase();
                             };
 
-                            modelsWithCapabilities = availableModels.map((m: string | { id?: string; name?: string }, index: number) => {
-                                // Handle different formats: string, { id, name }, { name only }
+                            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                            modelsWithCapabilities = availableModels.map((m: any, index: number) => {
+                                // Handle different formats:
+                                // - string: "model-name"
+                                // - { modelId, name }: Codex CLI format
+                                // - { id, name }: other ACP format
                                 let modelId: string;
                                 let modelName: string;
 
@@ -1454,8 +1458,12 @@ export class APIServer {
                                     // If string looks like a display name, normalize it
                                     modelId = m.includes(' ') || /^[A-Z]/.test(m) ? normalizeModelId(m) : m;
                                     modelName = m;
+                                } else if (m.modelId) {
+                                    // Codex CLI format: use modelId directly (e.g., "gpt-5-codex-low")
+                                    modelId = m.modelId;
+                                    modelName = m.name || m.modelId;
                                 } else {
-                                    // The ACP provider may return display name as id, so normalize it
+                                    // Other format: may need normalization if display name used as id
                                     const rawId = m.id || m.name || `model-${index}`;
                                     modelId = rawId.includes(' ') || /^[A-Z]/.test(rawId) ? normalizeModelId(rawId) : rawId;
                                     modelName = m.name || m.id || `Model ${index + 1}`;
@@ -1465,10 +1473,7 @@ export class APIServer {
                                 return {
                                     id: modelId,
                                     name: modelName,
-                                    capabilities: {
-                                        streaming: true,
-                                        functionCalling: true,
-                                    },
+                                    capabilities: { streaming: true, functionCalling: true },
                                 };
                             });
                         } finally {
