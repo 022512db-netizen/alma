@@ -4839,7 +4839,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 // Normalize then convert messages to ensure image support
                 let modelMessages = convertToModelMessages(messagesWithMemory, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
-                console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
+                console.log('Model messages after conversion:', modelMessages.length, 'messages');
 
                 // Set thread as generating and update the model
                 databaseService.updateThread(threadId, { isGenerating: true, model });
