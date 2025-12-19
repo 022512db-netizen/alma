@@ -5317,22 +5317,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 let firstTokenTimestamp: number | null = null;
                 let lastStreamTimestamp: number | null = null;
 
-                // Cache active path to avoid repeated database queries during streaming
-                // Refresh periodically to detect version switches
-                let cachedActivePath: string[] = [];
-                let lastActivePathRefresh = 0;
-                const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
-
-                const refreshActivePath = () => {
-                    const now = Date.now();
-                    if (now - lastActivePathRefresh > ACTIVE_PATH_REFRESH_INTERVAL) {
-                        const thread = databaseService.getThreadById(threadId);
-                        cachedActivePath = (thread?.metadata as any)?.activePath || [];
-                        lastActivePathRefresh = now;
-                    }
-                    return cachedActivePath;
-                };
-
                 // Use custom stream processor for ACP providers to fix text/tool ordering issue
                 // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
                 const messageStream = isAcpProvider
@@ -5394,35 +5378,35 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     }
                     lastStreamTimestamp = nowTimestamp;
 
-                    // Check if message is in current active path before broadcasting
-                    const currentActivePath = refreshActivePath();
-                    const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
-
                     // Check if delta tracker already has this message (indicates it's an update, not first message)
                     const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
 
                     if (isStreamingUpdate) {
                         // STREAMING UPDATE: Send delta to frontend FIRST, then async database write
-                        if (isInActivePath) {
-                            // Compute deltas from uiMessage directly (no DB wait)
-                            const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
+                        // NOTE: Skip isInActivePath check for streaming updates.
+                        // The new assistant message may not be in DB's activePath yet, but:
+                        // 1. This is the message currently being generated - user is waiting for it
+                        // 2. Frontend adds it to activePathRef on message_added
+                        // 3. The activePath check is only relevant for viewing old message versions
 
-                            if (deltas.length > 0) {
-                                // Send delta update immediately (use messageStorageId for frontend compatibility)
-                                const deltaPayload: MessageDeltaPayload = {
-                                    messageId: messageStorageId,
-                                    threadId,
-                                    deltas,
-                                };
-                                this.broadcastThreadSync('message_delta', deltaPayload);
-                            }
+                        // Compute deltas from uiMessage directly (no DB wait)
+                        const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
 
-                            // NOTE: Removed periodic message_sync during streaming.
-                            // The DB write is async (setImmediate), so reading from DB here would get stale data.
-                            // This caused the frontend to receive old state and "jump back", creating chunky streaming.
-                            // Deltas are reliable over WebSocket (single connection = guaranteed order).
-                            // A final message_updated is sent at the end of streaming for consistency.
+                        if (deltas.length > 0) {
+                            // Send delta update immediately (use messageStorageId for frontend compatibility)
+                            const deltaPayload: MessageDeltaPayload = {
+                                messageId: messageStorageId,
+                                threadId,
+                                deltas,
+                            };
+                            this.broadcastThreadSync('message_delta', deltaPayload);
                         }
+
+                        // NOTE: Removed periodic message_sync during streaming.
+                        // The DB write is async (setImmediate), so reading from DB here would get stale data.
+                        // This caused the frontend to receive old state and "jump back", creating chunky streaming.
+                        // Deltas are reliable over WebSocket (single connection = guaranteed order).
+                        // A final message_updated is sent at the end of streaming for consistency.
 
                         // Async database write (non-blocking) - use setImmediate to not block the stream
                         setImmediate(() => {
