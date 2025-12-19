@@ -7078,6 +7078,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     private getSkillsPath(_req: express.Request, res: express.Response) {
         try {
+            // Ensure the directory exists before returning the path
+            skillsManager.ensurePersonalSkillsDir();
             const personalPath = skillsManager.getPersonalSkillsPath();
             res.json({ personalPath });
         } catch (error) {
