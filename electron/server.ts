@@ -1064,10 +1064,11 @@ export class APIServer {
             // Commands are sent asynchronously via session/update notification AFTER a message is sent
             let commands = acpSessionManager.getAvailableCommands(threadId, providerId);
 
-            // If no commands yet, we need to trigger the agent to send available_commands_update
-            // This is done by sending a minimal message to the agent
-            if (commands.length === 0) {
-                console.log(`[ACP] No commands yet, triggering command discovery...`);
+            // Only trigger command discovery for newly initialized sessions
+            // Don't send trigger messages for existing sessions to avoid polluting session history
+            // which can cause issues like auto-starting new Agent loops
+            if (commands.length === 0 && needsInit) {
+                console.log(`[ACP] No commands yet for new session, triggering command discovery...`);
 
                 // Set up subscription before sending trigger message
                 const commandPromise = new Promise<typeof commands>(resolve => {
@@ -1113,7 +1114,11 @@ export class APIServer {
                 // We don't wait for the stream to complete, just for the commands to arrive
                 const acpSession = acpSessionManager.getSession(threadId, providerId);
                 if (acpSession) {
-                    console.log(`[ACP] Sending trigger message to discover commands...`);
+                    console.log(`\n${'='.repeat(80)}`);
+                    console.log(`[ACP-DEBUG] 🚀 SENDING TRIGGER MESSAGE FOR COMMAND DISCOVERY`);
+                    console.log(`[ACP-DEBUG] Thread: ${threadId}, Provider: ${providerId}`);
+                    console.log(`[ACP-DEBUG] Message: "hi"`);
+                    console.log(`${'='.repeat(80)}\n`);
                     const model = acpSession.provider.languageModel();
 
                     // Start the stream in background - don't await it
@@ -1145,6 +1150,9 @@ export class APIServer {
 
                 // Wait for commands to arrive (will resolve as soon as available_commands_update is received)
                 commands = await commandPromise;
+            } else if (commands.length === 0) {
+                // Session already exists but no commands - just return empty, commands will arrive naturally
+                console.log(`[ACP] Existing session has no commands yet, returning empty (commands will arrive after first message)`);
             }
 
             res.json({
@@ -1928,6 +1936,14 @@ export class APIServer {
             }
             case 'acp': {
                 // ACP (Agent Communication Protocol) provider - spawns AI agents as child processes
+                console.log(`\n${'*'.repeat(80)}`);
+                console.log(`[ACP-DEBUG] 🔧 getAIModel CALLED FOR ACP PROVIDER`);
+                console.log(`[ACP-DEBUG] Thread: ${options?.threadId}`);
+                console.log(`[ACP-DEBUG] Provider: ${provider.id} (${provider.name})`);
+                console.log(`[ACP-DEBUG] Workspace: ${options?.workspacePath || 'default'}`);
+                console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
+                console.log(`${'*'.repeat(80)}\n`);
+
                 if (!provider.acpCommand) {
                     throw new Error('ACP command is required for ACP provider');
                 }
@@ -1977,12 +1993,44 @@ export class APIServer {
 
                 // If model ID is "default", don't pass it to languageModel() - use the agent's default
                 // Some ACP agents don't support session/set_model method
+                let acpModel: LanguageModel;
                 if (normalizedModelId === 'default') {
                     console.log('[ACP] Using default model (no model ID passed)');
-                    model = acpProvider.languageModel();
+                    acpModel = acpProvider.languageModel();
                 } else {
-                    model = acpProvider.languageModel(normalizedModelId);
+                    acpModel = acpProvider.languageModel(normalizedModelId);
                 }
+
+                // Wrap ACP model with debug logging middleware
+                model = wrapLanguageModel({
+                    model: acpModel,
+                    middleware: {
+                        wrapGenerate: async ({ doGenerate, params }) => {
+                            console.log(`\n${'%'.repeat(80)}`);
+                            console.log(`[ACP-DEBUG] 🎯 ACP doGenerate CALLED`);
+                            console.log(`[ACP-DEBUG] Messages count: ${params.prompt.length}`);
+                            console.log(`[ACP-DEBUG] Last message role: ${params.prompt[params.prompt.length - 1]?.role}`);
+                            console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
+                            console.log(`${'%'.repeat(80)}\n`);
+                            return doGenerate();
+                        },
+                        wrapStream: async ({ doStream, params }) => {
+                            console.log(`\n${'%'.repeat(80)}`);
+                            console.log(`[ACP-DEBUG] 🎯 ACP doStream CALLED`);
+                            console.log(`[ACP-DEBUG] Thread: ${options?.threadId}`);
+                            console.log(`[ACP-DEBUG] Messages count: ${params.prompt.length}`);
+                            params.prompt.forEach((msg, i) => {
+                                const content = Array.isArray(msg.content)
+                                    ? msg.content.map(c => (c.type === 'text' ? c.text?.substring(0, 50) : c.type)).join(', ')
+                                    : String(msg.content).substring(0, 50);
+                                console.log(`[ACP-DEBUG]   [${i}] ${msg.role}: ${content}...`);
+                            });
+                            console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
+                            console.log(`${'%'.repeat(80)}\n`);
+                            return doStream();
+                        },
+                    },
+                });
                 break;
             }
             default:
@@ -3030,6 +3078,17 @@ Do NOT include any explanation, just output the title directly.`,
                         if (payload.type === 'generate_response') {
                             const { threadId, model, userMessage, retryOfMessageId, replaceMessageId, tools, reasoningEffort, enabledMCPServerIds } =
                                 payload.data;
+
+                            // Debug log for incoming generate_response
+                            console.log(`\n${'@'.repeat(80)}`);
+                            console.log(`[ACP-DEBUG] 📩 WEBSOCKET generate_response RECEIVED`);
+                            console.log(`[ACP-DEBUG] Thread: ${threadId}`);
+                            console.log(`[ACP-DEBUG] Model: ${model}`);
+                            console.log(`[ACP-DEBUG] Has userMessage: ${!!userMessage}`);
+                            console.log(`[ACP-DEBUG] retryOfMessageId: ${retryOfMessageId || 'none'}`);
+                            console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
+                            console.log(`${'@'.repeat(80)}\n`);
+
                             await this.generateChatResponse(threadId, model, userMessage, {
                                 retryOfMessageId,
                                 replaceMessageId,
@@ -4577,13 +4636,33 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
                 // Stream the response with abort controller
                 const generationRequestedAt = performance.now();
+
+                // Debug log for ACP provider calls
+                if (provider.type === 'acp') {
+                    console.log(`\n${'#'.repeat(80)}`);
+                    console.log(`[ACP-DEBUG] 💬 MAIN CHAT GENERATION - streamText CALLED`);
+                    console.log(`[ACP-DEBUG] Thread: ${threadId}`);
+                    console.log(`[ACP-DEBUG] Provider: ${provider.id} (${provider.name})`);
+                    console.log(`[ACP-DEBUG] Model: ${modelId}`);
+                    console.log(`[ACP-DEBUG] Messages count: ${modelMessages.length}`);
+                    console.log(`[ACP-DEBUG] Last message role: ${modelMessages[modelMessages.length - 1]?.role}`);
+                    console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
+                    console.log(`${'#'.repeat(80)}\n`);
+                }
+
+                // For ACP providers, disable AI SDK's agentic loop (maxSteps: 1)
+                // ACP agents handle tool calls internally, so AI SDK should not auto-continue
+                const isAcpProvider = provider.type === 'acp';
+
                 const result = streamText({
                     model: aiModel,
                     system: systemPrompt,
                     messages: modelMessages,
                     abortSignal: abortController.signal,
                     tools: selectedTools,
-                    stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS),
+                    // ACP: maxSteps=1 to disable auto-continue (ACP handles tools internally)
+                    // Others: use stepCountIs to limit autonomous tool steps
+                    ...(isAcpProvider ? { maxSteps: 1 } : { stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS) }),
                     // Add provider-specific options if any
                     ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
                     // Capture the original error which contains detailed info like responseBody
