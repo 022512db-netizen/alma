@@ -5382,51 +5382,41 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
 
                     if (isStreamingUpdate) {
-                        // STREAMING UPDATE: Send delta to frontend FIRST, then async database write
-                        // NOTE: Skip isInActivePath check for streaming updates.
-                        // The new assistant message may not be in DB's activePath yet, but:
-                        // 1. This is the message currently being generated - user is waiting for it
-                        // 2. Frontend adds it to activePathRef on message_added
-                        // 3. The activePath check is only relevant for viewing old message versions
+                        // STREAMING UPDATE: Write to DB first, then send delta
+                        // This ensures activePath is up-to-date for the isInActivePath check,
+                        // which prevents sending deltas when user switches to a different message version
+                        databaseService.addMessage(threadId, uiMessage, insertOptions);
 
-                        // Compute deltas from uiMessage directly (no DB wait)
-                        const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
-
-                        if (deltas.length > 0) {
-                            // Send delta update immediately (use messageStorageId for frontend compatibility)
-                            const deltaPayload: MessageDeltaPayload = {
-                                messageId: messageStorageId,
-                                threadId,
-                                deltas,
-                            };
-                            this.broadcastThreadSync('message_delta', deltaPayload);
-                        }
-
-                        // NOTE: Removed periodic message_sync during streaming.
-                        // The DB write is async (setImmediate), so reading from DB here would get stale data.
-                        // This caused the frontend to receive old state and "jump back", creating chunky streaming.
-                        // Deltas are reliable over WebSocket (single connection = guaranteed order).
-                        // A final message_updated is sent at the end of streaming for consistency.
-
-                        // Async database write (non-blocking) - use setImmediate to not block the stream
-                        setImmediate(() => {
-                            try {
-                                databaseService.addMessage(threadId, uiMessage, insertOptions);
-                                // Update reasoning duration if needed
-                                const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
-                                if (!isReasoning && prevIsReasoning) {
-                                    const dbMsgId = `${threadId}--${uiMessageId}`;
-                                    const msg = databaseService.getMessageById(dbMsgId);
-                                    if (msg) {
-                                        const createdAt = new Date(msg.timestamp);
-                                        databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
-                                    }
-                                }
-                                prevIsReasoning = isReasoning;
-                            } catch (err) {
-                                console.error('Async DB write error:', err);
+                        // Update reasoning duration if needed
+                        const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
+                        if (!isReasoning && prevIsReasoning) {
+                            const dbMsgId = `${threadId}--${uiMessageId}`;
+                            const msg = databaseService.getMessageById(dbMsgId);
+                            if (msg) {
+                                const createdAt = new Date(msg.timestamp);
+                                databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
                             }
-                        });
+                        }
+                        prevIsReasoning = isReasoning;
+
+                        // Check if message is still in active path (user may have switched versions)
+                        const thread = databaseService.getThreadById(threadId);
+                        const activePath: string[] = (thread?.metadata as any)?.activePath || [];
+                        const isInActivePath = activePath.length === 0 || activePath.includes(messageStorageId);
+
+                        if (isInActivePath) {
+                            // Compute and send deltas
+                            const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
+
+                            if (deltas.length > 0) {
+                                const deltaPayload: MessageDeltaPayload = {
+                                    messageId: messageStorageId,
+                                    threadId,
+                                    deltas,
+                                };
+                                this.broadcastThreadSync('message_delta', deltaPayload);
+                            }
+                        }
                     } else {
                         // FIRST MESSAGE: Need to insert to DB first to get proper structure
                         const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
