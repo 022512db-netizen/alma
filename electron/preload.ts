@@ -97,6 +97,7 @@ contextBridge.exposeInMainWorld('electronClipboard', {
     writeText: (text: string) => ipcRenderer.invoke('clipboard-write-text', text),
     readText: () => ipcRenderer.invoke('clipboard-read-text') as Promise<string>,
     writeImage: (dataURL: string) => ipcRenderer.invoke('clipboard-write-image', dataURL),
+    write: (data: { text?: string; html?: string; rtf?: string }) => ipcRenderer.invoke('clipboard-write', data),
 });
 
 // Expose gallery window API

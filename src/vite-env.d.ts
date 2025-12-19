@@ -94,6 +94,7 @@ interface Window {
         writeText: (text: string) => Promise<boolean>;
         readText: () => Promise<string>;
         writeImage: (dataURL: string) => Promise<boolean>;
+        write: (data: { text?: string; html?: string; rtf?: string }) => Promise<boolean>;
     };
     webSearch?: {
         openDebugWindow: () => Promise<string>;

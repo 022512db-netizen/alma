@@ -1156,6 +1156,21 @@ ipcMain.handle('clipboard-write-image', (_, dataURL: string) => {
     }
 });
 
+// Clipboard write with multiple formats (for navigator.clipboard.write polyfill)
+ipcMain.handle('clipboard-write', (_, data: { text?: string; html?: string; rtf?: string }) => {
+    try {
+        clipboard.write({
+            text: data.text || '',
+            html: data.html || '',
+            rtf: data.rtf || '',
+        });
+        return true;
+    } catch (error) {
+        console.error('Failed to write to clipboard:', error);
+        return false;
+    }
+});
+
 // Playwright browser installation IPC handlers
 ipcMain.handle('playwright-get-status', () => {
     return getInstallStatus();
