@@ -553,6 +553,53 @@ export class APIServer {
         return message;
     }
 
+    /**
+     * Extract and persist base64 image data from message parts.
+     * Returns a new message with base64 URLs replaced by HTTP URLs.
+     * This reduces WebSocket payload size during streaming by ~10MB per image.
+     */
+    private extractAndPersistImages(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
+        const parts = message.message?.parts;
+        if (!parts) return message;
+
+        let modified = false;
+        const newParts = parts.map(part => {
+            if (part.type === 'file') {
+                const filePart = part as { type: 'file'; url?: string; mediaType?: string };
+                if (filePart.url?.startsWith('data:') && filePart.mediaType?.includes('image')) {
+                    // Extract base64 data
+                    const base64Match = filePart.url.match(/^data:[^;]+;base64,(.+)$/);
+                    if (base64Match) {
+                        const base64Data = base64Match[1];
+                        const ext = filePart.mediaType.split('/')[1] || 'png';
+                        const filename = `stream-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+                        const filePath = path.join(this.galleryCacheDir, filename);
+
+                        // Write synchronously to ensure file exists before broadcast
+                        fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
+
+                        modified = true;
+                        return {
+                            ...filePart,
+                            url: `http://localhost:${this.port}/api/gallery/cache/${filename}`,
+                        };
+                    }
+                }
+            }
+            return part;
+        });
+
+        if (!modified) return message;
+
+        return {
+            ...message,
+            message: {
+                ...message.message,
+                parts: newParts as typeof parts,
+            },
+        };
+    }
+
     private formatGenerationError(error: unknown): string {
         if (error instanceof Error) {
             const details: string[] = [];
@@ -5059,12 +5106,16 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                         // Always broadcast message_added so the message appears in the thread
                         // But only if it's in the current active path
                         if (isInActivePath) {
-                            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(m));
+                            // Extract images to files to reduce WebSocket payload size
+                            const mForBroadcast = this.extractAndPersistImages(m);
+                            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(mForBroadcast));
                         }
                     } else {
                         // Only broadcast streaming updates if message is in active path
                         if (isInActivePath) {
-                            this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(m));
+                            // Extract images to files to reduce WebSocket payload size
+                            const mForBroadcast = this.extractAndPersistImages(m);
+                            this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(mForBroadcast));
                         }
                     }
                 }
