@@ -1516,6 +1516,24 @@ export class DatabaseService {
         return this.db.select().from(chatMessages).where(eq(chatMessages.threadId, threadId)).orderBy(asc(chatMessages.timestamp)).all();
     }
 
+    // Lightweight version info query - only fetches id, slotId, createdAt (no message content)
+    getMessageVersionInfoByThreadId(threadId: string): Array<{ id: string; slotId: string | null; createdAt: string }> {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select({
+                id: chatMessages.id,
+                slotId: chatMessages.slotId,
+                createdAt: chatMessages.createdAt,
+            })
+            .from(chatMessages)
+            .where(eq(chatMessages.threadId, threadId))
+            .orderBy(asc(chatMessages.timestamp))
+            .all();
+    }
+
     // Get assistant messages with thread info for gallery (with pagination support)
     // Returns messages that contain image parts
     getAssistantMessagesWithImages(options?: { limit?: number; offset?: number }): {

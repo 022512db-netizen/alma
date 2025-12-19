@@ -534,9 +534,10 @@ export class APIServer {
     // Compute and attach version metadata for a single message so UI can show 1/3 toggles during streaming
     private enrichMessageForBroadcast(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
         try {
-            const all = databaseService.getMessagesByThreadId(message.threadId);
+            // Use lightweight query - only fetches id, slotId, createdAt (no message content/images)
+            const versionInfo = databaseService.getMessageVersionInfoByThreadId(message.threadId);
             const slot = message.slotId || message.id;
-            const siblings = all.filter(m => (m.slotId || m.id) === slot).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+            const siblings = versionInfo.filter(m => (m.slotId || m.id) === slot).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
             const idx = siblings.findIndex(s => s.id === message.id);
             const meta = (message.metadata || {}) as any;
             message.metadata = {

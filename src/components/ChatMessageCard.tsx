@@ -160,18 +160,45 @@ const OptimizedImage = ({
     onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
     loading?: 'lazy' | 'eager';
 }) => {
-    const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    // Check cache immediately on render to avoid flash of data URL
+    const cacheKey = getDataUrlCacheKey(src);
+    const cachedUrl = blobUrlCache.get(cacheKey);
+    const [blobUrl, setBlobUrl] = useState<string | null>(cachedUrl || null);
     const srcRef = useRef<string>(src);
     const isDataUrl = src.startsWith('data:');
+    const isConvertingRef = useRef(false);
 
     useEffect(() => {
         if (!isDataUrl) return;
 
-        let cancelled = false;
+        // Skip if src hasn't changed and we already have a blobUrl
+        if (srcRef.current === src && blobUrl) {
+            return;
+        }
+
+        // Skip if already converting the same src
+        if (srcRef.current === src && isConvertingRef.current) {
+            return;
+        }
+
         srcRef.current = src;
+
+        // Check cache first - if already cached, just update state
+        const cached = blobUrlCache.get(cacheKey);
+        if (cached) {
+            if (blobUrl !== cached) {
+                setBlobUrl(cached);
+            }
+            blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
+            return;
+        }
+
+        let cancelled = false;
+        isConvertingRef.current = true;
 
         // Convert data URL to blob URL asynchronously with caching
         dataUrlToBlobUrlAsync(src).then(url => {
+            isConvertingRef.current = false;
             if (!cancelled && url && srcRef.current === src) {
                 setBlobUrl(url);
             }
@@ -179,10 +206,17 @@ const OptimizedImage = ({
 
         return () => {
             cancelled = true;
-            // Release the cached blob URL when unmounting or src changes
-            releaseBlobUrl(src);
         };
-    }, [src, isDataUrl]);
+    }, [src, isDataUrl, cacheKey, blobUrl]);
+
+    // Release blob URL only when component unmounts
+    useEffect(() => {
+        return () => {
+            if (srcRef.current) {
+                releaseBlobUrl(srcRef.current);
+            }
+        };
+    }, []);
 
     // Use blob URL if ready, otherwise use original src (data URL or regular URL)
     const displaySrc = blobUrl || src;
