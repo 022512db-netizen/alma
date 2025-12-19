@@ -319,6 +319,37 @@ class ACPSessionManager {
                 console.error(`[ACP] Error cleaning up session:`, error);
             }
             this.sessions.delete(sessionKey);
+            // Also remove command update listeners
+            this.commandUpdateListeners.delete(sessionKey);
+        }
+    }
+
+    /**
+     * Clean up all sessions for a thread EXCEPT the specified provider
+     * Called when switching providers within the same thread to free resources
+     */
+    async cleanupOtherProvidersForThread(threadId: string, keepProviderId: string): Promise<void> {
+        const keysToDelete: string[] = [];
+
+        for (const [key, session] of this.sessions.entries()) {
+            if (session.threadId === threadId && session.providerId !== keepProviderId) {
+                console.log(`[ACP] Cleaning up unused session for thread ${threadId}, provider ${session.providerId} (keeping ${keepProviderId})`);
+                try {
+                    session.provider.cleanup();
+                } catch (error) {
+                    console.error(`[ACP] Error cleaning up session:`, error);
+                }
+                keysToDelete.push(key);
+            }
+        }
+
+        for (const key of keysToDelete) {
+            this.sessions.delete(key);
+            this.commandUpdateListeners.delete(key);
+        }
+
+        if (keysToDelete.length > 0) {
+            console.log(`[ACP] Cleaned up ${keysToDelete.length} unused session(s) for thread ${threadId}`);
         }
     }
 

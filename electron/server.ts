@@ -1032,6 +1032,9 @@ export class APIServer {
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(threadId, providerId, acpConfig);
 
+                // Clean up other ACP sessions for this thread to free resources
+                await acpSessionManager.cleanupOtherProvidersForThread(threadId, providerId);
+
                 // Initialize the session to establish connection and trigger available_commands_update
                 try {
                     const session = await acpProvider.initSession();
@@ -1106,41 +1109,41 @@ export class APIServer {
                 });
 
                 // Send a minimal trigger message to the agent to get available_commands_update
-                // We use streamText with a simple system message that asks for available commands
-                try {
-                    const acpSession = acpSessionManager.getSession(threadId, providerId);
-                    if (acpSession) {
-                        console.log(`[ACP] Sending trigger message to discover commands...`);
-                        const model = acpSession.provider.languageModel();
+                // We use streamText with a simple message - the available_commands_update is sent early in the stream
+                // We don't wait for the stream to complete, just for the commands to arrive
+                const acpSession = acpSessionManager.getSession(threadId, providerId);
+                if (acpSession) {
+                    console.log(`[ACP] Sending trigger message to discover commands...`);
+                    const model = acpSession.provider.languageModel();
 
-                        // Use streamText to trigger the agent - this will cause available_commands_update to be sent
-                        const { textStream } = streamText({
-                            model,
-                            messages: [
-                                {
-                                    role: 'user',
-                                    content: 'What slash commands are available? Just list them briefly.',
-                                },
-                            ],
-                        });
+                    // Start the stream in background - don't await it
+                    // The stream triggers available_commands_update which resolves commandPromise
+                    // We send a minimal message just to trigger the session - the actual response is ignored
+                    const { textStream } = streamText({
+                        model,
+                        messages: [
+                            {
+                                role: 'user',
+                                content: 'hi',
+                            },
+                        ],
+                    });
 
-                        // Consume the stream to trigger the request (but don't use the response)
-                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-                        for await (const _ of textStream) {
-                            // Just consume to trigger the request
-                            // Check if we got commands already
-                            const currentCommands = acpSessionManager.getAvailableCommands(threadId, providerId);
-                            if (currentCommands.length > 0) {
-                                console.log(`[ACP] Got commands during stream, breaking early`);
-                                break;
+                    // Consume stream in background to keep it running, but don't block
+                    // eslint-disable-next-line @typescript-eslint/no-floating-promises
+                    (async () => {
+                        try {
+                            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                            for await (const _ of textStream) {
+                                // Just consume to keep the stream alive
                             }
+                        } catch {
+                            // Ignore errors - we only care about getting commands
                         }
-                    }
-                } catch (triggerError) {
-                    console.error(`[ACP] Error triggering command discovery:`, triggerError);
+                    })();
                 }
 
-                // Wait for commands to arrive
+                // Wait for commands to arrive (will resolve as soon as available_commands_update is received)
                 commands = await commandPromise;
             }
 
@@ -1948,6 +1951,9 @@ export class APIServer {
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
+
+                // Clean up other ACP sessions for this thread to free resources
+                await acpSessionManager.cleanupOtherProvidersForThread(options.threadId, provider.id);
 
                 // Initialize the session explicitly to ensure the connection is established
                 // This also allows us to set up the command handler after the client is ready
