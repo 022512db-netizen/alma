@@ -24,6 +24,8 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { PermissionDecisionAction } from '@/types/chat';
+import { deltaAccumulator } from '@/lib/deltaAccumulator';
+import type { MessageDeltaPayload } from '@/types/streaming';
 
 const sanitizeGenerationError = (rawError: string, fallback: string): string => {
     if (!rawError) return fallback;
@@ -363,13 +365,34 @@ export function QuickChat() {
             if (message.type === 'message_added') {
                 const newMessage = message.data as ChatMessage;
                 if (newMessage.threadId !== threadId) return;
+                // Initialize delta accumulator for new messages
+                deltaAccumulator.initMessage(newMessage);
                 refreshThread(threadId);
+                return;
+            }
+
+            if (message.type === 'message_delta') {
+                // Handle delta-based streaming updates
+                const deltaPayload = message.data as MessageDeltaPayload;
+                if (deltaPayload.threadId !== threadId) return;
+                const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
+                if (!updatedMessage) return;
+                setCurrentThread(prev => {
+                    if (!prev || prev.id !== threadId) return prev;
+                    const idx = prev.messages.findIndex(m => m.id === deltaPayload.messageId);
+                    if (idx === -1) return prev;
+                    const nextMessages = [...prev.messages];
+                    nextMessages[idx] = updatedMessage;
+                    return applyPendingDeletions({ ...prev, messages: nextMessages });
+                });
                 return;
             }
 
             if (message.type === 'message_streaming' || message.type === 'message_updated') {
                 const streamingMessage = message.data as ChatMessage;
                 if (streamingMessage.threadId !== threadId) return;
+                // Sync accumulator for full message updates
+                deltaAccumulator.syncMessage(streamingMessage);
                 setCurrentThread(prev => {
                     if (!prev || prev.id !== threadId) return prev;
                     const idx = prev.messages.findIndex(m => m.id === streamingMessage.id);

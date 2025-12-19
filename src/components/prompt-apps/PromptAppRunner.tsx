@@ -22,6 +22,8 @@ import type { FileUIPart, TextUIPart, UIMessage } from 'ai';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import { BroadcastMessage, ChatMessage } from '@/services';
 import { Response } from '@/components/ai-elements/response';
+import { deltaAccumulator } from '@/lib/deltaAccumulator';
+import type { MessageDeltaPayload } from '@/types/streaming';
 
 interface PromptAppRunnerProps {
     open: boolean;
@@ -207,12 +209,41 @@ export function PromptAppRunner({ open, onOpenChange, promptApp }: PromptAppRunn
             const threadId = (message.data as { threadId?: string; id?: string })?.threadId || (message.data as { id?: string })?.id;
             if (threadId !== generatedThreadId && (message.data as ChatMessage)?.threadId !== generatedThreadId) return;
 
-            if (message.type === 'message_added' || message.type === 'message_updated' || message.type === 'message_streaming') {
+            if (message.type === 'message_added') {
                 const chatMessage = message.data as ChatMessage;
+                // Initialize delta accumulator for new messages
+                deltaAccumulator.initMessage(chatMessage);
                 if (chatMessage.message.role === 'assistant') {
                     resultMessageRef.current = chatMessage;
                     setResultMessage(chatMessage);
-                    // Check for image in message parts and set flag to stop retries
+                    if (promptApp.expectsImageResult && !imageFoundRef.current) {
+                        const fileParts = extractFileParts(chatMessage.message.parts);
+                        if (fileParts.some(part => part.mediaType?.startsWith('image/'))) {
+                            imageFoundRef.current = true;
+                        }
+                    }
+                }
+            } else if (message.type === 'message_delta') {
+                // Handle delta-based streaming updates
+                const deltaPayload = message.data as MessageDeltaPayload;
+                const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
+                if (updatedMessage && updatedMessage.message.role === 'assistant') {
+                    resultMessageRef.current = updatedMessage;
+                    setResultMessage(updatedMessage);
+                    if (promptApp.expectsImageResult && !imageFoundRef.current) {
+                        const fileParts = extractFileParts(updatedMessage.message.parts);
+                        if (fileParts.some(part => part.mediaType?.startsWith('image/'))) {
+                            imageFoundRef.current = true;
+                        }
+                    }
+                }
+            } else if (message.type === 'message_updated' || message.type === 'message_streaming') {
+                const chatMessage = message.data as ChatMessage;
+                // Sync accumulator for full message updates
+                deltaAccumulator.syncMessage(chatMessage);
+                if (chatMessage.message.role === 'assistant') {
+                    resultMessageRef.current = chatMessage;
+                    setResultMessage(chatMessage);
                     if (promptApp.expectsImageResult && !imageFoundRef.current) {
                         const fileParts = extractFileParts(chatMessage.message.parts);
                         if (fileParts.some(part => part.mediaType?.startsWith('image/'))) {
