@@ -51,12 +51,19 @@ Important:
             return `Skill "${skillData.name}" exists but is currently disabled.`;
         }
 
-        // Return the skill content directly - this is what Claude Code does
+        // Return the skill content with the skill directory path
+        // This allows the LLM to access files in the skill directory using absolute paths
         return `# Skill: ${skillData.name}
+
+**Skill Directory:** \`${skillData.path}\`
+
+> **IMPORTANT:** When this skill references any files (templates, scripts, resources, etc.), you MUST use absolute paths based on the skill directory above. For example, if the skill mentions "templates/viewer.html", read it as "${skillData.path}/templates/viewer.html".
+
+---
 
 ${skillData.content}
 
 ---
-Follow the instructions above for your response.`;
+Follow the instructions above for your response. Remember to use absolute paths when accessing files in the skill directory.`;
     },
 });
