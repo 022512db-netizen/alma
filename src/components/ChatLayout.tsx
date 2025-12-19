@@ -438,39 +438,25 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle delta-based streaming updates (new efficient approach)
             if (message.type === 'message_delta') {
                 const deltaPayload = message.data as MessageDeltaPayload;
-                console.log('[Delta] Received message_delta:', deltaPayload.messageId, 'threadId:', deltaPayload.threadId);
-                if (deltaPayload.threadId !== threadId) {
-                    console.log('[Delta] Skipping - wrong threadId');
-                    return;
-                }
+                if (deltaPayload.threadId !== threadId) return;
 
                 // Check if the message is in the current active path
                 if (activePathRef.current.length > 0 && !activePathRef.current.includes(deltaPayload.messageId)) {
-                    console.log('[Delta] Skipping - not in active path. activePathRef:', activePathRef.current);
                     return;
                 }
 
                 // Apply deltas to accumulated message
                 const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
-                console.log('[Delta] Applied deltas, updatedMessage:', updatedMessage ? 'OK' : 'NULL');
                 if (!updatedMessage) return;
 
-                // Use startTransition for low priority updates
-                startTransition(() => {
-                    setCurrentThread(prevThread => {
-                        if (!prevThread) return prevThread;
-                        const idx = prevThread.messages.findIndex(m => m.id === deltaPayload.messageId);
-                        console.log(
-                            '[Delta] findIndex result:',
-                            idx,
-                            'messageIds:',
-                            prevThread.messages.map(m => m.id)
-                        );
-                        if (idx === -1) return prevThread;
-                        const updatedMessages = [...prevThread.messages];
-                        updatedMessages[idx] = updatedMessage;
-                        return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
-                    });
+                // Update state immediately (no startTransition) for smooth character-by-character streaming
+                setCurrentThread(prevThread => {
+                    if (!prevThread) return prevThread;
+                    const idx = prevThread.messages.findIndex(m => m.id === deltaPayload.messageId);
+                    if (idx === -1) return prevThread;
+                    const updatedMessages = [...prevThread.messages];
+                    updatedMessages[idx] = updatedMessage;
+                    return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
                 });
                 return;
             }
@@ -515,9 +501,14 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     return;
                 }
 
-                // Also sync the accumulator in case we're receiving mixed delta/full updates
-                if (message.type === 'message_streaming') {
-                    deltaAccumulator.syncMessage(messageData);
+                // Sync the accumulator for both streaming and updates
+                deltaAccumulator.syncMessage(messageData);
+
+                // For message_updated after delta streaming, skip React state update to avoid flash
+                // The accumulator is synced, and metadata-only changes don't need immediate UI update
+                // The state will be updated on next interaction or refresh
+                if (message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id)) {
+                    return;
                 }
 
                 // Use startTransition to mark streaming updates as low priority

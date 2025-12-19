@@ -5400,7 +5400,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
                     // Check if delta tracker already has this message (indicates it's an update, not first message)
                     const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
-                    console.log(`[Delta] uiMessageId=${uiMessageId}, isStreamingUpdate=${isStreamingUpdate}, isInActivePath=${isInActivePath}`);
 
                     if (isStreamingUpdate) {
                         // STREAMING UPDATE: Send delta to frontend FIRST, then async database write
@@ -5408,7 +5407,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                             // Compute deltas from uiMessage directly (no DB wait)
                             const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
 
-                            console.log(`[Delta] Computed ${deltas.length} deltas for ${uiMessageId}`);
                             if (deltas.length > 0) {
                                 // Send delta update immediately (use messageStorageId for frontend compatibility)
                                 const deltaPayload: MessageDeltaPayload = {
@@ -5416,20 +5414,14 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                                     threadId,
                                     deltas,
                                 };
-                                console.log(`[Delta] Broadcasting message_delta for ${messageStorageId}`);
                                 this.broadcastThreadSync('message_delta', deltaPayload);
                             }
 
-                            // Periodic full sync for recovery (every N deltas)
-                            if (streamingDeltaTracker.shouldSync(uiMessageId)) {
-                                // For sync, we need the enriched message - do a quick DB read
-                                const dbMessageId = `${threadId}--${uiMessageId}`;
-                                const currentMessage = databaseService.getMessageById(dbMessageId);
-                                if (currentMessage) {
-                                    const mForBroadcast = this.extractAndPersistImages(currentMessage);
-                                    this.broadcastThreadSync('message_sync', this.enrichMessageForBroadcast(mForBroadcast));
-                                }
-                            }
+                            // NOTE: Removed periodic message_sync during streaming.
+                            // The DB write is async (setImmediate), so reading from DB here would get stale data.
+                            // This caused the frontend to receive old state and "jump back", creating chunky streaming.
+                            // Deltas are reliable over WebSocket (single connection = guaranteed order).
+                            // A final message_updated is sent at the end of streaming for consistency.
                         }
 
                         // Async database write (non-blocking) - use setImmediate to not block the stream
@@ -5469,7 +5461,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                             const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
                             this.broadcastThreadSync('message_added', enrichedMessage);
                             // Initialize delta tracking for this message (use uiMessageId for consistency)
-                            console.log(`[Delta] Initializing tracker for ${uiMessageId} (new message)`);
                             streamingDeltaTracker.initMessage(uiMessageId, threadId);
                             // Set initial state with current parts
                             streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
@@ -5477,7 +5468,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                             // Edge case: tracker doesn't have message but DB says it exists
                             // Initialize tracker and send deltas
                             if (isInActivePath) {
-                                console.log(`[Delta] Initializing tracker for ${uiMessageId} (existing message edge case)`);
                                 streamingDeltaTracker.initMessage(uiMessageId, threadId);
                                 const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || [], messageStorageId);
                                 if (deltas.length > 0) {
@@ -5527,6 +5517,30 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                         ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
                         : undefined;
 
+                // Update reasoning state from 'streaming' to 'done' FIRST (no broadcast)
+                // This must happen before metadata update so the single broadcast includes both changes
+                const preUpdateMessage = databaseService.getMessageById(messageStorageId);
+                if (preUpdateMessage?.message.parts) {
+                    let reasoningUpdated = false;
+                    const updatedParts = preUpdateMessage.message.parts.map(part => {
+                        if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
+                            reasoningUpdated = true;
+                            return { ...part, state: 'done' as const };
+                        }
+                        return part;
+                    });
+                    if (reasoningUpdated) {
+                        const updatedContent = { ...preUpdateMessage.message, parts: updatedParts };
+                        // Update content without broadcast - the metadata update below will broadcast
+                        databaseService.updateMessageContent(messageStorageId, updatedContent as UIMessage);
+                    }
+                }
+
+                // Consolidate all post-generation metadata updates into a single update
+                // to avoid multiple message_updated events causing UI flash
+                const postGenMetadata: Record<string, unknown> = {};
+
+                // Add usage metrics
                 const hasUsageNumbers =
                     typeof totalUsage?.inputTokens === 'number' ||
                     typeof totalUsage?.outputTokens === 'number' ||
@@ -5540,40 +5554,31 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     typeof streamingDurationMs === 'number' ||
                     typeof tokensPerSecond === 'number'
                 ) {
-                    const updated = databaseService.updateMessageMetadata(messageStorageId, {
-                        usage: {
-                            inputTokens: totalUsage?.inputTokens,
-                            outputTokens: totalUsage?.outputTokens,
-                            totalTokens: totalUsage?.totalTokens,
-                            reasoningTokens: totalUsage?.reasoningTokens,
-                            cachedInputTokens: totalUsage?.cachedInputTokens,
-                            timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
-                            streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
-                            tokensPerSecond,
-                        },
-                    });
-                    if (updated) {
-                        const updatedForBroadcast = this.extractAndPersistImages(updated);
-                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedForBroadcast));
-                    }
+                    postGenMetadata.usage = {
+                        inputTokens: totalUsage?.inputTokens,
+                        outputTokens: totalUsage?.outputTokens,
+                        totalTokens: totalUsage?.totalTokens,
+                        reasoningTokens: totalUsage?.reasoningTokens,
+                        cachedInputTokens: totalUsage?.cachedInputTokens,
+                        timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
+                        streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
+                        tokensPerSecond,
+                    };
                 }
-
-                // Update assistant message metadata with auto-selected tools and used memories
-                const metadataUpdates: { autoSelectedTools?: string[]; usedMemories?: { id: string; content: string; type: 'used' }[] } = {};
 
                 // Add auto-selected tools if any
                 if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
-                    metadataUpdates.autoSelectedTools = effectiveToolKeys;
+                    postGenMetadata.autoSelectedTools = effectiveToolKeys;
                 }
 
                 // Add used memories if any
                 if (usedMemories.length > 0) {
-                    metadataUpdates.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
+                    postGenMetadata.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
                 }
 
-                // Apply metadata updates if there are any
-                if (Object.keys(metadataUpdates).length > 0) {
-                    const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, metadataUpdates);
+                // Apply consolidated metadata update (single message_updated event)
+                if (Object.keys(postGenMetadata).length > 0) {
+                    const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, postGenMetadata);
                     if (updatedMessage) {
                         const updatedMessageForBroadcast = this.extractAndPersistImages(updatedMessage);
                         this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessageForBroadcast));
@@ -5649,28 +5654,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     .catch(err => {
                         console.error('Background memory summarization failed:', err);
                     });
-
-                // Update reasoning state from 'streaming' to 'done' if present
-                // This ensures reasoning animation stops after generation completes
-                const finalMessage = databaseService.getMessageById(messageStorageId);
-                if (finalMessage?.message.parts) {
-                    let reasoningUpdated = false;
-                    const finalParts = finalMessage.message.parts.map(part => {
-                        if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
-                            reasoningUpdated = true;
-                            return { ...part, state: 'done' as const };
-                        }
-                        return part;
-                    });
-                    if (reasoningUpdated) {
-                        const updatedFinalMessage = { ...finalMessage.message, parts: finalParts };
-                        const result = databaseService.updateMessageContent(messageStorageId, updatedFinalMessage as UIMessage);
-                        if (result) {
-                            const resultForBroadcast = this.extractAndPersistImages(result);
-                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(resultForBroadcast));
-                        }
-                    }
-                }
 
                 // Clean up and set thread as not generating
                 this.activeGenerations.delete(threadId);

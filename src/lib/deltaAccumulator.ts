@@ -35,7 +35,8 @@ class DeltaAccumulatorClass {
     }
 
     /**
-     * Apply deltas to the accumulated message and return the updated message
+     * Apply deltas to the accumulated message and return a cloned updated message.
+     * Clone is necessary for React to detect state changes.
      */
     applyDeltas(payload: MessageDeltaPayload): ChatMessage | null {
         const { messageId, deltas } = payload;
@@ -50,9 +51,12 @@ class DeltaAccumulatorClass {
         // Sort deltas by sequence number
         const sorted = [...deltas].sort((a, b) => a.seq - b.seq);
 
+        let hasChanges = false;
         for (const delta of sorted) {
             // Skip if already applied
-            if (delta.seq <= acc.lastSeq) continue;
+            if (delta.seq <= acc.lastSeq) {
+                continue;
+            }
 
             // Handle out-of-order deltas (gap detection)
             // But if lastSeq is 0, this is the first delta - accept any seq to sync with backend
@@ -64,9 +68,22 @@ class DeltaAccumulatorClass {
 
             this.applyDelta(acc.message, delta);
             acc.lastSeq = delta.seq;
+            hasChanges = true;
 
             // Process any pending deltas that are now in order
             this.processPendingDeltas(acc);
+        }
+
+        // Return a deep clone so React detects the change
+        // (parts are modified in place, so we need to clone them too)
+        if (hasChanges) {
+            return {
+                ...acc.message,
+                message: {
+                    ...acc.message.message,
+                    parts: (acc.message.message.parts || []).map(part => ({ ...part })),
+                },
+            };
         }
 
         return acc.message;
