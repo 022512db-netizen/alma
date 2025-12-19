@@ -1122,14 +1122,22 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             if (group.type === 'reasoning-with-images') {
                                 const { reasoningPart, imageParts, startIndex } = group;
                                 const hasImages = imageParts.length > 0;
+                                // Only show tools/memories indicator on the first reasoning block
+                                // that is the first meaningful part of the ORIGINAL message
+                                // (skip step-start parts when checking)
+                                const originalFirstMeaningfulPart = message.message.parts?.find(p => isRecord(p) && p.type !== 'step-start');
+                                const isOriginalFirstPartReasoning = isReasoningPart(originalFirstMeaningfulPart);
+                                const firstReasoningGroupIndex = groupedParts!.findIndex(g => g.type === 'reasoning-with-images');
+                                const isFirstReasoningGroup = groupIndex === firstReasoningGroupIndex;
+                                const showToolsMemories = isFirstReasoningGroup && isOriginalFirstPartReasoning;
 
                                 return (
                                     <Reasoning
                                         key={`${message.id}-${startIndex}`}
                                         isStreaming={reasoningPart.state === 'streaming'}
                                         duration={message.metadata.reasoningDuration}
-                                        autoSelectedTools={autoSelectedTools}
-                                        memories={displayMemories}
+                                        autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
+                                        memories={showToolsMemories ? displayMemories : undefined}
                                     >
                                         <ReasoningTrigger />
                                         <ReasoningContent className="border-l-2 border-gray-300 pl-4" rawContent={hasImages}>

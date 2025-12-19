@@ -27,6 +27,7 @@ interface ChatThreadInfo {
     isLoading: boolean;
     isIncognito?: boolean;
     workspaceName?: string | null;
+    workspacePath?: string | null;
 }
 
 interface TitleBarProps {
@@ -51,6 +52,12 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
     }, []);
 
     const isMac = platform === 'darwin';
+
+    const handleOpenWorkspaceFolder = () => {
+        if (chatThreadInfo?.workspacePath && window.systemFile?.openExternal) {
+            window.systemFile.openExternal(`file://${chatThreadInfo.workspacePath}`);
+        }
+    };
 
     return (
         <div
@@ -95,10 +102,15 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                                 {chatThreadInfo.workspaceName && (
                                     <>
                                         <span className="text-muted-foreground/50">·</span>
-                                        <span className="flex items-center gap-1 text-muted-foreground/80">
+                                        <button
+                                            className="flex items-center gap-1 text-muted-foreground/80 hover:text-foreground transition-colors"
+                                            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                                            onClick={handleOpenWorkspaceFolder}
+                                            title={chatThreadInfo.workspacePath || undefined}
+                                        >
                                             <FolderOpen size={10} />
                                             <span className="max-w-[80px] truncate">{chatThreadInfo.workspaceName}</span>
-                                        </span>
+                                        </button>
                                     </>
                                 )}
                             </div>
@@ -154,10 +166,15 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                                     {chatThreadInfo.workspaceName && (
                                         <>
                                             <span className="text-muted-foreground/50">·</span>
-                                            <span className="flex items-center gap-1 text-muted-foreground/80">
+                                            <button
+                                                className="flex items-center gap-1 text-muted-foreground/80 hover:text-foreground transition-colors"
+                                                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                                                onClick={handleOpenWorkspaceFolder}
+                                                title={chatThreadInfo.workspacePath || undefined}
+                                            >
                                                 <FolderOpen size={10} />
                                                 <span className="max-w-[80px] truncate">{chatThreadInfo.workspaceName}</span>
-                                            </span>
+                                            </button>
                                         </>
                                     )}
                                 </div>

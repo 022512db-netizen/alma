@@ -26,6 +26,7 @@ interface ChatThreadInfo {
     isLoading: boolean;
     isIncognito?: boolean;
     workspaceName?: string | null;
+    workspacePath?: string | null;
     onModelChange?: (modelId: string) => void;
     onRefreshModels?: () => void;
 }

@@ -42,6 +42,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const deletionSnapshotsRef = useRef<Map<string, { message: ChatMessage; index: number; threadId: string }>>(new Map());
     const deletionTimersRef = useRef<Record<string, number>>({});
     const [workspaceName, setWorkspaceName] = useState<string | null>(null);
+    const [workspacePath, setWorkspacePath] = useState<string | null>(null);
 
     // Thread transition animation state
     const [contentOpacity, setContentOpacity] = useState(1);
@@ -203,12 +204,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     const workspace = await workspaceApiClient.getWorkspace(currentThread.workspaceId);
                     // Only show name if not default workspace
                     setWorkspaceName(workspace?.name === 'Default' ? null : workspace?.name || null);
+                    setWorkspacePath(workspace?.path || null);
                 } catch (error) {
                     console.error('Failed to fetch workspace:', error);
                     setWorkspaceName(null);
+                    setWorkspacePath(null);
                 }
             } else {
                 setWorkspaceName(null);
+                setWorkspacePath(null);
             }
         };
         fetchWorkspace();
@@ -489,6 +493,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                       isLoading,
                       isIncognito: currentThread.isIncognito,
                       workspaceName,
+                      workspacePath,
                       onModelChange: handleModelChange,
                       onRefreshModels: loadModels,
                   }
@@ -503,6 +508,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             models,
             isLoading,
             workspaceName,
+            workspacePath,
             handleModelChange,
             loadModels,
         ]
