@@ -246,14 +246,6 @@ async function* processACPFullStream(
 
     try {
         for await (const part of fullStream) {
-            // Debug: log raw stream events
-            if (part.type === 'text-start' || part.type === 'text-end' || part.type === 'text-delta') {
-                const textPart = part as { id?: string; text?: string };
-                console.log(`[ACP-STREAM] ${part.type}: id=${textPart.id}, text="${textPart.text?.substring(0, 30) || ''}"`);
-            } else if (part.type === 'tool-input-start' || part.type === 'tool-result') {
-                console.log(`[ACP-STREAM] ${part.type}: id=${(part as any).id || (part as any).toolCallId}`);
-            }
-
             switch (part.type) {
                 case 'start-step':
                     // Add step-start part
@@ -1454,11 +1446,6 @@ export class APIServer {
                 // We don't wait for the stream to complete, just for the commands to arrive
                 const acpSession = acpSessionManager.getSession(threadId, providerId);
                 if (acpSession) {
-                    console.log(`\n${'='.repeat(80)}`);
-                    console.log(`[ACP-DEBUG] 🚀 SENDING TRIGGER MESSAGE FOR COMMAND DISCOVERY`);
-                    console.log(`[ACP-DEBUG] Thread: ${threadId}, Provider: ${providerId}`);
-                    console.log(`[ACP-DEBUG] Message: "hi"`);
-                    console.log(`${'='.repeat(80)}\n`);
                     const model = acpSession.provider.languageModel();
 
                     // Start the stream in background - don't await it
@@ -2275,14 +2262,6 @@ export class APIServer {
             }
             case 'acp': {
                 // ACP (Agent Communication Protocol) provider - spawns AI agents as child processes
-                console.log(`\n${'*'.repeat(80)}`);
-                console.log(`[ACP-DEBUG] 🔧 getAIModel CALLED FOR ACP PROVIDER`);
-                console.log(`[ACP-DEBUG] Thread: ${options?.threadId}`);
-                console.log(`[ACP-DEBUG] Provider: ${provider.id} (${provider.name})`);
-                console.log(`[ACP-DEBUG] Workspace: ${options?.workspacePath || 'default'}`);
-                console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
-                console.log(`${'*'.repeat(80)}\n`);
-
                 if (!provider.acpCommand) {
                     throw new Error('ACP command is required for ACP provider');
                 }
@@ -2340,36 +2319,7 @@ export class APIServer {
                     acpModel = acpProvider.languageModel(normalizedModelId);
                 }
 
-                // Wrap ACP model with debug logging middleware
-                model = wrapLanguageModel({
-                    model: acpModel,
-                    middleware: {
-                        wrapGenerate: async ({ doGenerate, params }) => {
-                            console.log(`\n${'%'.repeat(80)}`);
-                            console.log(`[ACP-DEBUG] 🎯 ACP doGenerate CALLED`);
-                            console.log(`[ACP-DEBUG] Messages count: ${params.prompt.length}`);
-                            console.log(`[ACP-DEBUG] Last message role: ${params.prompt[params.prompt.length - 1]?.role}`);
-                            console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
-                            console.log(`${'%'.repeat(80)}\n`);
-                            return doGenerate();
-                        },
-                        wrapStream: async ({ doStream, params }) => {
-                            console.log(`\n${'%'.repeat(80)}`);
-                            console.log(`[ACP-DEBUG] 🎯 ACP doStream CALLED`);
-                            console.log(`[ACP-DEBUG] Thread: ${options?.threadId}`);
-                            console.log(`[ACP-DEBUG] Messages count: ${params.prompt.length}`);
-                            params.prompt.forEach((msg, i) => {
-                                const content = Array.isArray(msg.content)
-                                    ? msg.content.map(c => (c.type === 'text' ? c.text?.substring(0, 50) : c.type)).join(', ')
-                                    : String(msg.content).substring(0, 50);
-                                console.log(`[ACP-DEBUG]   [${i}] ${msg.role}: ${content}...`);
-                            });
-                            console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
-                            console.log(`${'%'.repeat(80)}\n`);
-                            return doStream();
-                        },
-                    },
-                });
+                model = acpModel;
                 break;
             }
             default:
@@ -3417,16 +3367,6 @@ Do NOT include any explanation, just output the title directly.`,
                         if (payload.type === 'generate_response') {
                             const { threadId, model, userMessage, retryOfMessageId, replaceMessageId, tools, reasoningEffort, enabledMCPServerIds } =
                                 payload.data;
-
-                            // Debug log for incoming generate_response
-                            console.log(`\n${'@'.repeat(80)}`);
-                            console.log(`[ACP-DEBUG] 📩 WEBSOCKET generate_response RECEIVED`);
-                            console.log(`[ACP-DEBUG] Thread: ${threadId}`);
-                            console.log(`[ACP-DEBUG] Model: ${model}`);
-                            console.log(`[ACP-DEBUG] Has userMessage: ${!!userMessage}`);
-                            console.log(`[ACP-DEBUG] retryOfMessageId: ${retryOfMessageId || 'none'}`);
-                            console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
-                            console.log(`${'@'.repeat(80)}\n`);
 
                             await this.generateChatResponse(threadId, model, userMessage, {
                                 retryOfMessageId,
@@ -4745,7 +4685,6 @@ ${memoryList}`;
                     // Get ACP provider's tools from session
                     const acpSession = acpSessionManager.getSession(threadId, provider.id);
                     selectedTools = acpSession?.provider.tools;
-                    console.log(`[ACP] Using provider.tools for ACP provider, tools available: ${!!selectedTools}`);
                 } else {
                     selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
                 }
@@ -4985,19 +4924,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 // Stream the response with abort controller
                 const generationRequestedAt = performance.now();
 
-                // Debug log for ACP provider calls
-                if (provider.type === 'acp') {
-                    console.log(`\n${'#'.repeat(80)}`);
-                    console.log(`[ACP-DEBUG] 💬 MAIN CHAT GENERATION - streamText CALLED`);
-                    console.log(`[ACP-DEBUG] Thread: ${threadId}`);
-                    console.log(`[ACP-DEBUG] Provider: ${provider.id} (${provider.name})`);
-                    console.log(`[ACP-DEBUG] Model: ${modelId}`);
-                    console.log(`[ACP-DEBUG] Messages count: ${modelMessages.length}`);
-                    console.log(`[ACP-DEBUG] Last message role: ${modelMessages[modelMessages.length - 1]?.role}`);
-                    console.log(`[ACP-DEBUG] Timestamp: ${new Date().toISOString()}`);
-                    console.log(`${'#'.repeat(80)}\n`);
-                }
-
                 // For ACP providers, disable AI SDK's agentic loop (maxSteps: 1)
                 // ACP agents handle tool calls internally, so AI SDK should not auto-continue
                 const isAcpProvider = provider.type === 'acp';
@@ -5075,26 +5001,6 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                       });
 
                 for await (const uiMessage of messageStream) {
-                    // Debug: Log parts order as they come from stream
-                    if (isAcpProvider && uiMessage.parts) {
-                        console.log(`[ACP-DEBUG] ====== Stream yielded message with ${uiMessage.parts.length} parts ======`);
-                        uiMessage.parts.forEach((part, i) => {
-                            const partType = part.type;
-                            if (partType === 'text') {
-                                const textPart = part as { text?: string; state?: string };
-                                const textLen = textPart.text?.length || 0;
-                                const preview = textPart.text?.substring(0, 50) || '(empty)';
-                                console.log(`[ACP-DEBUG]   [${i}] text: len=${textLen}, state=${textPart.state}, preview="${preview}"`);
-                            } else if (partType.startsWith('tool-') || partType === 'dynamic-tool') {
-                                const toolPart = part as { toolCallId?: string; toolName?: string; state?: string };
-                                console.log(`[ACP-DEBUG]   [${i}] ${partType}: id=${toolPart.toolCallId}, name=${toolPart.toolName}, state=${toolPart.state}`);
-                            } else {
-                                console.log(`[ACP-DEBUG]   [${i}] ${partType}`);
-                            }
-                        });
-                        console.log(`[ACP-DEBUG] ====== End of parts ======`);
-                    }
-
                     // Check if generation was aborted
                     if (abortController.signal.aborted) {
                         console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
