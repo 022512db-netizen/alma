@@ -28,6 +28,13 @@ export function useACPCommands(threadId: string | null, providerId: string | nul
             revalidateOnFocus: false,
             // Don't revalidate on reconnect
             revalidateOnReconnect: false,
+            // Always revalidate when mounted or key changes (thread/provider switch)
+            revalidateOnMount: true,
+            revalidateIfStale: true,
+            // Don't use stale data while revalidating - always fetch fresh
+            keepPreviousData: false,
+            // Disable deduping to ensure fresh fetch on every key change
+            dedupingInterval: 0,
         }
     );
 
