@@ -1422,12 +1422,16 @@ export function NewProvidersSettings() {
                                                                 )}
                                                             </div>
 
-                                                            {/* Manual deployment/model input for Azure */}
-                                                            {predefinedProvider.type === 'azure' && (
+                                                            {/* Manual deployment/model input for Azure and ACP */}
+                                                            {(predefinedProvider.type === 'azure' || predefinedProvider.type === 'acp') && (
                                                                 <div className="mb-3">
                                                                     <div className="flex gap-2">
                                                                         <Input
-                                                                            placeholder="Deployment name (e.g., gpt-4o)"
+                                                                            placeholder={
+                                                                                predefinedProvider.type === 'azure'
+                                                                                    ? 'Deployment name (e.g., gpt-4o)'
+                                                                                    : 'Model ID (e.g., opus, gpt-5-codex-low)'
+                                                                            }
                                                                             value={manualModelInput[provider.id]?.id || ''}
                                                                             onChange={e =>
                                                                                 setManualModelInput(prev => ({
@@ -1468,7 +1472,11 @@ export function NewProvidersSettings() {
                                                                             Add
                                                                         </Button>
                                                                     </div>
-                                                                    <p className="text-xs text-gray-500 mt-1">Add your Azure OpenAI deployment names</p>
+                                                                    <p className="text-xs text-gray-500 mt-1">
+                                                                        {predefinedProvider.type === 'azure'
+                                                                            ? 'Add your Azure OpenAI deployment names'
+                                                                            : 'Manually add model IDs if auto-discovery fails'}
+                                                                    </p>
                                                                 </div>
                                                             )}
 
@@ -1966,6 +1974,110 @@ export function NewProvidersSettings() {
                                                         <p className="text-xs text-muted-foreground mt-1.5">Select MCP servers the ACP agent can access</p>
                                                     </div>
                                                 )}
+
+                                                {/* Models section for Custom ACP providers */}
+                                                <div>
+                                                    <div className="flex items-center justify-between mb-2">
+                                                        <label className="block text-sm font-medium">Models</label>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            onClick={() => fetchProviderModels(provider.id)}
+                                                            disabled={provider.isLoadingModels}
+                                                        >
+                                                            {provider.isLoadingModels ? (
+                                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                                            ) : (
+                                                                <Download className="h-4 w-4" />
+                                                            )}
+                                                            Fetch
+                                                        </Button>
+                                                    </div>
+
+                                                    {/* Manual model input */}
+                                                    <div className="mb-3">
+                                                        <div className="flex gap-2">
+                                                            <Input
+                                                                placeholder="Model ID (e.g., opus, gpt-5-codex-low)"
+                                                                value={manualModelInput[provider.id]?.id || ''}
+                                                                onChange={e =>
+                                                                    setManualModelInput(prev => ({
+                                                                        ...prev,
+                                                                        [provider.id]: { ...prev[provider.id], id: e.target.value },
+                                                                    }))
+                                                                }
+                                                                onKeyDown={e => {
+                                                                    if (e.key === 'Enter') {
+                                                                        handleAddManualModel(provider.id);
+                                                                    }
+                                                                }}
+                                                                className="flex-1"
+                                                            />
+                                                            <Input
+                                                                placeholder="Display Name (optional)"
+                                                                value={manualModelInput[provider.id]?.name || ''}
+                                                                onChange={e =>
+                                                                    setManualModelInput(prev => ({
+                                                                        ...prev,
+                                                                        [provider.id]: { ...prev[provider.id], name: e.target.value },
+                                                                    }))
+                                                                }
+                                                                onKeyDown={e => {
+                                                                    if (e.key === 'Enter') {
+                                                                        handleAddManualModel(provider.id);
+                                                                    }
+                                                                }}
+                                                                className="flex-1"
+                                                            />
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                onClick={() => handleAddManualModel(provider.id)}
+                                                                disabled={!manualModelInput[provider.id]?.id?.trim()}
+                                                            >
+                                                                <Plus className="h-4 w-4" />
+                                                                Add
+                                                            </Button>
+                                                        </div>
+                                                        <p className="text-xs text-gray-500 mt-1">Manually add model IDs if auto-discovery fails</p>
+                                                    </div>
+
+                                                    {provider.isLoadingModels && (
+                                                        <div className="flex items-center justify-center py-4">
+                                                            <RefreshCw className="h-5 w-5 animate-spin text-gray-400" />
+                                                            <span className="ml-2 text-sm text-gray-600">Loading models...</span>
+                                                        </div>
+                                                    )}
+
+                                                    {provider.modelsError && (
+                                                        <div className="text-red-600 text-sm py-2">
+                                                            <div>Error: {provider.modelsError}</div>
+                                                            {provider.modelsErrorDetails && (
+                                                                <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
+                                                                    {provider.modelsErrorDetails}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+
+                                                    {!provider.isLoadingModels && (provider.availableModels.length > 0 || provider.models.length > 0) && (
+                                                        <div className="space-y-2">
+                                                            <p className="text-xs text-gray-500">
+                                                                Showing {filteredModels(provider.availableModels, provider.models).length} models (enabled
+                                                                first)
+                                                            </p>
+                                                            <TooltipProvider>
+                                                                <VirtualModelsList
+                                                                    models={filteredModels(provider.availableModels, provider.models)}
+                                                                    enabledModels={provider.models}
+                                                                    modelsWithCapabilities={provider.availableModelsWithCapabilities}
+                                                                    onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                                    onDelete={modelId => handleDeleteManualModel(provider.id, modelId)}
+                                                                />
+                                                            </TooltipProvider>
+                                                        </div>
+                                                    )}
+                                                </div>
 
                                                 <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3 space-y-2">
                                                     <p className="font-medium">Installation:</p>
