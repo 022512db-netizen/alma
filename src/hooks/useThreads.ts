@@ -114,11 +114,13 @@ export function useThreads(): UseThreadsReturn {
             // Handle thread_generating with optimistic update instead of full refetch
             // This prevents sidebar flicker when AI starts/stops generating
             if (message.type === 'thread_generating') {
-                const data = message.data as { id: string; isGenerating: boolean };
+                const data = message.data as { id: string; isGenerating: boolean; model?: string };
                 mutate(
                     (currentThreads: ChatThread[] | undefined) => {
                         if (!currentThreads) return currentThreads;
-                        return currentThreads.map(t => (t.id === data.id ? { ...t, isGenerating: data.isGenerating } : t));
+                        return currentThreads.map(t =>
+                            t.id === data.id ? { ...t, isGenerating: data.isGenerating, ...(data.model ? { model: data.model } : {}) } : t
+                        );
                     },
                     { revalidate: false }
                 );

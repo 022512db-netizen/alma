@@ -4790,9 +4790,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 modelMessages = await this.processFilePartsToText(modelMessages);
                 console.log('Model messages after conversion:', JSON.stringify(modelMessages, null, 2));
 
-                // Set thread as generating
-                databaseService.updateThread(threadId, { isGenerating: true });
-                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true });
+                // Set thread as generating and update the model
+                databaseService.updateThread(threadId, { isGenerating: true, model });
+                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model });
 
                 // Compute insertion options for the assistant message (parent/slot/depth)
                 let insertOptions: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean } = {
