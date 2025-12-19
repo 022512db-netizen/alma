@@ -1185,7 +1185,33 @@ export class APIServer {
                         });
                     }
 
-                    const deploymentName = deployments[0].id;
+                    // Helper to check if a model is an image-only generation model (not chat-capable)
+                    const isImageOnlyModel = (modelId: string): boolean => {
+                        const lowerModelId = modelId.toLowerCase();
+                        return lowerModelId.includes('gpt-image') || lowerModelId.includes('dall-e') || lowerModelId === 'dalle';
+                    };
+
+                    // Helper to check if a model is an embedding model
+                    const isEmbeddingModel = (modelId: string): boolean => {
+                        const lowerModelId = modelId.toLowerCase();
+                        return lowerModelId.includes('embedding') || lowerModelId.includes('text-embedding');
+                    };
+
+                    // Find a chat-capable model for testing (prefer non-image, non-embedding models)
+                    const chatCapableDeployment = deployments.find(d => !isImageOnlyModel(d.id) && !isEmbeddingModel(d.id));
+                    const embeddingDeployment = deployments.find(d => isEmbeddingModel(d.id));
+                    const imageDeployment = deployments.find(d => isImageOnlyModel(d.id));
+
+                    // Prefer chat model, fall back to embedding, then image
+                    const testDeployment = chatCapableDeployment || embeddingDeployment || imageDeployment;
+
+                    if (!testDeployment) {
+                        return res.status(400).json({
+                            error: 'No suitable deployment found for testing',
+                        });
+                    }
+
+                    const deploymentName = testDeployment.id;
 
                     try {
                         let testUrl: string;
@@ -1198,6 +1224,22 @@ export class APIServer {
                                 model: deploymentName,
                                 input: 'Hi',
                                 max_output_tokens: 16,
+                            };
+                        } else if (isEmbeddingModel(deploymentName)) {
+                            // Test using Azure OpenAI Embeddings API
+                            const apiVersion = provider.apiVersion || '2024-08-01-preview';
+                            testUrl = `${provider.baseURL}/openai/deployments/${deploymentName}/embeddings?api-version=${apiVersion}`;
+                            testBody = {
+                                input: 'Hi',
+                            };
+                        } else if (isImageOnlyModel(deploymentName)) {
+                            // Test using Azure OpenAI Images API
+                            const apiVersion = provider.apiVersion || '2024-08-01-preview';
+                            testUrl = `${provider.baseURL}/openai/deployments/${deploymentName}/images/generations?api-version=${apiVersion}`;
+                            testBody = {
+                                prompt: 'A red dot',
+                                n: 1,
+                                size: '1024x1024',
                             };
                         } else {
                             // Test using Azure OpenAI Chat Completions API
