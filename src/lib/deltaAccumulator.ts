@@ -55,7 +55,8 @@ class DeltaAccumulatorClass {
             if (delta.seq <= acc.lastSeq) continue;
 
             // Handle out-of-order deltas (gap detection)
-            if (delta.seq > acc.lastSeq + 1) {
+            // But if lastSeq is 0, this is the first delta - accept any seq to sync with backend
+            if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) {
                 // Store for later processing
                 acc.pendingDeltas.push(delta);
                 continue;

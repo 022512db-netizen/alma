@@ -438,15 +438,21 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle delta-based streaming updates (new efficient approach)
             if (message.type === 'message_delta') {
                 const deltaPayload = message.data as MessageDeltaPayload;
-                if (deltaPayload.threadId !== threadId) return;
+                console.log('[Delta] Received message_delta:', deltaPayload.messageId, 'threadId:', deltaPayload.threadId);
+                if (deltaPayload.threadId !== threadId) {
+                    console.log('[Delta] Skipping - wrong threadId');
+                    return;
+                }
 
                 // Check if the message is in the current active path
                 if (activePathRef.current.length > 0 && !activePathRef.current.includes(deltaPayload.messageId)) {
+                    console.log('[Delta] Skipping - not in active path. activePathRef:', activePathRef.current);
                     return;
                 }
 
                 // Apply deltas to accumulated message
                 const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
+                console.log('[Delta] Applied deltas, updatedMessage:', updatedMessage ? 'OK' : 'NULL');
                 if (!updatedMessage) return;
 
                 // Use startTransition for low priority updates
@@ -454,6 +460,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     setCurrentThread(prevThread => {
                         if (!prevThread) return prevThread;
                         const idx = prevThread.messages.findIndex(m => m.id === deltaPayload.messageId);
+                        console.log(
+                            '[Delta] findIndex result:',
+                            idx,
+                            'messageIds:',
+                            prevThread.messages.map(m => m.id)
+                        );
                         if (idx === -1) return prevThread;
                         const updatedMessages = [...prevThread.messages];
                         updatedMessages[idx] = updatedMessage;

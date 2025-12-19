@@ -563,8 +563,13 @@ class StreamingDeltaTracker {
 
     /**
      * Compute deltas between the current parts and the last known state
+     * @param messageId - Internal tracking ID (uiMessageId)
+     * @param threadId - Thread ID
+     * @param currentParts - Current message parts
+     * @param broadcastMessageId - ID to use in delta objects (defaults to messageId)
      */
-    computeDeltas(messageId: string, threadId: string, currentParts: UIPart[]): MessageDelta[] {
+    computeDeltas(messageId: string, threadId: string, currentParts: UIPart[], broadcastMessageId?: string): MessageDelta[] {
+        const deltaMessageId = broadcastMessageId ?? messageId;
         const state = this.states.get(messageId);
         if (!state) {
             // Not tracking this message, init and return empty (will send full message)
@@ -584,7 +589,7 @@ class StreamingDeltaTracker {
             state.lastSeq++;
             deltas.push({
                 type: 'part_add',
-                messageId,
+                messageId: deltaMessageId,
                 threadId,
                 seq: state.lastSeq,
                 part: currentParts[i],
@@ -611,7 +616,7 @@ class StreamingDeltaTracker {
                     state.lastSeq++;
                     deltas.push({
                         type: 'text_append',
-                        messageId,
+                        messageId: deltaMessageId,
                         threadId,
                         seq: state.lastSeq,
                         partIndex: i,
@@ -625,7 +630,7 @@ class StreamingDeltaTracker {
                     state.lastSeq++;
                     deltas.push({
                         type: 'text_done',
-                        messageId,
+                        messageId: deltaMessageId,
                         threadId,
                         seq: state.lastSeq,
                         partIndex: i,
@@ -649,7 +654,7 @@ class StreamingDeltaTracker {
                         state.lastSeq++;
                         deltas.push({
                             type: 'tool_input_append',
-                            messageId,
+                            messageId: deltaMessageId,
                             threadId,
                             seq: state.lastSeq,
                             partIndex: i,
@@ -666,7 +671,7 @@ class StreamingDeltaTracker {
                     state.lastSeq++;
                     deltas.push({
                         type: 'tool_output_set',
-                        messageId,
+                        messageId: deltaMessageId,
                         threadId,
                         seq: state.lastSeq,
                         partIndex: i,
@@ -5388,58 +5393,101 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                         }
                     }
                     lastStreamTimestamp = nowTimestamp;
-                    const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
-                    let m = message;
-                    const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
-                    if (!isReasoning && prevIsReasoning) {
-                        const createdAt = new Date(message.timestamp);
-                        // If reasoning is no longer active, update the message metadata
-                        m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
-                    }
-                    prevIsReasoning = isReasoning;
 
                     // Check if message is in current active path before broadcasting
-                    // This prevents streaming events from being sent after version switch
-                    // The message is still saved to database, but UI won't show it until user switches back
                     const currentActivePath = refreshActivePath();
-                    const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(m.id);
+                    const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
 
-                    if (!exists) {
-                        // Always broadcast message_added so the message appears in the thread
-                        // But only if it's in the current active path
+                    // Check if delta tracker already has this message (indicates it's an update, not first message)
+                    const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
+                    console.log(`[Delta] uiMessageId=${uiMessageId}, isStreamingUpdate=${isStreamingUpdate}, isInActivePath=${isInActivePath}`);
+
+                    if (isStreamingUpdate) {
+                        // STREAMING UPDATE: Send delta to frontend FIRST, then async database write
                         if (isInActivePath) {
-                            // Extract images to files to reduce WebSocket payload size
-                            const mForBroadcast = this.extractAndPersistImages(m);
-                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
-                            this.broadcastThreadSync('message_added', enrichedMessage);
-                            // Initialize delta tracking for this message
-                            streamingDeltaTracker.initMessage(m.id, threadId);
-                            // Set initial state with current parts
-                            streamingDeltaTracker.computeDeltas(m.id, threadId, m.message.parts || []);
-                        }
-                    } else {
-                        // Only broadcast streaming updates if message is in active path
-                        if (isInActivePath) {
-                            // Extract images to files to reduce WebSocket payload size
-                            const mForBroadcast = this.extractAndPersistImages(m);
-                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
+                            // Compute deltas from uiMessage directly (no DB wait)
+                            const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
 
-                            // Compute deltas from previous state
-                            const deltas = streamingDeltaTracker.computeDeltas(m.id, threadId, m.message.parts || []);
-
+                            console.log(`[Delta] Computed ${deltas.length} deltas for ${uiMessageId}`);
                             if (deltas.length > 0) {
-                                // Send delta update instead of full message
+                                // Send delta update immediately (use messageStorageId for frontend compatibility)
                                 const deltaPayload: MessageDeltaPayload = {
-                                    messageId: m.id,
+                                    messageId: messageStorageId,
                                     threadId,
                                     deltas,
                                 };
+                                console.log(`[Delta] Broadcasting message_delta for ${messageStorageId}`);
                                 this.broadcastThreadSync('message_delta', deltaPayload);
                             }
 
                             // Periodic full sync for recovery (every N deltas)
-                            if (streamingDeltaTracker.shouldSync(m.id)) {
-                                this.broadcastThreadSync('message_sync', enrichedMessage);
+                            if (streamingDeltaTracker.shouldSync(uiMessageId)) {
+                                // For sync, we need the enriched message - do a quick DB read
+                                const dbMessageId = `${threadId}--${uiMessageId}`;
+                                const currentMessage = databaseService.getMessageById(dbMessageId);
+                                if (currentMessage) {
+                                    const mForBroadcast = this.extractAndPersistImages(currentMessage);
+                                    this.broadcastThreadSync('message_sync', this.enrichMessageForBroadcast(mForBroadcast));
+                                }
+                            }
+                        }
+
+                        // Async database write (non-blocking) - use setImmediate to not block the stream
+                        setImmediate(() => {
+                            try {
+                                databaseService.addMessage(threadId, uiMessage, insertOptions);
+                                // Update reasoning duration if needed
+                                const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
+                                if (!isReasoning && prevIsReasoning) {
+                                    const dbMsgId = `${threadId}--${uiMessageId}`;
+                                    const msg = databaseService.getMessageById(dbMsgId);
+                                    if (msg) {
+                                        const createdAt = new Date(msg.timestamp);
+                                        databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
+                                    }
+                                }
+                                prevIsReasoning = isReasoning;
+                            } catch (err) {
+                                console.error('Async DB write error:', err);
+                            }
+                        });
+                    } else {
+                        // FIRST MESSAGE: Need to insert to DB first to get proper structure
+                        const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
+                        let m = message;
+                        const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
+                        if (!isReasoning && prevIsReasoning) {
+                            const createdAt = new Date(message.timestamp);
+                            m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
+                        }
+                        prevIsReasoning = isReasoning;
+
+                        if (!exists) {
+                            // Broadcast message_added so the message appears in the thread
+                            // Note: Don't check isInActivePath here - new messages aren't in the path yet
+                            const mForBroadcast = this.extractAndPersistImages(m);
+                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
+                            this.broadcastThreadSync('message_added', enrichedMessage);
+                            // Initialize delta tracking for this message (use uiMessageId for consistency)
+                            console.log(`[Delta] Initializing tracker for ${uiMessageId} (new message)`);
+                            streamingDeltaTracker.initMessage(uiMessageId, threadId);
+                            // Set initial state with current parts
+                            streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
+                        } else {
+                            // Edge case: tracker doesn't have message but DB says it exists
+                            // Initialize tracker and send deltas
+                            if (isInActivePath) {
+                                console.log(`[Delta] Initializing tracker for ${uiMessageId} (existing message edge case)`);
+                                streamingDeltaTracker.initMessage(uiMessageId, threadId);
+                                const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || [], messageStorageId);
+                                if (deltas.length > 0) {
+                                    const deltaPayload: MessageDeltaPayload = {
+                                        messageId: messageStorageId,
+                                        threadId,
+                                        deltas,
+                                    };
+                                    this.broadcastThreadSync('message_delta', deltaPayload);
+                                }
                             }
                         }
                     }
@@ -5448,8 +5496,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 // Skip post-generation processing if aborted
                 if (abortController.signal.aborted) {
                     console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
-                    // Clean up delta tracking
-                    streamingDeltaTracker.cleanup(messageStorageId);
+                    // Clean up delta tracking (use uiMessageId for consistency)
+                    streamingDeltaTracker.cleanup(uiMessageId);
                     // Clean up is already done in stopGeneration(), just return
                     return;
                 }
@@ -5550,8 +5598,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
                 });
 
-                // Clean up delta tracking for this message
-                streamingDeltaTracker.cleanup(messageStorageId);
+                // Clean up delta tracking for this message (use uiMessageId for consistency)
+                streamingDeltaTracker.cleanup(uiMessageId);
 
                 // === MEMORY STORAGE: After generation, summarize and store memories ===
                 // Do this in the background to not block the response
