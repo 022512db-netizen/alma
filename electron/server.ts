@@ -502,6 +502,204 @@ async function* processACPFullStream(
     }
 }
 
+// Import delta types
+import type {
+    MessageDelta,
+    MessageDeltaPayload,
+    StreamingState,
+    TextAppendDelta,
+    TextDoneDelta,
+    PartAddDelta,
+    ToolInputAppendDelta,
+    ToolOutputSetDelta,
+} from './streaming-delta-types';
+
+/**
+ * StreamingDeltaTracker computes deltas between consecutive streaming updates.
+ * Instead of sending full messages, we send only the changes (deltas).
+ */
+class StreamingDeltaTracker {
+    private states = new Map<string, StreamingState>();
+    private syncInterval: number;
+
+    constructor(syncInterval = 20) {
+        this.syncInterval = syncInterval;
+    }
+
+    /**
+     * Initialize tracking for a new message
+     */
+    initMessage(messageId: string, threadId: string): void {
+        this.states.set(messageId, {
+            messageId,
+            threadId,
+            lastSeq: 0,
+            lastParts: [],
+            lastPartsJson: [],
+        });
+    }
+
+    /**
+     * Check if a message is being tracked
+     */
+    hasMessage(messageId: string): boolean {
+        return this.states.has(messageId);
+    }
+
+    /**
+     * Check if we should send a full sync (for recovery)
+     */
+    shouldSync(messageId: string): boolean {
+        const state = this.states.get(messageId);
+        return state ? state.lastSeq > 0 && state.lastSeq % this.syncInterval === 0 : false;
+    }
+
+    /**
+     * Get current sequence number for a message
+     */
+    getSeq(messageId: string): number {
+        return this.states.get(messageId)?.lastSeq ?? 0;
+    }
+
+    /**
+     * Compute deltas between the current parts and the last known state
+     */
+    computeDeltas(messageId: string, threadId: string, currentParts: UIPart[]): MessageDelta[] {
+        const state = this.states.get(messageId);
+        if (!state) {
+            // Not tracking this message, init and return empty (will send full message)
+            this.initMessage(messageId, threadId);
+            const newState = this.states.get(messageId)!;
+            newState.lastParts = this.cloneParts(currentParts);
+            newState.lastPartsJson = currentParts.map(p => JSON.stringify(p));
+            return [];
+        }
+
+        const deltas: MessageDelta[] = [];
+        const prevParts = state.lastParts;
+        const prevPartsJson = state.lastPartsJson;
+
+        // Detect new parts added
+        for (let i = prevParts.length; i < currentParts.length; i++) {
+            state.lastSeq++;
+            deltas.push({
+                type: 'part_add',
+                messageId,
+                threadId,
+                seq: state.lastSeq,
+                part: currentParts[i],
+            } as PartAddDelta);
+        }
+
+        // Detect changes in existing parts
+        const minLen = Math.min(prevParts.length, currentParts.length);
+        for (let i = 0; i < minLen; i++) {
+            const prev = prevParts[i] as any;
+            const curr = currentParts[i] as any;
+            const currJson = JSON.stringify(curr);
+
+            // Skip if unchanged
+            if (prevPartsJson[i] === currJson) continue;
+
+            // Text or reasoning append
+            if ((curr.type === 'text' || curr.type === 'reasoning') && prev.type === curr.type) {
+                const prevText = prev.text || '';
+                const currText = curr.text || '';
+
+                if (currText.length > prevText.length) {
+                    const appendedText = currText.slice(prevText.length);
+                    state.lastSeq++;
+                    deltas.push({
+                        type: 'text_append',
+                        messageId,
+                        threadId,
+                        seq: state.lastSeq,
+                        partIndex: i,
+                        partType: curr.type,
+                        text: appendedText,
+                    } as TextAppendDelta);
+                }
+
+                // Check for state transition (streaming -> done)
+                if (prev.state === 'streaming' && curr.state !== 'streaming') {
+                    state.lastSeq++;
+                    deltas.push({
+                        type: 'text_done',
+                        messageId,
+                        threadId,
+                        seq: state.lastSeq,
+                        partIndex: i,
+                        partType: curr.type,
+                    } as TextDoneDelta);
+                }
+            }
+
+            // Tool input streaming
+            if (curr.type?.startsWith?.('tool-') && prev.type === curr.type) {
+                const prevInput = prev.input || {};
+                const currInput = curr.input || {};
+
+                // Check each input key for appended content
+                for (const key of Object.keys(currInput)) {
+                    const prevVal = typeof prevInput[key] === 'string' ? prevInput[key] : '';
+                    const currVal = typeof currInput[key] === 'string' ? currInput[key] : '';
+
+                    if (currVal.length > prevVal.length) {
+                        const appendedText = currVal.slice(prevVal.length);
+                        state.lastSeq++;
+                        deltas.push({
+                            type: 'tool_input_append',
+                            messageId,
+                            threadId,
+                            seq: state.lastSeq,
+                            partIndex: i,
+                            inputKey: key,
+                            text: appendedText,
+                        } as ToolInputAppendDelta);
+                    }
+                }
+
+                // Tool output/state changes
+                const prevOutput = JSON.stringify(prev.output);
+                const currOutput = JSON.stringify(curr.output);
+                if ((prev.state !== curr.state || prevOutput !== currOutput) && curr.output !== undefined) {
+                    state.lastSeq++;
+                    deltas.push({
+                        type: 'tool_output_set',
+                        messageId,
+                        threadId,
+                        seq: state.lastSeq,
+                        partIndex: i,
+                        output: curr.output,
+                        state: curr.state,
+                        errorText: curr.errorText,
+                    } as ToolOutputSetDelta);
+                }
+            }
+        }
+
+        // Update state
+        state.lastParts = this.cloneParts(currentParts);
+        state.lastPartsJson = currentParts.map(p => JSON.stringify(p));
+
+        return deltas;
+    }
+
+    /**
+     * Clean up tracking for a completed message
+     */
+    cleanup(messageId: string): void {
+        this.states.delete(messageId);
+    }
+
+    private cloneParts(parts: UIPart[]): UIPart[] {
+        return parts.map(p => JSON.parse(JSON.stringify(p)));
+    }
+}
+
+// Global delta tracker instance
+const streamingDeltaTracker = new StreamingDeltaTracker();
+
 export class APIServer {
     private app: express.Application;
     private server: import('http').Server | null = null;
@@ -5212,14 +5410,37 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                         if (isInActivePath) {
                             // Extract images to files to reduce WebSocket payload size
                             const mForBroadcast = this.extractAndPersistImages(m);
-                            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(mForBroadcast));
+                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
+                            this.broadcastThreadSync('message_added', enrichedMessage);
+                            // Initialize delta tracking for this message
+                            streamingDeltaTracker.initMessage(m.id, threadId);
+                            // Set initial state with current parts
+                            streamingDeltaTracker.computeDeltas(m.id, threadId, m.message.parts || []);
                         }
                     } else {
                         // Only broadcast streaming updates if message is in active path
                         if (isInActivePath) {
                             // Extract images to files to reduce WebSocket payload size
                             const mForBroadcast = this.extractAndPersistImages(m);
-                            this.broadcastThreadSync('message_streaming', this.enrichMessageForBroadcast(mForBroadcast));
+                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
+
+                            // Compute deltas from previous state
+                            const deltas = streamingDeltaTracker.computeDeltas(m.id, threadId, m.message.parts || []);
+
+                            if (deltas.length > 0) {
+                                // Send delta update instead of full message
+                                const deltaPayload: MessageDeltaPayload = {
+                                    messageId: m.id,
+                                    threadId,
+                                    deltas,
+                                };
+                                this.broadcastThreadSync('message_delta', deltaPayload);
+                            }
+
+                            // Periodic full sync for recovery (every N deltas)
+                            if (streamingDeltaTracker.shouldSync(m.id)) {
+                                this.broadcastThreadSync('message_sync', enrichedMessage);
+                            }
                         }
                     }
                 }
@@ -5227,6 +5448,8 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 // Skip post-generation processing if aborted
                 if (abortController.signal.aborted) {
                     console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
+                    // Clean up delta tracking
+                    streamingDeltaTracker.cleanup(messageStorageId);
                     // Clean up is already done in stopGeneration(), just return
                     return;
                 }
@@ -5326,6 +5549,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     toolCallsCount: toolTimingTracker.durations.size,
                     durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
                 });
+
+                // Clean up delta tracking for this message
+                streamingDeltaTracker.cleanup(messageStorageId);
 
                 // === MEMORY STORAGE: After generation, summarize and store memories ===
                 // Do this in the background to not block the response

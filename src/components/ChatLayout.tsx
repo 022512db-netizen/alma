@@ -4,6 +4,8 @@ import useSWR from 'swr';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient } from '@/services';
+import { deltaAccumulator } from '@/lib/deltaAccumulator';
+import type { MessageDeltaPayload } from '@/types/streaming';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -327,6 +329,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const newMessage = message.data as ChatMessage;
                 if (newMessage.threadId !== threadId) return;
 
+                // Initialize delta accumulator for streaming updates
+                deltaAccumulator.initMessage(newMessage);
+
                 // Immediately add the new message ID to activePathRef so streaming events for it are accepted
                 if (!activePathRef.current.includes(newMessage.id)) {
                     activePathRef.current = [...activePathRef.current, newMessage.id];
@@ -430,6 +435,62 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 return;
             }
 
+            // Handle delta-based streaming updates (new efficient approach)
+            if (message.type === 'message_delta') {
+                const deltaPayload = message.data as MessageDeltaPayload;
+                if (deltaPayload.threadId !== threadId) return;
+
+                // Check if the message is in the current active path
+                if (activePathRef.current.length > 0 && !activePathRef.current.includes(deltaPayload.messageId)) {
+                    return;
+                }
+
+                // Apply deltas to accumulated message
+                const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
+                if (!updatedMessage) return;
+
+                // Use startTransition for low priority updates
+                startTransition(() => {
+                    setCurrentThread(prevThread => {
+                        if (!prevThread) return prevThread;
+                        const idx = prevThread.messages.findIndex(m => m.id === deltaPayload.messageId);
+                        if (idx === -1) return prevThread;
+                        const updatedMessages = [...prevThread.messages];
+                        updatedMessages[idx] = updatedMessage;
+                        return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                    });
+                });
+                return;
+            }
+
+            // Handle full message sync for recovery
+            if (message.type === 'message_sync') {
+                const messageData = message.data as ChatMessage;
+                if (messageData.threadId !== threadId) return;
+
+                // Check if the message is in the current active path
+                if (activePathRef.current.length > 0 && !activePathRef.current.includes(messageData.id)) {
+                    return;
+                }
+
+                // Sync the accumulator with full message
+                deltaAccumulator.syncMessage(messageData);
+
+                // Update UI with full message
+                startTransition(() => {
+                    setCurrentThread(prevThread => {
+                        if (!prevThread) return prevThread;
+                        const idx = prevThread.messages.findIndex(m => m.id === messageData.id);
+                        if (idx === -1) return prevThread;
+                        const updatedMessages = [...prevThread.messages];
+                        updatedMessages[idx] = messageData;
+                        return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                    });
+                });
+                return;
+            }
+
+            // Handle legacy full message streaming (backward compatibility) and message updates
             if (message.type === 'message_streaming' || message.type === 'message_updated') {
                 const messageData = message.data as ChatMessage;
                 if (messageData.threadId !== threadId) return;
@@ -440,6 +501,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // but we only update the UI if the message is in the currently displayed path
                 if (activePathRef.current.length > 0 && !activePathRef.current.includes(messageData.id)) {
                     return;
+                }
+
+                // Also sync the accumulator in case we're receiving mixed delta/full updates
+                if (message.type === 'message_streaming') {
+                    deltaAccumulator.syncMessage(messageData);
                 }
 
                 // Use startTransition to mark streaming updates as low priority

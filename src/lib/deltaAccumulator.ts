@@ -1,0 +1,187 @@
+/**
+ * DeltaAccumulator handles incremental message updates from the WebSocket.
+ * Instead of receiving full messages on each streaming update, we receive deltas
+ * and accumulate them into the complete message.
+ */
+
+import type { ChatMessage } from '@/services';
+import type { MessageDelta, MessageDeltaPayload, UIPart } from '@/types/streaming';
+
+interface AccumulatorState {
+    message: ChatMessage;
+    lastSeq: number;
+    pendingDeltas: MessageDelta[]; // For out-of-order handling
+}
+
+class DeltaAccumulatorClass {
+    private accumulators = new Map<string, AccumulatorState>();
+
+    /**
+     * Initialize accumulator with a full message (from message_added)
+     */
+    initMessage(message: ChatMessage): void {
+        this.accumulators.set(message.id, {
+            message: structuredClone(message),
+            lastSeq: 0,
+            pendingDeltas: [],
+        });
+    }
+
+    /**
+     * Check if a message is being accumulated
+     */
+    hasMessage(messageId: string): boolean {
+        return this.accumulators.has(messageId);
+    }
+
+    /**
+     * Apply deltas to the accumulated message and return the updated message
+     */
+    applyDeltas(payload: MessageDeltaPayload): ChatMessage | null {
+        const { messageId, deltas } = payload;
+        const acc = this.accumulators.get(messageId);
+
+        if (!acc) {
+            // Message not initialized, can't apply deltas
+            console.warn(`[DeltaAccumulator] Message ${messageId} not found, cannot apply deltas`);
+            return null;
+        }
+
+        // Sort deltas by sequence number
+        const sorted = [...deltas].sort((a, b) => a.seq - b.seq);
+
+        for (const delta of sorted) {
+            // Skip if already applied
+            if (delta.seq <= acc.lastSeq) continue;
+
+            // Handle out-of-order deltas (gap detection)
+            if (delta.seq > acc.lastSeq + 1) {
+                // Store for later processing
+                acc.pendingDeltas.push(delta);
+                continue;
+            }
+
+            this.applyDelta(acc.message, delta);
+            acc.lastSeq = delta.seq;
+
+            // Process any pending deltas that are now in order
+            this.processPendingDeltas(acc);
+        }
+
+        return acc.message;
+    }
+
+    /**
+     * Full sync for recovery - replaces accumulated state with full message
+     */
+    syncMessage(message: ChatMessage): void {
+        const acc = this.accumulators.get(message.id);
+        if (acc) {
+            acc.message = structuredClone(message);
+            acc.pendingDeltas = [];
+            // Note: Don't reset lastSeq to prevent re-applying old deltas
+        } else {
+            this.initMessage(message);
+        }
+    }
+
+    /**
+     * Get the current accumulated message
+     */
+    getMessage(messageId: string): ChatMessage | null {
+        return this.accumulators.get(messageId)?.message ?? null;
+    }
+
+    /**
+     * Clean up accumulator for a completed message
+     */
+    cleanup(messageId: string): void {
+        this.accumulators.delete(messageId);
+    }
+
+    /**
+     * Apply a single delta to the message
+     */
+    private applyDelta(message: ChatMessage, delta: MessageDelta): void {
+        const parts = (message.message.parts || []) as UIPart[];
+
+        switch (delta.type) {
+            case 'text_append': {
+                const part = parts[delta.partIndex] as { type: string; text?: string };
+                if (part && (part.type === 'text' || part.type === 'reasoning')) {
+                    part.text = (part.text || '') + delta.text;
+                }
+                break;
+            }
+
+            case 'text_done': {
+                const part = parts[delta.partIndex] as { type: string; state?: string };
+                if (part) {
+                    part.state = 'done';
+                }
+                break;
+            }
+
+            case 'part_add': {
+                parts.push(structuredClone(delta.part));
+                break;
+            }
+
+            case 'part_update': {
+                const part = parts[delta.partIndex] as Record<string, unknown>;
+                if (part) {
+                    Object.assign(part, delta.updates);
+                }
+                break;
+            }
+
+            case 'tool_input_append': {
+                const part = parts[delta.partIndex] as { type: string; input?: Record<string, string> };
+                if (part && part.type?.startsWith('tool-')) {
+                    if (!part.input) part.input = {};
+                    part.input[delta.inputKey] = (part.input[delta.inputKey] || '') + delta.text;
+                }
+                break;
+            }
+
+            case 'tool_output_set': {
+                const part = parts[delta.partIndex] as { type: string; output?: unknown; state?: string; errorText?: string };
+                if (part && part.type?.startsWith('tool-')) {
+                    part.output = delta.output;
+                    part.state = delta.state;
+                    if (delta.errorText) {
+                        part.errorText = delta.errorText;
+                    }
+                }
+                break;
+            }
+
+            case 'metadata_update': {
+                message.metadata = { ...message.metadata, ...delta.metadata };
+                break;
+            }
+        }
+
+        message.message.parts = parts;
+    }
+
+    /**
+     * Process pending out-of-order deltas
+     */
+    private processPendingDeltas(acc: AccumulatorState): void {
+        let processed = true;
+        while (processed) {
+            processed = false;
+            const idx = acc.pendingDeltas.findIndex(d => d.seq === acc.lastSeq + 1);
+            if (idx !== -1) {
+                const delta = acc.pendingDeltas.splice(idx, 1)[0];
+                this.applyDelta(acc.message, delta);
+                acc.lastSeq = delta.seq;
+                processed = true;
+            }
+        }
+    }
+}
+
+// Singleton instance
+export const deltaAccumulator = new DeltaAccumulatorClass();

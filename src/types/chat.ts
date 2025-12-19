@@ -112,6 +112,8 @@ export interface BroadcastMessage {
         | 'message_added'
         | 'message_updated'
         | 'message_streaming'
+        | 'message_delta'
+        | 'message_sync'
         | 'message_deleted'
         | 'generation_error'
         | 'generation_completed'
