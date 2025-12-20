@@ -37,7 +37,12 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
         const fetchFonts = async () => {
             setIsLoadingFonts(true);
             try {
-                const response = await fetch('/api/system/fonts');
+                const info = await window.apiServer?.getInfo();
+                if (!info?.baseURL) {
+                    console.error('API server not available');
+                    return;
+                }
+                const response = await fetch(`${info.baseURL}/api/system/fonts`);
                 if (response.ok) {
                     const data = await response.json();
                     setSystemFonts(data.fonts || []);
