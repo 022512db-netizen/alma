@@ -204,7 +204,7 @@ export const EditToolDiff = ({
         return 'text-muted-foreground';
     };
 
-    const maxHeight = maxVisibleLines * LINE_HEIGHT + 24; // +24 for padding
+    const maxHeight = maxVisibleLines * LINE_HEIGHT;
 
     // Helper to extract text content from a renderer node
     const extractNodeContent = (node: RendererNode): string => {
@@ -303,11 +303,7 @@ export const EditToolDiff = ({
                 </SyntaxHighlighter>
             </div>
             {/* Virtualized scrollable container */}
-            <div
-                ref={scrollContainerRef}
-                className="overflow-auto font-mono text-xs leading-[18px]"
-                style={{ maxHeight: `${maxHeight}px`, padding: '0.75rem' }}
-            >
+            <div ref={scrollContainerRef} className="overflow-auto font-mono text-xs leading-[18px]" style={{ maxHeight: `${maxHeight}px` }}>
                 {renderVirtualizedLines()}
             </div>
         </div>
