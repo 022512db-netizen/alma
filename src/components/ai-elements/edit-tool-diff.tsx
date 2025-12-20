@@ -157,7 +157,8 @@ export const EditToolDiff = ({
     }, [oldString, newString, startLine]);
 
     // Store highlighted tokens for each line
-    const [highlightedLines, setHighlightedLines] = useState<HighlightedLine[]>([]);
+    const highlightedLinesRef = useRef<HighlightedLine[]>([]);
+    const [, forceUpdate] = useState(0);
 
     const rowVirtualizer = useVirtualizer({
         count: lines.length,
@@ -240,15 +241,18 @@ export const EditToolDiff = ({
                     tokens,
                 };
             });
-            // Update state to trigger re-render
-            setHighlightedLines(newHighlightedLines);
+            // Only update if length changed to avoid infinite loop
+            if (highlightedLinesRef.current.length !== newHighlightedLines.length) {
+                highlightedLinesRef.current = newHighlightedLines;
+                forceUpdate(n => n + 1);
+            }
             // Return null as we'll render using virtualizer
             return null;
         };
     };
 
     const renderVirtualizedLines = () => {
-        if (highlightedLines.length === 0) return null;
+        if (highlightedLinesRef.current.length === 0) return null;
 
         // Estimate content width: line numbers (~56px) + content (chars * ~7.2px for text-xs monospace) + buffer
         const estimatedContentWidth = 56 + maxLineLength * 7.2 + 10;
@@ -262,7 +266,7 @@ export const EditToolDiff = ({
                 }}
             >
                 {rowVirtualizer.getVirtualItems().map(virtualItem => {
-                    const highlightedLine = highlightedLines[virtualItem.index];
+                    const highlightedLine = highlightedLinesRef.current[virtualItem.index];
                     if (!highlightedLine) return null;
 
                     const { diffLine, tokens } = highlightedLine;
