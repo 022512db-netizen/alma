@@ -598,8 +598,12 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
             <ToolCollapsible defaultOpen={false}>
                 <ToolHeader type={toolName} state={effectiveState} durationLabel={formattedDuration} />
                 <ToolContent>
-                    <ToolInput input={'input' in part ? part.input : undefined} />
-                    <ToolOutput output={'output' in part ? part.output : undefined} errorText={'errorText' in part ? part.errorText : undefined} />
+                    <ToolInput input={'input' in part ? part.input : undefined} toolName={toolName} />
+                    <ToolOutput
+                        output={'output' in part ? part.output : undefined}
+                        errorText={'errorText' in part ? part.errorText : undefined}
+                        defaultCollapsed={toolName === 'Edit'}
+                    />
                     {metadata.length > 0 && (
                         <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
                             {metadata.map(item => (

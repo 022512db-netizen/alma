@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
 import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, ShieldAlert } from 'lucide-react';
 import { CodeBlock } from '@/components/ai-elements/code-block';
+import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ComponentProps } from 'react';
 
@@ -172,9 +173,22 @@ export const ToolContent = ({ className, ...props }: ToolContentProps) => (
 
 export type ToolInputProps = ComponentProps<'div'> & {
     input?: ToolUIPart['input'] | unknown;
+    toolName?: string;
 };
 
-export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
+// Type guard for Edit tool input
+interface EditToolInput {
+    file_path: string;
+    old_string: string;
+    new_string: string;
+    replace_all?: boolean;
+}
+
+const isEditToolInput = (input: unknown): input is EditToolInput => {
+    return isPlainObject(input) && typeof input.file_path === 'string' && typeof input.old_string === 'string' && typeof input.new_string === 'string';
+};
+
+export const ToolInput = ({ className, input, toolName, ...props }: ToolInputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
 
@@ -185,11 +199,14 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
         }
     }, [isToolOpen, hasBeenOpened]);
 
-    // Only format when opened
+    // Check if this is an Edit tool
+    const isEditTool = toolName === 'Edit' && isEditToolInput(input);
+
+    // Only format when opened (for non-Edit tools)
     const formatted = useMemo(() => {
-        if (!hasBeenOpened) return '';
+        if (!hasBeenOpened || isEditTool) return '';
         return formatArguments(input);
-    }, [hasBeenOpened, input]);
+    }, [hasBeenOpened, input, isEditTool]);
 
     // Lazy rendering placeholder
     if (!hasBeenOpened) {
@@ -199,6 +216,17 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
                 <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-4 text-sm text-muted-foreground">
                     <span className="italic">Expand to view arguments</span>
                 </div>
+            </div>
+        );
+    }
+
+    // Render Edit tool with diff view
+    if (isEditTool) {
+        const editInput = input as EditToolInput;
+        return (
+            <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Changes</h4>
+                <EditToolDiff oldString={editInput.old_string} newString={editInput.new_string} filePath={editInput.file_path} />
             </div>
         );
     }
@@ -216,6 +244,7 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
 export type ToolOutputProps = ComponentProps<'div'> & {
     output?: unknown;
     errorText?: ToolUIPart['errorText'];
+    defaultCollapsed?: boolean;
 };
 
 // Thresholds for output size handling
@@ -232,11 +261,12 @@ const formatBytes = (size: number) => {
     return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
 };
 
-export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutputProps) => {
+export const ToolOutput = ({ className, output, errorText, defaultCollapsed = false, ...props }: ToolOutputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const hasOutput = output !== undefined && output !== null;
     const [showFullOutput, setShowFullOutput] = useState(false);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
+    const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
 
     // Track if the tool has been opened at least once (for lazy rendering)
     useEffect(() => {
@@ -288,6 +318,23 @@ export const ToolOutput = ({ className, output, errorText, ...props }: ToolOutpu
                 <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
                     <span className="italic">Expand to view output ({formatBytes(outputSizeBytes)})</span>
                 </div>
+            </div>
+        );
+    }
+
+    // Collapsed state - show a compact clickable header
+    if (isCollapsed && !errorText) {
+        return (
+            <div className={cn('space-y-2 p-4', className)} {...props}>
+                <button
+                    type="button"
+                    className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                    onClick={() => setIsCollapsed(false)}
+                >
+                    <ChevronDownIcon className="size-3.5 -rotate-90" />
+                    <span className="font-medium uppercase tracking-wide">Result</span>
+                    <span className="text-muted-foreground/60">({formatBytes(outputSizeBytes)})</span>
+                </button>
             </div>
         );
     }
