@@ -504,6 +504,41 @@ type ImageContextMenuState = {
 
 const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
 
+/**
+ * Convert absolute file paths in tool names to relative paths.
+ * Tool names from ACP providers often include full paths like "Edit /Users/.../artifacts/{id}/src/file.jsx"
+ * This function converts them to "Edit src/file.jsx" for better readability.
+ */
+function formatToolNameWithRelativePath(toolName: string): string {
+    // Pattern: tool action followed by an absolute path
+    // e.g., "Edit /Users/me/Library/Application Support/alma/artifacts/abc123/src/main.jsx"
+    const match = toolName.match(/^(\w+)\s+(\/[^\s].*)$/);
+    if (!match) {
+        return toolName;
+    }
+
+    const [, action, absolutePath] = match;
+
+    // Check if it's an artifact workspace path and extract relative path
+    // Pattern: .../artifacts/{workspaceId}/... or .../workspaces/{workspaceId}/...
+    const artifactMatch = absolutePath.match(/(?:\/artifacts\/|\/workspaces\/)[^/]+\/(.+)$/);
+    if (artifactMatch) {
+        return `${action} ${artifactMatch[1]}`;
+    }
+
+    // For other absolute paths, try to show just the filename or last parts
+    const parts = absolutePath.split('/');
+    if (parts.length > 3) {
+        // Show last 2-3 meaningful path segments
+        const meaningfulParts = parts.filter(p => p && p !== '...');
+        if (meaningfulParts.length > 3) {
+            return `${action} .../${meaningfulParts.slice(-3).join('/')}`;
+        }
+    }
+
+    return toolName;
+}
+
 interface ToolCallBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
     pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
@@ -511,7 +546,8 @@ interface ToolCallBlockProps {
 }
 
 const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionRequests, onPermissionDecision }: ToolCallBlockProps) {
-    const toolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+    const rawToolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+    const toolName = formatToolNameWithRelativePath(rawToolName);
     const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
     if ('providerExecuted' in part && typeof part.providerExecuted === 'boolean') {
         metadata.push({ label: 'Executed by provider', value: part.providerExecuted ? 'yes' : 'no' });
