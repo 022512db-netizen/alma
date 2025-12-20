@@ -438,7 +438,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle delta-based streaming updates (new efficient approach)
             if (message.type === 'message_delta') {
                 const deltaPayload = message.data as MessageDeltaPayload;
-                if (deltaPayload.threadId !== threadId) return;
+
+                if (deltaPayload.threadId !== threadId) {
+                    return;
+                }
 
                 // Check if the message is in the current active path
                 if (activePathRef.current.length > 0 && !activePathRef.current.includes(deltaPayload.messageId)) {
@@ -447,13 +450,19 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                 // Apply deltas to accumulated message
                 const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
-                if (!updatedMessage) return;
+                if (!updatedMessage) {
+                    return;
+                }
 
                 // Update state immediately (no startTransition) for smooth character-by-character streaming
                 setCurrentThread(prevThread => {
-                    if (!prevThread) return prevThread;
+                    if (!prevThread) {
+                        return prevThread;
+                    }
                     const idx = prevThread.messages.findIndex(m => m.id === deltaPayload.messageId);
-                    if (idx === -1) return prevThread;
+                    if (idx === -1) {
+                        return prevThread;
+                    }
                     const updatedMessages = [...prevThread.messages];
                     updatedMessages[idx] = updatedMessage;
                     return applyPendingDeletions({ ...prevThread, messages: updatedMessages });

@@ -2332,7 +2332,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     );
 }, chatMessageCardPropsAreEqual);
 
-// Helper to check if all tool parts are in input-streaming state
+// Helper to check if only tool input is streaming (no text content updates needed)
 function isOnlyToolInputStreaming(parts: NonNullable<ChatMessage['message']['parts']> | undefined): boolean {
     if (!parts || parts.length === 0) return false;
 
@@ -2341,9 +2341,14 @@ function isOnlyToolInputStreaming(parts: NonNullable<ChatMessage['message']['par
         part => (part.type.startsWith('tool-') || part.type === 'dynamic-tool') && (part as { state?: string }).state === 'input-streaming'
     );
 
-    // If there's input-streaming, check that no tool has changed state to something else
-    // (like input-available, which would need re-render to show execution)
-    return hasInputStreaming;
+    if (!hasInputStreaming) return false;
+
+    // Check if there are any text/reasoning parts that are still streaming (not 'done')
+    // If so, we need to re-render to show the text updates
+    const hasStreamingText = parts.some(part => (part.type === 'text' || part.type === 'reasoning') && (part as { state?: string }).state !== 'done');
+
+    // Only skip re-render if tool input is streaming AND no text is streaming
+    return !hasStreamingText;
 }
 
 // Custom comparison function for ChatMessageCard memo

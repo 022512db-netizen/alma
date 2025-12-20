@@ -677,7 +677,9 @@ class StreamingDeltaTracker {
                 // Tool output/state changes
                 const prevOutput = JSON.stringify(prev.output);
                 const currOutput = JSON.stringify(curr.output);
-                if ((prev.state !== curr.state || prevOutput !== currOutput) && curr.output !== undefined) {
+                // Send delta when output changes OR when state changes (even without output)
+                // This ensures tool state transitions (input-streaming -> input-available -> output-available) are captured
+                if (prev.state !== curr.state || (prevOutput !== currOutput && curr.output !== undefined)) {
                     state.lastSeq++;
                     deltas.push({
                         type: 'tool_output_set',
