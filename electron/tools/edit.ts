@@ -15,6 +15,7 @@ const editOutputSchema = z.object({
     replacements: z.number(),
     changed: z.boolean(),
     preview: z.string().optional(),
+    start_line: z.number().optional(),
 });
 
 export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof editOutputSchema>>({
@@ -37,6 +38,8 @@ export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof edi
         let updated: string;
         let replacements = 1;
         let changeIndex = original.indexOf(old_string);
+        // Calculate start line number (1-indexed)
+        const startLine = original.slice(0, changeIndex).split('\n').length;
         if (replace_all) {
             updated = original.split(old_string).join(new_string);
             replacements = occurrences;
@@ -54,6 +57,7 @@ export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof edi
             replacements,
             changed: true,
             preview: snippet,
+            start_line: startLine,
         };
     },
 });

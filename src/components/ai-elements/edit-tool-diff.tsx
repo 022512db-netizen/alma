@@ -11,6 +11,7 @@ export type EditToolDiffProps = ComponentProps<'div'> & {
     oldString: string;
     newString: string;
     filePath?: string;
+    startLine?: number;
 };
 
 // Map file extensions to Prism language identifiers
@@ -77,14 +78,19 @@ interface DiffLine {
     content: string;
     type: DiffLineType;
     prefix: string;
+    lineNumber: number; // The line number to display
 }
 
-export const EditToolDiff = ({ className, oldString, newString, filePath, ...props }: EditToolDiffProps) => {
+export const EditToolDiff = ({ className, oldString, newString, filePath, startLine = 1, ...props }: EditToolDiffProps) => {
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
 
     const { lines, code } = useMemo(() => {
         const diffResult = computeDiffLines(oldString, newString);
         const resultLines: DiffLine[] = [];
+
+        // Track line numbers for old and new files
+        let oldLineNum = startLine;
+        let newLineNum = startLine;
 
         diffResult.forEach((change: Change) => {
             const changeLines = change.value.split('\n');
@@ -95,11 +101,18 @@ export const EditToolDiff = ({ className, oldString, newString, filePath, ...pro
 
             changeLines.forEach(line => {
                 if (change.added) {
-                    resultLines.push({ content: line, type: 'added', prefix: '+' });
+                    // Added lines show the new file line number
+                    resultLines.push({ content: line, type: 'added', prefix: '+', lineNumber: newLineNum });
+                    newLineNum++;
                 } else if (change.removed) {
-                    resultLines.push({ content: line, type: 'removed', prefix: '-' });
+                    // Removed lines show the old file line number
+                    resultLines.push({ content: line, type: 'removed', prefix: '-', lineNumber: oldLineNum });
+                    oldLineNum++;
                 } else {
-                    resultLines.push({ content: line, type: 'unchanged', prefix: ' ' });
+                    // Unchanged lines - both line numbers advance
+                    resultLines.push({ content: line, type: 'unchanged', prefix: ' ', lineNumber: oldLineNum });
+                    oldLineNum++;
+                    newLineNum++;
                 }
             });
         });
@@ -108,7 +121,7 @@ export const EditToolDiff = ({ className, oldString, newString, filePath, ...pro
         const codeStr = resultLines.map(l => l.content).join('\n');
 
         return { lines: resultLines, code: codeStr };
-    }, [oldString, newString]);
+    }, [oldString, newString, startLine]);
 
     const getLineProps = (lineNumber: number): { style: CSSProperties } => {
         const line = lines[lineNumber - 1];
@@ -145,7 +158,12 @@ export const EditToolDiff = ({ className, oldString, newString, filePath, ...pro
         const colorClass =
             line.type === 'added' ? 'text-green-600 dark:text-green-400' : line.type === 'removed' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground';
 
-        return <span className={colorClass}>{line.prefix}</span>;
+        return (
+            <span className={colorClass}>
+                {line.lineNumber}
+                <span className="ml-1">{line.prefix}</span>
+            </span>
+        );
     };
 
     const customStyle: CSSProperties = {
@@ -166,23 +184,17 @@ export const EditToolDiff = ({ className, oldString, newString, filePath, ...pro
                     language={language}
                     style={oneLight}
                     customStyle={customStyle}
-                    showLineNumbers
                     wrapLines
                     lineProps={lineNumber => getLineProps(lineNumber)}
-                    lineNumberContainerStyle={{
-                        float: 'left',
-                        paddingRight: '0.5rem',
-                        minWidth: '1.5rem',
-                        textAlign: 'right',
-                        userSelect: 'none',
-                    }}
                     renderer={({ rows, stylesheet, useInlineStyles }) => (
                         <>
                             {rows.map((row, i) => {
                                 const lineStyle = getLineProps(i + 1).style;
                                 return (
                                     <div key={i} style={lineStyle} className="flex">
-                                        <span className="select-none w-5 flex-shrink-0 text-right pr-2">{lineNumberRenderer({ lineNumber: i + 1 })}</span>
+                                        <span className="select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2">
+                                            {lineNumberRenderer({ lineNumber: i + 1 })}
+                                        </span>
                                         <span className="flex-1">
                                             {row.children?.map((token, j) => {
                                                 if (token.type === 'text') {
@@ -214,23 +226,17 @@ export const EditToolDiff = ({ className, oldString, newString, filePath, ...pro
                     language={language}
                     style={oneDark}
                     customStyle={customStyle}
-                    showLineNumbers
                     wrapLines
                     lineProps={lineNumber => getLineProps(lineNumber)}
-                    lineNumberContainerStyle={{
-                        float: 'left',
-                        paddingRight: '0.5rem',
-                        minWidth: '1.5rem',
-                        textAlign: 'right',
-                        userSelect: 'none',
-                    }}
                     renderer={({ rows, stylesheet, useInlineStyles }) => (
                         <>
                             {rows.map((row, i) => {
                                 const lineStyle = getLineProps(i + 1).style;
                                 return (
                                     <div key={i} style={lineStyle} className="flex">
-                                        <span className="select-none w-5 flex-shrink-0 text-right pr-2">{lineNumberRenderer({ lineNumber: i + 1 })}</span>
+                                        <span className="select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2">
+                                            {lineNumberRenderer({ lineNumber: i + 1 })}
+                                        </span>
                                         <span className="flex-1">
                                             {row.children?.map((token, j) => {
                                                 if (token.type === 'text') {

@@ -173,6 +173,7 @@ export const ToolContent = ({ className, ...props }: ToolContentProps) => (
 
 export type ToolInputProps = ComponentProps<'div'> & {
     input?: ToolUIPart['input'] | unknown;
+    output?: unknown;
     toolName?: string;
 };
 
@@ -188,6 +189,19 @@ const isEditToolInput = (input: unknown): input is EditToolInput => {
     return isPlainObject(input) && typeof input.file_path === 'string' && typeof input.old_string === 'string' && typeof input.new_string === 'string';
 };
 
+// Type for Edit tool output (to get start_line)
+interface EditToolOutput {
+    file_path: string;
+    replacements: number;
+    changed: boolean;
+    preview?: string;
+    start_line?: number;
+}
+
+const isEditToolOutput = (output: unknown): output is EditToolOutput => {
+    return isPlainObject(output) && typeof output.file_path === 'string' && typeof output.replacements === 'number';
+};
+
 // Type guard for Write tool input
 interface WriteToolInput {
     file_path: string;
@@ -199,7 +213,7 @@ const isWriteToolInput = (input: unknown): input is WriteToolInput => {
     return isPlainObject(input) && typeof input.file_path === 'string' && typeof input.content === 'string';
 };
 
-export const ToolInput = ({ className, input, toolName, ...props }: ToolInputProps) => {
+export const ToolInput = ({ className, input, output, toolName, ...props }: ToolInputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
 
@@ -236,10 +250,11 @@ export const ToolInput = ({ className, input, toolName, ...props }: ToolInputPro
     // Render Edit tool with diff view
     if (isEditTool) {
         const editInput = input as EditToolInput;
+        const startLine = isEditToolOutput(output) ? output.start_line : undefined;
         return (
             <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
                 <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Changes</h4>
-                <EditToolDiff oldString={editInput.old_string} newString={editInput.new_string} filePath={editInput.file_path} />
+                <EditToolDiff oldString={editInput.old_string} newString={editInput.new_string} filePath={editInput.file_path} startLine={startLine} />
             </div>
         );
     }
