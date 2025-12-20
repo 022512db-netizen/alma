@@ -1,7 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand } from './shellManager';
-import { relativeToWorkspace, WORKSPACE_ROOT } from './utils';
+import { getWorkspaceRoot } from './utils';
 import { toolPermissionManager } from './permissionManager';
 import { analyzeBashCommand } from './bash-analyzer';
 
@@ -45,6 +45,9 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         const analysis = await analyzeBashCommand(command);
         // // DEBUG
         // analysis.needsPermission = true;
+        // Get the current workspace root (from AsyncLocalStorage context)
+        const cwd = getWorkspaceRoot();
+        console.log('[Bash] cwd:', cwd);
 
         if (analysis.needsPermission) {
             // Request permission before executing
@@ -72,7 +75,7 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                     exitCode: 1,
                     durationMs: 0,
                     timedOut: false,
-                    cwd: relativeToWorkspace(WORKSPACE_ROOT),
+                    cwd,
                     background: false,
                 };
             }
@@ -98,7 +101,7 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
             exitCode: result.exitCode,
             durationMs: result.durationMs,
             timedOut: result.timedOut,
-            cwd: relativeToWorkspace(WORKSPACE_ROOT),
+            cwd,
             background: false,
         };
     },

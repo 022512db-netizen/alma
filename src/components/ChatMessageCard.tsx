@@ -715,11 +715,13 @@ const ChatMessageContent = memo(function ChatMessageContent({
     const { openArtifact, addArtifacts, clearArtifacts } = useArtifactPanelContext();
 
     // Use streaming values when available (during generation), otherwise fall back to persisted metadata
-    const autoSelectedTools = isStreaming && streamingAutoSelectedTools ? streamingAutoSelectedTools : message.metadata.autoSelectedTools;
+    // Note: streamingAutoSelectedTools/streamingRetrievedMemories may still be set briefly after streaming ends
+    // but before metadata is updated, so we prioritize them over empty metadata
+    const autoSelectedTools = streamingAutoSelectedTools?.length ? streamingAutoSelectedTools : message.metadata.autoSelectedTools;
     // usedMemories from persisted metadata (after generation completes)
     const usedMemories = message.metadata.usedMemories;
-    // retrievedMemories from WebSocket (during streaming)
-    const displayMemories = isStreaming && streamingRetrievedMemories?.length ? streamingRetrievedMemories : usedMemories;
+    // retrievedMemories from WebSocket (during streaming), fall back to persisted usedMemories
+    const displayMemories = streamingRetrievedMemories?.length ? streamingRetrievedMemories : usedMemories;
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
 

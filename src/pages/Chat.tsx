@@ -805,14 +805,14 @@ export function Chat({
 
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
-                // Clear tool analysis and memory retrieval state when generation ends
+                // Clear only stage/message indicators when generation ends
+                // Keep selectedTools and retrievedMemories until metadata is updated
+                // (they will be reset when next generation starts via progress events)
                 if (!threadData.isGenerating) {
                     setToolAnalysisStage(null);
                     setToolAnalysisMessage(null);
-                    setToolAnalysisSelectedTools([]);
                     setMemoryRetrievalStage(null);
                     setMemoryRetrievalMessage(null);
-                    setRetrievedMemories([]);
                 }
                 // Don't clear retryingMessageId here - let it clear when message is no longer in the list
             } else if (message.type === 'generation_error') {
@@ -1241,11 +1241,12 @@ export function Chat({
                                 if (retryingMessageIndex !== -1 && index >= retryingMessageIndex) {
                                     return null;
                                 }
-                                // Pass autoSelectedTools and retrievedMemories only to the last assistant message during streaming
+                                // Pass autoSelectedTools and retrievedMemories to the last assistant message
+                                // Don't require localIsLoading - metadata update may arrive after streaming ends
                                 const isLastMessage = message === currentThread.messages[currentThread.messages.length - 1];
-                                const isStreamingAssistant = isLastMessage && message.message.role === 'assistant' && localIsLoading;
-                                const showAutoTools = isStreamingAssistant && toolAnalysisSelectedTools.length > 0;
-                                const showRetrievedMemories = isStreamingAssistant && retrievedMemories.length > 0;
+                                const isLastAssistant = isLastMessage && message.message.role === 'assistant';
+                                const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
+                                const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
 
                                 return (
                                     <ChatMessageCard

@@ -513,11 +513,18 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Sync the accumulator for both streaming and updates
                 deltaAccumulator.syncMessage(messageData);
 
-                // For message_updated after delta streaming, skip React state update to avoid flash
-                // The accumulator is synced, and metadata-only changes don't need immediate UI update
-                // The state will be updated on next interaction or refresh
+                // For message_updated after delta streaming, check if metadata has important updates
+                // that need immediate UI refresh (usedMemories, autoSelectedTools, etc.)
                 if (message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id)) {
-                    return;
+                    const hasImportantMetadata =
+                        messageData.metadata?.usedMemories?.length ||
+                        messageData.metadata?.autoSelectedTools?.length ||
+                        messageData.metadata?.createdMemories?.length ||
+                        messageData.metadata?.deletedMemories?.length;
+                    // Skip update only if no important metadata changes
+                    if (!hasImportantMetadata) {
+                        return;
+                    }
                 }
 
                 // Use startTransition to mark streaming updates as low priority
