@@ -587,7 +587,11 @@
             "wordWrap": "Word Wrap",
             "wordWrapDesc": "Automatically wrap long text to avoid horizontal scrolling",
             "showMinimap": "Show Minimap",
-            "showMinimapDesc": "Display minimap navigation on the right side of long code blocks"
+            "showMinimapDesc": "Display minimap navigation on the right side of long code blocks",
+            "terminalSettings": "Terminal Settings",
+            "terminalFontFamily": "Font Family",
+            "terminalFontFamilyDesc": "CSS font-family value for the terminal (e.g., 'Fira Code', 'JetBrains Mono')",
+            "terminalFontSize": "Font Size"
         },
         "network": {
             "title": "Network",

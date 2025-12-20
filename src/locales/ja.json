@@ -582,7 +582,11 @@
             "wordWrap": "自動改行",
             "wordWrapDesc": "水平スクロールを避けるため長いテキストを自動改行",
             "showMinimap": "コード縮略図を表示",
-            "showMinimapDesc": "長いコードブロックの右側に縮略図ナビゲーションを表示"
+            "showMinimapDesc": "長いコードブロックの右側に縮略図ナビゲーションを表示",
+            "terminalSettings": "ターミナル設定",
+            "terminalFontFamily": "フォント",
+            "terminalFontFamilyDesc": "ターミナルのCSS font-family値（例：'Fira Code'、'JetBrains Mono'）",
+            "terminalFontSize": "フォントサイズ"
         },
         "network": {
             "title": "ネットワーク",

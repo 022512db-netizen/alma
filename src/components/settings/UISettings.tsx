@@ -15,6 +15,11 @@ const FONT_SIZE_MIN = 10;
 const FONT_SIZE_MAX = 32;
 const DEFAULT_FONT_SIZE = 15;
 
+const TERMINAL_FONT_SIZE_MIN = 8;
+const TERMINAL_FONT_SIZE_MAX = 24;
+const DEFAULT_TERMINAL_FONT_SIZE = 13;
+const DEFAULT_TERMINAL_FONT_FAMILY = 'Menlo, Monaco, "Courier New", monospace';
+
 export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const { t } = useI18n();
     const { theme, setTheme } = useTheme();
@@ -36,6 +41,15 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
         });
     };
 
+    const handleTerminalUpdate = (field: keyof AppSettings['terminal'], value: string | number) => {
+        onUpdate({
+            terminal: {
+                ...settings.terminal,
+                [field]: value,
+            },
+        });
+    };
+
     const handleFontSizeChange = (value: string) => {
         const parsed = Number(value);
         if (Number.isNaN(parsed)) {
@@ -46,6 +60,18 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
     };
 
     const fontSizeValue = settings.ui.fontSize ?? DEFAULT_FONT_SIZE;
+
+    const handleTerminalFontSizeChange = (value: string) => {
+        const parsed = Number(value);
+        if (Number.isNaN(parsed)) {
+            return;
+        }
+        const clamped = Math.min(TERMINAL_FONT_SIZE_MAX, Math.max(TERMINAL_FONT_SIZE_MIN, parsed));
+        handleTerminalUpdate('fontSize', clamped);
+    };
+
+    const terminalFontFamily = settings.terminal?.fontFamily ?? DEFAULT_TERMINAL_FONT_FAMILY;
+    const terminalFontSize = settings.terminal?.fontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
 
     return (
         <div className="space-y-6">
@@ -178,6 +204,43 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                         <span className="text-sm font-medium">{t('settings.ui.showMinimap')}</span>
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.showMinimapDesc')}</p>
+                </div>
+            </Card>
+
+            {/* Terminal Settings */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.ui.terminalSettings')}</h3>
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.ui.terminalFontFamily')}</label>
+                        <Input
+                            type="text"
+                            value={terminalFontFamily}
+                            onChange={event => handleTerminalUpdate('fontFamily', event.target.value)}
+                            placeholder={DEFAULT_TERMINAL_FONT_FAMILY}
+                            className="w-full"
+                        />
+                        <p className="text-xs text-muted-foreground mt-2">{t('settings.ui.terminalFontFamilyDesc')}</p>
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.ui.terminalFontSize')}</label>
+                        <div className="flex items-center gap-3">
+                            <Input
+                                type="number"
+                                min={TERMINAL_FONT_SIZE_MIN}
+                                max={TERMINAL_FONT_SIZE_MAX}
+                                step={1}
+                                value={terminalFontSize}
+                                onChange={event => handleTerminalFontSizeChange(event.target.value)}
+                                className="w-24"
+                            />
+                            <span className="text-sm text-muted-foreground">px</span>
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-2">
+                            {TERMINAL_FONT_SIZE_MIN} – {TERMINAL_FONT_SIZE_MAX} px
+                        </p>
+                    </div>
                 </div>
             </Card>
         </div>
