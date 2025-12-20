@@ -120,7 +120,7 @@ export const EditToolDiff = ({
     const isDark = effectiveTheme === 'dark';
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
-    const hasScrolledRef = useRef(false);
+    const userHasScrolledRef = useRef(false);
 
     const { lines, code } = useMemo(() => {
         const diffResult = computeDiffLines(oldString, newString);
@@ -164,16 +164,32 @@ export const EditToolDiff = ({
         overscan: 5,
     });
 
-    // Scroll to bottom on initial render
+    // Detect if user has manually scrolled away from bottom
     useEffect(() => {
-        if (!hasScrolledRef.current && scrollContainerRef.current && lines.length > 0) {
-            const scrollContainer = scrollContainerRef.current;
-            // Use requestAnimationFrame to ensure DOM is ready
-            requestAnimationFrame(() => {
-                scrollContainer.scrollTop = scrollContainer.scrollHeight;
-                hasScrolledRef.current = true;
-            });
-        }
+        const scrollContainer = scrollContainerRef.current;
+        if (!scrollContainer) return;
+
+        const handleScroll = () => {
+            const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
+            const isAtBottom = scrollHeight - scrollTop - clientHeight < 20; // 20px threshold
+            // If user scrolls away from bottom, stop auto-scrolling
+            // If user scrolls back to bottom, resume auto-scrolling
+            userHasScrolledRef.current = !isAtBottom;
+        };
+
+        scrollContainer.addEventListener('scroll', handleScroll);
+        return () => scrollContainer.removeEventListener('scroll', handleScroll);
+    }, []);
+
+    // Auto-scroll to bottom when content changes (during streaming)
+    useEffect(() => {
+        if (userHasScrolledRef.current || !scrollContainerRef.current || lines.length === 0) return;
+
+        const scrollContainer = scrollContainerRef.current;
+        // Use requestAnimationFrame to ensure DOM is ready
+        requestAnimationFrame(() => {
+            scrollContainer.scrollTop = scrollContainer.scrollHeight;
+        });
     }, [lines.length]);
 
     const getLineBackground = (type: DiffLineType): string => {
