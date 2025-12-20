@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect, useDeferredValue, useRef } from 'react';
+import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback } from 'react';
 import { Loader2, FileCode, PenLine } from 'lucide-react';
 import { codeToHtml } from 'shiki';
 import { useTheme } from '@/hooks';
@@ -118,24 +118,7 @@ export const FilePreview = memo(function FilePreview() {
     );
 });
 
-// Plain text renderer for streaming content - avoids expensive syntax highlighting
-// Uses a simple pre tag without line-by-line DOM elements for better performance
-interface PlainTextRendererProps {
-    content: string;
-}
-
-const PlainTextRenderer = memo(function PlainTextRenderer({ content }: PlainTextRendererProps) {
-    return (
-        <>
-            <div className="p-4 overflow-x-auto">
-                <pre className="!bg-transparent !m-0 !p-0 font-mono text-[0.8125rem] whitespace-pre leading-[1.5]">{content}</pre>
-            </div>
-            <div className="px-4 pb-2">
-                <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm" />
-            </div>
-        </>
-    );
-});
+const LINE_HEIGHT = 19.5; // line-height: 1.5 * font-size: 13px
 
 // Shiki-based syntax highlighter with virtual scrolling for better performance
 interface ShikiHighlighterProps {
@@ -145,8 +128,6 @@ interface ShikiHighlighterProps {
     isStreaming?: boolean;
 }
 
-const LINE_HEIGHT = 19.5; // line-height: 1.5 * font-size: 13px
-
 // Parse Shiki HTML output to extract individual line HTML
 function parseShikiLines(html: string): string[] {
     // Extract the content inside <code>...</code>
@@ -154,128 +135,206 @@ function parseShikiLines(html: string): string[] {
     if (!codeMatch) return [];
 
     const codeContent = codeMatch[1];
-    // Split by line spans - Shiki wraps each line in <span class="line">...</span>
-    const lineRegex = /<span class="line"[^>]*>[\s\S]*?<\/span>/g;
-    const lines = codeContent.match(lineRegex) || [];
+
+    // Find all line span start positions
+    const lineStartRegex = /<span class="line"[^>]*>/g;
+    let match;
+    const starts: number[] = [];
+
+    while ((match = lineStartRegex.exec(codeContent)) !== null) {
+        starts.push(match.index);
+    }
+
+    // Extract each line by slicing between start positions
+    const lines: string[] = [];
+    for (let i = 0; i < starts.length; i++) {
+        const start = starts[i];
+        const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
+        let line = codeContent.slice(start, end).trim();
+        // Ensure the line ends with </span> (trim any trailing whitespace/newlines)
+        if (!line.endsWith('</span>')) {
+            const lastSpanClose = line.lastIndexOf('</span>');
+            if (lastSpanClose !== -1) {
+                line = line.slice(0, lastSpanClose + 7);
+            }
+        }
+        lines.push(line);
+    }
 
     return lines;
 }
 
+const HIGHLIGHT_THROTTLE_MS = 300; // Throttle interval for streaming highlighting
+
 const ShikiHighlighter = memo(
     function ShikiHighlighter({ content, language, isDark, isStreaming }: ShikiHighlighterProps) {
-        const [lines, setLines] = useState<string[]>([]);
+        const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
+        const [highlightedContent, setHighlightedContent] = useState<string>(''); // Track which content was highlighted
         const scrollContainerRef = useRef<HTMLDivElement>(null);
-        // Track content from when streaming ended to trigger highlight
-        const [contentToHighlight, setContentToHighlight] = useState<string>('');
+        const userHasScrolledRef = useRef(false);
+        const lastHighlightTimeRef = useRef(0);
+        const pendingHighlightRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-        // When streaming ends, capture the content to highlight
-        useEffect(() => {
-            if (!isStreaming && content) {
-                setContentToHighlight(content);
-            }
-        }, [isStreaming, content]);
+        // Raw lines for display (always up-to-date)
+        const rawLines = useMemo(() => content.split('\n'), [content]);
 
-        // Only run syntax highlighting when not streaming
-        useEffect(() => {
-            if (isStreaming || !contentToHighlight) {
-                return;
-            }
+        // Check if highlighted content matches current content (for non-streaming case)
+        // During streaming, we allow partial matches
+        const isHighlightValid = isStreaming
+            ? highlightedContent.length > 0 && content.startsWith(highlightedContent.slice(0, Math.min(100, highlightedContent.length)))
+            : highlightedContent === content;
 
-            let cancelled = false;
-
-            codeToHtml(contentToHighlight, {
-                lang: language,
-                theme: isDark ? 'one-dark-pro' : 'one-light',
-            })
-                .then(result => {
-                    if (!cancelled) {
-                        const parsedLines = parseShikiLines(result);
-                        setLines(parsedLines);
-                    }
+        // Function to run syntax highlighting
+        const runHighlight = useCallback(
+            (contentToHighlight: string) => {
+                codeToHtml(contentToHighlight, {
+                    lang: language,
+                    theme: isDark ? 'one-dark-pro' : 'one-light',
                 })
-                .catch(() => {
-                    if (!cancelled) {
+                    .then(result => {
+                        const parsedLines = parseShikiLines(result);
+                        setHighlightedLines(parsedLines);
+                        setHighlightedContent(contentToHighlight);
+                    })
+                    .catch(() => {
                         // Fallback to plain text on error
                         const plainLines = contentToHighlight
                             .split('\n')
                             .map(line => `<span class="line">${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`);
-                        setLines(plainLines);
+                        setHighlightedLines(plainLines);
+                        setHighlightedContent(contentToHighlight);
+                    });
+            },
+            [language, isDark]
+        );
+
+        // Run syntax highlighting - throttled during streaming
+        useEffect(() => {
+            if (!content) {
+                setHighlightedLines([]);
+                return;
+            }
+
+            if (isStreaming) {
+                // Throttle highlighting during streaming
+                const now = Date.now();
+                const timeSinceLastHighlight = now - lastHighlightTimeRef.current;
+
+                if (timeSinceLastHighlight >= HIGHLIGHT_THROTTLE_MS) {
+                    // Run immediately
+                    lastHighlightTimeRef.current = now;
+                    runHighlight(content);
+                } else {
+                    // Schedule for later
+                    if (pendingHighlightRef.current) {
+                        clearTimeout(pendingHighlightRef.current);
                     }
-                });
+                    pendingHighlightRef.current = setTimeout(() => {
+                        lastHighlightTimeRef.current = Date.now();
+                        runHighlight(content);
+                        pendingHighlightRef.current = null;
+                    }, HIGHLIGHT_THROTTLE_MS - timeSinceLastHighlight);
+                }
+            } else {
+                // Run immediately when not streaming
+                runHighlight(content);
+            }
 
             return () => {
-                cancelled = true;
+                if (pendingHighlightRef.current) {
+                    clearTimeout(pendingHighlightRef.current);
+                }
             };
-        }, [contentToHighlight, language, isDark, isStreaming]);
+        }, [content, isStreaming, runHighlight]);
+
+        // Detect if user has manually scrolled away from bottom
+        useEffect(() => {
+            const scrollContainer = scrollContainerRef.current;
+            if (!scrollContainer) return;
+
+            const handleScroll = () => {
+                const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
+                const isAtBottom = scrollHeight - scrollTop - clientHeight < 20;
+                userHasScrolledRef.current = !isAtBottom;
+            };
+
+            scrollContainer.addEventListener('scroll', handleScroll);
+            return () => scrollContainer.removeEventListener('scroll', handleScroll);
+        }, []);
+
+        // Auto-scroll to bottom during streaming
+        useEffect(() => {
+            if (!isStreaming || userHasScrolledRef.current || !scrollContainerRef.current) return;
+
+            requestAnimationFrame(() => {
+                if (scrollContainerRef.current) {
+                    scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+                }
+            });
+        }, [isStreaming, rawLines.length]);
 
         const rowVirtualizer = useVirtualizer({
-            count: lines.length,
+            count: rawLines.length,
             getScrollElement: () => scrollContainerRef.current,
             estimateSize: () => LINE_HEIGHT,
             overscan: 10,
         });
 
-        // During streaming, use plain text renderer for performance
-        if (isStreaming) {
-            return <PlainTextRenderer content={content} />;
-        }
-
-        if (lines.length === 0) {
-            // Show plain text while waiting for syntax highlighting to complete
+        // Show loading when switching files (not streaming and highlight doesn't match current content)
+        if (!isStreaming && !isHighlightValid) {
             return (
-                <div className="p-4 overflow-x-auto">
-                    <pre className="!bg-transparent !m-0 !p-0 font-mono text-[0.8125rem] whitespace-pre">{content}</pre>
+                <div className="h-full flex items-center justify-center">
+                    <Loader2 className="size-6 animate-spin text-muted-foreground" />
                 </div>
             );
         }
 
+        if (rawLines.length === 0) {
+            return null;
+        }
+
         return (
-            <>
-                <style>{`
-                    .shiki-virtual-line {
-                        display: flex;
-                        line-height: 1.5;
-                        white-space: pre;
-                        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-                        font-size: 0.8125rem;
-                    }
-                    .shiki-virtual-line .line-number {
-                        width: 2.5rem;
-                        padding-right: 1rem;
-                        margin-right: 0.5rem;
-                        text-align: right;
-                        color: hsl(var(--muted-foreground) / 0.5);
-                        user-select: none;
-                        flex-shrink: 0;
-                    }
-                    .shiki-virtual-line .line-content {
-                        flex: 1;
-                    }
-                `}</style>
-                <div ref={scrollContainerRef} className="h-full overflow-auto p-4">
-                    <div
-                        style={{
-                            height: `${rowVirtualizer.getTotalSize()}px`,
-                            width: '100%',
-                            position: 'relative',
-                        }}
-                    >
-                        {rowVirtualizer.getVirtualItems().map(virtualItem => (
+            <div ref={scrollContainerRef} className="h-full overflow-auto">
+                <div
+                    style={{
+                        height: `${rowVirtualizer.getTotalSize()}px`,
+                        position: 'relative',
+                    }}
+                    className="w-max min-w-full"
+                >
+                    {rowVirtualizer.getVirtualItems().map(virtualItem => {
+                        const lineIndex = virtualItem.index;
+                        // Only use highlighted content if it's valid and the line exists
+                        const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
+                        const isLastLine = lineIndex === rawLines.length - 1;
+
+                        return (
                             <div
                                 key={virtualItem.key}
-                                className="shiki-virtual-line absolute left-0 w-full"
+                                className="absolute left-0 flex w-full font-mono text-[0.8125rem] leading-[1.5] whitespace-pre"
                                 style={{
                                     height: `${virtualItem.size}px`,
                                     transform: `translateY(${virtualItem.start}px)`,
                                 }}
                             >
-                                <span className="line-number">{virtualItem.index + 1}</span>
-                                <span className="line-content" dangerouslySetInnerHTML={{ __html: lines[virtualItem.index] || '' }} />
+                                <span className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-3 pl-2 text-right text-muted-foreground/50 bg-muted select-none">
+                                    {lineIndex + 1}
+                                </span>
+                                <span className="flex-1 pr-4">
+                                    {hasHighlight ? (
+                                        <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
+                                    ) : (
+                                        <span>{rawLines[lineIndex]}</span>
+                                    )}
+                                    {isStreaming && isLastLine && (
+                                        <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm ml-0.5 align-middle" />
+                                    )}
+                                </span>
                             </div>
-                        ))}
-                    </div>
+                        );
+                    })}
                 </div>
-            </>
+            </div>
         );
     },
     (prevProps, nextProps) => {
