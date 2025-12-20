@@ -282,8 +282,8 @@ export const EditToolDiff = ({
                                     className={cn(
                                         'select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2 sticky left-0 z-10',
                                         getLineNumberColor(diffLine.type),
-                                        diffLine.type === 'added' && 'bg-green-500/15',
-                                        diffLine.type === 'removed' && 'bg-red-500/15',
+                                        diffLine.type === 'added' && 'bg-green-50 dark:bg-[#132f1a]',
+                                        diffLine.type === 'removed' && 'bg-red-50 dark:bg-[#2f1717]',
                                         diffLine.type === 'unchanged' && 'bg-muted'
                                     )}
                                 >
