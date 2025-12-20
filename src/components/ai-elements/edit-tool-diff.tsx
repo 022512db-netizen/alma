@@ -303,7 +303,7 @@ export const EditToolDiff = ({
     };
 
     return (
-        <div className={cn('rounded-md border border-border/60 bg-muted/40 overflow-hidden min-w-[300px]', className)} {...props}>
+        <div className={cn('rounded-md border border-border/60 bg-muted/40 overflow-hidden', className)} {...props}>
             {filePath && <div className="px-3 py-1.5 bg-muted/60 border-b border-border/60 text-xs text-muted-foreground font-mono truncate">{filePath}</div>}
             {/* Hidden syntax highlighter to capture tokens */}
             <div className="hidden">
