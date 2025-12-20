@@ -103,6 +103,10 @@ const defaultSettings: AppSettings = {
     webSearch: {
         engine: 'google',
     },
+    terminal: {
+        fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+        fontSize: 13,
+    },
 };
 
 export class SettingsAPIService {

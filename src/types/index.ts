@@ -130,6 +130,12 @@ export interface AppSettings {
     webSearch: {
         engine: 'google' | 'xiaohongshu'; // Search engine to use
     };
+
+    // Terminal settings
+    terminal: {
+        fontFamily: string; // Font family for terminal (e.g., 'Menlo', 'Fira Code')
+        fontSize: number; // Font size in pixels (8-24)
+    };
 }
 
 // Re-export API types

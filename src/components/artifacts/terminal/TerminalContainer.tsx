@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Plus, X, RefreshCw } from 'lucide-react';
-import { useTheme } from '@/hooks';
+import { useTheme, useSettings } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
@@ -62,6 +62,7 @@ const TERMINAL_THEMES = {
 export const TerminalContainer = memo(function TerminalContainer() {
     const { terminalSessionId, createTerminal, killTerminal, workspaceId } = useArtifactWorkspaceContext();
     const { theme } = useTheme();
+    const { settings } = useSettings();
     const terminalRef = useRef<HTMLDivElement>(null);
     const xtermRef = useRef<XTerm | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
@@ -70,6 +71,8 @@ export const TerminalContainer = memo(function TerminalContainer() {
     const [isConnecting, setIsConnecting] = useState(false);
 
     const isDark = theme === 'dark';
+    const terminalFontFamily = settings?.terminal?.fontFamily || 'Menlo, Monaco, "Courier New", monospace';
+    const terminalFontSize = settings?.terminal?.fontSize || 13;
 
     // Create terminal instance
     const initTerminal = useCallback(() => {
@@ -77,8 +80,8 @@ export const TerminalContainer = memo(function TerminalContainer() {
 
         const xterm = new XTerm({
             cursorBlink: true,
-            fontSize: 13,
-            fontFamily: 'Menlo, Monaco, "Courier New", monospace',
+            fontSize: terminalFontSize,
+            fontFamily: terminalFontFamily,
             theme: isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light,
             allowProposedApi: true,
         });
@@ -99,7 +102,7 @@ export const TerminalContainer = memo(function TerminalContainer() {
 
         xtermRef.current = xterm;
         fitAddonRef.current = fitAddon;
-    }, [isDark]);
+    }, [isDark, terminalFontFamily, terminalFontSize]);
 
     // Connect to WebSocket
     const connectWebSocket = useCallback(async (sessionId: string) => {
@@ -194,6 +197,18 @@ export const TerminalContainer = memo(function TerminalContainer() {
             xtermRef.current.options.theme = isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light;
         }
     }, [isDark]);
+
+    // Update font settings when they change
+    useEffect(() => {
+        if (xtermRef.current) {
+            xtermRef.current.options.fontFamily = terminalFontFamily;
+            xtermRef.current.options.fontSize = terminalFontSize;
+            // Refit after font change
+            if (fitAddonRef.current) {
+                fitAddonRef.current.fit();
+            }
+        }
+    }, [terminalFontFamily, terminalFontSize]);
 
     // Handle resize
     useEffect(() => {
