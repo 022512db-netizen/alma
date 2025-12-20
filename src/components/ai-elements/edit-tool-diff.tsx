@@ -122,7 +122,7 @@ export const EditToolDiff = ({
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const userHasScrolledRef = useRef(false);
 
-    const { lines, code } = useMemo(() => {
+    const { lines, code, maxLineLength } = useMemo(() => {
         const diffResult = computeDiffLines(oldString, newString);
         const resultLines: DiffLine[] = [];
 
@@ -151,7 +151,9 @@ export const EditToolDiff = ({
         });
 
         const codeStr = resultLines.map(l => l.content).join('\n');
-        return { lines: resultLines, code: codeStr };
+        // Calculate max line length for width estimation (approx 7.2px per char in text-xs monospace)
+        const maxLineLength = Math.max(...resultLines.map(l => l.content.length), 0);
+        return { lines: resultLines, code: codeStr, maxLineLength };
     }, [oldString, newString, startLine]);
 
     // Store highlighted tokens for each line
@@ -246,13 +248,16 @@ export const EditToolDiff = ({
     const renderVirtualizedLines = () => {
         if (highlightedLinesRef.current.length === 0) return null;
 
+        // Estimate content width: line numbers (~56px) + content (chars * ~7.2px for text-xs monospace)
+        const estimatedContentWidth = 56 + maxLineLength * 7.2;
+
         return (
             <div
                 style={{
                     height: `${rowVirtualizer.getTotalSize()}px`,
+                    minWidth: `max(100%, ${estimatedContentWidth}px)`,
                     position: 'relative',
                 }}
-                className="min-w-full w-max"
             >
                 {rowVirtualizer.getVirtualItems().map(virtualItem => {
                     const highlightedLine = highlightedLinesRef.current[virtualItem.index];
