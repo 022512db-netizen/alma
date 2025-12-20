@@ -148,6 +148,7 @@ const OptimizedImage = ({
     onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
 }) => {
     const [blobUrl, setBlobUrl] = useState<string | null>(null);
+    const [isLoaded, setIsLoaded] = useState(false);
     const blobUrlRef = useRef<string | null>(null);
     const isDataUrl = src.startsWith('data:');
 
@@ -171,7 +172,26 @@ const OptimizedImage = ({
     }, [src, isDataUrl]);
 
     const displaySrc = blobUrl || src;
-    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} />;
+
+    // Reset loaded state when src changes
+    const prevDisplaySrcRef = useRef<string>(displaySrc);
+    useEffect(() => {
+        if (prevDisplaySrcRef.current !== displaySrc) {
+            setIsLoaded(false);
+            prevDisplaySrcRef.current = displaySrc;
+        }
+    }, [displaySrc]);
+
+    return (
+        <img
+            src={displaySrc}
+            alt={alt}
+            className={`${className || ''} ${isLoaded ? '' : 'invisible'}`}
+            onClick={onClick}
+            onContextMenu={onContextMenu}
+            onLoad={() => setIsLoaded(true)}
+        />
+    );
 };
 
 type ImageContextMenuState = {

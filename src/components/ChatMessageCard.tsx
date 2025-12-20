@@ -164,6 +164,7 @@ const OptimizedImage = ({
     const cacheKey = getDataUrlCacheKey(src);
     const cachedUrl = blobUrlCache.get(cacheKey);
     const [blobUrl, setBlobUrl] = useState<string | null>(cachedUrl || null);
+    const [isLoaded, setIsLoaded] = useState(false);
     const srcRef = useRef<string>(src);
     const isDataUrl = src.startsWith('data:');
     const isConvertingRef = useRef(false);
@@ -221,7 +222,26 @@ const OptimizedImage = ({
     // Use blob URL if ready, otherwise use original src (data URL or regular URL)
     const displaySrc = blobUrl || src;
 
-    return <img src={displaySrc} alt={alt} className={className} onClick={onClick} onContextMenu={onContextMenu} loading={loading} />;
+    // Reset loaded state when src changes
+    const prevDisplaySrcRef = useRef<string>(displaySrc);
+    useEffect(() => {
+        if (prevDisplaySrcRef.current !== displaySrc) {
+            setIsLoaded(false);
+            prevDisplaySrcRef.current = displaySrc;
+        }
+    }, [displaySrc]);
+
+    return (
+        <img
+            src={displaySrc}
+            alt={alt}
+            className={`${className || ''} ${isLoaded ? '' : 'invisible'}`}
+            onClick={onClick}
+            onContextMenu={onContextMenu}
+            loading={loading}
+            onLoad={() => setIsLoaded(true)}
+        />
+    );
 };
 
 /**
