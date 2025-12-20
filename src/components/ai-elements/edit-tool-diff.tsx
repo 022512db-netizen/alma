@@ -278,17 +278,14 @@ export const EditToolDiff = ({
                             className="w-full"
                         >
                             <div style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex min-w-full h-full">
-                                <span
-                                    className={cn(
-                                        'select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2 sticky left-0 z-10',
-                                        getLineNumberColor(diffLine.type),
-                                        diffLine.type === 'added' && 'bg-green-50 dark:bg-[#132f1a]',
-                                        diffLine.type === 'removed' && 'bg-red-50 dark:bg-[#2f1717]',
-                                        diffLine.type === 'unchanged' && 'bg-muted'
-                                    )}
-                                >
-                                    {diffLine.lineNumber}
-                                    <span className="ml-1">{diffLine.prefix}</span>
+                                <span className="sticky left-0 z-10 flex-shrink-0 bg-muted">
+                                    <span
+                                        className={cn('select-none min-w-[3.5rem] block text-right pr-2 h-full', getLineNumberColor(diffLine.type))}
+                                        style={{ backgroundColor: getLineBackground(diffLine.type) }}
+                                    >
+                                        {diffLine.lineNumber}
+                                        <span className="ml-1">{diffLine.prefix}</span>
+                                    </span>
                                 </span>
                                 <span className="flex-1 whitespace-pre">
                                     {tokens.map((token, j) => (
