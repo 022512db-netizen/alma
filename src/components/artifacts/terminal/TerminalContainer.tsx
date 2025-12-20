@@ -2,6 +2,7 @@ import { memo, useRef, useEffect, useCallback, useState } from 'react';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Plus, X, RefreshCw } from 'lucide-react';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -84,9 +85,14 @@ export const TerminalContainer = memo(function TerminalContainer() {
 
         const fitAddon = new FitAddon();
         const webLinksAddon = new WebLinksAddon();
+        const unicode11Addon = new Unicode11Addon();
 
         xterm.loadAddon(fitAddon);
         xterm.loadAddon(webLinksAddon);
+        xterm.loadAddon(unicode11Addon);
+
+        // Enable Unicode 11 support for proper CJK character display
+        xterm.unicode.activeVersion = '11';
 
         xterm.open(terminalRef.current);
         fitAddon.fit();

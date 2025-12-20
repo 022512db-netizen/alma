@@ -57,6 +57,7 @@
     "@radix-ui/react-context-menu": "^2.2.16",
     "@sentry/electron": "^7.4.0",
     "@tanstack/react-virtual": "^3.13.12",
+    "@xterm/addon-unicode11": "^0.8.0",
     "ai": "^5.0.15",
     "best-effort-json-parser": "^1.2.1",
     "better-sqlite3": "^12.2.0",
