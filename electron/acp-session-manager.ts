@@ -46,7 +46,7 @@ export interface ACPSessionConfig {
         // For Claude Code ACP (Anthropic-compatible):
         ANTHROPIC_BASE_URL?: string;
         ANTHROPIC_AUTH_TOKEN?: string;
-        ANTHROPIC_API_KEY?: string; // Set to empty to prevent using built-in key
+        // Note: Do NOT set ANTHROPIC_API_KEY when using ANTHROPIC_AUTH_TOKEN - causes auth conflict
         // Model mapping for Claude Code (when using third-party providers like Moonshot)
         ANTHROPIC_MODEL?: string;
         ANTHROPIC_DEFAULT_OPUS_MODEL?: string;
@@ -300,9 +300,7 @@ class ACPSessionManager {
             if (config.apiProviderEnv.ANTHROPIC_AUTH_TOKEN) {
                 env.ANTHROPIC_AUTH_TOKEN = config.apiProviderEnv.ANTHROPIC_AUTH_TOKEN;
             }
-            if (config.apiProviderEnv.ANTHROPIC_API_KEY !== undefined) {
-                env.ANTHROPIC_API_KEY = config.apiProviderEnv.ANTHROPIC_API_KEY;
-            }
+            // Note: Do NOT set ANTHROPIC_API_KEY when using ANTHROPIC_AUTH_TOKEN - causes auth conflict
             // Model mapping env vars (for third-party providers like Moonshot)
             if (config.apiProviderEnv.ANTHROPIC_MODEL) {
                 env.ANTHROPIC_MODEL = config.apiProviderEnv.ANTHROPIC_MODEL;

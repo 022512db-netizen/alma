@@ -2795,7 +2795,7 @@ export class APIServer {
                             apiProviderEnv = {
                                 ANTHROPIC_BASE_URL: baseURL,
                                 ANTHROPIC_AUTH_TOKEN: linkedProvider.apiKey,
-                                ANTHROPIC_API_KEY: '', // Set to empty to prevent using built-in key
+                                // Note: Do NOT set ANTHROPIC_API_KEY - it causes auth conflict with ANTHROPIC_AUTH_TOKEN
                                 // Use configured model mapping, fallback to selected modelId
                                 ...(needsModelMapping && {
                                     ANTHROPIC_MODEL: modelMapping?.defaultModel || modelId,
