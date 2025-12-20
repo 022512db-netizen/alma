@@ -188,6 +188,17 @@ const isEditToolInput = (input: unknown): input is EditToolInput => {
     return isPlainObject(input) && typeof input.file_path === 'string' && typeof input.old_string === 'string' && typeof input.new_string === 'string';
 };
 
+// Type guard for Write tool input
+interface WriteToolInput {
+    file_path: string;
+    content: string;
+    create_directories?: boolean;
+}
+
+const isWriteToolInput = (input: unknown): input is WriteToolInput => {
+    return isPlainObject(input) && typeof input.file_path === 'string' && typeof input.content === 'string';
+};
+
 export const ToolInput = ({ className, input, toolName, ...props }: ToolInputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
@@ -199,14 +210,16 @@ export const ToolInput = ({ className, input, toolName, ...props }: ToolInputPro
         }
     }, [isToolOpen, hasBeenOpened]);
 
-    // Check if this is an Edit tool
+    // Check if this is an Edit or Write tool
     const isEditTool = toolName === 'Edit' && isEditToolInput(input);
+    const isWriteTool = toolName === 'Write' && isWriteToolInput(input);
+    const isDiffTool = isEditTool || isWriteTool;
 
-    // Only format when opened (for non-Edit tools)
+    // Only format when opened (for non-diff tools)
     const formatted = useMemo(() => {
-        if (!hasBeenOpened || isEditTool) return '';
+        if (!hasBeenOpened || isDiffTool) return '';
         return formatArguments(input);
-    }, [hasBeenOpened, input, isEditTool]);
+    }, [hasBeenOpened, input, isDiffTool]);
 
     // Lazy rendering placeholder
     if (!hasBeenOpened) {
@@ -227,6 +240,17 @@ export const ToolInput = ({ className, input, toolName, ...props }: ToolInputPro
             <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
                 <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Changes</h4>
                 <EditToolDiff oldString={editInput.old_string} newString={editInput.new_string} filePath={editInput.file_path} />
+            </div>
+        );
+    }
+
+    // Render Write tool with diff view (new file, so old_string is empty)
+    if (isWriteTool) {
+        const writeInput = input as WriteToolInput;
+        return (
+            <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Content</h4>
+                <EditToolDiff oldString="" newString={writeInput.content} filePath={writeInput.file_path} />
             </div>
         );
     }

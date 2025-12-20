@@ -602,7 +602,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
                     <ToolOutput
                         output={'output' in part ? part.output : undefined}
                         errorText={'errorText' in part ? part.errorText : undefined}
-                        defaultCollapsed={toolName === 'Edit'}
+                        defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
                     />
                     {metadata.length > 0 && (
                         <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
