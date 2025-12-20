@@ -136,6 +136,13 @@ const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): 
 };
 
 /**
+ * Race a promise against a timeout. Returns undefined if timeout expires.
+ */
+const withTimeout = <T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> => {
+    return Promise.race([promise, new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), timeoutMs))]);
+};
+
+/**
  * Normalizes UIMessage tool parts for conversion to model messages.
  * The AI SDK's convertToModelMessages doesn't support 'input-streaming' or 'input-available' states.
  * These states occur when tool input is incomplete or ready but the tool hasn't executed yet.
@@ -5477,17 +5484,21 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     return;
                 }
 
+                // Use timeout to prevent hanging if Promises never resolve (common with ACP providers)
+                const USAGE_METRICS_TIMEOUT_MS = 5000;
                 let totalUsage: LanguageModelUsage | undefined;
                 try {
-                    const steps = await result.steps;
-                    totalUsage = aggregateUsageFromSteps(steps);
+                    const steps = await withTimeout(result.steps, USAGE_METRICS_TIMEOUT_MS);
+                    if (steps) {
+                        totalUsage = aggregateUsageFromSteps(steps);
+                    }
                 } catch (stepUsageError) {
                     console.warn('Failed to capture step usage metrics:', stepUsageError);
                 }
 
                 if (!totalUsage) {
                     try {
-                        totalUsage = await result.totalUsage;
+                        totalUsage = await withTimeout(result.totalUsage, USAGE_METRICS_TIMEOUT_MS);
                     } catch (usageError) {
                         console.warn('Failed to capture usage metrics:', usageError);
                     }
