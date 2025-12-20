@@ -594,7 +594,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
     );
 
     return (
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-[300px]">
             <ToolCollapsible defaultOpen={toolName === 'Edit' || toolName === 'Write'}>
                 <ToolHeader type={toolName} state={effectiveState} durationLabel={formattedDuration} />
                 <ToolContent>
