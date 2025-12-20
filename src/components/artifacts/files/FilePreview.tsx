@@ -1,9 +1,10 @@
-import { memo, useMemo, useState, useEffect, useDeferredValue } from 'react';
+import { memo, useMemo, useState, useEffect, useDeferredValue, useRef } from 'react';
 import { Loader2, FileCode, PenLine } from 'lucide-react';
 import { codeToHtml } from 'shiki';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { cn } from '@/lib/utils';
+import { useVirtualizer } from '@tanstack/react-virtual';
 
 // Helper to detect language from file extension
 function getLanguageFromPath(filePath: string): string {
@@ -136,7 +137,7 @@ const PlainTextRenderer = memo(function PlainTextRenderer({ content }: PlainText
     );
 });
 
-// Shiki-based syntax highlighter for better performance
+// Shiki-based syntax highlighter with virtual scrolling for better performance
 interface ShikiHighlighterProps {
     content: string;
     language: string;
@@ -144,9 +145,26 @@ interface ShikiHighlighterProps {
     isStreaming?: boolean;
 }
 
+const LINE_HEIGHT = 19.5; // line-height: 1.5 * font-size: 13px
+
+// Parse Shiki HTML output to extract individual line HTML
+function parseShikiLines(html: string): string[] {
+    // Extract the content inside <code>...</code>
+    const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+    if (!codeMatch) return [];
+
+    const codeContent = codeMatch[1];
+    // Split by line spans - Shiki wraps each line in <span class="line">...</span>
+    const lineRegex = /<span class="line"[^>]*>[\s\S]*?<\/span>/g;
+    const lines = codeContent.match(lineRegex) || [];
+
+    return lines;
+}
+
 const ShikiHighlighter = memo(
     function ShikiHighlighter({ content, language, isDark, isStreaming }: ShikiHighlighterProps) {
-        const [html, setHtml] = useState<string>('');
+        const [lines, setLines] = useState<string[]>([]);
+        const scrollContainerRef = useRef<HTMLDivElement>(null);
         // Track content from when streaming ended to trigger highlight
         const [contentToHighlight, setContentToHighlight] = useState<string>('');
 
@@ -171,13 +189,17 @@ const ShikiHighlighter = memo(
             })
                 .then(result => {
                     if (!cancelled) {
-                        setHtml(result);
+                        const parsedLines = parseShikiLines(result);
+                        setLines(parsedLines);
                     }
                 })
                 .catch(() => {
                     if (!cancelled) {
                         // Fallback to plain text on error
-                        setHtml(`<pre><code>${contentToHighlight.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</code></pre>`);
+                        const plainLines = contentToHighlight
+                            .split('\n')
+                            .map(line => `<span class="line">${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`);
+                        setLines(plainLines);
                     }
                 });
 
@@ -186,12 +208,19 @@ const ShikiHighlighter = memo(
             };
         }, [contentToHighlight, language, isDark, isStreaming]);
 
+        const rowVirtualizer = useVirtualizer({
+            count: lines.length,
+            getScrollElement: () => scrollContainerRef.current,
+            estimateSize: () => LINE_HEIGHT,
+            overscan: 10,
+        });
+
         // During streaming, use plain text renderer for performance
         if (isStreaming) {
             return <PlainTextRenderer content={content} />;
         }
 
-        if (!html) {
+        if (lines.length === 0) {
             // Show plain text while waiting for syntax highlighting to complete
             return (
                 <div className="p-4 overflow-x-auto">
@@ -203,31 +232,49 @@ const ShikiHighlighter = memo(
         return (
             <>
                 <style>{`
-                    .shiki-line-numbers code {
-                        counter-reset: line;
-                        display: grid;
-                    }
-                    .shiki-line-numbers .line {
-                        display: block;
+                    .shiki-virtual-line {
+                        display: flex;
                         line-height: 1.5;
                         white-space: pre;
+                        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+                        font-size: 0.8125rem;
                     }
-                    .shiki-line-numbers .line::before {
-                        counter-increment: line;
-                        content: counter(line);
-                        display: inline-block;
+                    .shiki-virtual-line .line-number {
                         width: 2.5rem;
                         padding-right: 1rem;
                         margin-right: 0.5rem;
                         text-align: right;
                         color: hsl(var(--muted-foreground) / 0.5);
                         user-select: none;
+                        flex-shrink: 0;
+                    }
+                    .shiki-virtual-line .line-content {
+                        flex: 1;
                     }
                 `}</style>
-                <div
-                    className="shiki-line-numbers p-4 overflow-x-auto [&_pre]:!bg-transparent [&_pre]:!m-0 [&_pre]:!p-0 [&_code]:font-mono [&_code]:text-[0.8125rem]"
-                    dangerouslySetInnerHTML={{ __html: html }}
-                />
+                <div ref={scrollContainerRef} className="h-full overflow-auto p-4">
+                    <div
+                        style={{
+                            height: `${rowVirtualizer.getTotalSize()}px`,
+                            width: '100%',
+                            position: 'relative',
+                        }}
+                    >
+                        {rowVirtualizer.getVirtualItems().map(virtualItem => (
+                            <div
+                                key={virtualItem.key}
+                                className="shiki-virtual-line absolute left-0 w-full"
+                                style={{
+                                    height: `${virtualItem.size}px`,
+                                    transform: `translateY(${virtualItem.start}px)`,
+                                }}
+                            >
+                                <span className="line-number">{virtualItem.index + 1}</span>
+                                <span className="line-content" dangerouslySetInnerHTML={{ __html: lines[virtualItem.index] || '' }} />
+                            </div>
+                        ))}
+                    </div>
+                </div>
             </>
         );
     },
