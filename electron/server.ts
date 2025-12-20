@@ -2761,9 +2761,6 @@ export class APIServer {
                     ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s !== null)
                     : [];
 
-                // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
-                const shouldSkipAuthForChat = provider.acpCommand === 'claude-code-acp';
-
                 // Build apiProviderEnv if an external API provider is configured
                 let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
                 if (provider.acpApiProviderId) {
@@ -2845,12 +2842,17 @@ export class APIServer {
                     }
                 }
 
+                // Determine authMethodId based on provider type
+                // For Claude Code ACP: skip auth method - uses env vars (ANTHROPIC_AUTH_TOKEN) directly
+                // For other ACP providers: use the configured auth method
+                const authMethodId = provider.acpCommand === 'claude-code-acp' ? undefined : provider.acpAuthMethodId || undefined;
+
                 const acpConfig: ACPSessionConfig = {
                     command: provider.acpCommand,
                     args: provider.acpArgs || [],
                     cwd: options.workspacePath || process.cwd(),
                     mcpServers,
-                    authMethodId: shouldSkipAuthForChat ? undefined : provider.acpAuthMethodId || undefined,
+                    authMethodId,
                     apiProviderEnv,
                 };
 
