@@ -250,9 +250,9 @@ export const EditToolDiff = ({
             <div
                 style={{
                     height: `${rowVirtualizer.getTotalSize()}px`,
-                    width: '100%',
                     position: 'relative',
                 }}
+                className="min-w-full w-max"
             >
                 {rowVirtualizer.getVirtualItems().map(virtualItem => {
                     const highlightedLine = highlightedLinesRef.current[virtualItem.index];
@@ -272,7 +272,7 @@ export const EditToolDiff = ({
                             }}
                             className="w-full"
                         >
-                            <div style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex w-max min-w-full h-full">
+                            <div style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex min-w-full h-full">
                                 <span
                                     className={cn(
                                         'select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2 sticky left-0 z-10',
