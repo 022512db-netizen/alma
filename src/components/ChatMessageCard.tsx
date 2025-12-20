@@ -3,7 +3,7 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
-import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput, type ToolState } from '@/components/ai-elements/tool';
+import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { ToolPermission } from '@/components/ai-elements/tool-permission';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import type { ToolPermissionRequest, PermissionDecisionAction, WebSearchResultItem } from '@/types/chat';
@@ -393,22 +393,6 @@ function getPermissionRequest(part: ToolUIPart | DynamicToolUIPart): ToolPermiss
     return undefined;
 }
 
-// Helper to get the effective state (including permission-requested and permission-denied)
-function getToolPartState(part: ToolUIPart | DynamicToolUIPart): ToolState {
-    if (hasPermissionRequest(part)) {
-        const permission = getPermissionRequest(part);
-        if (permission) {
-            if (permission.decision === 'pending') {
-                return 'permission-requested';
-            }
-            if (permission.decision === 'denied') {
-                return 'permission-denied';
-            }
-        }
-    }
-    return part.state;
-}
-
 function getToolExecutionDuration(part: ToolUIPart | DynamicToolUIPart): number | undefined {
     const candidate = (part as { executionDurationMs?: unknown }).executionDurationMs;
     return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
@@ -579,18 +563,20 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
     }
 
     // Get permission request - check both the part itself and the pending requests map
+    // pendingPermissionRequests takes priority as it contains the latest user decision (optimistic update)
     const partPermissionRequest = getPermissionRequest(part);
     const pendingPermissionRequest = pendingPermissionRequests?.get(part.toolCallId);
-    const permissionRequest = partPermissionRequest || pendingPermissionRequest;
+    const permissionRequest = pendingPermissionRequest || partPermissionRequest;
 
     // Calculate effective state based on permission request
+    // When approved, use part.state directly to avoid getToolPartState re-checking the old partPermissionRequest
     const effectiveState = permissionRequest
         ? permissionRequest.decision === 'pending'
             ? 'permission-requested'
             : permissionRequest.decision === 'denied'
               ? 'permission-denied'
-              : getToolPartState(part)
-        : getToolPartState(part);
+              : part.state
+        : part.state;
     const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
 
     const handlePermissionDecision = useCallback(
