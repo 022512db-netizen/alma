@@ -1,11 +1,12 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { useTheme } from '@/hooks/useTheme';
 import { diffLines as computeDiffLines, type Change } from 'diff';
 import { useEffect, useMemo, useRef } from 'react';
 import type { ComponentProps, CSSProperties } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 // Types for syntax highlighter renderer (defined locally since not exported from @types)
@@ -115,6 +116,8 @@ export const EditToolDiff = ({
     maxVisibleLines = DEFAULT_MAX_VISIBLE_LINES,
     ...props
 }: EditToolDiffProps) => {
+    const { effectiveTheme } = useTheme();
+    const isDark = effectiveTheme === 'dark';
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const hasScrolledRef = useRef(false);
@@ -279,7 +282,7 @@ export const EditToolDiff = ({
             {/* Hidden syntax highlighter to capture tokens */}
             <div className="hidden">
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                <SyntaxHighlighter language={language} style={oneLight} renderer={captureTokens() as any}>
+                <SyntaxHighlighter language={language} style={isDark ? oneDark : oneLight} renderer={captureTokens() as any}>
                     {code}
                 </SyntaxHighlighter>
             </div>
