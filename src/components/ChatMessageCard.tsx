@@ -598,7 +598,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
             if (onPermissionDecision) {
                 setIsSubmittingDecision(true);
                 try {
-                    await onPermissionDecision(toolCallId, decision, reason);
+                    onPermissionDecision(toolCallId, decision, reason);
                 } finally {
                     setIsSubmittingDecision(false);
                 }
@@ -636,66 +636,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
             )}
         </div>
     );
-}, toolCallBlockPropsAreEqual);
-
-// Custom comparison for ToolCallBlock to avoid re-renders during streaming
-function toolCallBlockPropsAreEqual(prevProps: ToolCallBlockProps, nextProps: ToolCallBlockProps): boolean {
-    // Always compare by toolCallId first
-    if (prevProps.part.toolCallId !== nextProps.part.toolCallId) {
-        return false;
-    }
-
-    // Compare state - this is critical for showing execution progress
-    if (prevProps.part.state !== nextProps.part.state) {
-        return false;
-    }
-
-    // For streaming input, we want to avoid re-renders on every character
-    // Only re-render if input reference changes AND we're not in input-streaming state
-    // During input-streaming, the ToolInput component handles its own display
-    if (prevProps.part.state === 'input-streaming' && nextProps.part.state === 'input-streaming') {
-        // During streaming, only update if output appears
-        if ('output' in prevProps.part !== 'output' in nextProps.part) {
-            return false;
-        }
-        // Skip input comparison during streaming to avoid excessive re-renders
-        return prevProps.pendingPermissionRequests === nextProps.pendingPermissionRequests;
-    }
-
-    // Compare input for non-streaming states
-    if ('input' in prevProps.part && 'input' in nextProps.part) {
-        if (prevProps.part.input !== nextProps.part.input) {
-            return false;
-        }
-    }
-
-    // Compare output
-    if ('output' in prevProps.part !== 'output' in nextProps.part) {
-        return false;
-    }
-    if ('output' in prevProps.part && 'output' in nextProps.part) {
-        if (prevProps.part.output !== nextProps.part.output) {
-            return false;
-        }
-    }
-
-    // Compare error
-    if ('errorText' in prevProps.part !== 'errorText' in nextProps.part) {
-        return false;
-    }
-    if ('errorText' in prevProps.part && 'errorText' in nextProps.part) {
-        if (prevProps.part.errorText !== nextProps.part.errorText) {
-            return false;
-        }
-    }
-
-    // Compare pending permission requests
-    if (prevProps.pendingPermissionRequests !== nextProps.pendingPermissionRequests) {
-        return false;
-    }
-
-    return true;
-}
+});
 
 // Memoized text part renderer
 interface TextPartProps {
@@ -708,66 +649,34 @@ interface TextPartProps {
     searchResults?: WebSearchResultItem[];
 }
 
-const MemoizedTextPart = memo(
-    function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts, searchResults = [] }: TextPartProps) {
-        if (isUser) {
-            return (
-                <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
-                    {text}
-                </div>
-            );
-        }
-        // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
-        if (artifacts.length > 0) {
-            return (
-                <TextWithArtifacts
-                    key={`${messageId}-${partIndex}`}
-                    text={text}
-                    artifacts={artifacts}
-                    isStreaming={isStreaming}
-                    searchResults={searchResults}
-                />
-            );
-        }
-        // Use ResponseWithCitations when we have search results
-        if (searchResults.length > 0) {
-            return (
-                <ResponseWithCitations
-                    key={`${messageId}-${partIndex}`}
-                    isStreaming={isStreaming}
-                    shikiTheme={DEFAULT_SHIKI_THEME}
-                    searchResults={searchResults}
-                >
-                    {text}
-                </ResponseWithCitations>
-            );
-        }
+const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts, searchResults = [] }: TextPartProps) {
+    if (isUser) {
         return (
-            <Response key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
+            <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
                 {text}
-            </Response>
+            </div>
         );
-    },
-    (prevProps, nextProps) => {
-        // Always re-render when isStreaming changes (critical for cursor display)
-        if (prevProps.isStreaming !== nextProps.isStreaming) {
-            return false;
-        }
-        // Re-render when text changes
-        if (prevProps.text !== nextProps.text) {
-            return false;
-        }
-        // Re-render when artifacts count changes
-        if (prevProps.artifacts.length !== nextProps.artifacts.length) {
-            return false;
-        }
-        // Re-render when search results change
-        if (prevProps.searchResults?.length !== nextProps.searchResults?.length) {
-            return false;
-        }
-        return true;
     }
-);
+    // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
+    if (artifacts.length > 0) {
+        return (
+            <TextWithArtifacts key={`${messageId}-${partIndex}`} text={text} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />
+        );
+    }
+    // Use ResponseWithCitations when we have search results
+    if (searchResults.length > 0) {
+        return (
+            <ResponseWithCitations key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
+                {text}
+            </ResponseWithCitations>
+        );
+    }
+    return (
+        <Response key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
+            {text}
+        </Response>
+    );
+});
 
 // Memoized image file part renderer
 interface ImageFilePartProps {
@@ -1348,55 +1257,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
             {imageMenuPortal}
         </>
     );
-}, chatMessageContentPropsAreEqual);
-
-// Custom comparison for ChatMessageContent - optimized for streaming performance
-function chatMessageContentPropsAreEqual(prevProps: ChatMessageContentProps, nextProps: ChatMessageContentProps): boolean {
-    // Always re-render if message ID changes
-    if (prevProps.message.id !== nextProps.message.id) {
-        return false;
-    }
-
-    // Always re-render when loading state changes (critical for cursor display)
-    if (prevProps.isLoading !== nextProps.isLoading) {
-        return false;
-    }
-
-    // Check animation state
-    if (prevProps.animateUserEntry !== nextProps.animateUserEntry) {
-        return false;
-    }
-
-    // Check artifacts mode
-    if (prevProps.enableArtifacts !== nextProps.enableArtifacts) {
-        return false;
-    }
-
-    // Check parts reference - this catches most content changes
-    if (prevProps.message.message.parts !== nextProps.message.message.parts) {
-        return false;
-    }
-
-    // Check updatedAt for completed messages
-    if (prevProps.message.updatedAt !== nextProps.message.updatedAt) {
-        return false;
-    }
-
-    // Check permission requests
-    if (prevProps.pendingPermissionRequests !== nextProps.pendingPermissionRequests) {
-        return false;
-    }
-
-    // Check streaming metadata
-    if (prevProps.autoSelectedTools !== nextProps.autoSelectedTools) {
-        return false;
-    }
-    if (prevProps.retrievedMemories !== nextProps.retrievedMemories) {
-        return false;
-    }
-
-    return true;
-}
+});
 
 interface ChatMessageProps {
     currentThread: ChatThreadWithMessages;
@@ -2330,145 +2191,4 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             {memoryDetailPortal}
         </div>
     );
-}, chatMessageCardPropsAreEqual);
-
-// Helper to check if only tool input is streaming (no text content updates needed)
-function isOnlyToolInputStreaming(parts: NonNullable<ChatMessage['message']['parts']> | undefined): boolean {
-    if (!parts || parts.length === 0) return false;
-
-    // Check if there's any tool part that's input-streaming
-    const hasInputStreaming = parts.some(
-        part => (part.type.startsWith('tool-') || part.type === 'dynamic-tool') && (part as { state?: string }).state === 'input-streaming'
-    );
-
-    if (!hasInputStreaming) return false;
-
-    // Check if there are any text/reasoning parts that are still streaming (not 'done')
-    // If so, we need to re-render to show the text updates
-    const hasStreamingText = parts.some(part => (part.type === 'text' || part.type === 'reasoning') && (part as { state?: string }).state !== 'done');
-
-    // Only skip re-render if tool input is streaming AND no text is streaming
-    return !hasStreamingText;
-}
-
-// Custom comparison function for ChatMessageCard memo
-function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
-    // Always re-render if message ID changes
-    if (prevProps.message.id !== nextProps.message.id) {
-        return false;
-    }
-
-    // Check if message content changed by comparing updatedAt
-    if (prevProps.message.updatedAt !== nextProps.message.updatedAt) {
-        return false;
-    }
-
-    // Check if message parts reference changed (for streaming updates)
-    if (prevProps.message.message.parts !== nextProps.message.message.parts) {
-        // Optimization: Skip re-render if only tool input is streaming
-        // Tool input content changes don't need immediate visual updates
-        // (the tool is collapsed by default, and ToolCallBlock handles its own memo)
-        const prevParts = prevProps.message.message.parts;
-        const nextParts = nextProps.message.message.parts;
-
-        // If both are in tool input streaming state, skip the re-render
-        if (isOnlyToolInputStreaming(prevParts) && isOnlyToolInputStreaming(nextParts)) {
-            // But still check if the number of parts changed (new tool started)
-            if (prevParts?.length === nextParts?.length) {
-                // Check if any tool state changed (input-streaming -> input-available means execution started)
-                const statesMatch = prevParts?.every((prevPart, i) => {
-                    const nextPart = nextParts?.[i];
-                    if (!nextPart) return false;
-                    // Only compare state for tool parts
-                    if (prevPart.type.startsWith('tool-') || prevPart.type === 'dynamic-tool') {
-                        return (prevPart as { state?: string }).state === (nextPart as { state?: string }).state;
-                    }
-                    return true;
-                });
-                if (statesMatch) {
-                    // Skip re-render - tool input is just streaming more content
-                    // The actual content will be shown when user expands the tool
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    // Check loading state
-    if (prevProps.isLoading !== nextProps.isLoading) {
-        return false;
-    }
-
-    // Check deleting state
-    if (prevProps.isDeleting !== nextProps.isDeleting) {
-        return false;
-    }
-
-    // Check thread-related properties that affect rendering
-    // Only compare what's actually used: id, model, and messages length (for isLastMessage calculation)
-    if (prevProps.currentThread.id !== nextProps.currentThread.id) {
-        return false;
-    }
-    if (prevProps.currentThread.model !== nextProps.currentThread.model) {
-        return false;
-    }
-    if (prevProps.currentThread.enableArtifacts !== nextProps.currentThread.enableArtifacts) {
-        return false;
-    }
-    if (prevProps.currentThread.messages.length !== nextProps.currentThread.messages.length) {
-        return false;
-    }
-
-    // Check if the message is still the last message (important for streaming indicator)
-    const prevIsLast = prevProps.currentThread.messages[prevProps.currentThread.messages.length - 1]?.id === prevProps.message.id;
-    const nextIsLast = nextProps.currentThread.messages[nextProps.currentThread.messages.length - 1]?.id === nextProps.message.id;
-    if (prevIsLast !== nextIsLast) {
-        return false;
-    }
-
-    // Check selected model
-    if (prevProps.selectedModel !== nextProps.selectedModel) {
-        return false;
-    }
-
-    // Check reasoning effort
-    if (prevProps.reasoningEffort !== nextProps.reasoningEffort) {
-        return false;
-    }
-
-    // Check arrays by reference (these are typically stable or undefined)
-    if (prevProps.autoSelectedTools !== nextProps.autoSelectedTools) {
-        return false;
-    }
-    if (prevProps.retrievedMemories !== nextProps.retrievedMemories) {
-        return false;
-    }
-    if (prevProps.selectedTools !== nextProps.selectedTools) {
-        return false;
-    }
-    if (prevProps.selectedMCPServers !== nextProps.selectedMCPServers) {
-        return false;
-    }
-
-    // Check pending permission requests (Map reference)
-    if (prevProps.pendingPermissionRequests !== nextProps.pendingPermissionRequests) {
-        return false;
-    }
-
-    // Callbacks are typically stable due to useCallback, but check reference anyway
-    if (prevProps.onEditRequest !== nextProps.onEditRequest) {
-        return false;
-    }
-    if (prevProps.onBranchRequest !== nextProps.onBranchRequest) {
-        return false;
-    }
-    if (prevProps.onRetryStart !== nextProps.onRetryStart) {
-        return false;
-    }
-    if (prevProps.onPermissionDecision !== nextProps.onPermissionDecision) {
-        return false;
-    }
-
-    return true;
-}
+});

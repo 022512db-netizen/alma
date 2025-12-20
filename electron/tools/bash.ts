@@ -43,6 +43,8 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
 
         // Analyze the command to determine if permission is needed
         const analysis = await analyzeBashCommand(command);
+        // // DEBUG
+        // analysis.needsPermission = true;
 
         if (analysis.needsPermission) {
             // Request permission before executing
