@@ -199,11 +199,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     }, [threadId, clearDeletionState, clearArtifacts, cleanupWorkspace]);
 
     // Fetch workspace info when thread changes
+    // Prioritize artifact workspace when artifacts are enabled
     useEffect(() => {
         const fetchWorkspace = async () => {
-            if (currentThread?.workspaceId) {
+            // Prioritize artifact workspace when artifacts are enabled
+            const workspaceId =
+                currentThread?.enableArtifacts && currentThread?.artifactWorkspaceId ? currentThread.artifactWorkspaceId : currentThread?.workspaceId;
+
+            if (workspaceId) {
                 try {
-                    const workspace = await workspaceApiClient.getWorkspace(currentThread.workspaceId);
+                    const workspace = await workspaceApiClient.getWorkspace(workspaceId);
                     // Only show name if not default workspace
                     setWorkspaceName(workspace?.name === 'Default' ? null : workspace?.name || null);
                     setWorkspacePath(workspace?.path || null);
@@ -218,7 +223,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             }
         };
         fetchWorkspace();
-    }, [currentThread?.workspaceId]);
+    }, [currentThread?.workspaceId, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId]);
 
     // Initialize artifact workspace when thread has artifacts enabled
     useEffect(() => {
