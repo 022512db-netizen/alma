@@ -465,8 +465,12 @@ export function NewProvidersSettings() {
     const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
     const customACPProvidersList = useMemo(() => providers.filter(p => p.type === 'acp' && !PREDEFINED_PROVIDERS.some(pp => pp.id === p.id)), [providers]);
     // Providers that support Anthropic-compatible API (can be used as API source for Claude Code ACP)
+    // Includes both native Anthropic-compatible providers and OpenAI-compatible providers (via local proxy)
     const anthropicCompatibleProviders = useMemo(
-        () => providers.filter(p => ['anthropic', 'openrouter', 'moonshot', 'aihubmix'].includes(p.type) && p.enabled && p.apiKey),
+        () =>
+            providers.filter(
+                p => ['anthropic', 'openrouter', 'moonshot', 'aihubmix', 'openai', 'deepseek', 'azure', 'custom'].includes(p.type) && p.enabled && p.apiKey
+            ),
         [providers]
     );
     // Providers that support OpenAI-compatible API (can be used as API source for Codex ACP)
@@ -1391,8 +1395,8 @@ export function NewProvidersSettings() {
                                                                     </p>
                                                                     {anthropicCompatibleProviders.length === 0 && (
                                                                         <p className="text-xs text-amber-600 mt-1">
-                                                                            No compatible providers configured. Add an Anthropic, OpenRouter, Moonshot, or
-                                                                            AiHubMix provider first.
+                                                                            No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek,
+                                                                            OpenRouter, etc.) first.
                                                                         </p>
                                                                     )}
                                                                 </div>
@@ -1413,12 +1417,6 @@ export function NewProvidersSettings() {
                                                                             <p className="text-xs text-muted-foreground -mt-1">
                                                                                 Map Claude model tiers to {linkedProvider.name} models
                                                                             </p>
-                                                                            {linkedProvider.type === 'aihubmix' && (
-                                                                                <p className="text-xs text-amber-600 -mt-1">
-                                                                                    Note: Use Claude model names (e.g., claude-sonnet-4-20250514) as Claude Code
-                                                                                    uses the Anthropic API.
-                                                                                </p>
-                                                                            )}
                                                                             <div className="grid grid-cols-2 gap-3">
                                                                                 <div>
                                                                                     <label className="block text-xs text-muted-foreground mb-1">
@@ -2309,8 +2307,8 @@ export function NewProvidersSettings() {
                                                         </p>
                                                         {anthropicCompatibleProviders.length === 0 && (
                                                             <p className="text-xs text-amber-600 mt-1">
-                                                                No compatible providers configured. Add an Anthropic, OpenRouter, Moonshot, or AiHubMix provider
-                                                                first.
+                                                                No compatible providers configured. Add any provider (Anthropic, OpenAI, DeepSeek, OpenRouter,
+                                                                etc.) first.
                                                             </p>
                                                         )}
                                                     </div>
@@ -2329,12 +2327,6 @@ export function NewProvidersSettings() {
                                                                 <p className="text-xs text-muted-foreground -mt-1">
                                                                     Map Claude model tiers to {linkedProvider.name} models
                                                                 </p>
-                                                                {linkedProvider.type === 'aihubmix' && (
-                                                                    <p className="text-xs text-amber-600 -mt-1">
-                                                                        Note: Use Claude model names (e.g., claude-sonnet-4-20250514) as Claude Code uses the
-                                                                        Anthropic API.
-                                                                    </p>
-                                                                )}
                                                                 <div className="grid grid-cols-2 gap-3">
                                                                     <div>
                                                                         <label className="block text-xs text-muted-foreground mb-1">Default Model</label>

@@ -1,0 +1,666 @@
+/**
+ * Anthropic Messages API to OpenAI Chat Completions API Converter
+ *
+ * This module provides a proxy that converts Anthropic Messages API requests
+ * to OpenAI Chat Completions API requests, enabling compatibility with providers
+ * that only support the OpenAI Chat Completions API.
+ */
+
+import { z } from 'zod';
+import OpenAI from 'openai';
+import type {
+    ChatCompletionCreateParamsStreaming,
+    ChatCompletionMessageParam,
+    ChatCompletionTool,
+    ChatCompletionContentPart,
+} from 'openai/resources/chat/completions';
+import type { FunctionParameters } from 'openai/resources/shared';
+import type { Request, Response as ExpressResponse } from 'express';
+
+// ============================================================================
+// Anthropic Types
+// ============================================================================
+
+// Content block types
+interface AnthropicTextBlock {
+    type: 'text';
+    text: string;
+}
+
+interface AnthropicImageSource {
+    type: 'base64';
+    media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
+    data: string;
+}
+
+interface AnthropicImageBlock {
+    type: 'image';
+    source: AnthropicImageSource;
+}
+
+interface AnthropicToolUseBlock {
+    type: 'tool_use';
+    id: string;
+    name: string;
+    input: Record<string, unknown>;
+}
+
+interface AnthropicToolResultBlock {
+    type: 'tool_result';
+    tool_use_id: string;
+    content?: string | AnthropicContentBlock[];
+    is_error?: boolean;
+}
+
+type AnthropicContentBlock = AnthropicTextBlock | AnthropicImageBlock | AnthropicToolUseBlock | AnthropicToolResultBlock;
+
+// Message types (used by zod schema inference)
+
+// Tool types
+interface AnthropicTool {
+    name: string;
+    description?: string;
+    input_schema: Record<string, unknown>;
+}
+
+// Response types
+interface AnthropicUsage {
+    input_tokens: number;
+    output_tokens: number;
+}
+
+interface AnthropicResponseMessage {
+    id: string;
+    type: 'message';
+    role: 'assistant';
+    content: AnthropicContentBlock[];
+    model: string;
+    stop_reason: 'end_turn' | 'max_tokens' | 'stop_sequence' | 'tool_use' | null;
+    stop_sequence: string | null;
+    usage: AnthropicUsage;
+}
+
+// Streaming event types
+interface AnthropicStreamEvent {
+    type: string;
+    index?: number;
+    message?: Partial<AnthropicResponseMessage>;
+    content_block?: AnthropicContentBlock;
+    delta?: {
+        type: string;
+        text?: string;
+        partial_json?: string;
+        stop_reason?: string;
+        stop_sequence?: string | null;
+    };
+    usage?: { input_tokens?: number; output_tokens?: number };
+}
+
+// ============================================================================
+// Zod Schemas for Validation
+// ============================================================================
+
+// Simplified content block schema without recursive lazy
+const anthropicTextBlockSchema = z.object({
+    type: z.literal('text'),
+    text: z.string(),
+});
+
+const anthropicImageBlockSchema = z.object({
+    type: z.literal('image'),
+    source: z.object({
+        type: z.literal('base64'),
+        media_type: z.enum(['image/jpeg', 'image/png', 'image/gif', 'image/webp']),
+        data: z.string(),
+    }),
+});
+
+const anthropicToolUseBlockSchema = z.object({
+    type: z.literal('tool_use'),
+    id: z.string(),
+    name: z.string(),
+    input: z.record(z.string(), z.unknown()),
+});
+
+const anthropicToolResultBlockSchema = z.object({
+    type: z.literal('tool_result'),
+    tool_use_id: z.string(),
+    content: z.union([z.string(), z.array(z.any())]).optional(),
+    is_error: z.boolean().optional(),
+});
+
+const anthropicContentBlockSchema = z.union([anthropicTextBlockSchema, anthropicImageBlockSchema, anthropicToolUseBlockSchema, anthropicToolResultBlockSchema]);
+
+const anthropicMessageSchema = z.object({
+    role: z.enum(['user', 'assistant']),
+    content: z.union([z.string(), z.array(anthropicContentBlockSchema)]),
+});
+
+const anthropicToolSchema = z.object({
+    name: z.string(),
+    description: z.string().optional(),
+    input_schema: z.record(z.string(), z.unknown()),
+});
+
+export const anthropicMessagesRequestSchema = z.object({
+    model: z.string(),
+    messages: z.array(anthropicMessageSchema),
+    max_tokens: z.number().int().min(1),
+    system: z
+        .union([
+            z.string(),
+            z.array(
+                z.object({
+                    type: z.literal('text'),
+                    text: z.string(),
+                })
+            ),
+        ])
+        .optional(),
+    metadata: z
+        .object({
+            user_id: z.string().optional(),
+        })
+        .optional(),
+    stop_sequences: z.array(z.string()).optional(),
+    stream: z.boolean().optional().default(false),
+    temperature: z.number().min(0).max(1).optional(),
+    top_p: z.number().min(0).max(1).optional(),
+    top_k: z.number().int().min(0).optional(),
+    tools: z.array(anthropicToolSchema).optional(),
+    tool_choice: z
+        .union([z.object({ type: z.literal('auto') }), z.object({ type: z.literal('any') }), z.object({ type: z.literal('tool'), name: z.string() })])
+        .optional(),
+});
+
+export type AnthropicMessagesRequestInput = z.infer<typeof anthropicMessagesRequestSchema>;
+
+// ============================================================================
+// Utilities
+// ============================================================================
+
+let idCounter = 0;
+function generateUniqueId(prefix: string): string {
+    idCounter++;
+    return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
+}
+
+// ============================================================================
+// Main Handler
+// ============================================================================
+
+export async function handleAnthropicApiRequest(req: Request, res: ExpressResponse, openaiBaseUrl: string, apiKey: string): Promise<void> {
+    const startTime = Date.now();
+    console.log(`[Anthropic API] Request started at ${startTime}`);
+    console.log(`[Anthropic API] Raw request body:`, JSON.stringify(req.body).slice(0, 2000));
+
+    // Validate request body
+    const parseResult = anthropicMessagesRequestSchema.safeParse(req.body);
+    if (!parseResult.success) {
+        console.error(`[Anthropic API] Validation failed:`, JSON.stringify(parseResult.error.issues, null, 2));
+        res.status(400).json({
+            type: 'error',
+            error: {
+                type: 'invalid_request_error',
+                message: 'Invalid request body',
+                details: parseResult.error.issues,
+            },
+        });
+        return;
+    }
+    console.log(`[Anthropic API] Validation took ${Date.now() - startTime}ms`);
+
+    const body = parseResult.data;
+
+    if (body.stream) {
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.flushHeaders();
+
+        try {
+            for await (const event of runAnthropicStream(body, openaiBaseUrl, apiKey)) {
+                res.write(`event: ${event.type}\n`);
+                res.write(`data: ${JSON.stringify(event)}\n\n`);
+            }
+        } catch (error) {
+            console.error('[Anthropic API] Stream error:', error);
+            const errorEvent = {
+                type: 'error',
+                error: {
+                    type: 'api_error',
+                    message: error instanceof Error ? error.message : 'An error occurred',
+                },
+            };
+            res.write(`event: error\n`);
+            res.write(`data: ${JSON.stringify(errorEvent)}\n\n`);
+        }
+        res.end();
+    } else {
+        try {
+            const response = await runAnthropicNonStream(body, openaiBaseUrl, apiKey);
+            res.json(response);
+        } catch (error) {
+            console.error('[Anthropic API] Error:', error);
+            res.status(500).json({
+                type: 'error',
+                error: {
+                    type: 'api_error',
+                    message: error instanceof Error ? error.message : 'An error occurred',
+                },
+            });
+        }
+    }
+}
+
+// ============================================================================
+// Request Conversion: Anthropic → OpenAI
+// ============================================================================
+
+function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompletionMessageParam[] {
+    const messages: ChatCompletionMessageParam[] = [];
+
+    // Add system message if present
+    if (body.system) {
+        const systemContent = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
+        messages.push({ role: 'system', content: systemContent });
+    }
+
+    // Convert Anthropic messages to OpenAI format
+    for (const msg of body.messages) {
+        if (msg.role === 'user') {
+            if (typeof msg.content === 'string') {
+                messages.push({ role: 'user', content: msg.content });
+            } else {
+                const contentParts: ChatCompletionContentPart[] = [];
+                const toolResults: Array<{ tool_use_id: string; content: string }> = [];
+
+                for (const block of msg.content) {
+                    if (block.type === 'text') {
+                        contentParts.push({ type: 'text', text: block.text });
+                    } else if (block.type === 'image') {
+                        contentParts.push({
+                            type: 'image_url',
+                            image_url: {
+                                url: `data:${block.source.media_type};base64,${block.source.data}`,
+                            },
+                        });
+                    } else if (block.type === 'tool_result') {
+                        // Collect tool results to add as separate tool messages
+                        let resultContent = '';
+                        if (typeof block.content === 'string') {
+                            resultContent = block.content;
+                        } else if (Array.isArray(block.content)) {
+                            resultContent = block.content
+                                .filter((b): b is AnthropicTextBlock => b.type === 'text')
+                                .map(b => b.text)
+                                .join('\n');
+                        }
+                        toolResults.push({
+                            tool_use_id: block.tool_use_id,
+                            content: block.is_error ? `Error: ${resultContent}` : resultContent,
+                        });
+                    }
+                }
+
+                // Add user content parts if any
+                if (contentParts.length > 0) {
+                    messages.push({ role: 'user', content: contentParts });
+                }
+
+                // Add tool result messages
+                for (const result of toolResults) {
+                    messages.push({
+                        role: 'tool',
+                        tool_call_id: result.tool_use_id,
+                        content: result.content,
+                    });
+                }
+            }
+        } else if (msg.role === 'assistant') {
+            if (typeof msg.content === 'string') {
+                messages.push({ role: 'assistant', content: msg.content });
+            } else {
+                // Extract text content and tool calls
+                const textParts: string[] = [];
+                const toolCalls: Array<{
+                    id: string;
+                    type: 'function';
+                    function: { name: string; arguments: string };
+                }> = [];
+
+                for (const block of msg.content) {
+                    if (block.type === 'text') {
+                        textParts.push(block.text);
+                    } else if (block.type === 'tool_use') {
+                        toolCalls.push({
+                            id: block.id,
+                            type: 'function',
+                            function: {
+                                name: block.name,
+                                arguments: JSON.stringify(block.input),
+                            },
+                        });
+                    }
+                }
+
+                if (toolCalls.length > 0) {
+                    messages.push({
+                        role: 'assistant',
+                        content: textParts.length > 0 ? textParts.join('\n') : null,
+                        tool_calls: toolCalls,
+                    });
+                } else {
+                    messages.push({
+                        role: 'assistant',
+                        content: textParts.join('\n'),
+                    });
+                }
+            }
+        }
+    }
+
+    return messages;
+}
+
+function convertToOpenAITools(tools?: AnthropicTool[]): ChatCompletionTool[] | undefined {
+    if (!tools || tools.length === 0) {
+        return undefined;
+    }
+
+    return tools.map(tool => ({
+        type: 'function' as const,
+        function: {
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.input_schema as FunctionParameters,
+        },
+    }));
+}
+
+function convertToolChoice(
+    toolChoice?: AnthropicMessagesRequestInput['tool_choice']
+): 'auto' | 'none' | 'required' | { type: 'function'; function: { name: string } } | undefined {
+    if (!toolChoice) {
+        return undefined;
+    }
+
+    switch (toolChoice.type) {
+        case 'auto':
+            return 'auto';
+        case 'any':
+            return 'required';
+        case 'tool':
+            return {
+                type: 'function',
+                function: { name: toolChoice.name! },
+            };
+        default:
+            return undefined;
+    }
+}
+
+// ============================================================================
+// Streaming Implementation
+// ============================================================================
+
+async function* runAnthropicStream(body: AnthropicMessagesRequestInput, openaiBaseUrl: string, apiKey: string): AsyncGenerator<AnthropicStreamEvent> {
+    const client = new OpenAI({
+        baseURL: openaiBaseUrl,
+        apiKey: apiKey,
+    });
+
+    const messages = convertToOpenAIMessages(body);
+    const tools = convertToOpenAITools(body.tools);
+
+    const payload: ChatCompletionCreateParamsStreaming = {
+        model: body.model,
+        messages,
+        stream: true,
+        stream_options: { include_usage: true },
+        max_completion_tokens: body.max_tokens,
+        temperature: body.temperature,
+        top_p: body.top_p,
+        stop: body.stop_sequences,
+        tools,
+        tool_choice: convertToolChoice(body.tool_choice),
+    };
+
+    console.log(`[Anthropic API] OpenAI payload:`, JSON.stringify(payload).slice(0, 1000));
+
+    const messageId = generateUniqueId('msg');
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    // Emit message_start
+    yield {
+        type: 'message_start',
+        message: {
+            id: messageId,
+            type: 'message',
+            role: 'assistant',
+            content: [],
+            model: body.model,
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 },
+        },
+    };
+
+    const stream = await client.chat.completions.create(payload);
+
+    let currentContentIndex = -1;
+    let currentToolCall: { id: string; name: string; arguments: string } | null = null;
+    let hasTextContent = false;
+    let finishReason: string | null = null;
+
+    for await (const chunk of stream) {
+        // Update usage
+        if (chunk.usage) {
+            inputTokens = chunk.usage.prompt_tokens;
+            outputTokens = chunk.usage.completion_tokens;
+        }
+
+        const choice = chunk.choices[0];
+        if (!choice) continue;
+
+        const delta = choice.delta;
+        finishReason = choice.finish_reason;
+
+        // Handle text content
+        if (delta.content) {
+            if (!hasTextContent) {
+                hasTextContent = true;
+                currentContentIndex++;
+                yield {
+                    type: 'content_block_start',
+                    index: currentContentIndex,
+                    content_block: { type: 'text', text: '' },
+                };
+            }
+
+            yield {
+                type: 'content_block_delta',
+                index: currentContentIndex,
+                delta: { type: 'text_delta', text: delta.content },
+            };
+        }
+
+        // Handle tool calls
+        if (delta.tool_calls && delta.tool_calls.length > 0) {
+            for (const toolCall of delta.tool_calls) {
+                // New tool call
+                if (toolCall.function?.name) {
+                    // Close previous text content block if exists
+                    if (hasTextContent && currentToolCall === null) {
+                        yield {
+                            type: 'content_block_stop',
+                            index: currentContentIndex,
+                        };
+                    }
+
+                    // Close previous tool call if exists
+                    if (currentToolCall) {
+                        yield {
+                            type: 'content_block_stop',
+                            index: currentContentIndex,
+                        };
+                    }
+
+                    currentContentIndex++;
+                    currentToolCall = {
+                        id: toolCall.id || generateUniqueId('toolu'),
+                        name: toolCall.function.name,
+                        arguments: '',
+                    };
+
+                    yield {
+                        type: 'content_block_start',
+                        index: currentContentIndex,
+                        content_block: {
+                            type: 'tool_use',
+                            id: currentToolCall.id,
+                            name: currentToolCall.name,
+                            input: {},
+                        },
+                    };
+                }
+
+                // Tool call arguments delta
+                if (toolCall.function?.arguments && currentToolCall) {
+                    currentToolCall.arguments += toolCall.function.arguments;
+                    yield {
+                        type: 'content_block_delta',
+                        index: currentContentIndex,
+                        delta: {
+                            type: 'input_json_delta',
+                            partial_json: toolCall.function.arguments,
+                        },
+                    };
+                }
+            }
+        }
+    }
+
+    // Close any open content block
+    if (currentContentIndex >= 0) {
+        yield {
+            type: 'content_block_stop',
+            index: currentContentIndex,
+        };
+    }
+
+    // Map OpenAI finish reason to Anthropic stop reason
+    let stopReason: AnthropicResponseMessage['stop_reason'] = null;
+    switch (finishReason) {
+        case 'stop':
+            stopReason = 'end_turn';
+            break;
+        case 'length':
+            stopReason = 'max_tokens';
+            break;
+        case 'tool_calls':
+            stopReason = 'tool_use';
+            break;
+        case 'content_filter':
+            stopReason = 'end_turn';
+            break;
+    }
+
+    // Emit message_delta with final usage and stop reason
+    yield {
+        type: 'message_delta',
+        delta: {
+            type: 'message_delta',
+            stop_reason: stopReason || undefined,
+            stop_sequence: null,
+        },
+        usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+    };
+
+    // Emit message_stop
+    yield {
+        type: 'message_stop',
+    };
+}
+
+// ============================================================================
+// Non-Streaming Implementation
+// ============================================================================
+
+async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, openaiBaseUrl: string, apiKey: string): Promise<AnthropicResponseMessage> {
+    const client = new OpenAI({
+        baseURL: openaiBaseUrl,
+        apiKey: apiKey,
+    });
+
+    const messages = convertToOpenAIMessages(body);
+    const tools = convertToOpenAITools(body.tools);
+
+    const response = await client.chat.completions.create({
+        model: body.model,
+        messages,
+        max_completion_tokens: body.max_tokens,
+        temperature: body.temperature,
+        top_p: body.top_p,
+        stop: body.stop_sequences,
+        tools,
+        tool_choice: convertToolChoice(body.tool_choice),
+    });
+
+    const choice = response.choices[0];
+    const content: AnthropicContentBlock[] = [];
+
+    // Add text content
+    if (choice.message.content) {
+        content.push({
+            type: 'text',
+            text: choice.message.content,
+        });
+    }
+
+    // Add tool calls
+    if (choice.message.tool_calls) {
+        for (const toolCall of choice.message.tool_calls) {
+            if ('function' in toolCall) {
+                content.push({
+                    type: 'tool_use',
+                    id: toolCall.id,
+                    name: toolCall.function.name,
+                    input: JSON.parse(toolCall.function.arguments || '{}'),
+                });
+            }
+        }
+    }
+
+    // Map finish reason
+    let stopReason: AnthropicResponseMessage['stop_reason'] = null;
+    switch (choice.finish_reason) {
+        case 'stop':
+            stopReason = 'end_turn';
+            break;
+        case 'length':
+            stopReason = 'max_tokens';
+            break;
+        case 'tool_calls':
+            stopReason = 'tool_use';
+            break;
+        case 'content_filter':
+            stopReason = 'end_turn';
+            break;
+    }
+
+    return {
+        id: generateUniqueId('msg'),
+        type: 'message',
+        role: 'assistant',
+        content,
+        model: body.model,
+        stop_reason: stopReason,
+        stop_sequence: null,
+        usage: {
+            input_tokens: response.usage?.prompt_tokens || 0,
+            output_tokens: response.usage?.completion_tokens || 0,
+        },
+    };
+}

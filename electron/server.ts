@@ -37,6 +37,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import net from 'net';
 import { handleResponsesApiRequest } from './responses-api';
+import { handleAnthropicApiRequest } from './anthropic-api';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import {
@@ -1008,6 +1009,10 @@ export class APIServer {
         // Path-based routing: /proxy/:providerId/v1/responses or /proxy/:providerId/responses
         this.app.post('/proxy/:providerId/v1/responses', this.handleResponsesApi.bind(this));
         this.app.post('/proxy/:providerId/responses', this.handleResponsesApi.bind(this));
+
+        // Anthropic Messages API proxy endpoint (converts to OpenAI Chat Completions API)
+        // Path-based routing: /anthropic-proxy/:providerId/v1/messages
+        this.app.post('/anthropic-proxy/:providerId/v1/messages', this.handleAnthropicApi.bind(this));
 
         // Memory routes
         this.app.get('/api/memories', this.getMemories.bind(this));
@@ -2345,6 +2350,33 @@ export class APIServer {
                                             Authorization: `Bearer ${linkedProvider.apiKey}`,
                                         };
                                         break;
+                                    case 'openai':
+                                        // OpenAI models endpoint
+                                        modelsApiURL = (linkedProvider.baseURL || 'https://api.openai.com/v1') + '/models';
+                                        headers = {
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        };
+                                        break;
+                                    case 'deepseek':
+                                        // DeepSeek uses OpenAI-compatible API
+                                        modelsApiURL = (linkedProvider.baseURL || 'https://api.deepseek.com') + '/models';
+                                        headers = {
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        };
+                                        break;
+                                    case 'azure':
+                                        // Azure OpenAI - models endpoint varies by deployment
+                                        // For now, skip model fetching for Azure (use configured models)
+                                        modelsApiURL = '';
+                                        headers = {};
+                                        break;
+                                    case 'custom':
+                                        // Custom OpenAI-compatible provider
+                                        modelsApiURL = linkedProvider.baseURL ? `${linkedProvider.baseURL}/models` : '';
+                                        headers = {
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        };
+                                        break;
                                     default:
                                         modelsApiURL = (linkedProvider.baseURL || 'https://api.anthropic.com') + '/v1/models';
                                         headers = {
@@ -2354,8 +2386,18 @@ export class APIServer {
                                         };
                                 }
 
-                                console.log(`[ACP] Fetching models from: ${modelsApiURL}`);
+                                // Skip model fetching if URL is empty (e.g., Azure)
+                                if (!modelsApiURL) {
+                                    console.log(`[ACP] Skipping model fetch for ${linkedProvider.type}, using configured models`);
+                                } else {
+                                    console.log(`[ACP] Fetching models from: ${modelsApiURL}`);
+                                }
+
                                 try {
+                                    if (!modelsApiURL) {
+                                        // Skip to ACP discovery
+                                        throw new Error('No models API URL configured');
+                                    }
                                     const response = await networkFetch(modelsApiURL, { headers });
 
                                     if (response.ok) {
@@ -2806,16 +2848,30 @@ export class APIServer {
                                     break;
                                 }
                                 case 'aihubmix':
-                                    // AiHubMix's Anthropic-compatible endpoint
-                                    baseURL = 'https://aihubmix.com';
+                                case 'openai':
+                                case 'deepseek':
+                                case 'azure':
+                                case 'custom':
+                                    // OpenAI-compatible providers: use local Anthropic API proxy
+                                    // The proxy converts Anthropic Messages API → OpenAI Chat Completions API
+                                    baseURL = `http://localhost:${this.port}/anthropic-proxy/${linkedProvider.id}`;
                                     break;
                                 default:
                                     baseURL = linkedProvider.baseURL || 'https://api.anthropic.com';
                             }
-                            // For third-party providers, set model mapping env vars from config
-                            // so Claude Code uses the correct model names
+
+                            // Determine if we need model mapping and if using OpenAI-compatible proxy
+                            const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix'].includes(linkedProvider.type);
                             const needsModelMapping = linkedProvider.type !== 'anthropic';
                             const modelMapping = provider.acpModelMapping;
+
+                            // For OpenAI-compatible providers using our proxy, store linkedProviderId for model mapping
+                            if (isOpenAICompatible) {
+                                codexLinkedProviderId = linkedProvider.id;
+                            }
+
+                            // For third-party providers, set model mapping env vars from config
+                            // so Claude Code uses the correct model names
                             apiProviderEnv = {
                                 ANTHROPIC_BASE_URL: baseURL,
                                 ANTHROPIC_AUTH_TOKEN: linkedProvider.apiKey,
@@ -2829,8 +2885,15 @@ export class APIServer {
                                     CLAUDE_CODE_SUBAGENT_MODEL: modelMapping?.subagentModel || modelMapping?.defaultModel || modelId,
                                 }),
                             };
-                            console.log(`[ACP] Using linked Anthropic-compatible provider: ${linkedProvider.name} (${linkedProvider.type})`);
-                            console.log(`[ACP] ANTHROPIC_BASE_URL: ${baseURL}`);
+
+                            if (isOpenAICompatible) {
+                                console.log(`[ACP] Using Anthropic API proxy for OpenAI-compatible provider: ${linkedProvider.name} (${linkedProvider.type})`);
+                                console.log(`[ACP] Proxy URL: ${baseURL}`);
+                                console.log(`[ACP] Target model: ${modelId}`);
+                            } else {
+                                console.log(`[ACP] Using linked Anthropic-compatible provider: ${linkedProvider.name} (${linkedProvider.type})`);
+                                console.log(`[ACP] ANTHROPIC_BASE_URL: ${baseURL}`);
+                            }
                             if (needsModelMapping) {
                                 console.log(`[ACP] Model mapping configured:`, modelMapping || `fallback to ${modelId}`);
                             }
@@ -3419,6 +3482,119 @@ export class APIServer {
                     message: error instanceof Error ? error.message : 'Internal server error',
                     type: 'internal_server_error',
                     code: 'server_error',
+                },
+            });
+        }
+    }
+
+    /**
+     * Anthropic Messages API proxy endpoint.
+     * Converts Anthropic Messages API requests to OpenAI Chat Completions API requests.
+     * This enables using Anthropic-compatible clients with OpenAI-compatible providers.
+     *
+     * Route: /anthropic-proxy/:providerId/v1/messages
+     * - providerId: The ID of the provider to proxy to
+     * - x-api-key header: The API key to use
+     */
+    private async handleAnthropicApi(req: express.Request, res: express.Response) {
+        try {
+            // Extract providerId from URL path
+            const { providerId } = req.params;
+            if (!providerId) {
+                return res.status(400).json({
+                    type: 'error',
+                    error: {
+                        type: 'invalid_request_error',
+                        message: 'Provider ID is required in the URL path.',
+                    },
+                });
+            }
+
+            // Look up the provider from database
+            const provider = databaseService.getProviderById(providerId);
+            if (!provider) {
+                return res.status(404).json({
+                    type: 'error',
+                    error: {
+                        type: 'invalid_request_error',
+                        message: `Provider not found: ${providerId}`,
+                    },
+                });
+            }
+
+            // Determine base URL based on provider type
+            let baseUrl: string;
+            switch (provider.type) {
+                case 'openai':
+                    baseUrl = provider.baseURL || 'https://api.openai.com/v1';
+                    break;
+                case 'openrouter':
+                    baseUrl = provider.baseURL || 'https://openrouter.ai/api/v1';
+                    break;
+                case 'aihubmix':
+                    baseUrl = provider.baseURL || 'https://aihubmix.com/v1';
+                    break;
+                case 'deepseek':
+                    baseUrl = provider.baseURL || 'https://api.deepseek.com';
+                    break;
+                case 'azure':
+                    baseUrl = provider.baseURL || '';
+                    break;
+                case 'moonshot':
+                    baseUrl = provider.baseURL || 'https://api.moonshot.cn/v1';
+                    break;
+                case 'custom':
+                    baseUrl = provider.baseURL || '';
+                    break;
+                default:
+                    baseUrl = provider.baseURL || 'https://api.openai.com/v1';
+            }
+
+            // Use the provider's API key from database (not the request header)
+            // The request header contains ANTHROPIC_AUTH_TOKEN which is for Claude Code auth,
+            // but we need the actual provider's API key to call the OpenAI-compatible API
+            const apiKey = provider.apiKey;
+
+            if (!apiKey) {
+                return res.status(401).json({
+                    type: 'error',
+                    error: {
+                        type: 'authentication_error',
+                        message: `Provider ${provider.name} has no API key configured.`,
+                    },
+                });
+            }
+
+            // Model mapping: try to get the model that user selected
+            const requestModel = req.body?.model;
+            let targetModel = requestModel;
+
+            // Try to get user-selected model from ACP session
+            const userSelectedModel = acpSessionManager.getTargetModelForLinkedProvider(providerId);
+            if (userSelectedModel) {
+                targetModel = userSelectedModel;
+                console.log(`[Anthropic API] Using user-selected model: ${requestModel} -> ${targetModel}`);
+            } else if (provider.models && provider.models.length > 0) {
+                // Fallback: use first enabled model
+                targetModel = provider.models[0].id;
+                console.log(`[Anthropic API] Model mapping: ${requestModel} -> ${targetModel}`);
+            }
+
+            // Override the model in the request body
+            if (req.body && targetModel !== requestModel) {
+                req.body.model = targetModel;
+            }
+
+            console.log(`[Anthropic API] Proxying to ${baseUrl} (provider: ${provider.name}, model: ${targetModel})`);
+
+            await handleAnthropicApiRequest(req, res, baseUrl, apiKey);
+        } catch (error) {
+            console.error('[Anthropic API] Error:', error);
+            res.status(500).json({
+                type: 'error',
+                error: {
+                    type: 'api_error',
+                    message: error instanceof Error ? error.message : 'Internal server error',
                 },
             });
         }
