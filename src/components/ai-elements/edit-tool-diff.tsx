@@ -192,10 +192,10 @@ export const EditToolDiff = ({
         });
     }, [lines.length]);
 
-    const getLineBackground = (type: DiffLineType): string => {
+    const getLineBackground = (type: DiffLineType): string | undefined => {
         if (type === 'added') return 'rgba(34, 197, 94, 0.15)';
         if (type === 'removed') return 'rgba(239, 68, 68, 0.15)';
-        return 'transparent';
+        return undefined;
     };
 
     const getLineNumberColor = (type: DiffLineType): string => {
@@ -267,18 +267,19 @@ export const EditToolDiff = ({
                                 position: 'absolute',
                                 top: 0,
                                 left: 0,
-                                width: '100%',
                                 height: `${virtualItem.size}px`,
                                 transform: `translateY(${virtualItem.start}px)`,
-                                backgroundColor: getLineBackground(diffLine.type),
                             }}
-                            className="flex"
+                            className="flex w-max min-w-full"
                         >
-                            <span className={cn('select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2', getLineNumberColor(diffLine.type))}>
+                            <span
+                                className={cn('select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2 sticky left-0 z-10', getLineNumberColor(diffLine.type))}
+                                style={{ backgroundColor: getLineBackground(diffLine.type) || 'var(--color-muted)' }}
+                            >
                                 {diffLine.lineNumber}
                                 <span className="ml-1">{diffLine.prefix}</span>
                             </span>
-                            <span className="flex-1 whitespace-pre">
+                            <span className="flex-1 whitespace-pre" style={{ backgroundColor: getLineBackground(diffLine.type) }}>
                                 {tokens.map((token, j) => (
                                     <span key={j} style={token.style}>
                                         {token.content}
