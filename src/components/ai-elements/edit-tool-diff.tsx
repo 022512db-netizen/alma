@@ -2,16 +2,33 @@
 
 import { cn } from '@/lib/utils';
 import { diffLines as computeDiffLines, type Change } from 'diff';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ComponentProps, CSSProperties } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { useVirtualizer } from '@tanstack/react-virtual';
+
+// Types for syntax highlighter renderer (defined locally since not exported from @types)
+interface RendererNode {
+    type: 'element' | 'text';
+    value?: string | number;
+    tagName?: string;
+    properties?: { className: string[]; [key: string]: unknown };
+    children?: RendererNode[];
+}
+
+interface RendererProps {
+    rows: RendererNode[];
+    stylesheet: Record<string, CSSProperties>;
+    useInlineStyles: boolean;
+}
 
 export type EditToolDiffProps = ComponentProps<'div'> & {
     oldString: string;
     newString: string;
     filePath?: string;
     startLine?: number;
+    maxVisibleLines?: number;
 };
 
 // Map file extensions to Prism language identifiers
@@ -78,38 +95,51 @@ interface DiffLine {
     content: string;
     type: DiffLineType;
     prefix: string;
-    lineNumber: number; // The line number to display
+    lineNumber: number;
 }
 
-export const EditToolDiff = ({ className, oldString, newString, filePath, startLine = 1, ...props }: EditToolDiffProps) => {
+interface HighlightedLine {
+    diffLine: DiffLine;
+    tokens: Array<{ style: CSSProperties; content: string }>;
+}
+
+const LINE_HEIGHT = 18; // Approximate line height in pixels
+const DEFAULT_MAX_VISIBLE_LINES = 20;
+
+export const EditToolDiff = ({
+    className,
+    oldString,
+    newString,
+    filePath,
+    startLine = 1,
+    maxVisibleLines = DEFAULT_MAX_VISIBLE_LINES,
+    ...props
+}: EditToolDiffProps) => {
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
+    const hasScrolledRef = useRef(false);
 
     const { lines, code } = useMemo(() => {
         const diffResult = computeDiffLines(oldString, newString);
         const resultLines: DiffLine[] = [];
 
-        // Track line numbers for old and new files
         let oldLineNum = startLine;
         let newLineNum = startLine;
 
         diffResult.forEach((change: Change) => {
             const changeLines = change.value.split('\n');
-            // Remove the last empty line if the value ends with \n
             if (changeLines[changeLines.length - 1] === '') {
                 changeLines.pop();
             }
 
             changeLines.forEach(line => {
                 if (change.added) {
-                    // Added lines show the new file line number
                     resultLines.push({ content: line, type: 'added', prefix: '+', lineNumber: newLineNum });
                     newLineNum++;
                 } else if (change.removed) {
-                    // Removed lines show the old file line number
                     resultLines.push({ content: line, type: 'removed', prefix: '-', lineNumber: oldLineNum });
                     oldLineNum++;
                 } else {
-                    // Unchanged lines - both line numbers advance
                     resultLines.push({ content: line, type: 'unchanged', prefix: ' ', lineNumber: oldLineNum });
                     oldLineNum++;
                     newLineNum++;
@@ -117,151 +147,149 @@ export const EditToolDiff = ({ className, oldString, newString, filePath, startL
             });
         });
 
-        // Build the code string for syntax highlighting (without prefixes)
         const codeStr = resultLines.map(l => l.content).join('\n');
-
         return { lines: resultLines, code: codeStr };
     }, [oldString, newString, startLine]);
 
-    const getLineProps = (lineNumber: number): { style: CSSProperties } => {
-        const line = lines[lineNumber - 1];
-        if (!line) return { style: {} };
+    // Store highlighted tokens for each line
+    const highlightedLinesRef = useRef<HighlightedLine[]>([]);
 
-        const baseStyle: CSSProperties = {
-            display: 'block',
-            width: '100%',
-        };
+    const rowVirtualizer = useVirtualizer({
+        count: lines.length,
+        getScrollElement: () => scrollContainerRef.current,
+        estimateSize: () => LINE_HEIGHT,
+        overscan: 5,
+    });
 
-        if (line.type === 'added') {
-            return {
-                style: {
-                    ...baseStyle,
-                    backgroundColor: 'rgba(34, 197, 94, 0.15)',
-                },
-            };
+    // Scroll to bottom on initial render
+    useEffect(() => {
+        if (!hasScrolledRef.current && scrollContainerRef.current && lines.length > 0) {
+            const scrollContainer = scrollContainerRef.current;
+            // Use requestAnimationFrame to ensure DOM is ready
+            requestAnimationFrame(() => {
+                scrollContainer.scrollTop = scrollContainer.scrollHeight;
+                hasScrolledRef.current = true;
+            });
         }
-        if (line.type === 'removed') {
-            return {
-                style: {
-                    ...baseStyle,
-                    backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                },
-            };
-        }
-        return { style: baseStyle };
+    }, [lines.length]);
+
+    const getLineBackground = (type: DiffLineType): string => {
+        if (type === 'added') return 'rgba(34, 197, 94, 0.15)';
+        if (type === 'removed') return 'rgba(239, 68, 68, 0.15)';
+        return 'transparent';
     };
 
-    const lineNumberRenderer = ({ lineNumber }: { lineNumber: number }) => {
-        const line = lines[lineNumber - 1];
-        if (!line) return <span>&nbsp;</span>;
+    const getLineNumberColor = (type: DiffLineType): string => {
+        if (type === 'added') return 'text-green-600 dark:text-green-400';
+        if (type === 'removed') return 'text-red-600 dark:text-red-400';
+        return 'text-muted-foreground';
+    };
 
-        const colorClass =
-            line.type === 'added' ? 'text-green-600 dark:text-green-400' : line.type === 'removed' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground';
+    const maxHeight = maxVisibleLines * LINE_HEIGHT + 24; // +24 for padding
+
+    // Helper to extract text content from a renderer node
+    const extractNodeContent = (node: RendererNode): string => {
+        if (node.type === 'text') {
+            return String(node.value ?? '');
+        }
+        return node.children?.map(extractNodeContent).join('') || '';
+    };
+
+    // Custom renderer to capture highlighted tokens
+    const captureTokens = () => {
+        return ({ rows, stylesheet, useInlineStyles }: RendererProps) => {
+            // Store highlighted lines
+            highlightedLinesRef.current = rows.map((row: RendererNode, i: number) => {
+                const tokens: Array<{ style: CSSProperties; content: string }> = [];
+                row.children?.forEach((token: RendererNode) => {
+                    if (token.type === 'text') {
+                        tokens.push({ style: {}, content: String(token.value ?? '') });
+                    } else {
+                        const tokenStyle: CSSProperties = useInlineStyles
+                            ? (token.properties?.className
+                                  ?.map((c: string) => stylesheet[c])
+                                  .reduce((acc: CSSProperties, s: CSSProperties) => ({ ...acc, ...s }), {}) ?? {})
+                            : {};
+                        const content = extractNodeContent(token);
+                        tokens.push({ style: tokenStyle, content });
+                    }
+                });
+                return {
+                    diffLine: lines[i],
+                    tokens,
+                };
+            });
+            // Return null as we'll render using virtualizer
+            return null;
+        };
+    };
+
+    const renderVirtualizedLines = () => {
+        if (highlightedLinesRef.current.length === 0) return null;
 
         return (
-            <span className={colorClass}>
-                {line.lineNumber}
-                <span className="ml-1">{line.prefix}</span>
-            </span>
-        );
-    };
+            <div
+                style={{
+                    height: `${rowVirtualizer.getTotalSize()}px`,
+                    width: '100%',
+                    position: 'relative',
+                }}
+            >
+                {rowVirtualizer.getVirtualItems().map(virtualItem => {
+                    const highlightedLine = highlightedLinesRef.current[virtualItem.index];
+                    if (!highlightedLine) return null;
 
-    const customStyle: CSSProperties = {
-        margin: 0,
-        padding: '0.75rem',
-        fontSize: '0.75rem',
-        lineHeight: '1.5',
-        background: 'transparent',
+                    const { diffLine, tokens } = highlightedLine;
+
+                    return (
+                        <div
+                            key={virtualItem.key}
+                            style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                width: '100%',
+                                height: `${virtualItem.size}px`,
+                                transform: `translateY(${virtualItem.start}px)`,
+                                backgroundColor: getLineBackground(diffLine.type),
+                            }}
+                            className="flex"
+                        >
+                            <span className={cn('select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2', getLineNumberColor(diffLine.type))}>
+                                {diffLine.lineNumber}
+                                <span className="ml-1">{diffLine.prefix}</span>
+                            </span>
+                            <span className="flex-1 whitespace-pre">
+                                {tokens.map((token, j) => (
+                                    <span key={j} style={token.style}>
+                                        {token.content}
+                                    </span>
+                                ))}
+                            </span>
+                        </div>
+                    );
+                })}
+            </div>
+        );
     };
 
     return (
         <div className={cn('rounded-md border border-border/60 bg-muted/40 overflow-hidden', className)} {...props}>
             {filePath && <div className="px-3 py-1.5 bg-muted/60 border-b border-border/60 text-xs text-muted-foreground font-mono truncate">{filePath}</div>}
-            <div className="overflow-x-auto">
-                {/* Light mode */}
-                <SyntaxHighlighter
-                    className="dark:hidden"
-                    language={language}
-                    style={oneLight}
-                    customStyle={customStyle}
-                    wrapLines
-                    lineProps={lineNumber => getLineProps(lineNumber)}
-                    renderer={({ rows, stylesheet, useInlineStyles }) => (
-                        <>
-                            {rows.map((row, i) => {
-                                const lineStyle = getLineProps(i + 1).style;
-                                return (
-                                    <div key={i} style={lineStyle} className="flex">
-                                        <span className="select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2">
-                                            {lineNumberRenderer({ lineNumber: i + 1 })}
-                                        </span>
-                                        <span className="flex-1">
-                                            {row.children?.map((token, j) => {
-                                                if (token.type === 'text') {
-                                                    return token.value;
-                                                }
-                                                const tokenStyle = useInlineStyles
-                                                    ? token.properties?.className
-                                                          ?.map((c: string) => stylesheet[c])
-                                                          .reduce((acc: CSSProperties, s: CSSProperties) => ({ ...acc, ...s }), {})
-                                                    : {};
-                                                return (
-                                                    <span key={j} style={tokenStyle}>
-                                                        {token.children?.map(child => String(child.value ?? '')).join('') || ''}
-                                                    </span>
-                                                );
-                                            })}
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </>
-                    )}
-                >
+            {/* Hidden syntax highlighter to capture tokens */}
+            <div className="hidden">
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                <SyntaxHighlighter language={language} style={oneLight} renderer={captureTokens() as any}>
                     {code}
                 </SyntaxHighlighter>
-                {/* Dark mode */}
-                <SyntaxHighlighter
-                    className="hidden dark:block"
-                    language={language}
-                    style={oneDark}
-                    customStyle={customStyle}
-                    wrapLines
-                    lineProps={lineNumber => getLineProps(lineNumber)}
-                    renderer={({ rows, stylesheet, useInlineStyles }) => (
-                        <>
-                            {rows.map((row, i) => {
-                                const lineStyle = getLineProps(i + 1).style;
-                                return (
-                                    <div key={i} style={lineStyle} className="flex">
-                                        <span className="select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2">
-                                            {lineNumberRenderer({ lineNumber: i + 1 })}
-                                        </span>
-                                        <span className="flex-1">
-                                            {row.children?.map((token, j) => {
-                                                if (token.type === 'text') {
-                                                    return token.value;
-                                                }
-                                                const tokenStyle = useInlineStyles
-                                                    ? token.properties?.className
-                                                          ?.map((c: string) => stylesheet[c])
-                                                          .reduce((acc: CSSProperties, s: CSSProperties) => ({ ...acc, ...s }), {})
-                                                    : {};
-                                                return (
-                                                    <span key={j} style={tokenStyle}>
-                                                        {token.children?.map(child => String(child.value ?? '')).join('') || ''}
-                                                    </span>
-                                                );
-                                            })}
-                                        </span>
-                                    </div>
-                                );
-                            })}
-                        </>
-                    )}
-                >
-                    {code}
-                </SyntaxHighlighter>
+            </div>
+            {/* Virtualized scrollable container */}
+            <div
+                ref={scrollContainerRef}
+                className="overflow-auto font-mono text-xs leading-[18px]"
+                style={{ maxHeight: `${maxHeight}px`, padding: '0.75rem' }}
+            >
+                {renderVirtualizedLines()}
             </div>
         </div>
     );

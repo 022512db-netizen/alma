@@ -595,7 +595,7 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
 
     return (
         <div className="space-y-2">
-            <ToolCollapsible defaultOpen={false}>
+            <ToolCollapsible defaultOpen={toolName === 'Edit' || toolName === 'Write'}>
                 <ToolHeader type={toolName} state={effectiveState} durationLabel={formattedDuration} />
                 <ToolContent>
                     <ToolInput input={'input' in part ? part.input : undefined} output={'output' in part ? part.output : undefined} toolName={toolName} />
