@@ -585,8 +585,11 @@
             "showMinimapDesc": "長いコードブロックの右側に縮略図ナビゲーションを表示",
             "terminalSettings": "ターミナル設定",
             "terminalFontFamily": "フォント",
-            "terminalFontFamilyDesc": "ターミナルのCSS font-family値（例：'Fira Code'、'JetBrains Mono'）",
-            "terminalFontSize": "フォントサイズ"
+            "terminalFontFamilyDesc": "システムからターミナルのフォントを選択",
+            "terminalFontSize": "フォントサイズ",
+            "selectFont": "フォントを選択...",
+            "searchFonts": "フォントを検索...",
+            "noFontsFound": "フォントが見つかりません"
         },
         "network": {
             "title": "ネットワーク",

@@ -590,8 +590,11 @@
             "showMinimapDesc": "在长代码块右侧显示缩略图导航",
             "terminalSettings": "终端设置",
             "terminalFontFamily": "字体",
-            "terminalFontFamilyDesc": "终端的 CSS font-family 值（例如：'Fira Code'、'JetBrains Mono'）",
-            "terminalFontSize": "字体大小"
+            "terminalFontFamilyDesc": "从系统中选择终端字体",
+            "terminalFontSize": "字体大小",
+            "selectFont": "选择字体...",
+            "searchFonts": "搜索字体...",
+            "noFontsFound": "未找到字体"
         },
         "network": {
             "title": "网络",

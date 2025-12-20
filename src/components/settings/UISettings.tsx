@@ -1,10 +1,15 @@
+import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { AppSettings } from '@/types';
 import { useI18n, useTheme } from '@/hooks';
-import { LaptopMinimal, Moon, Sun } from 'lucide-react';
+import { LaptopMinimal, Moon, Sun, ChevronsUpDown, Check } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface UISettingsProps {
     settings: AppSettings;
@@ -23,6 +28,28 @@ const DEFAULT_TERMINAL_FONT_FAMILY = 'Menlo, Monaco, "Courier New", monospace';
 export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const { t } = useI18n();
     const { theme, setTheme } = useTheme();
+    const [systemFonts, setSystemFonts] = useState<string[]>([]);
+    const [fontComboOpen, setFontComboOpen] = useState(false);
+    const [isLoadingFonts, setIsLoadingFonts] = useState(false);
+
+    // Fetch system fonts on mount
+    useEffect(() => {
+        const fetchFonts = async () => {
+            setIsLoadingFonts(true);
+            try {
+                const response = await fetch('/api/system/fonts');
+                if (response.ok) {
+                    const data = await response.json();
+                    setSystemFonts(data.fonts || []);
+                }
+            } catch (error) {
+                console.error('Failed to fetch system fonts:', error);
+            } finally {
+                setIsLoadingFonts(false);
+            }
+        };
+        fetchFonts();
+    }, []);
 
     const handleGeneralUpdate = (field: keyof AppSettings['general'], value: string | number | boolean) => {
         onUpdate({
@@ -213,13 +240,45 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                 <div className="space-y-4">
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.terminalFontFamily')}</label>
-                        <Input
-                            type="text"
-                            value={terminalFontFamily}
-                            onChange={event => handleTerminalUpdate('fontFamily', event.target.value)}
-                            placeholder={DEFAULT_TERMINAL_FONT_FAMILY}
-                            className="w-full"
-                        />
+                        <Popover open={fontComboOpen} onOpenChange={setFontComboOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={fontComboOpen}
+                                    className="w-full justify-between font-normal"
+                                    disabled={isLoadingFonts}
+                                >
+                                    <span style={{ fontFamily: terminalFontFamily }} className="truncate">
+                                        {terminalFontFamily || t('settings.ui.selectFont')}
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                                <Command>
+                                    <CommandInput placeholder={t('settings.ui.searchFonts')} />
+                                    <CommandList>
+                                        <CommandEmpty>{t('settings.ui.noFontsFound')}</CommandEmpty>
+                                        <CommandGroup>
+                                            {systemFonts.map(font => (
+                                                <CommandItem
+                                                    key={font}
+                                                    value={font}
+                                                    onSelect={() => {
+                                                        handleTerminalUpdate('fontFamily', font);
+                                                        setFontComboOpen(false);
+                                                    }}
+                                                >
+                                                    <Check className={cn('mr-2 h-4 w-4', terminalFontFamily === font ? 'opacity-100' : 'opacity-0')} />
+                                                    <span style={{ fontFamily: font }}>{font}</span>
+                                                </CommandItem>
+                                            ))}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
                         <p className="text-xs text-muted-foreground mt-2">{t('settings.ui.terminalFontFamilyDesc')}</p>
                     </div>
 

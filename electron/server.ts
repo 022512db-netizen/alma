@@ -53,6 +53,7 @@ import { toolPermissionManager, type ToolPermissionRequest } from './tools/permi
 import { runWithWorkspaceAsync } from './tools/utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
+import fontList from 'font-list';
 import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings } from './network';
 import {
@@ -975,6 +976,19 @@ export class APIServer {
         // Health check
         this.app.get('/api/health', (_req, res) => {
             res.json({ status: 'ok', timestamp: new Date().toISOString() });
+        });
+
+        // System fonts endpoint
+        this.app.get('/api/system/fonts', async (_req, res) => {
+            try {
+                const fonts = await fontList.getFonts();
+                // Remove quotes from font names and sort alphabetically
+                const cleanedFonts = fonts.map(font => font.replace(/^["']|["']$/g, '')).sort((a, b) => a.localeCompare(b));
+                res.json({ fonts: cleanedFonts });
+            } catch (error) {
+                console.error('Error getting system fonts:', error);
+                res.status(500).json({ error: 'Failed to get system fonts' });
+            }
         });
 
         // Models endpoint
