@@ -3,7 +3,7 @@
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/hooks/useTheme';
 import { diffLines as computeDiffLines, type Change } from 'diff';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, CSSProperties } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
@@ -157,7 +157,7 @@ export const EditToolDiff = ({
     }, [oldString, newString, startLine]);
 
     // Store highlighted tokens for each line
-    const highlightedLinesRef = useRef<HighlightedLine[]>([]);
+    const [highlightedLines, setHighlightedLines] = useState<HighlightedLine[]>([]);
 
     const rowVirtualizer = useVirtualizer({
         count: lines.length,
@@ -220,7 +220,7 @@ export const EditToolDiff = ({
     const captureTokens = () => {
         return ({ rows, stylesheet, useInlineStyles }: RendererProps) => {
             // Store highlighted lines
-            highlightedLinesRef.current = rows.map((row: RendererNode, i: number) => {
+            const newHighlightedLines = rows.map((row: RendererNode, i: number) => {
                 const tokens: Array<{ style: CSSProperties; content: string }> = [];
                 row.children?.forEach((token: RendererNode) => {
                     if (token.type === 'text') {
@@ -240,13 +240,15 @@ export const EditToolDiff = ({
                     tokens,
                 };
             });
+            // Update state to trigger re-render
+            setHighlightedLines(newHighlightedLines);
             // Return null as we'll render using virtualizer
             return null;
         };
     };
 
     const renderVirtualizedLines = () => {
-        if (highlightedLinesRef.current.length === 0) return null;
+        if (highlightedLines.length === 0) return null;
 
         // Estimate content width: line numbers (~56px) + content (chars * ~7.2px for text-xs monospace) + buffer
         const estimatedContentWidth = 56 + maxLineLength * 7.2 + 10;
@@ -260,7 +262,7 @@ export const EditToolDiff = ({
                 }}
             >
                 {rowVirtualizer.getVirtualItems().map(virtualItem => {
-                    const highlightedLine = highlightedLinesRef.current[virtualItem.index];
+                    const highlightedLine = highlightedLines[virtualItem.index];
                     if (!highlightedLine) return null;
 
                     const { diffLine, tokens } = highlightedLine;
