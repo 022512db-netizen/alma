@@ -288,6 +288,7 @@
     },
     "reasoning": {
         "thinking": "Thinking...",
+        "thought": "Thought",
         "duration": "Thought for {{duration}} seconds",
         "button": "Reasoning",
         "description": "Adjust the reasoning effort for models that support extended thinking.",

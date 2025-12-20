@@ -74,14 +74,25 @@ class DeltaAccumulatorClass {
             this.processPendingDeltas(acc);
         }
 
-        // Return a deep clone so React detects the change
-        // (parts are modified in place, so we need to clone them too)
+        // Clone parts BEFORE returning to ensure React state doesn't share references with accumulator
+        // This is critical: we modify acc.message in place, so we need to clone parts
+        // and update acc.message.message.parts to point to the new array
         if (hasChanges) {
+            const clonedParts = (acc.message.message.parts || []).map(part => ({ ...part }));
+            // Update accumulator's parts to the cloned array so next delta doesn't affect returned message
+            acc.message = {
+                ...acc.message,
+                message: {
+                    ...acc.message.message,
+                    parts: clonedParts,
+                },
+            };
+            // Return another clone for React (so React state and accumulator don't share)
             return {
                 ...acc.message,
                 message: {
                     ...acc.message.message,
-                    parts: (acc.message.message.parts || []).map(part => ({ ...part })),
+                    parts: clonedParts.map(part => ({ ...part })),
                 },
             };
         }

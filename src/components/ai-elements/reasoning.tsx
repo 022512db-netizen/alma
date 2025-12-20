@@ -80,7 +80,8 @@ export const Reasoning = memo(
                     setStartTime(Date.now());
                 }
             } else if (startTime !== null) {
-                setDuration(Math.round((Date.now() - startTime) / 1000));
+                const newDuration = Math.round((Date.now() - startTime) / 1000);
+                setDuration(newDuration);
                 setStartTime(null);
             }
         }, [isStreaming, startTime, setDuration]);
@@ -139,12 +140,14 @@ export const ReasoningTrigger = memo(({ className, children, ...props }: Reasoni
             {children ?? (
                 <>
                     <BrainIcon className="size-4" />
-                    {isStreaming || duration === 0 ? (
+                    {isStreaming ? (
                         <p className="fleeting highlight" style={{ animationDuration: '1.6s' }}>
                             {t('reasoning.thinking')}
                         </p>
-                    ) : (
+                    ) : duration > 0 ? (
                         <p>{t('reasoning.duration', { duration })}</p>
+                    ) : (
+                        <p>{t('reasoning.thought')}</p>
                     )}
                     <ChevronDownIcon className={cn('size-4 text-muted-foreground transition-transform', isOpen ? 'rotate-180' : 'rotate-0')} />
                     {showMemories && memories && (

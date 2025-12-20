@@ -288,6 +288,7 @@
     },
     "reasoning": {
         "thinking": "考え中...",
+        "thought": "考えた",
         "duration": "考えるのに {{duration}} 秒かかりました",
         "button": "推論",
         "description": "拡張思考をサポートするモデルの推論強度を調整します。",

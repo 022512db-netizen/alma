@@ -288,6 +288,7 @@
     },
     "reasoning": {
         "thinking": "思考中...",
+        "thought": "思考完成",
         "duration": "思考了 {{duration}} 秒",
         "button": "推理",
         "description": "调整支持扩展思考的模型的推理强度。",

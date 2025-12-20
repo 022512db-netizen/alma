@@ -175,6 +175,7 @@ export function Chat({
 
     // Show floating artifact bar offset when artifact mode is enabled but sidebar is closed
     const showFloatingArtifactBar = isArtifactModeEnabled && !isArtifactSidebarOpen;
+
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
     const [input, setInput] = useState('');
