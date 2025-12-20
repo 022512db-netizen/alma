@@ -269,29 +269,30 @@ export const EditToolDiff = ({
                                 left: 0,
                                 height: `${virtualItem.size}px`,
                                 transform: `translateY(${virtualItem.start}px)`,
-                                backgroundColor: getLineBackground(diffLine.type),
                             }}
-                            className="flex w-max min-w-full"
+                            className="w-full"
                         >
-                            <span
-                                className={cn(
-                                    'select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2 sticky left-0 z-10',
-                                    getLineNumberColor(diffLine.type),
-                                    diffLine.type === 'added' && 'bg-green-500/15',
-                                    diffLine.type === 'removed' && 'bg-red-500/15',
-                                    diffLine.type === 'unchanged' && 'bg-muted'
-                                )}
-                            >
-                                {diffLine.lineNumber}
-                                <span className="ml-1">{diffLine.prefix}</span>
-                            </span>
-                            <span className="flex-1 whitespace-pre">
-                                {tokens.map((token, j) => (
-                                    <span key={j} style={token.style}>
-                                        {token.content}
-                                    </span>
-                                ))}
-                            </span>
+                            <div style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex w-max min-w-full h-full">
+                                <span
+                                    className={cn(
+                                        'select-none min-w-[3.5rem] flex-shrink-0 text-right pr-2 sticky left-0 z-10',
+                                        getLineNumberColor(diffLine.type),
+                                        diffLine.type === 'added' && 'bg-green-500/15',
+                                        diffLine.type === 'removed' && 'bg-red-500/15',
+                                        diffLine.type === 'unchanged' && 'bg-muted'
+                                    )}
+                                >
+                                    {diffLine.lineNumber}
+                                    <span className="ml-1">{diffLine.prefix}</span>
+                                </span>
+                                <span className="flex-1 whitespace-pre">
+                                    {tokens.map((token, j) => (
+                                        <span key={j} style={token.style}>
+                                            {token.content}
+                                        </span>
+                                    ))}
+                                </span>
+                            </div>
                         </div>
                     );
                 })}
