@@ -248,8 +248,8 @@ export const EditToolDiff = ({
     const renderVirtualizedLines = () => {
         if (highlightedLinesRef.current.length === 0) return null;
 
-        // Estimate content width: line numbers (~56px) + content (chars * ~7.2px for text-xs monospace)
-        const estimatedContentWidth = 56 + maxLineLength * 7.2;
+        // Estimate content width: line numbers (~56px) + content (chars * ~7.2px for text-xs monospace) + buffer
+        const estimatedContentWidth = 56 + maxLineLength * 7.2 + 10;
 
         return (
             <div
