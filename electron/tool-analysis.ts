@@ -340,6 +340,13 @@ Analyze this message and return the appropriate tools as JSON.`;
             validBuiltInTools.push('WebSearch');
         }
 
+        // Ensure BashOutput always has Bash (BashOutput needs Bash to start background commands)
+        const hasBashOutput = validBuiltInTools.includes('BashOutput');
+        const hasBash = validBuiltInTools.includes('Bash');
+        if (hasBashOutput && !hasBash) {
+            validBuiltInTools.push('Bash');
+        }
+
         const totalToolCount = validBuiltInTools.length + validMcpTools.length;
 
         // Report ready stage with selected tools
