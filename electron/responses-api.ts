@@ -458,36 +458,41 @@ async function* innerRunStream(
             ...body.input
                 .map((item): ChatCompletionMessageParam | undefined => {
                     switch (item.type) {
-                        case 'function_call':
+                        case 'function_call': {
+                            const funcItem = item as { call_id: string; name: string; arguments: string };
                             return {
                                 role: 'assistant',
                                 content: null,
                                 tool_calls: [
                                     {
-                                        id: item.call_id,
+                                        id: funcItem.call_id,
                                         type: 'function',
                                         function: {
-                                            name: item.name,
-                                            arguments: item.arguments,
+                                            name: funcItem.name,
+                                            arguments: funcItem.arguments,
                                         },
                                     },
                                 ],
                             };
-                        case 'function_call_output':
+                        }
+                        case 'function_call_output': {
+                            const outputItem = item as { call_id: string; output: string };
                             return {
                                 role: 'tool',
-                                content: item.output,
-                                tool_call_id: item.call_id,
+                                content: outputItem.output,
+                                tool_call_id: outputItem.call_id,
                             };
+                        }
                         case 'message':
                         case undefined: {
-                            const role = item.role === 'developer' ? 'system' : item.role;
+                            const msgItem = item as { role: string; content: string | Array<{ type: string; text?: string; image_url?: string }> };
+                            const role = msgItem.role === 'developer' ? 'system' : msgItem.role;
                             if (role === 'assistant' || role === 'user' || role === 'system') {
                                 const content =
-                                    typeof item.content === 'string'
-                                        ? item.content
-                                        : item.content
-                                              .map(c => {
+                                    typeof msgItem.content === 'string'
+                                        ? msgItem.content
+                                        : msgItem.content
+                                              .map((c: { type: string; text?: string; image_url?: string }) => {
                                                   if ('text' in c && c.type === 'input_text') {
                                                       return { type: 'text' as const, text: c.text };
                                                   }
@@ -505,9 +510,12 @@ async function* innerRunStream(
                                                   }
                                                   return undefined;
                                               })
-                                              .filter((x): x is NonNullable<typeof x> => x !== undefined);
+                                              .filter(
+                                                  (x): x is { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } } =>
+                                                      x !== undefined
+                                              );
 
-                                const flatContent = Array.isArray(content) && content.length === 1 && content[0].type === 'text' ? content[0].text : content;
+                                const flatContent = Array.isArray(content) && content.length === 1 && content[0]?.type === 'text' ? content[0].text : content;
 
                                 return {
                                     role,

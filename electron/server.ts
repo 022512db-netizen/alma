@@ -3394,17 +3394,11 @@ export class APIServer {
                 console.log(`[Responses API] Provider models count: ${provider.models?.length || 0}`);
 
                 if (provider.models && provider.models.length > 0) {
-                    const enabledModels = provider.models.filter(m => m.enabled);
-                    console.log(`[Responses API] Enabled models: ${enabledModels.map(m => m.id).join(', ') || '(none)'}`);
-                    if (enabledModels.length > 0) {
-                        // Use the first enabled model
-                        targetModel = enabledModels[0].id;
-                        console.log(`[Responses API] Model mapping: ${requestModel} -> ${targetModel}`);
-                    } else {
-                        // No enabled models, use the first available model
-                        targetModel = provider.models[0].id;
-                        console.log(`[Responses API] No enabled models, using first available: ${requestModel} -> ${targetModel}`);
-                    }
+                    // models array contains enabled models
+                    console.log(`[Responses API] Enabled models: ${provider.models.map(m => m.id).join(', ') || '(none)'}`);
+                    // Use the first enabled model
+                    targetModel = provider.models[0].id;
+                    console.log(`[Responses API] Model mapping: ${requestModel} -> ${targetModel}`);
                 } else {
                     console.log(`[Responses API] No models configured, using request model: ${requestModel}`);
                 }
