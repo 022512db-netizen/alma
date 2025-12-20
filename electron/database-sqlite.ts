@@ -526,6 +526,14 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_auth_method_id TEXT');
         } catch {}
+        // Migration: Add acp_api_provider_id column for ACP providers using external API provider
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_api_provider_id TEXT');
+        } catch {}
+        // Migration: Add acp_model_mapping column for ACP model mapping configuration
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_model_mapping TEXT');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {

@@ -186,6 +186,15 @@ export const providers = sqliteTable('providers', {
     acpArgs: text('acp_args', { mode: 'json' }).$type<string[]>(), // Command arguments (e.g., ['--experimental-acp'])
     acpMcpServerIds: text('acp_mcp_server_ids', { mode: 'json' }).$type<string[]>(), // IDs of MCP servers to include in session
     acpAuthMethodId: text('acp_auth_method_id'), // Authentication method ID for ACP provider (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
+    acpApiProviderId: text('acp_api_provider_id'), // ID of a compatible API provider to use (e.g., Anthropic-compatible for Claude Code, OpenAI-compatible for Codex)
+    // Model mapping for ACP providers using third-party APIs (e.g., Moonshot, OpenRouter)
+    acpModelMapping: text('acp_model_mapping', { mode: 'json' }).$type<{
+        defaultModel?: string; // ANTHROPIC_MODEL
+        opusModel?: string; // ANTHROPIC_DEFAULT_OPUS_MODEL
+        sonnetModel?: string; // ANTHROPIC_DEFAULT_SONNET_MODEL
+        haikuModel?: string; // ANTHROPIC_DEFAULT_HAIKU_MODEL
+        subagentModel?: string; // CLAUDE_CODE_SUBAGENT_MODEL
+    }>(),
     enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

@@ -8,10 +8,13 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { apiClient, ProviderConfig, ProviderModel, ModelWithCapabilities, ModelCapabilities } from '@/services';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useMCPServers } from '@/hooks/useMCPServers';
+import { cn } from '@/lib/utils';
 import {
     Search,
     Trash2,
@@ -31,6 +34,8 @@ import {
     Zap,
     Terminal,
     Settings2,
+    Check,
+    ChevronsUpDown,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
@@ -397,6 +402,52 @@ const VirtualModelsList = memo(function VirtualModelsList({
     );
 });
 
+// Model Combobox component for selecting models from linked provider
+interface ModelComboboxProps {
+    models: ProviderModel[];
+    value: string;
+    onChange: (value: string) => void;
+    placeholder: string;
+}
+
+function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxProps) {
+    const [open, setOpen] = useState(false);
+
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button variant="outline" role="combobox" aria-expanded={open} className="w-full h-8 justify-between text-sm font-normal">
+                    <span className="truncate">{value || <span className="text-muted-foreground">{placeholder}</span>}</span>
+                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[300px] p-0" align="start">
+                <Command>
+                    <CommandInput placeholder="Search models..." />
+                    <CommandList>
+                        <CommandEmpty>No model found.</CommandEmpty>
+                        <CommandGroup>
+                            {models.map(model => (
+                                <CommandItem
+                                    key={model.id}
+                                    value={model.id}
+                                    onSelect={currentValue => {
+                                        onChange(currentValue);
+                                        setOpen(false);
+                                    }}
+                                >
+                                    <Check className={cn('mr-2 h-4 w-4', value === model.id ? 'opacity-100' : 'opacity-0')} />
+                                    <span className="truncate">{model.name || model.id}</span>
+                                </CommandItem>
+                            ))}
+                        </CommandGroup>
+                    </CommandList>
+                </Command>
+            </PopoverContent>
+        </Popover>
+    );
+}
+
 export function NewProvidersSettings() {
     const { t } = useI18n();
     const { track } = useAnalytics();
@@ -413,6 +464,16 @@ export function NewProvidersSettings() {
     const deferredProviderSearchQuery = useDeferredValue(providerSearchQuery);
     const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
     const customACPProvidersList = useMemo(() => providers.filter(p => p.type === 'acp' && !PREDEFINED_PROVIDERS.some(pp => pp.id === p.id)), [providers]);
+    // Providers that support Anthropic-compatible API (can be used as API source for Claude Code ACP)
+    const anthropicCompatibleProviders = useMemo(
+        () => providers.filter(p => ['anthropic', 'openrouter', 'moonshot'].includes(p.type) && p.enabled && p.apiKey),
+        [providers]
+    );
+    // Providers that support OpenAI-compatible API (can be used as API source for Codex ACP)
+    const openaiCompatibleProviders = useMemo(
+        () => providers.filter(p => ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure'].includes(p.type) && p.enabled && p.apiKey),
+        [providers]
+    );
 
     // Model options editing state
     const [editingModelOptions, setEditingModelOptions] = useState<{ providerId: string; model: ProviderModel } | null>(null);
@@ -708,6 +769,37 @@ export function NewProvidersSettings() {
             await apiClient.updateProvider(providerId, { acpAuthMethodId });
         } catch (error) {
             console.error('Failed to update ACP auth method ID:', error);
+        }
+    };
+
+    const handleAcpApiProviderIdChange = async (providerId: string, acpApiProviderId: string | null) => {
+        try {
+            await apiClient.updateProvider(providerId, { acpApiProviderId });
+        } catch (error) {
+            console.error('Failed to update ACP API provider ID:', error);
+        }
+    };
+
+    const handleAcpModelMappingChange = async (
+        providerId: string,
+        field: 'defaultModel' | 'opusModel' | 'sonnetModel' | 'haikuModel' | 'subagentModel',
+        value: string
+    ) => {
+        const provider = providers.find(p => p.id === providerId);
+        const currentMapping = provider?.acpModelMapping || {};
+        const newMapping = { ...currentMapping, [field]: value || undefined };
+        // Remove empty fields
+        Object.keys(newMapping).forEach(key => {
+            if (!newMapping[key as keyof typeof newMapping]) {
+                delete newMapping[key as keyof typeof newMapping];
+            }
+        });
+        try {
+            await apiClient.updateProvider(providerId, {
+                acpModelMapping: Object.keys(newMapping).length > 0 ? newMapping : null,
+            });
+        } catch (error) {
+            console.error('Failed to update ACP model mapping:', error);
         }
     };
 
@@ -1269,6 +1361,164 @@ export function NewProvidersSettings() {
                                                                     </div>
                                                                 );
                                                             })()}
+
+                                                            {/* API Provider for Claude Code ACP (Anthropic-compatible) */}
+                                                            {provider.acpCommand === 'claude-code-acp' && (
+                                                                <div>
+                                                                    <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                                    <Select
+                                                                        value={provider.acpApiProviderId || 'none'}
+                                                                        onValueChange={value =>
+                                                                            handleAcpApiProviderIdChange(provider.id, value === 'none' ? null : value)
+                                                                        }
+                                                                    >
+                                                                        <SelectTrigger>
+                                                                            <SelectValue placeholder="Select API provider" />
+                                                                        </SelectTrigger>
+                                                                        <SelectContent>
+                                                                            <SelectItem value="none">None (use Anthropic directly via claude login)</SelectItem>
+                                                                            {anthropicCompatibleProviders.map(p => (
+                                                                                <SelectItem key={p.id} value={p.id}>
+                                                                                    {p.name} ({p.type})
+                                                                                </SelectItem>
+                                                                            ))}
+                                                                        </SelectContent>
+                                                                    </Select>
+                                                                    <p className="text-xs text-muted-foreground mt-1.5">
+                                                                        {provider.acpApiProviderId
+                                                                            ? "Uses this provider's API key and base URL for Claude Code"
+                                                                            : 'Run `claude login` to authenticate with Anthropic directly'}
+                                                                    </p>
+                                                                    {anthropicCompatibleProviders.length === 0 && (
+                                                                        <p className="text-xs text-amber-600 mt-1">
+                                                                            No compatible providers configured. Add an Anthropic, OpenRouter, or Moonshot
+                                                                            provider first.
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            )}
+
+                                                            {/* Model Mapping for Claude Code ACP with third-party providers */}
+                                                            {provider.acpCommand === 'claude-code-acp' &&
+                                                                provider.acpApiProviderId &&
+                                                                (() => {
+                                                                    const linkedProvider = anthropicCompatibleProviders.find(
+                                                                        p => p.id === provider.acpApiProviderId
+                                                                    );
+                                                                    // Only show for non-Anthropic providers
+                                                                    if (!linkedProvider || linkedProvider.type === 'anthropic') return null;
+                                                                    return (
+                                                                        <div className="space-y-3 p-3 border rounded-md bg-muted/30">
+                                                                            <label className="block text-sm font-medium">Model Mapping</label>
+                                                                            <p className="text-xs text-muted-foreground -mt-1">
+                                                                                Map Claude model tiers to {linkedProvider.name} models
+                                                                            </p>
+                                                                            <div className="grid grid-cols-2 gap-3">
+                                                                                <div>
+                                                                                    <label className="block text-xs text-muted-foreground mb-1">
+                                                                                        Default Model
+                                                                                    </label>
+                                                                                    <ModelCombobox
+                                                                                        models={linkedProvider.availableModels}
+                                                                                        value={provider.acpModelMapping?.defaultModel || ''}
+                                                                                        onChange={value =>
+                                                                                            handleAcpModelMappingChange(provider.id, 'defaultModel', value)
+                                                                                        }
+                                                                                        placeholder="Select default model"
+                                                                                    />
+                                                                                </div>
+                                                                                <div>
+                                                                                    <label className="block text-xs text-muted-foreground mb-1">
+                                                                                        Opus Model
+                                                                                    </label>
+                                                                                    <ModelCombobox
+                                                                                        models={linkedProvider.availableModels}
+                                                                                        value={provider.acpModelMapping?.opusModel || ''}
+                                                                                        onChange={value =>
+                                                                                            handleAcpModelMappingChange(provider.id, 'opusModel', value)
+                                                                                        }
+                                                                                        placeholder="Select opus model"
+                                                                                    />
+                                                                                </div>
+                                                                                <div>
+                                                                                    <label className="block text-xs text-muted-foreground mb-1">
+                                                                                        Sonnet Model
+                                                                                    </label>
+                                                                                    <ModelCombobox
+                                                                                        models={linkedProvider.availableModels}
+                                                                                        value={provider.acpModelMapping?.sonnetModel || ''}
+                                                                                        onChange={value =>
+                                                                                            handleAcpModelMappingChange(provider.id, 'sonnetModel', value)
+                                                                                        }
+                                                                                        placeholder="Select sonnet model"
+                                                                                    />
+                                                                                </div>
+                                                                                <div>
+                                                                                    <label className="block text-xs text-muted-foreground mb-1">
+                                                                                        Haiku Model
+                                                                                    </label>
+                                                                                    <ModelCombobox
+                                                                                        models={linkedProvider.availableModels}
+                                                                                        value={provider.acpModelMapping?.haikuModel || ''}
+                                                                                        onChange={value =>
+                                                                                            handleAcpModelMappingChange(provider.id, 'haikuModel', value)
+                                                                                        }
+                                                                                        placeholder="Select haiku model"
+                                                                                    />
+                                                                                </div>
+                                                                                <div className="col-span-2">
+                                                                                    <label className="block text-xs text-muted-foreground mb-1">
+                                                                                        Subagent Model
+                                                                                    </label>
+                                                                                    <ModelCombobox
+                                                                                        models={linkedProvider.availableModels}
+                                                                                        value={provider.acpModelMapping?.subagentModel || ''}
+                                                                                        onChange={value =>
+                                                                                            handleAcpModelMappingChange(provider.id, 'subagentModel', value)
+                                                                                        }
+                                                                                        placeholder="Select subagent model"
+                                                                                    />
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                    );
+                                                                })()}
+
+                                                            {/* API Provider for Codex ACP (OpenAI-compatible) */}
+                                                            {provider.acpCommand === 'codex-acp' && (
+                                                                <div>
+                                                                    <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                                    <Select
+                                                                        value={provider.acpApiProviderId || 'none'}
+                                                                        onValueChange={value =>
+                                                                            handleAcpApiProviderIdChange(provider.id, value === 'none' ? null : value)
+                                                                        }
+                                                                    >
+                                                                        <SelectTrigger>
+                                                                            <SelectValue placeholder="Select API provider" />
+                                                                        </SelectTrigger>
+                                                                        <SelectContent>
+                                                                            <SelectItem value="none">None (use built-in authentication)</SelectItem>
+                                                                            {openaiCompatibleProviders.map(p => (
+                                                                                <SelectItem key={p.id} value={p.id}>
+                                                                                    {p.name} ({p.type})
+                                                                                </SelectItem>
+                                                                            ))}
+                                                                        </SelectContent>
+                                                                    </Select>
+                                                                    <p className="text-xs text-muted-foreground mt-1.5">
+                                                                        {provider.acpApiProviderId
+                                                                            ? "Uses this provider's API key and base URL for Codex"
+                                                                            : 'Uses built-in Codex authentication method'}
+                                                                    </p>
+                                                                    {openaiCompatibleProviders.length === 0 && (
+                                                                        <p className="text-xs text-amber-600 mt-1">
+                                                                            No compatible providers configured. Add an OpenAI, OpenRouter, or other
+                                                                            OpenAI-compatible provider first.
+                                                                        </p>
+                                                                    )}
+                                                                </div>
+                                                            )}
 
                                                             {/* MCP Servers Selection */}
                                                             {mcpServers.length > 0 && (
@@ -2025,6 +2275,137 @@ export function NewProvidersSettings() {
                                                         </div>
                                                     );
                                                 })()}
+
+                                                {/* API Provider for Claude Code ACP (Anthropic-compatible) */}
+                                                {provider.acpCommand === 'claude-code-acp' && (
+                                                    <div>
+                                                        <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                        <Select
+                                                            value={provider.acpApiProviderId || 'none'}
+                                                            onValueChange={value => handleAcpApiProviderIdChange(provider.id, value === 'none' ? null : value)}
+                                                        >
+                                                            <SelectTrigger>
+                                                                <SelectValue placeholder="Select API provider" />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="none">None (use Anthropic directly via claude login)</SelectItem>
+                                                                {anthropicCompatibleProviders.map(p => (
+                                                                    <SelectItem key={p.id} value={p.id}>
+                                                                        {p.name} ({p.type})
+                                                                    </SelectItem>
+                                                                ))}
+                                                            </SelectContent>
+                                                        </Select>
+                                                        <p className="text-xs text-muted-foreground mt-1.5">
+                                                            {provider.acpApiProviderId
+                                                                ? "Uses this provider's API key and base URL for Claude Code"
+                                                                : 'Run `claude login` to authenticate with Anthropic directly'}
+                                                        </p>
+                                                        {anthropicCompatibleProviders.length === 0 && (
+                                                            <p className="text-xs text-amber-600 mt-1">
+                                                                No compatible providers configured. Add an Anthropic, OpenRouter, or Moonshot provider first.
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {/* Model Mapping for Claude Code ACP with third-party providers (Custom ACP) */}
+                                                {provider.acpCommand === 'claude-code-acp' &&
+                                                    provider.acpApiProviderId &&
+                                                    (() => {
+                                                        const linkedProvider = anthropicCompatibleProviders.find(p => p.id === provider.acpApiProviderId);
+                                                        // Only show for non-Anthropic providers
+                                                        if (!linkedProvider || linkedProvider.type === 'anthropic') return null;
+                                                        return (
+                                                            <div className="space-y-3 p-3 border rounded-md bg-muted/30">
+                                                                <label className="block text-sm font-medium">Model Mapping</label>
+                                                                <p className="text-xs text-muted-foreground -mt-1">
+                                                                    Map Claude model tiers to {linkedProvider.name} models
+                                                                </p>
+                                                                <div className="grid grid-cols-2 gap-3">
+                                                                    <div>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">Default Model</label>
+                                                                        <ModelCombobox
+                                                                            models={linkedProvider.availableModels}
+                                                                            value={provider.acpModelMapping?.defaultModel || ''}
+                                                                            onChange={value => handleAcpModelMappingChange(provider.id, 'defaultModel', value)}
+                                                                            placeholder="Select default model"
+                                                                        />
+                                                                    </div>
+                                                                    <div>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">Opus Model</label>
+                                                                        <ModelCombobox
+                                                                            models={linkedProvider.availableModels}
+                                                                            value={provider.acpModelMapping?.opusModel || ''}
+                                                                            onChange={value => handleAcpModelMappingChange(provider.id, 'opusModel', value)}
+                                                                            placeholder="Select opus model"
+                                                                        />
+                                                                    </div>
+                                                                    <div>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">Sonnet Model</label>
+                                                                        <ModelCombobox
+                                                                            models={linkedProvider.availableModels}
+                                                                            value={provider.acpModelMapping?.sonnetModel || ''}
+                                                                            onChange={value => handleAcpModelMappingChange(provider.id, 'sonnetModel', value)}
+                                                                            placeholder="Select sonnet model"
+                                                                        />
+                                                                    </div>
+                                                                    <div>
+                                                                        <label className="block text-xs text-muted-foreground mb-1">Haiku Model</label>
+                                                                        <ModelCombobox
+                                                                            models={linkedProvider.availableModels}
+                                                                            value={provider.acpModelMapping?.haikuModel || ''}
+                                                                            onChange={value => handleAcpModelMappingChange(provider.id, 'haikuModel', value)}
+                                                                            placeholder="Select haiku model"
+                                                                        />
+                                                                    </div>
+                                                                    <div className="col-span-2">
+                                                                        <label className="block text-xs text-muted-foreground mb-1">Subagent Model</label>
+                                                                        <ModelCombobox
+                                                                            models={linkedProvider.availableModels}
+                                                                            value={provider.acpModelMapping?.subagentModel || ''}
+                                                                            onChange={value => handleAcpModelMappingChange(provider.id, 'subagentModel', value)}
+                                                                            placeholder="Select subagent model"
+                                                                        />
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })()}
+
+                                                {/* API Provider for Codex ACP (OpenAI-compatible) */}
+                                                {provider.acpCommand === 'codex-acp' && (
+                                                    <div>
+                                                        <label className="block text-sm font-medium mb-2">API Provider</label>
+                                                        <Select
+                                                            value={provider.acpApiProviderId || 'none'}
+                                                            onValueChange={value => handleAcpApiProviderIdChange(provider.id, value === 'none' ? null : value)}
+                                                        >
+                                                            <SelectTrigger>
+                                                                <SelectValue placeholder="Select API provider" />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                <SelectItem value="none">None (use built-in authentication)</SelectItem>
+                                                                {openaiCompatibleProviders.map(p => (
+                                                                    <SelectItem key={p.id} value={p.id}>
+                                                                        {p.name} ({p.type})
+                                                                    </SelectItem>
+                                                                ))}
+                                                            </SelectContent>
+                                                        </Select>
+                                                        <p className="text-xs text-muted-foreground mt-1.5">
+                                                            {provider.acpApiProviderId
+                                                                ? "Uses this provider's API key and base URL for Codex"
+                                                                : 'Uses built-in Codex authentication method'}
+                                                        </p>
+                                                        {openaiCompatibleProviders.length === 0 && (
+                                                            <p className="text-xs text-amber-600 mt-1">
+                                                                No compatible providers configured. Add an OpenAI, OpenRouter, or other OpenAI-compatible
+                                                                provider first.
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                )}
 
                                                 {mcpServers.length > 0 && (
                                                     <div>

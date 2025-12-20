@@ -2287,6 +2287,140 @@ export class APIServer {
                     if (!provider.acpCommand) {
                         return res.status(400).json({ error: 'ACP command is required for ACP providers' });
                     }
+
+                    console.log(
+                        `[ACP] Fetching models for provider: ${provider.name}, acpCommand: ${provider.acpCommand}, acpApiProviderId: ${provider.acpApiProviderId || 'none'}`
+                    );
+
+                    // If an external API provider is configured, fetch models from that provider instead
+                    if (provider.acpApiProviderId) {
+                        const linkedProvider = databaseService.getProviderById(provider.acpApiProviderId);
+                        if (linkedProvider && linkedProvider.apiKey) {
+                            console.log(`[ACP] Fetching models from linked provider: ${linkedProvider.name} (${linkedProvider.type})`);
+
+                            // Determine how to fetch models based on ACP command type
+                            if (provider.acpCommand === 'claude-code-acp') {
+                                // Claude Code ACP uses Anthropic-compatible API
+                                // For model listing, use the appropriate API based on provider type
+                                let modelsApiURL: string;
+                                let headers: Record<string, string>;
+
+                                switch (linkedProvider.type) {
+                                    case 'anthropic':
+                                        // Anthropic has a models endpoint
+                                        modelsApiURL = (linkedProvider.baseURL || 'https://api.anthropic.com') + '/v1/models';
+                                        headers = {
+                                            'x-api-key': linkedProvider.apiKey,
+                                            'anthropic-version': '2023-06-01',
+                                        };
+                                        break;
+                                    case 'openrouter':
+                                        // OpenRouter uses OpenAI-compatible models endpoint
+                                        modelsApiURL = 'https://openrouter.ai/api/v1/models';
+                                        headers = {
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        };
+                                        break;
+                                    case 'moonshot': {
+                                        // Moonshot uses OpenAI-compatible API for model listing
+                                        // baseURL is typically https://api.moonshot.cn/v1 or https://api.moonshot.ai/v1
+                                        const moonshotBaseURL = linkedProvider.baseURL || 'https://api.moonshot.ai/v1';
+                                        // Ensure we append /models correctly (baseURL may or may not end with /v1)
+                                        modelsApiURL = moonshotBaseURL.endsWith('/v1') ? `${moonshotBaseURL}/models` : `${moonshotBaseURL}/v1/models`;
+                                        headers = {
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        };
+                                        break;
+                                    }
+                                    default:
+                                        modelsApiURL = (linkedProvider.baseURL || 'https://api.anthropic.com') + '/v1/models';
+                                        headers = {
+                                            'x-api-key': linkedProvider.apiKey,
+                                            'anthropic-version': '2023-06-01',
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        };
+                                }
+
+                                console.log(`[ACP] Fetching models from: ${modelsApiURL}`);
+                                try {
+                                    const response = await networkFetch(modelsApiURL, { headers });
+
+                                    if (response.ok) {
+                                        const data = await response.json();
+                                        const models = data.data || data.models || [];
+                                        modelsWithCapabilities = models.map((m: any) => ({
+                                            id: m.id || m.name,
+                                            name: m.display_name || m.name || m.id,
+                                            capabilities: {
+                                                vision: m.id?.includes('vision') || false,
+                                                streaming: true,
+                                                functionCalling: true,
+                                            },
+                                        }));
+                                        console.log(`[ACP] Fetched ${modelsWithCapabilities.length} models from ${linkedProvider.name}`);
+                                        break;
+                                    } else {
+                                        const errorText = await response.text().catch(() => 'Unknown error');
+                                        console.warn(
+                                            `[ACP] Failed to fetch models from ${linkedProvider.name} (${response.status}): ${errorText}, falling back to ACP discovery`
+                                        );
+                                    }
+                                } catch (fetchError) {
+                                    console.warn(`[ACP] Error fetching models from ${linkedProvider.name}:`, fetchError);
+                                }
+                            } else if (provider.acpCommand === 'codex-acp') {
+                                // Codex ACP uses OpenAI-compatible API
+                                let openaiBaseURL: string;
+                                switch (linkedProvider.type) {
+                                    case 'openai':
+                                        openaiBaseURL = linkedProvider.baseURL || 'https://api.openai.com/v1';
+                                        break;
+                                    case 'openrouter':
+                                        openaiBaseURL = linkedProvider.baseURL || 'https://openrouter.ai/api/v1';
+                                        break;
+                                    case 'aihubmix':
+                                        openaiBaseURL = linkedProvider.baseURL || 'https://aihubmix.com/v1';
+                                        break;
+                                    case 'deepseek':
+                                        openaiBaseURL = linkedProvider.baseURL || 'https://api.deepseek.com';
+                                        break;
+                                    case 'azure':
+                                        openaiBaseURL = linkedProvider.baseURL || '';
+                                        break;
+                                    default:
+                                        openaiBaseURL = linkedProvider.baseURL || 'https://api.openai.com/v1';
+                                }
+
+                                try {
+                                    const response = await networkFetch(`${openaiBaseURL}/models`, {
+                                        headers: {
+                                            Authorization: `Bearer ${linkedProvider.apiKey}`,
+                                        },
+                                    });
+
+                                    if (response.ok) {
+                                        const data = await response.json();
+                                        const models = data.data || data.models || [];
+                                        modelsWithCapabilities = models.map((m: any) => ({
+                                            id: m.id || m.name,
+                                            name: m.id || m.name,
+                                            capabilities: {
+                                                streaming: true,
+                                                functionCalling: true,
+                                            },
+                                        }));
+                                        console.log(`[ACP] Fetched ${modelsWithCapabilities.length} models from ${linkedProvider.name}`);
+                                        break;
+                                    } else {
+                                        console.warn(`[ACP] Failed to fetch models from ${linkedProvider.name}, falling back to ACP discovery`);
+                                    }
+                                } catch (fetchError) {
+                                    console.warn(`[ACP] Error fetching models from ${linkedProvider.name}:`, fetchError);
+                                }
+                            }
+                        }
+                    }
+
                     try {
                         console.log(`[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand})`);
                         // Create a temporary provider to discover models
@@ -2629,12 +2763,95 @@ export class APIServer {
 
                 // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
                 const shouldSkipAuthForChat = provider.acpCommand === 'claude-code-acp';
+
+                // Build apiProviderEnv if an external API provider is configured
+                let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
+                if (provider.acpApiProviderId) {
+                    const linkedProvider = databaseService.getProviderById(provider.acpApiProviderId);
+                    if (linkedProvider && linkedProvider.apiKey) {
+                        // Determine environment variables based on ACP command type
+                        if (provider.acpCommand === 'claude-code-acp') {
+                            // Claude Code ACP uses Anthropic-compatible API
+                            let baseURL: string;
+                            switch (linkedProvider.type) {
+                                case 'anthropic':
+                                    baseURL = linkedProvider.baseURL || 'https://api.anthropic.com';
+                                    break;
+                                case 'openrouter':
+                                    // OpenRouter's Anthropic-compatible endpoint
+                                    baseURL = 'https://openrouter.ai/api';
+                                    break;
+                                case 'moonshot': {
+                                    // Moonshot's Anthropic-compatible endpoint
+                                    // Determine region based on configured baseURL
+                                    const isChina = linkedProvider.baseURL?.includes('moonshot.cn');
+                                    baseURL = isChina ? 'https://api.moonshot.cn/anthropic' : 'https://api.moonshot.ai/anthropic';
+                                    break;
+                                }
+                                default:
+                                    baseURL = linkedProvider.baseURL || 'https://api.anthropic.com';
+                            }
+                            // For third-party providers, set model mapping env vars from config
+                            // so Claude Code uses the correct model names
+                            const needsModelMapping = linkedProvider.type !== 'anthropic';
+                            const modelMapping = provider.acpModelMapping;
+                            apiProviderEnv = {
+                                ANTHROPIC_BASE_URL: baseURL,
+                                ANTHROPIC_AUTH_TOKEN: linkedProvider.apiKey,
+                                ANTHROPIC_API_KEY: '', // Set to empty to prevent using built-in key
+                                // Use configured model mapping, fallback to selected modelId
+                                ...(needsModelMapping && {
+                                    ANTHROPIC_MODEL: modelMapping?.defaultModel || modelId,
+                                    ANTHROPIC_DEFAULT_OPUS_MODEL: modelMapping?.opusModel || modelMapping?.defaultModel || modelId,
+                                    ANTHROPIC_DEFAULT_SONNET_MODEL: modelMapping?.sonnetModel || modelMapping?.defaultModel || modelId,
+                                    ANTHROPIC_DEFAULT_HAIKU_MODEL: modelMapping?.haikuModel || modelMapping?.defaultModel || modelId,
+                                    CLAUDE_CODE_SUBAGENT_MODEL: modelMapping?.subagentModel || modelMapping?.defaultModel || modelId,
+                                }),
+                            };
+                            console.log(`[ACP] Using linked Anthropic-compatible provider: ${linkedProvider.name} (${linkedProvider.type})`);
+                            console.log(`[ACP] ANTHROPIC_BASE_URL: ${baseURL}`);
+                            if (needsModelMapping) {
+                                console.log(`[ACP] Model mapping configured:`, modelMapping || `fallback to ${modelId}`);
+                            }
+                        } else if (provider.acpCommand === 'codex-acp') {
+                            // Codex ACP uses OpenAI-compatible API
+                            let baseURL: string;
+                            switch (linkedProvider.type) {
+                                case 'openai':
+                                    baseURL = linkedProvider.baseURL || 'https://api.openai.com/v1';
+                                    break;
+                                case 'openrouter':
+                                    baseURL = linkedProvider.baseURL || 'https://openrouter.ai/api/v1';
+                                    break;
+                                case 'aihubmix':
+                                    baseURL = linkedProvider.baseURL || 'https://aihubmix.com/v1';
+                                    break;
+                                case 'deepseek':
+                                    baseURL = linkedProvider.baseURL || 'https://api.deepseek.com';
+                                    break;
+                                case 'azure':
+                                    baseURL = linkedProvider.baseURL || '';
+                                    break;
+                                default:
+                                    baseURL = linkedProvider.baseURL || 'https://api.openai.com/v1';
+                            }
+                            apiProviderEnv = {
+                                OPENAI_BASE_URL: baseURL,
+                                OPENAI_API_KEY: linkedProvider.apiKey,
+                            };
+                            console.log(`[ACP] Using linked OpenAI-compatible provider: ${linkedProvider.name} (${linkedProvider.type})`);
+                            console.log(`[ACP] OPENAI_BASE_URL: ${baseURL}`);
+                        }
+                    }
+                }
+
                 const acpConfig: ACPSessionConfig = {
                     command: provider.acpCommand,
                     args: provider.acpArgs || [],
                     cwd: options.workspacePath || process.cwd(),
                     mcpServers,
                     authMethodId: shouldSkipAuthForChat ? undefined : provider.acpAuthMethodId || undefined,
+                    apiProviderEnv,
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);

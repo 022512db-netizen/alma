@@ -41,6 +41,22 @@ export interface ACPSessionConfig {
     cwd: string;
     mcpServers: MCPServer[];
     authMethodId?: string; // Authentication method ID (e.g., 'chatgpt', 'codex-api-key', 'openai-api-key')
+    apiProviderEnv?: {
+        // Environment variables for external API provider
+        // For Claude Code ACP (Anthropic-compatible):
+        ANTHROPIC_BASE_URL?: string;
+        ANTHROPIC_AUTH_TOKEN?: string;
+        ANTHROPIC_API_KEY?: string; // Set to empty to prevent using built-in key
+        // Model mapping for Claude Code (when using third-party providers like Moonshot)
+        ANTHROPIC_MODEL?: string;
+        ANTHROPIC_DEFAULT_OPUS_MODEL?: string;
+        ANTHROPIC_DEFAULT_SONNET_MODEL?: string;
+        ANTHROPIC_DEFAULT_HAIKU_MODEL?: string;
+        CLAUDE_CODE_SUBAGENT_MODEL?: string;
+        // For Codex ACP (OpenAI-compatible):
+        OPENAI_BASE_URL?: string;
+        OPENAI_API_KEY?: string;
+    };
 }
 
 interface ACPSession {
@@ -210,7 +226,7 @@ class ACPSessionManager {
 
     /**
      * Get an existing session or create a new one for a thread
-     * If the cwd has changed (e.g., artifact workspace enabled), recreate the session
+     * If the cwd or apiProviderEnv has changed, recreate the session
      */
     async getOrCreateSession(threadId: string, providerId: string, config: ACPSessionConfig): Promise<ACPProviderInstance> {
         const sessionKey = this.getSessionKey(threadId, providerId);
@@ -218,8 +234,21 @@ class ACPSessionManager {
 
         if (existingSession) {
             // Check if cwd has changed - if so, we need to recreate the session
-            if (existingSession.config.cwd !== config.cwd) {
-                console.log(`[ACP] CWD changed from ${existingSession.config.cwd} to ${config.cwd}, recreating session`);
+            const cwdChanged = existingSession.config.cwd !== config.cwd;
+            // Check if apiProviderEnv has changed (e.g., user selected a different API provider)
+            const oldEnv = existingSession.config.apiProviderEnv;
+            const newEnv = config.apiProviderEnv;
+            const envChanged = JSON.stringify(oldEnv || {}) !== JSON.stringify(newEnv || {});
+
+            if (cwdChanged || envChanged) {
+                if (cwdChanged) {
+                    console.log(`[ACP] CWD changed from ${existingSession.config.cwd} to ${config.cwd}, recreating session`);
+                }
+                if (envChanged) {
+                    console.log(`[ACP] API provider env changed, recreating session`);
+                    console.log(`[ACP] Old env: ${JSON.stringify(oldEnv || {})}`);
+                    console.log(`[ACP] New env: ${JSON.stringify(newEnv || {})}`);
+                }
                 // Clean up existing session
                 try {
                     existingSession.provider.cleanup();
@@ -240,6 +269,7 @@ class ACPSessionManager {
         console.log(`[ACP] CWD: ${config.cwd}`);
         console.log(`[ACP] MCP Servers: ${config.mcpServers.length}`);
         console.log(`[ACP] Auth Method ID: ${config.authMethodId || 'none'}`);
+        console.log(`[ACP] API Provider Env: ${config.apiProviderEnv ? 'configured' : 'none'}`);
 
         const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers);
 
@@ -258,6 +288,48 @@ class ACPSessionManager {
         // Add authMethodId if provided
         if (config.authMethodId) {
             (providerOptions as unknown as Record<string, unknown>).authMethodId = config.authMethodId;
+        }
+
+        // Add environment variables for external API provider if provided
+        if (config.apiProviderEnv) {
+            const env: Record<string, string> = {};
+            // Anthropic-compatible API env vars (for Claude Code ACP)
+            if (config.apiProviderEnv.ANTHROPIC_BASE_URL) {
+                env.ANTHROPIC_BASE_URL = config.apiProviderEnv.ANTHROPIC_BASE_URL;
+            }
+            if (config.apiProviderEnv.ANTHROPIC_AUTH_TOKEN) {
+                env.ANTHROPIC_AUTH_TOKEN = config.apiProviderEnv.ANTHROPIC_AUTH_TOKEN;
+            }
+            if (config.apiProviderEnv.ANTHROPIC_API_KEY !== undefined) {
+                env.ANTHROPIC_API_KEY = config.apiProviderEnv.ANTHROPIC_API_KEY;
+            }
+            // Model mapping env vars (for third-party providers like Moonshot)
+            if (config.apiProviderEnv.ANTHROPIC_MODEL) {
+                env.ANTHROPIC_MODEL = config.apiProviderEnv.ANTHROPIC_MODEL;
+            }
+            if (config.apiProviderEnv.ANTHROPIC_DEFAULT_OPUS_MODEL) {
+                env.ANTHROPIC_DEFAULT_OPUS_MODEL = config.apiProviderEnv.ANTHROPIC_DEFAULT_OPUS_MODEL;
+            }
+            if (config.apiProviderEnv.ANTHROPIC_DEFAULT_SONNET_MODEL) {
+                env.ANTHROPIC_DEFAULT_SONNET_MODEL = config.apiProviderEnv.ANTHROPIC_DEFAULT_SONNET_MODEL;
+            }
+            if (config.apiProviderEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL) {
+                env.ANTHROPIC_DEFAULT_HAIKU_MODEL = config.apiProviderEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL;
+            }
+            if (config.apiProviderEnv.CLAUDE_CODE_SUBAGENT_MODEL) {
+                env.CLAUDE_CODE_SUBAGENT_MODEL = config.apiProviderEnv.CLAUDE_CODE_SUBAGENT_MODEL;
+            }
+            // OpenAI-compatible API env vars (for Codex ACP)
+            if (config.apiProviderEnv.OPENAI_BASE_URL) {
+                env.OPENAI_BASE_URL = config.apiProviderEnv.OPENAI_BASE_URL;
+            }
+            if (config.apiProviderEnv.OPENAI_API_KEY) {
+                env.OPENAI_API_KEY = config.apiProviderEnv.OPENAI_API_KEY;
+            }
+            if (Object.keys(env).length > 0) {
+                (providerOptions as unknown as Record<string, unknown>).env = env;
+                console.log(`[ACP] Setting environment variables: ${Object.keys(env).join(', ')}`);
+            }
         }
 
         const provider = createACPProvider(providerOptions);

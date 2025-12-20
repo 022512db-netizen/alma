@@ -47,6 +47,15 @@ export interface ProviderConfig {
     acpArgs?: string[] | null; // Command arguments (e.g., ['--experimental-acp'])
     acpMcpServerIds?: string[] | null; // IDs of MCP servers to include in session
     acpAuthMethodId?: string | null; // Authentication method ID for ACP provider (e.g., 'chatgpt', 'codex-api-key')
+    acpApiProviderId?: string | null; // ID of a compatible API provider to use (e.g., Anthropic-compatible for Claude Code, OpenAI-compatible for Codex)
+    // Model mapping for ACP providers using third-party APIs
+    acpModelMapping?: {
+        defaultModel?: string; // ANTHROPIC_MODEL
+        opusModel?: string; // ANTHROPIC_DEFAULT_OPUS_MODEL
+        sonnetModel?: string; // ANTHROPIC_DEFAULT_SONNET_MODEL
+        haikuModel?: string; // ANTHROPIC_DEFAULT_HAIKU_MODEL
+        subagentModel?: string; // CLAUDE_CODE_SUBAGENT_MODEL
+    } | null;
     models: ProviderModel[];
     availableModels?: ProviderModel[]; // All available models (fetched + manual)
     enabled: boolean;
