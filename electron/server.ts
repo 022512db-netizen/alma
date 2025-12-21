@@ -78,7 +78,7 @@ import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
 import { acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
-import { shouldCompact } from './token-counter';
+import { shouldCompact, calculateContextUsagePercent, estimateTotalContextTokens } from './token-counter';
 import { compactContext, fallbackCompaction, type CompactionResult } from './context-compactor';
 import { getModelCapabilities } from './model-capabilities';
 
@@ -6281,6 +6281,26 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 console.log(`[Memory] DB messages count: ${dbMessages.length}, IDs: ${dbMessages.map(m => m.id).join(', ')}`);
                 const freshMessages = dbMessages.map(m => m.message);
                 console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
+
+                // === CONTEXT USAGE: Broadcast current context usage ===
+                // Do this in the background to not block the response
+                getModelCapabilities(modelId, provider.type)
+                    .then(caps => {
+                        const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
+                        const totalTokens = estimateTotalContextTokens(systemPrompt, freshMessages);
+                        const usagePercent = calculateContextUsagePercent(systemPrompt, freshMessages, contextWindow);
+
+                        this.broadcastThreadSync('context_usage_update', {
+                            threadId,
+                            usagePercent: Math.round(usagePercent * 10) / 10, // Round to 1 decimal
+                            totalTokens,
+                            contextWindow,
+                        });
+                    })
+                    .catch(err => {
+                        console.error('[ContextUsage] Failed to calculate context usage:', err);
+                    });
+
                 this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
                     .then(result => {
                         // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)

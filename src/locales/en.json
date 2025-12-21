@@ -109,6 +109,10 @@
             "compactedTitle": "Context Compacted",
             "savedTokens": "Saved ~{{tokens}} tokens"
         },
+        "contextUsage": {
+            "title": "Context Usage",
+            "tokens": "{{used}} / {{total}} tokens"
+        },
         "messageMenu": {
             "copy": "Copy",
             "copyAsMarkdown": "Copy as Markdown",

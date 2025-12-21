@@ -122,7 +122,8 @@ export interface BroadcastMessage {
         | 'permission_request'
         | 'permission_decision'
         | 'context_compaction_started'
-        | 'context_compacted';
+        | 'context_compacted'
+        | 'context_usage_update';
 
     data:
         | ChatThread
@@ -142,6 +143,13 @@ export interface ToolAnalysisProgressData {
     stage: ToolAnalysisStage;
     message: string;
     selectedTools?: string[];
+}
+
+export interface ContextUsageData {
+    threadId: string;
+    usagePercent: number;
+    totalTokens: number;
+    contextWindow: number;
 }
 
 export interface ChatMessage {

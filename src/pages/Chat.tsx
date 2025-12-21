@@ -14,7 +14,8 @@ import type {
 import { useI18n, useSettings, usePrompts } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
-import { AlertTriangle, ArrowDown, Pencil, XIcon } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     PromptInput,
     PromptInputAttachments,
@@ -206,6 +207,8 @@ export function Chat({
     // Context compaction state
     const [isCompacting, setIsCompacting] = useState(false);
     const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
+    // Context usage state
+    const [contextUsage, setContextUsage] = useState<{ usagePercent: number; totalTokens: number; contextWindow: number } | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -379,6 +382,7 @@ export function Chat({
 
     useEffect(() => {
         setGenerationError(null);
+        setContextUsage(null);
     }, [threadId]);
 
     // Focus input when component mounts
@@ -904,6 +908,20 @@ export function Chat({
                     // Auto-hide compaction info after 5 seconds
                     setTimeout(() => setCompactionInfo(null), 5000);
                 }
+            } else if (message.type === 'context_usage_update') {
+                // Handle context usage update
+                const usageData = message.data as {
+                    threadId: string;
+                    usagePercent: number;
+                    totalTokens: number;
+                    contextWindow: number;
+                };
+                if (usageData.threadId !== threadId) return;
+                setContextUsage({
+                    usagePercent: usageData.usagePercent,
+                    totalTokens: usageData.totalTokens,
+                    contextWindow: usageData.contextWindow,
+                });
             }
         });
 
@@ -1444,6 +1462,34 @@ export function Chat({
                             )}
                             <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
                             <PromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
+                            {contextUsage && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <div
+                                            className={cn(
+                                                'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
+                                                contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
+                                                contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
+                                                contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
+                                            )}
+                                        >
+                                            <Gauge className="size-3" />
+                                            <span>{Math.round(contextUsage.usagePercent)}%</span>
+                                        </div>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                        <div className="text-xs">
+                                            <p className="font-medium">{t('chat.contextUsage.title')}</p>
+                                            <p className="text-muted-foreground">
+                                                {t('chat.contextUsage.tokens', {
+                                                    used: contextUsage.totalTokens.toLocaleString(),
+                                                    total: contextUsage.contextWindow.toLocaleString(),
+                                                })}
+                                            </p>
+                                        </div>
+                                    </TooltipContent>
+                                </Tooltip>
+                            )}
                         </PromptInputTools>
                         <div className="flex items-center gap-1 shrink-0 ml-auto">
                             <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />

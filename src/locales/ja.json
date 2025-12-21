@@ -109,6 +109,10 @@
             "compactedTitle": "コンテキストが圧縮されました",
             "savedTokens": "約{{tokens}}トークンを節約"
         },
+        "contextUsage": {
+            "title": "コンテキスト使用量",
+            "tokens": "{{used}} / {{total}} トークン"
+        },
         "messageMenu": {
             "copy": "コピー",
             "copyAsMarkdown": "Markdown でコピー",

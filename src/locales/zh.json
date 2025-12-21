@@ -109,6 +109,10 @@
             "compactedTitle": "上下文已压缩",
             "savedTokens": "节省了约 {{tokens}} 个 token"
         },
+        "contextUsage": {
+            "title": "上下文使用量",
+            "tokens": "{{used}} / {{total}} tokens"
+        },
         "messageMenu": {
             "copy": "复制",
             "copyAsMarkdown": "复制为 Markdown",
