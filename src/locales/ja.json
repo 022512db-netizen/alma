@@ -107,7 +107,10 @@
             "compacting": "コンテキストを圧縮中...",
             "compacted": "{{count}}件のメッセージを圧縮",
             "compactedTitle": "コンテキストが圧縮されました",
-            "savedTokens": "約{{tokens}}トークンを節約"
+            "savedTokens": "約{{tokens}}トークンを節約",
+            "indicatorTitle": "コンテキスト圧縮済み",
+            "indicatorMessages": "{{count}}件を要約",
+            "indicatorTokens": "約{{saved}}トークン節約"
         },
         "contextUsage": {
             "title": "コンテキスト使用量",

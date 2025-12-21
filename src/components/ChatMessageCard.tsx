@@ -1356,6 +1356,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const createdMemories = message.metadata?.createdMemories || [];
     const deletedMemories = message.metadata?.deletedMemories || [];
     const hasMemories = usedMemories.length > 0 || createdMemories.length > 0 || deletedMemories.length > 0;
+
+    // Check for compaction messages
+    const isCompactionIndicator = message.metadata?.isCompactionIndicator === true;
+    const isCompactionSummary = message.metadata?.isCompactionSummary === true;
+
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
             if (!menuRef.current) return;
@@ -1836,6 +1841,34 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                   document.body
               )
             : null;
+
+    // Hide compaction summary messages (they're only for AI context)
+    if (isCompactionSummary) {
+        return null;
+    }
+
+    // Render compaction indicator as a refined divider
+    if (isCompactionIndicator) {
+        const compactedCount = message.metadata?.compactedMessageCount ?? 0;
+        const originalTokens = message.metadata?.originalTokens ?? 0;
+        const compactedTokens = message.metadata?.compactedTokens ?? 0;
+        const savedTokens = originalTokens - compactedTokens;
+
+        return (
+            <div className="flex items-center justify-center py-4 px-4">
+                <div className="flex items-center gap-3 px-4 py-2 rounded-full bg-muted/50 border border-border/50 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-1.5">
+                        <span className="text-primary">✦</span>
+                        <span>{t('chat.autoCompact.indicatorTitle')}</span>
+                    </div>
+                    <span className="text-border">•</span>
+                    <span>{t('chat.autoCompact.indicatorMessages', { count: compactedCount })}</span>
+                    <span className="text-border">•</span>
+                    <span>{t('chat.autoCompact.indicatorTokens', { saved: savedTokens.toLocaleString() })}</span>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div

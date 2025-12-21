@@ -107,7 +107,10 @@
             "compacting": "Compacting context...",
             "compacted": "{{count}} messages compacted",
             "compactedTitle": "Context Compacted",
-            "savedTokens": "Saved ~{{tokens}} tokens"
+            "savedTokens": "Saved ~{{tokens}} tokens",
+            "indicatorTitle": "Context Compacted",
+            "indicatorMessages": "{{count}} messages summarized",
+            "indicatorTokens": "saved ~{{saved}} tokens"
         },
         "contextUsage": {
             "title": "Context Usage",

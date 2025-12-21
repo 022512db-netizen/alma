@@ -107,7 +107,10 @@
             "compacting": "正在压缩上下文...",
             "compacted": "已压缩 {{count}} 条消息",
             "compactedTitle": "上下文已压缩",
-            "savedTokens": "节省了约 {{tokens}} 个 token"
+            "savedTokens": "节省了约 {{tokens}} 个 token",
+            "indicatorTitle": "上下文已压缩",
+            "indicatorMessages": "{{count}} 条消息已摘要",
+            "indicatorTokens": "节省约 {{saved}} tokens"
         },
         "contextUsage": {
             "title": "上下文使用量",
