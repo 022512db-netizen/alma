@@ -48,6 +48,10 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
 
     const handleFromClipboard = async () => {
         try {
+            if (!window.electronClipboard) {
+                setClipboardError(t('settings.mcp.invalidClipboardJson'));
+                return;
+            }
             const clipboardText = await window.electronClipboard.readText();
             const json = JSON.parse(clipboardText);
 
