@@ -778,7 +778,13 @@ export function NewProvidersSettings() {
 
     const handleAcpApiProviderIdChange = async (providerId: string, acpApiProviderId: string | null) => {
         try {
-            await apiClient.updateProvider(providerId, { acpApiProviderId });
+            // When switching API provider, reset model mapping and enabled models
+            // since they are specific to the previous API provider
+            await apiClient.updateProvider(providerId, {
+                acpApiProviderId,
+                acpModelMapping: null,
+                models: [],
+            });
         } catch (error) {
             console.error('Failed to update ACP API provider ID:', error);
         }
