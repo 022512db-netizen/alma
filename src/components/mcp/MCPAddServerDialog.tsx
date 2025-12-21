@@ -48,7 +48,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
 
     const handleFromClipboard = async () => {
         try {
-            const clipboardText = await navigator.clipboard.readText();
+            const clipboardText = await window.electronClipboard.readText();
             const json = JSON.parse(clipboardText);
 
             // Helper to apply stdio config
