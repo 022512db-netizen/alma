@@ -273,7 +273,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     {t('settings.chat.autoCompact.threshold')}: {settings.chat.autoCompact?.threshold ?? 80}%
                                 </label>
                                 <Slider
-                                    min={60}
+                                    min={5}
                                     max={95}
                                     step={5}
                                     value={[settings.chat.autoCompact?.threshold ?? 80]}

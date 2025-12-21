@@ -575,7 +575,7 @@
                 "enable": "启用自动压缩",
                 "enableDesc": "当对话接近模型上下文窗口限制时，自动压缩历史消息。这使得对话可以无限延续，无需手动干预。",
                 "threshold": "压缩阈值",
-                "thresholdEarly": "提前 (60%)",
+                "thresholdEarly": "提前 (5%)",
                 "thresholdLate": "延迟 (95%)",
                 "thresholdDesc": "当上下文使用率超过此百分比时触发压缩。较低的值提供更多缓冲空间，较高的值保留更多原始内容。",
                 "keepRecentMessages": "保留最近消息数",

@@ -575,7 +575,7 @@
                 "enable": "Enable Auto Compact",
                 "enableDesc": "Automatically compress conversation history when approaching the model's context window limit. This allows conversations to continue indefinitely without manual intervention.",
                 "threshold": "Compaction Threshold",
-                "thresholdEarly": "Early (60%)",
+                "thresholdEarly": "Early (5%)",
                 "thresholdLate": "Late (95%)",
                 "thresholdDesc": "When context usage exceeds this percentage, compression will be triggered. Lower values provide more buffer space, while higher values preserve more original content.",
                 "keepRecentMessages": "Keep Recent Messages",
