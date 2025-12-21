@@ -960,6 +960,7 @@ export class APIServer {
 
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
+        this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
 
@@ -3808,6 +3809,62 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting messages:', error);
             res.status(500).json({ error: 'Failed to get messages' });
+        }
+    }
+
+    private async getThreadContextUsage(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const { model } = req.query;
+
+            if (!model || typeof model !== 'string') {
+                return res.status(400).json({ error: 'Model parameter is required' });
+            }
+
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            if (messages.length === 0) {
+                return res.json({
+                    threadId,
+                    usagePercent: 0,
+                    totalTokens: 0,
+                    contextWindow: 128000,
+                });
+            }
+
+            // Parse model string to get provider and model ID
+            const parsed = parseModelString(model);
+            if (!parsed) {
+                return res.status(400).json({ error: 'Invalid model format' });
+            }
+
+            const provider = databaseService.getProviderById(parsed.providerId);
+            if (!provider) {
+                return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            // Get model capabilities for context window
+            const capabilities = await getModelCapabilities(parsed.modelId, provider.type);
+            const contextWindow = capabilities.contextWindow || 128000;
+
+            // Estimate tokens from messages
+            const uiMessages = messages.map(m => m.message);
+            const totalTokens = estimateTotalContextTokens('', uiMessages);
+            const usagePercent = contextWindow > 0 ? (totalTokens / contextWindow) * 100 : 0;
+
+            res.json({
+                threadId,
+                usagePercent: Math.round(usagePercent * 10) / 10,
+                totalTokens,
+                contextWindow,
+            });
+        } catch (error) {
+            console.error('Error getting thread context usage:', error);
+            res.status(500).json({ error: 'Failed to get context usage' });
         }
     }
 

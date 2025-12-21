@@ -385,6 +385,32 @@ export function Chat({
         setContextUsage(null);
     }, [threadId]);
 
+    // Fetch context usage when thread changes or model changes
+    useEffect(() => {
+        if (!threadId || !selectedModel || !currentThread?.messages?.length) {
+            return;
+        }
+
+        // Fetch context usage from API
+        const fetchContextUsage = async () => {
+            try {
+                const response = await fetch(`/api/threads/${threadId}/context-usage?model=${encodeURIComponent(selectedModel)}`);
+                if (response.ok) {
+                    const data = await response.json();
+                    setContextUsage({
+                        usagePercent: data.usagePercent,
+                        totalTokens: data.totalTokens,
+                        contextWindow: data.contextWindow,
+                    });
+                }
+            } catch (error) {
+                console.error('Failed to fetch context usage:', error);
+            }
+        };
+
+        fetchContextUsage();
+    }, [threadId, selectedModel, currentThread?.messages?.length]);
+
     // Focus input when component mounts
     useEffect(() => {
         if (textAreaRef.current) {
