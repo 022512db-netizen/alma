@@ -103,6 +103,12 @@
         "aiAvatarLabel": "A",
         "aiThinking": "思考中...",
         "followBottom": "跟随底部",
+        "autoCompact": {
+            "compacting": "正在压缩上下文...",
+            "compacted": "已压缩 {{count}} 条消息",
+            "compactedTitle": "上下文已压缩",
+            "savedTokens": "节省了约 {{tokens}} 个 token"
+        },
         "messageMenu": {
             "copy": "复制",
             "copyAsMarkdown": "复制为 Markdown",
@@ -563,7 +569,20 @@
             "singleDollarTextMath": "渲染单美元符号数学公式",
             "singleDollarTextMathDesc": "启用单美元符号内联数学公式渲染（例如 $x = y$）。默认关闭以避免与普通美元符号冲突。详见 https://github.com/vercel/streamdown/issues/108",
             "historyRetentionDays": "历史记录保留天数",
-            "historyRetentionDaysDesc": "超过指定天数的聊天记录将被自动删除 (1-365 天)"
+            "historyRetentionDaysDesc": "超过指定天数的聊天记录将被自动删除 (1-365 天)",
+            "autoCompact": {
+                "title": "自动压缩",
+                "enable": "启用自动压缩",
+                "enableDesc": "当对话接近模型上下文窗口限制时，自动压缩历史消息。这使得对话可以无限延续，无需手动干预。",
+                "threshold": "压缩阈值",
+                "thresholdEarly": "提前 (60%)",
+                "thresholdLate": "延迟 (95%)",
+                "thresholdDesc": "当上下文使用率超过此百分比时触发压缩。较低的值提供更多缓冲空间，较高的值保留更多原始内容。",
+                "keepRecentMessages": "保留最近消息数",
+                "keepRecentMessagesDesc": "始终保留的最近消息数量，这些消息不会被压缩到摘要中 (2-20)。",
+                "notification": "上下文已压缩",
+                "notificationDesc": "已将 {{count}} 条消息压缩为摘要，以释放上下文空间。"
+            }
         },
         "ui": {
             "title": "用户界面",

@@ -78,6 +78,9 @@ import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
 import { acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
+import { shouldCompact } from './token-counter';
+import { compactContext, fallbackCompaction, type CompactionResult } from './context-compactor';
+import { getModelCapabilities } from './model-capabilities';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 
@@ -5709,8 +5712,92 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 }
 
                 // Keep messages as-is (no longer injecting system messages into the array)
-                const messagesWithMemory = messages;
+                let messagesWithMemory = messages;
                 console.log('System prompt:', systemPrompt);
+
+                // === AUTO COMPACT: Check if context needs compaction ===
+                const settingsResult = databaseService.getSettings();
+                const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
+                const autoCompactSettings = parsedSettings?.chat?.autoCompact;
+                let compactionResult: CompactionResult | null = null;
+
+                if (autoCompactSettings?.enabled) {
+                    // Get model's context window size
+                    const modelCapabilities = await getModelCapabilities(modelId, provider.type);
+                    const contextWindow = modelCapabilities.contextWindow;
+
+                    if (contextWindow && contextWindow > 0) {
+                        const threshold = autoCompactSettings.threshold || 80;
+                        const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
+
+                        // Check if we should compact
+                        if (shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold)) {
+                            console.log(`[AutoCompact] Context usage exceeds ${threshold}% threshold, initiating compaction...`);
+
+                            // Broadcast compaction start
+                            this.broadcastThreadSync('context_compaction_started', {
+                                threadId,
+                                messageCount: messagesWithMemory.length,
+                            });
+
+                            try {
+                                // Determine which model to use for summarization
+                                let summaryModelString = autoCompactSettings.summaryModel;
+                                if (!summaryModelString) {
+                                    // Try to use toolModel, fall back to current model
+                                    summaryModelString = parsedSettings?.toolModel?.model || model;
+                                }
+
+                                const parsedSummaryModel = parseModelString(summaryModelString);
+                                if (parsedSummaryModel) {
+                                    const summaryProvider = databaseService.getProviderById(parsedSummaryModel.providerId);
+                                    if (summaryProvider && summaryProvider.enabled) {
+                                        const summaryAiModel = await this.getAIModel(summaryProvider, parsedSummaryModel.modelId);
+
+                                        // Calculate target token limit (60% of context window)
+                                        const targetTokenLimit = Math.floor(contextWindow * 0.6);
+
+                                        compactionResult = await compactContext(messagesWithMemory, systemPrompt, {
+                                            targetTokenLimit,
+                                            keepRecentMessages,
+                                            model: summaryAiModel,
+                                            onProgress: (stage, message) => {
+                                                console.log(`[AutoCompact] ${stage}: ${message}`);
+                                            },
+                                        });
+
+                                        if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
+                                            messagesWithMemory = compactionResult.compactedMessages;
+                                            console.log(
+                                                `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
+                                                    `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
+                                            );
+                                        }
+                                    }
+                                }
+                            } catch (compactError) {
+                                console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
+                                // Use fallback: simple message truncation
+                                compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, keepRecentMessages);
+                                if (compactionResult.compactedMessageCount > 0) {
+                                    messagesWithMemory = compactionResult.compactedMessages;
+                                    console.log(`[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages`);
+                                }
+                            }
+
+                            // Broadcast compaction result
+                            if (compactionResult && compactionResult.compactedMessageCount > 0) {
+                                this.broadcastThreadSync('context_compacted', {
+                                    threadId,
+                                    originalTokens: compactionResult.originalTokenCount,
+                                    compactedTokens: compactionResult.compactedTokenCount,
+                                    compactedMessageCount: compactionResult.compactedMessageCount,
+                                    success: compactionResult.success,
+                                });
+                            }
+                        }
+                    }
+                }
 
                 // Normalize tool part states then convert messages to ensure image support
                 const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);

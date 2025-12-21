@@ -37,6 +37,11 @@ const defaultSettings: AppSettings = {
             volume: 1.0,
             synthPreset: 'classic',
         },
+        autoCompact: {
+            enabled: true,
+            threshold: 80,
+            keepRecentMessages: 4,
+        },
     },
     ui: {
         fontSize: 15,

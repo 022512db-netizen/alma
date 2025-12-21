@@ -120,7 +120,9 @@ export interface BroadcastMessage {
         | 'tool_analysis_progress'
         | 'memory_retrieval_progress'
         | 'permission_request'
-        | 'permission_decision';
+        | 'permission_decision'
+        | 'context_compaction_started'
+        | 'context_compacted';
 
     data:
         | ChatThread

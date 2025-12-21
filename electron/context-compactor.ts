@@ -1,0 +1,290 @@
+/**
+ * Context Compactor Service
+ *
+ * Provides conversation summarization for automatic context window management.
+ * When the context approaches the model's limit, this service generates a
+ * concise summary of older messages while preserving recent ones.
+ */
+
+import type { UIMessage, LanguageModel } from 'ai';
+import { generateText } from 'ai';
+import { estimateTokensFromText, estimateMessagesTokens } from './token-counter';
+
+/**
+ * System prompt for generating conversation summaries
+ */
+const COMPACTION_SYSTEM_PROMPT = `You are a conversation summarizer. Your task is to create a concise summary of the conversation history that preserves all essential context for continuing the conversation.
+
+Requirements:
+1. Preserve key decisions, code changes, file modifications, and important context
+2. Keep track of any ongoing tasks, objectives, or goals
+3. Note any important user preferences, constraints, or requirements mentioned
+4. Include specific technical details: file names, function names, variable names, error messages, paths
+5. Summarize tool call results - focus on what was accomplished, not the raw output
+6. Be concise but comprehensive - this summary will replace the original messages
+
+Format your summary as structured markdown:
+
+## Conversation Summary
+
+### Objective
+[What the user is trying to accomplish - be specific]
+
+### Progress
+[What has been done so far - include specific files changed, features implemented, bugs fixed]
+
+### Key Details
+[Important technical details that may be referenced later:
+- File paths and names
+- Function/class names
+- Configuration values
+- Error messages encountered and their resolutions
+- Important decisions made and why]
+
+### Context
+[Any other relevant context like user preferences, constraints, or background information]
+
+### Pending
+[Any unfinished tasks, open questions, or next steps if applicable]
+
+IMPORTANT: Your summary should be complete enough that someone reading only the summary (without the original messages) would have all the context needed to continue the conversation effectively.`;
+
+/**
+ * Result of a compaction operation
+ */
+export interface CompactionResult {
+    /** Generated summary of compacted messages */
+    summary: string;
+    /** Messages to keep (summary message + recent messages) */
+    compactedMessages: UIMessage[];
+    /** Original token count before compaction */
+    originalTokenCount: number;
+    /** Token count after compaction */
+    compactedTokenCount: number;
+    /** Number of messages that were compacted into summary */
+    compactedMessageCount: number;
+    /** Whether compaction was successful */
+    success: boolean;
+    /** Error message if compaction failed */
+    error?: string;
+}
+
+/**
+ * Options for context compaction
+ */
+export interface CompactionOptions {
+    /** Target token limit after compaction (should be less than context window) */
+    targetTokenLimit: number;
+    /** Number of recent messages to always keep uncompacted */
+    keepRecentMessages: number;
+    /** AI model instance for generating summary */
+    model: LanguageModel;
+    /** Callback for progress updates */
+    onProgress?: (stage: string, message: string) => void;
+}
+
+/**
+ * Format messages for summary generation
+ */
+function formatMessagesForSummary(messages: UIMessage[]): string {
+    const formatted: string[] = [];
+
+    for (const msg of messages) {
+        const role = msg.role.toUpperCase();
+        const parts: string[] = [];
+
+        for (const part of msg.parts || []) {
+            // Use any casting for complex union types
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const partAny = part as any;
+
+            if (part.type === 'text') {
+                const text = partAny.text?.trim();
+                if (text) {
+                    parts.push(text);
+                }
+            } else if (part.type === 'reasoning') {
+                // Skip reasoning blocks in summary input
+            } else if (part.type.startsWith('tool-')) {
+                const toolName = partAny.toolName || partAny.name || 'unknown';
+                const result = partAny.result || partAny.output || '';
+
+                if (part.type.includes('result')) {
+                    // Truncate long tool results
+                    const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
+                    const truncatedResult = resultStr.length > 500 ? resultStr.slice(0, 500) + '...' : resultStr;
+                    parts.push(`[Tool Result: ${truncatedResult}]`);
+                } else {
+                    parts.push(`[Tool Call: ${toolName}]`);
+                }
+            } else if (part.type === 'file') {
+                parts.push(`[File attached]`);
+            }
+        }
+
+        if (parts.length > 0) {
+            formatted.push(`${role}:\n${parts.join('\n')}`);
+        }
+    }
+
+    return formatted.join('\n\n---\n\n');
+}
+
+/**
+ * Create a summary message from the generated summary text
+ */
+function createSummaryMessage(summary: string): UIMessage {
+    return {
+        id: `summary-${Date.now()}`,
+        role: 'assistant',
+        parts: [
+            {
+                type: 'text',
+                text: `<context_summary>\n${summary}\n</context_summary>\n\n*[This is an auto-generated summary of earlier conversation. The detailed messages have been compacted to save context space.]*`,
+            },
+        ],
+    };
+}
+
+/**
+ * Compact context by generating a summary of older messages
+ */
+export async function compactContext(messages: UIMessage[], systemPrompt: string, options: CompactionOptions): Promise<CompactionResult> {
+    const { keepRecentMessages, model, onProgress } = options;
+    // Note: targetTokenLimit is available in options but not currently used
+    // It could be used in future to iteratively compact until under limit
+
+    // Calculate original token count
+    const originalTokenCount = estimateMessagesTokens(messages) + estimateTokensFromText(systemPrompt);
+
+    // If we have too few messages, don't compact
+    if (messages.length <= keepRecentMessages + 2) {
+        return {
+            summary: '',
+            compactedMessages: messages,
+            originalTokenCount,
+            compactedTokenCount: originalTokenCount,
+            compactedMessageCount: 0,
+            success: true,
+        };
+    }
+
+    onProgress?.('preparing', 'Preparing messages for summarization...');
+
+    // Split messages: messages to compact vs messages to keep
+    const messagesToKeep = messages.slice(-keepRecentMessages);
+    const messagesToCompact = messages.slice(0, -keepRecentMessages);
+
+    // If nothing to compact, return as-is
+    if (messagesToCompact.length === 0) {
+        return {
+            summary: '',
+            compactedMessages: messages,
+            originalTokenCount,
+            compactedTokenCount: originalTokenCount,
+            compactedMessageCount: 0,
+            success: true,
+        };
+    }
+
+    onProgress?.('summarizing', `Summarizing ${messagesToCompact.length} messages...`);
+
+    try {
+        // Format messages for summary
+        const formattedMessages = formatMessagesForSummary(messagesToCompact);
+
+        // Generate summary using AI
+        const result = await generateText({
+            model,
+            system: COMPACTION_SYSTEM_PROMPT,
+            prompt: `Please summarize the following conversation:\n\n${formattedMessages}`,
+        });
+
+        const summary = result.text;
+
+        if (!summary || summary.trim().length === 0) {
+            throw new Error('Generated summary is empty');
+        }
+
+        // Create summary message
+        const summaryMessage = createSummaryMessage(summary);
+
+        // Combine summary with kept messages
+        const compactedMessages = [summaryMessage, ...messagesToKeep];
+
+        // Calculate new token count
+        const compactedTokenCount = estimateMessagesTokens(compactedMessages) + estimateTokensFromText(systemPrompt);
+
+        onProgress?.('completed', `Compacted ${messagesToCompact.length} messages into summary`);
+
+        return {
+            summary,
+            compactedMessages,
+            originalTokenCount,
+            compactedTokenCount,
+            compactedMessageCount: messagesToCompact.length,
+            success: true,
+        };
+    } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';
+        console.error('[ContextCompactor] Compaction failed:', errorMessage);
+
+        onProgress?.('error', `Compaction failed: ${errorMessage}`);
+
+        // Return original messages on failure
+        return {
+            summary: '',
+            compactedMessages: messages,
+            originalTokenCount,
+            compactedTokenCount: originalTokenCount,
+            compactedMessageCount: 0,
+            success: false,
+            error: errorMessage,
+        };
+    }
+}
+
+/**
+ * Fallback compaction: simple message truncation when AI summary fails
+ * Keeps only the most recent messages
+ */
+export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, keepRecentMessages: number): CompactionResult {
+    const originalTokenCount = estimateMessagesTokens(messages) + estimateTokensFromText(systemPrompt);
+
+    if (messages.length <= keepRecentMessages) {
+        return {
+            summary: '',
+            compactedMessages: messages,
+            originalTokenCount,
+            compactedTokenCount: originalTokenCount,
+            compactedMessageCount: 0,
+            success: true,
+        };
+    }
+
+    const keptMessages = messages.slice(-keepRecentMessages);
+
+    // Create a simple notice message
+    const noticeMessage: UIMessage = {
+        id: `truncation-notice-${Date.now()}`,
+        role: 'assistant',
+        parts: [
+            {
+                type: 'text',
+                text: `*[Earlier messages (${messages.length - keepRecentMessages} messages) have been removed to save context space. Recent conversation continues below.]*`,
+            },
+        ],
+    };
+
+    const compactedMessages = [noticeMessage, ...keptMessages];
+    const compactedTokenCount = estimateMessagesTokens(compactedMessages) + estimateTokensFromText(systemPrompt);
+
+    return {
+        summary: '',
+        compactedMessages,
+        originalTokenCount,
+        compactedTokenCount,
+        compactedMessageCount: messages.length - keepRecentMessages,
+        success: true,
+    };
+}

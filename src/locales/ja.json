@@ -103,6 +103,12 @@
         "aiAvatarLabel": "A",
         "aiThinking": "考え中...",
         "followBottom": "下に向かう",
+        "autoCompact": {
+            "compacting": "コンテキストを圧縮中...",
+            "compacted": "{{count}}件のメッセージを圧縮",
+            "compactedTitle": "コンテキストが圧縮されました",
+            "savedTokens": "約{{tokens}}トークンを節約"
+        },
         "messageMenu": {
             "copy": "コピー",
             "copyAsMarkdown": "Markdown でコピー",
@@ -558,7 +564,20 @@
             "singleDollarTextMath": "単一ドル記号の数式をレンダリング",
             "singleDollarTextMathDesc": "単一ドル記号によるインライン数式のレンダリングを有効にします（例：$x = y$）。通常のドル記号との競合を避けるため、デフォルトでは無効です。詳細: https://github.com/vercel/streamdown/issues/108",
             "historyRetentionDays": "履歴保持日数",
-            "historyRetentionDaysDesc": "指定された日数より古いチャット記録は自動的に削除されます (1-365日)"
+            "historyRetentionDaysDesc": "指定された日数より古いチャット記録は自動的に削除されます (1-365日)",
+            "autoCompact": {
+                "title": "自動圧縮",
+                "enable": "自動圧縮を有効にする",
+                "enableDesc": "モデルのコンテキストウィンドウ制限に近づくと、会話履歴を自動的に圧縮します。これにより、手動介入なしで会話を無限に続けることができます。",
+                "threshold": "圧縮しきい値",
+                "thresholdEarly": "早め (60%)",
+                "thresholdLate": "遅め (95%)",
+                "thresholdDesc": "コンテキスト使用率がこのパーセンテージを超えると圧縮がトリガーされます。低い値はより多くのバッファスペースを提供し、高い値はより多くの元のコンテンツを保持します。",
+                "keepRecentMessages": "保持する最近のメッセージ数",
+                "keepRecentMessagesDesc": "常に完全な形で保持する最近のメッセージの数。これらのメッセージは要約に圧縮されません (2-20)。",
+                "notification": "コンテキストが圧縮されました",
+                "notificationDesc": "{{count}}件のメッセージが要約され、コンテキストスペースが確保されました。"
+            }
         },
         "ui": {
             "title": "ユーザーインターフェース",

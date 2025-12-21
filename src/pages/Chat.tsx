@@ -203,6 +203,9 @@ export function Chat({
     const [pendingPermissionRequests, setPendingPermissionRequests] = useState<Map<string, ToolPermissionRequest>>(new Map());
     const [memoryRetrievalMessage, setMemoryRetrievalMessage] = useState<string | null>(null);
     const [retrievedMemories, setRetrievedMemories] = useState<RetrievedMemory[]>([]);
+    // Context compaction state
+    const [isCompacting, setIsCompacting] = useState(false);
+    const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -871,6 +874,36 @@ export function Chat({
                     }
                     return next;
                 });
+            } else if (message.type === 'context_compaction_started') {
+                // Handle context compaction started
+                const startData = message.data as { threadId: string; messageCount: number };
+                if (startData.threadId !== threadId) return;
+                console.log(`[Chat] Context compaction started for ${startData.messageCount} messages`);
+                setIsCompacting(true);
+                setCompactionInfo(null);
+            } else if (message.type === 'context_compacted') {
+                // Handle context compaction completed
+                const compactionData = message.data as {
+                    threadId: string;
+                    originalTokens: number;
+                    compactedTokens: number;
+                    compactedMessageCount: number;
+                    success: boolean;
+                };
+                if (compactionData.threadId !== threadId) return;
+                console.log(
+                    `[Chat] Context compacted: ${compactionData.compactedMessageCount} messages, ` +
+                        `${compactionData.originalTokens} -> ${compactionData.compactedTokens} tokens`
+                );
+                setIsCompacting(false);
+                if (compactionData.success && compactionData.compactedMessageCount > 0) {
+                    setCompactionInfo({
+                        compactedCount: compactionData.compactedMessageCount,
+                        savedTokens: compactionData.originalTokens - compactionData.compactedTokens,
+                    });
+                    // Auto-hide compaction info after 5 seconds
+                    setTimeout(() => setCompactionInfo(null), 5000);
+                }
             }
         });
 
@@ -1280,6 +1313,8 @@ export function Chat({
                                         memoryRetrievalStage={memoryRetrievalStage}
                                         memoryRetrievalMessage={memoryRetrievalMessage}
                                         retrievedMemories={retrievedMemories}
+                                        isCompacting={isCompacting}
+                                        compactionInfo={compactionInfo}
                                     />
                                 )}
                         </>

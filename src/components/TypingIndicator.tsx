@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Brain, Wrench } from 'lucide-react';
+import { Brain, Wrench, Sparkles } from 'lucide-react';
 import type { ToolAnalysisStage, MemoryRetrievalStage, RetrievedMemory } from '@/types/chat';
 
 // Duration to show conclusive messages before reverting to "Thinking..."
@@ -16,6 +16,8 @@ interface TypingIndicatorProps {
     memoryRetrievalStage?: MemoryRetrievalStage | null;
     memoryRetrievalMessage?: string | null;
     retrievedMemories?: RetrievedMemory[];
+    isCompacting?: boolean;
+    compactionInfo?: { compactedCount: number; savedTokens: number } | null;
 }
 
 export function TypingIndicator({
@@ -26,6 +28,8 @@ export function TypingIndicator({
     memoryRetrievalStage,
     memoryRetrievalMessage,
     retrievedMemories,
+    isCompacting,
+    compactionInfo,
 }: TypingIndicatorProps) {
     const { t } = useI18n();
 
@@ -48,9 +52,11 @@ export function TypingIndicator({
         }
     }, [isConclusiveToolMessage, toolAnalysisMessage]);
 
-    // Determine what message to show - prioritize memory retrieval if it's in progress
+    // Determine what message to show - prioritize compaction, then memory retrieval
     let displayMessage: string;
-    if (memoryRetrievalStage === 'retrieving' && memoryRetrievalMessage) {
+    if (isCompacting) {
+        displayMessage = t('chat.autoCompact.compacting');
+    } else if (memoryRetrievalStage === 'retrieving' && memoryRetrievalMessage) {
         displayMessage = t('chat.memory.retrieving');
     } else if (toolAnalysisStage && toolAnalysisMessage && !(isConclusiveToolMessage && hideConclusiveMessage)) {
         displayMessage = toolAnalysisMessage;
@@ -115,6 +121,24 @@ export function TypingIndicator({
                                                 <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
                                             ))}
                                         </ul>
+                                    </div>
+                                </TooltipContent>
+                            </Tooltip>
+                        )}
+                        {compactionInfo && (
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <span className="inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2">
+                                        <Sparkles className="size-3" />
+                                        {t('chat.autoCompact.compacted', { count: compactionInfo.compactedCount })}
+                                    </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top" className="max-w-xs">
+                                    <div className="text-xs">
+                                        <p className="font-medium mb-1">{t('chat.autoCompact.compactedTitle')}</p>
+                                        <p className="text-muted-foreground">
+                                            {t('chat.autoCompact.savedTokens', { tokens: compactionInfo.savedTokens.toLocaleString() })}
+                                        </p>
                                     </div>
                                 </TooltipContent>
                             </Tooltip>

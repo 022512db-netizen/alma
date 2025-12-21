@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 import { chatSynthManager, SYNTH_PRESETS } from '@/hooks/useChatSynth';
-import { Play } from 'lucide-react';
+import { Play, Sparkles } from 'lucide-react';
 
 interface ChatSettingsProps {
     settings: AppSettings;
@@ -31,6 +31,13 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
     const handleSoundConfigUpdate = (newConfig: Partial<AppSettings['chat']['soundEffects']>) => {
         handleChatUpdate('soundEffects', {
             ...settings.chat.soundEffects,
+            ...newConfig,
+        });
+    };
+
+    const handleAutoCompactUpdate = (newConfig: Partial<AppSettings['chat']['autoCompact']>) => {
+        handleChatUpdate('autoCompact', {
+            ...settings.chat.autoCompact,
             ...newConfig,
         });
     };
@@ -237,6 +244,65 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                     className="w-full"
                                 />
                                 <p className="text-xs text-gray-500 mt-1">Adjust synth volume</p>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </Card>
+
+            {/* Auto Compact Settings */}
+            <Card className="p-6">
+                <div className="flex items-center gap-2 mb-4">
+                    <Sparkles className="w-5 h-5 text-primary" />
+                    <h3 className="text-lg font-medium">{t('settings.chat.autoCompact.title')}</h3>
+                </div>
+                <div className="space-y-6">
+                    <label className="flex items-center gap-3">
+                        <Checkbox
+                            checked={settings.chat.autoCompact?.enabled ?? true}
+                            onCheckedChange={checked => handleAutoCompactUpdate({ enabled: !!checked })}
+                        />
+                        <span className="text-sm font-medium">{t('settings.chat.autoCompact.enable')}</span>
+                    </label>
+                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.autoCompact.enableDesc')}</p>
+
+                    {settings.chat.autoCompact?.enabled && (
+                        <div className="space-y-6 ml-7">
+                            <div>
+                                <label className="block text-sm font-medium mb-2">
+                                    {t('settings.chat.autoCompact.threshold')}: {settings.chat.autoCompact?.threshold ?? 80}%
+                                </label>
+                                <Slider
+                                    min={60}
+                                    max={95}
+                                    step={5}
+                                    value={[settings.chat.autoCompact?.threshold ?? 80]}
+                                    onValueChange={value => handleAutoCompactUpdate({ threshold: value[0] })}
+                                    className="w-full"
+                                />
+                                <div className="flex justify-between text-xs text-gray-500 mt-1">
+                                    <span>{t('settings.chat.autoCompact.thresholdEarly')}</span>
+                                    <span>{t('settings.chat.autoCompact.thresholdLate')}</span>
+                                </div>
+                                <p className="text-xs text-gray-500 mt-2">{t('settings.chat.autoCompact.thresholdDesc')}</p>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">{t('settings.chat.autoCompact.keepRecentMessages')}</label>
+                                <Input
+                                    type="number"
+                                    min="2"
+                                    max="20"
+                                    value={settings.chat.autoCompact?.keepRecentMessages ?? 4}
+                                    onChange={e => {
+                                        const value = parseInt(e.target.value);
+                                        if (value >= 2 && value <= 20) {
+                                            handleAutoCompactUpdate({ keepRecentMessages: value });
+                                        }
+                                    }}
+                                    className="w-32"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">{t('settings.chat.autoCompact.keepRecentMessagesDesc')}</p>
                             </div>
                         </div>
                     )}

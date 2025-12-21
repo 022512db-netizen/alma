@@ -103,6 +103,12 @@
         "aiAvatarLabel": "A",
         "aiThinking": "Thinking...",
         "followBottom": "Follow bottom",
+        "autoCompact": {
+            "compacting": "Compacting context...",
+            "compacted": "{{count}} messages compacted",
+            "compactedTitle": "Context Compacted",
+            "savedTokens": "Saved ~{{tokens}} tokens"
+        },
         "messageMenu": {
             "copy": "Copy",
             "copyAsMarkdown": "Copy as Markdown",
@@ -563,7 +569,20 @@
             "singleDollarTextMath": "Render Single Dollar Sign Math",
             "singleDollarTextMathDesc": "Enable rendering of inline math with single dollar signs (e.g., $x = y$). Disabled by default to avoid conflicts with regular dollar signs. See https://github.com/vercel/streamdown/issues/108",
             "historyRetentionDays": "History Retention Days",
-            "historyRetentionDaysDesc": "Chat records older than the specified days will be automatically deleted (1-365 days)"
+            "historyRetentionDaysDesc": "Chat records older than the specified days will be automatically deleted (1-365 days)",
+            "autoCompact": {
+                "title": "Auto Compact",
+                "enable": "Enable Auto Compact",
+                "enableDesc": "Automatically compress conversation history when approaching the model's context window limit. This allows conversations to continue indefinitely without manual intervention.",
+                "threshold": "Compaction Threshold",
+                "thresholdEarly": "Early (60%)",
+                "thresholdLate": "Late (95%)",
+                "thresholdDesc": "When context usage exceeds this percentage, compression will be triggered. Lower values provide more buffer space, while higher values preserve more original content.",
+                "keepRecentMessages": "Keep Recent Messages",
+                "keepRecentMessagesDesc": "Number of recent messages to always keep in full. These messages will not be compressed into the summary (2-20).",
+                "notification": "Context compacted",
+                "notificationDesc": "{{count}} messages have been summarized to free up context space."
+            }
         },
         "ui": {
             "title": "User Interface",

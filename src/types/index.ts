@@ -29,6 +29,13 @@ export interface AppSettings {
             volume: number;
             synthPreset: 'classic' | 'ethereal' | 'digital' | 'retro' | 'off';
         };
+        // Auto compact settings for context window management
+        autoCompact: {
+            enabled: boolean; // Enable automatic context compaction
+            threshold: number; // Trigger compaction when context usage exceeds this % (60-95)
+            keepRecentMessages: number; // Number of recent messages to always keep (2-20)
+            summaryModel?: string; // Model for generating summaries (format: providerId:modelId)
+        };
     };
 
     // UI settings
