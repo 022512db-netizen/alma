@@ -45,6 +45,26 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 - **Type Safety**: Strict TypeScript configuration with path mapping
 - **Electron IPC**: Main process communicates with renderer via preload script
 
+### Data Fetching
+
+- **IMPORTANT**: Always use `useSWR` for all GET API requests to prevent duplicate requests and leverage caching. Example:
+  ```typescript
+  import useSWR from 'swr';
+
+  const { data, error } = useSWR<ResponseType>(
+      shouldFetch ? `/api/endpoint` : null,
+      async (url: string) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error('Failed to fetch');
+          return response.json();
+      },
+      { revalidateOnFocus: false, dedupingInterval: 5000 }
+  );
+  ```
+- Use `null` as the key to conditionally disable fetching
+- Set `revalidateOnFocus: false` to avoid unnecessary refetches when window regains focus
+- Use `dedupingInterval` to prevent duplicate requests within a time window
+
 ### UI Style Guidelines
 
 - **Menu/Dropdown hover states**: Use `focus:bg-muted focus:text-foreground` instead of `focus:bg-accent focus:text-accent-foreground`. The `--accent` color in dark mode is a bright green (#98c379) which is too vibrant for hover backgrounds. The `--muted` color provides a subtle, consistent hover effect across light and dark modes.
