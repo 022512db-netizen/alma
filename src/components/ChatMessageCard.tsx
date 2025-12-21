@@ -1854,6 +1854,23 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         const compactedTokens = message.metadata?.compactedTokens ?? 0;
         const savedTokens = originalTokens - compactedTokens;
 
+        // Find the summary message (next message after this one with isCompactionSummary)
+        const currentIndex = currentThread.messages.findIndex(m => m.id === message.id);
+        let summaryContent = '';
+        if (currentIndex !== -1 && currentIndex + 1 < currentThread.messages.length) {
+            const nextMessage = currentThread.messages[currentIndex + 1];
+            if (nextMessage.metadata?.isCompactionSummary) {
+                // Extract text from the summary message
+                const textParts = (nextMessage.message.parts || []).filter(isTextPart);
+                summaryContent = textParts
+                    .map(p => p.text)
+                    .join('\n')
+                    .replace(/<context_from_earlier_conversation>\n?/g, '')
+                    .replace(/\n?<\/context_from_earlier_conversation>/g, '')
+                    .trim();
+            }
+        }
+
         return (
             <div className="flex items-center justify-center py-4 px-4">
                 <div className="flex items-center gap-3 px-4 py-2 rounded-full bg-muted/50 border border-border/50 text-xs text-muted-foreground">
@@ -1862,7 +1879,20 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                         <span>{t('chat.autoCompact.indicatorTitle')}</span>
                     </div>
                     <span className="text-border">•</span>
-                    <span>{t('chat.autoCompact.indicatorMessages', { count: compactedCount })}</span>
+                    {summaryContent ? (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <span className="cursor-help underline decoration-dotted underline-offset-2">
+                                    {t('chat.autoCompact.indicatorMessages', { count: compactedCount })}
+                                </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" className="max-w-md max-h-80 overflow-y-auto">
+                                <div className="text-xs whitespace-pre-wrap">{summaryContent}</div>
+                            </TooltipContent>
+                        </Tooltip>
+                    ) : (
+                        <span>{t('chat.autoCompact.indicatorMessages', { count: compactedCount })}</span>
+                    )}
                     <span className="text-border">•</span>
                     <span>{t('chat.autoCompact.indicatorTokens', { saved: savedTokens.toLocaleString() })}</span>
                 </div>
