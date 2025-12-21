@@ -66,7 +66,9 @@ function getInitialStatus(): AutoUpdateStatusPayload {
 function broadcastStatus(payload: AutoUpdateStatusPayload) {
     lastStatus = payload;
     BrowserWindow.getAllWindows().forEach(window => {
-        window.webContents.send('auto-update-status', payload);
+        if (!window.isDestroyed()) {
+            window.webContents.send('auto-update-status', payload);
+        }
     });
 }
 
