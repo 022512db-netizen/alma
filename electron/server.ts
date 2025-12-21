@@ -1719,7 +1719,7 @@ export class APIServer {
 
                 // Get MCP servers for this ACP provider
                 const mcpServers = provider.acpMcpServerIds?.length
-                    ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s !== null)
+                    ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
                     : [];
 
                 // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
@@ -2825,7 +2825,7 @@ export class APIServer {
 
                 // Get MCP servers for this ACP provider
                 const mcpServers = provider.acpMcpServerIds?.length
-                    ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s !== null)
+                    ? provider.acpMcpServerIds.map(id => databaseService.getMCPServerById(id)).filter((s): s is NonNullable<typeof s> => s != null)
                     : [];
 
                 // Build apiProviderEnv if an external API provider is configured
