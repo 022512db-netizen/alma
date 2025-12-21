@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import useSWR from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage } from '@/services';
@@ -382,34 +383,39 @@ export function Chat({
 
     useEffect(() => {
         setGenerationError(null);
-        setContextUsage(null);
     }, [threadId]);
 
     // Fetch context usage when thread changes or model changes
-    useEffect(() => {
-        if (!threadId || !selectedModel || !currentThread?.messages?.length) {
-            return;
+    const contextUsageKey =
+        threadId && selectedModel && currentThread?.messages?.length
+            ? `/api/threads/${threadId}/context-usage?model=${encodeURIComponent(selectedModel)}`
+            : null;
+
+    const { data: contextUsageData } = useSWR<{ usagePercent: number; totalTokens: number; contextWindow: number }>(
+        contextUsageKey,
+        async (url: string) => {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error('Failed to fetch context usage');
+            return response.json();
+        },
+        {
+            revalidateOnFocus: false,
+            dedupingInterval: 5000,
         }
+    );
 
-        // Fetch context usage from API
-        const fetchContextUsage = async () => {
-            try {
-                const response = await fetch(`/api/threads/${threadId}/context-usage?model=${encodeURIComponent(selectedModel)}`);
-                if (response.ok) {
-                    const data = await response.json();
-                    setContextUsage({
-                        usagePercent: data.usagePercent,
-                        totalTokens: data.totalTokens,
-                        contextWindow: data.contextWindow,
-                    });
-                }
-            } catch (error) {
-                console.error('Failed to fetch context usage:', error);
-            }
-        };
-
-        fetchContextUsage();
-    }, [threadId, selectedModel, currentThread?.messages?.length]);
+    // Update contextUsage state when SWR data changes
+    useEffect(() => {
+        if (contextUsageData) {
+            setContextUsage({
+                usagePercent: contextUsageData.usagePercent,
+                totalTokens: contextUsageData.totalTokens,
+                contextWindow: contextUsageData.contextWindow,
+            });
+        } else if (!contextUsageKey) {
+            setContextUsage(null);
+        }
+    }, [contextUsageData, contextUsageKey]);
 
     // Focus input when component mounts
     useEffect(() => {
