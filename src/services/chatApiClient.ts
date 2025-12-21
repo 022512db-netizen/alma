@@ -245,6 +245,14 @@ class ChatAPIClient {
         }
     }
 
+    // Context usage
+    async getThreadContextUsage(
+        threadId: string,
+        model: string
+    ): Promise<{ threadId: string; usagePercent: number; totalTokens: number; contextWindow: number }> {
+        return this.request(`/api/threads/${threadId}/context-usage?model=${encodeURIComponent(model)}`);
+    }
+
     // Event listeners
     addThreadListener(callback: (message: BroadcastMessage) => void): () => void {
         this.threadListeners.add(callback);

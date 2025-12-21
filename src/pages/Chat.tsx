@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import useSWR from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
+import { chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
 import type {
     ToolAnalysisStage,
@@ -386,22 +387,16 @@ export function Chat({
     }, [threadId]);
 
     // Fetch context usage when thread changes or model changes
-    const contextUsageKey =
-        threadId && selectedModel && currentThread?.messages?.length
-            ? `/api/threads/${threadId}/context-usage?model=${encodeURIComponent(selectedModel)}`
-            : null;
+    const hasMessages = (currentThread?.messages?.length ?? 0) > 0;
+    const contextUsageKey = useMemo(
+        () => (threadId && selectedModel && hasMessages ? ['context-usage', threadId, selectedModel] : null),
+        [threadId, selectedModel, hasMessages]
+    );
 
     const { data: contextUsageData } = useSWR<{ usagePercent: number; totalTokens: number; contextWindow: number }>(
         contextUsageKey,
-        async (url: string) => {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error('Failed to fetch context usage');
-            return response.json();
-        },
-        {
-            revalidateOnFocus: false,
-            dedupingInterval: 5000,
-        }
+        () => chatApiClient.getThreadContextUsage(threadId!, selectedModel),
+        { revalidateOnFocus: false, dedupingInterval: 5000 }
     );
 
     // Update contextUsage state when SWR data changes
