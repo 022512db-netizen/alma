@@ -70,7 +70,7 @@ export default defineConfig({
     renderer: {
         root: '.',
         build: {
-            sourcemap: true,
+            sourcemap: 'hidden',
             rollupOptions: {
                 input: {
                     index: path.resolve(__dirname, 'index.html'),
@@ -92,11 +92,11 @@ export default defineConfig({
             // Only upload source maps when SENTRY_AUTH_TOKEN is available (CI builds)
             process.env.SENTRY_AUTH_TOKEN
                 ? sentryVitePlugin({
-                      org: process.env.SENTRY_ORG || 'yetone',
+                      org: process.env.SENTRY_ORG || 'yetone-inc',
                       project: process.env.SENTRY_PROJECT || 'alma',
                       authToken: process.env.SENTRY_AUTH_TOKEN,
                       sourcemaps: {
-                          filesToDeleteAfterUpload: ['**/*.js.map'],
+                          filesToDeleteAfterUpload: ['**/*.js.map', './**/*.map', '.*/**/public/**/*.map', './dist/**/client/**/*.map'],
                       },
                       release: {
                           name: `alma@${process.env.npm_package_version}`,
