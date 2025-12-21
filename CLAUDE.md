@@ -47,17 +47,15 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 
 ### Data Fetching
 
+- **IMPORTANT**: Always use API client services (e.g., `chatApiClient`, `settingsApiService`) instead of direct `fetch()` calls. The Vite dev server runs on port 5173 while the API server runs on port 23001, so relative URLs like `/api/...` will fail. API clients handle the correct base URL automatically.
 - **IMPORTANT**: Always use `useSWR` for all GET API requests to prevent duplicate requests and leverage caching. Example:
   ```typescript
   import useSWR from 'swr';
+  import { chatApiClient } from '@/services';
 
   const { data, error } = useSWR<ResponseType>(
-      shouldFetch ? `/api/endpoint` : null,
-      async (url: string) => {
-          const response = await fetch(url);
-          if (!response.ok) throw new Error('Failed to fetch');
-          return response.json();
-      },
+      shouldFetch ? ['cache-key', param1, param2] : null,
+      () => chatApiClient.someMethod(param1, param2),
       { revalidateOnFocus: false, dedupingInterval: 5000 }
   );
   ```
