@@ -36,6 +36,8 @@ import {
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
 import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
@@ -1886,8 +1888,10 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                     {t('chat.autoCompact.indicatorMessages', { count: compactedCount })}
                                 </span>
                             </TooltipTrigger>
-                            <TooltipContent side="bottom" className="max-w-md max-h-80 overflow-y-auto">
-                                <div className="text-xs whitespace-pre-wrap">{summaryContent}</div>
+                            <TooltipContent side="bottom" className="max-w-lg max-h-96 overflow-y-auto p-4">
+                                <div className="prose prose-xs dark:prose-invert prose-headings:text-sm prose-headings:font-semibold prose-headings:mt-2 prose-headings:mb-1 prose-p:my-1 prose-ul:my-1 prose-li:my-0.5 max-w-none">
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{summaryContent}</ReactMarkdown>
+                                </div>
                             </TooltipContent>
                         </Tooltip>
                     ) : (
