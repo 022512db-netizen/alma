@@ -38,6 +38,12 @@ export interface ChatMessageMetadata {
     autoSelectedTools?: string[];
     // Number of memories retrieved for context
     retrievedMemoriesCount?: number;
+    // Context compaction metadata
+    isCompactionIndicator?: boolean; // True if this message is a compaction indicator
+    isCompactionSummary?: boolean; // True if this message contains the summary of compacted messages
+    compactedMessageCount?: number; // Number of messages that were compacted
+    originalTokens?: number; // Token count before compaction
+    compactedTokens?: number; // Token count after compaction
 }
 
 export type ReasoningEffort = 'off' | 'low' | 'medium' | 'high';

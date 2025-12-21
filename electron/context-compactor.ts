@@ -63,6 +63,10 @@ export interface CompactionResult {
     compactedTokenCount: number;
     /** Number of messages that were compacted into summary */
     compactedMessageCount: number;
+    /** IDs of messages that were compacted (for database deletion) */
+    compactedMessageIds: string[];
+    /** The summary message that was created */
+    summaryMessage?: UIMessage;
     /** Whether compaction was successful */
     success: boolean;
     /** Error message if compaction failed */
@@ -165,6 +169,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             originalTokenCount,
             compactedTokenCount: originalTokenCount,
             compactedMessageCount: 0,
+            compactedMessageIds: [],
             success: true,
         };
     }
@@ -183,9 +188,13 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             originalTokenCount,
             compactedTokenCount: originalTokenCount,
             compactedMessageCount: 0,
+            compactedMessageIds: [],
             success: true,
         };
     }
+
+    // Collect IDs of messages to be compacted
+    const compactedMessageIds = messagesToCompact.map(m => m.id);
 
     onProgress?.('summarizing', `Summarizing ${messagesToCompact.length} messages...`);
 
@@ -223,6 +232,8 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             originalTokenCount,
             compactedTokenCount,
             compactedMessageCount: messagesToCompact.length,
+            compactedMessageIds,
+            summaryMessage,
             success: true,
         };
     } catch (error) {
@@ -238,6 +249,7 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
             originalTokenCount,
             compactedTokenCount: originalTokenCount,
             compactedMessageCount: 0,
+            compactedMessageIds: [],
             success: false,
             error: errorMessage,
         };
@@ -258,11 +270,14 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
             originalTokenCount,
             compactedTokenCount: originalTokenCount,
             compactedMessageCount: 0,
+            compactedMessageIds: [],
             success: true,
         };
     }
 
+    const messagesToCompact = messages.slice(0, -keepRecentMessages);
     const keptMessages = messages.slice(-keepRecentMessages);
+    const compactedMessageIds = messagesToCompact.map(m => m.id);
 
     // Create a simple notice message
     const noticeMessage: UIMessage = {
@@ -271,7 +286,7 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
         parts: [
             {
                 type: 'text',
-                text: `*[Earlier messages (${messages.length - keepRecentMessages} messages) have been removed to save context space. Recent conversation continues below.]*`,
+                text: `*[Earlier messages (${messagesToCompact.length} messages) have been removed to save context space. Recent conversation continues below.]*`,
             },
         ],
     };
@@ -284,7 +299,9 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
         compactedMessages,
         originalTokenCount,
         compactedTokenCount,
-        compactedMessageCount: messages.length - keepRecentMessages,
+        compactedMessageCount: messagesToCompact.length,
+        compactedMessageIds,
+        summaryMessage: noticeMessage,
         success: true,
     };
 }

@@ -5785,8 +5785,84 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                                 }
                             }
 
-                            // Broadcast compaction result
-                            if (compactionResult && compactionResult.compactedMessageCount > 0) {
+                            // Persist compaction to database and broadcast result
+                            if (compactionResult && compactionResult.compactedMessageCount > 0 && compactionResult.success) {
+                                // Get all messages from the database to find the ones to delete
+                                const dbMessages = databaseService.getMessagesByThreadId(threadId);
+
+                                // Build a set of UIMessage IDs that were compacted
+                                const compactedIdSet = new Set(compactionResult.compactedMessageIds);
+
+                                // Find database message IDs to delete (format: threadId--uiMessageId)
+                                const dbIdsToDelete: string[] = [];
+                                for (const dbMsg of dbMessages) {
+                                    // Extract the UIMessage ID from the database ID
+                                    const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
+                                    if (compactedIdSet.has(uiMsgId)) {
+                                        dbIdsToDelete.push(dbMsg.id);
+                                    }
+                                }
+
+                                console.log(`[AutoCompact] Persisting compaction: deleting ${dbIdsToDelete.length} messages from database`);
+
+                                // Delete the compacted messages
+                                for (const dbId of dbIdsToDelete) {
+                                    databaseService.deleteMessage(dbId);
+                                }
+
+                                // Create and add a compaction indicator message (shows in the chat as a divider)
+                                const compactionIndicatorMessage: UIMessage = {
+                                    id: `compaction-${Date.now()}`,
+                                    role: 'assistant',
+                                    parts: [
+                                        {
+                                            type: 'text',
+                                            text: `---\n\n🗜️ **Context Compacted**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
+                                        },
+                                    ],
+                                };
+
+                                // Add the compaction indicator message to the database
+                                const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
+                                    appendToActivePath: true,
+                                    metadata: {
+                                        isCompactionIndicator: true,
+                                        compactedMessageCount: compactionResult.compactedMessageCount,
+                                        originalTokens: compactionResult.originalTokenCount,
+                                        compactedTokens: compactionResult.compactedTokenCount,
+                                    },
+                                });
+
+                                // Broadcast the indicator message so frontend shows it immediately
+                                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
+
+                                // If we have a summary, add it as a user message (for context)
+                                if (compactionResult.summary && compactionResult.summaryMessage) {
+                                    // Create a user message containing the summary (so AI sees it as context)
+                                    const summaryUserMessage: UIMessage = {
+                                        id: `summary-context-${Date.now()}`,
+                                        role: 'user',
+                                        parts: [
+                                            {
+                                                type: 'text',
+                                                text: `<context_from_earlier_conversation>\n${compactionResult.summary}\n</context_from_earlier_conversation>`,
+                                            },
+                                        ],
+                                    };
+
+                                    const [summaryDbMsg] = databaseService.addMessage(threadId, summaryUserMessage, {
+                                        appendToActivePath: true,
+                                        metadata: {
+                                            isCompactionSummary: true,
+                                        },
+                                    });
+
+                                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(summaryDbMsg));
+
+                                    console.log(`[AutoCompact] Added summary context message to database`);
+                                }
+
+                                // Broadcast compaction completion
                                 this.broadcastThreadSync('context_compacted', {
                                     threadId,
                                     originalTokens: compactionResult.originalTokenCount,
@@ -5794,6 +5870,12 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                                     compactedMessageCount: compactionResult.compactedMessageCount,
                                     success: compactionResult.success,
                                 });
+
+                                // Re-read messages from database after persistence
+                                // This ensures we use the correct messages (with proper IDs) for the API call
+                                const updatedDbMessages = databaseService.getMessagesByThreadId(threadId);
+                                messagesWithMemory = updatedDbMessages.map(m => m.message);
+                                console.log(`[AutoCompact] Compaction persisted. Using ${messagesWithMemory.length} messages for API call`);
                             }
                         }
                     }
