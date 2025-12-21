@@ -3,6 +3,7 @@ import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { builtinModules } from 'node:module';
+import { sentryVitePlugin } from '@sentry/vite-plugin';
 
 const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core'];
 
@@ -69,6 +70,7 @@ export default defineConfig({
     renderer: {
         root: '.',
         build: {
+            sourcemap: true,
             rollupOptions: {
                 input: {
                     index: path.resolve(__dirname, 'index.html'),
@@ -84,6 +86,23 @@ export default defineConfig({
                 '@': path.resolve(__dirname, './src'),
             },
         },
-        plugins: [tailwindcss(), react()],
+        plugins: [
+            tailwindcss(),
+            react(),
+            // Only upload source maps when SENTRY_AUTH_TOKEN is available (CI builds)
+            process.env.SENTRY_AUTH_TOKEN
+                ? sentryVitePlugin({
+                      org: process.env.SENTRY_ORG || 'yetone',
+                      project: process.env.SENTRY_PROJECT || 'alma',
+                      authToken: process.env.SENTRY_AUTH_TOKEN,
+                      sourcemaps: {
+                          filesToDeleteAfterUpload: ['**/*.js.map'],
+                      },
+                      release: {
+                          name: `alma@${process.env.npm_package_version}`,
+                      },
+                  })
+                : null,
+        ].filter(Boolean),
     },
 });
