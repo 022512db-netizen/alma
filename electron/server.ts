@@ -5754,8 +5754,7 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
                     ? `\n\nWORKING DIRECTORY - Your current working directory is: ${workspacePath}. All file operations and shell commands will be executed relative to this directory.`
                     : '';
                 // Check if today is Christmas (December 25th)
-                // TODO: Remove the `true ||` after Christmas testing
-                const isChristmas = true || (now.getMonth() === 11 && now.getDate() === 25);
+                const isChristmas = now.getMonth() === 11 && now.getDate() === 25;
                 const christmasEasterEgg = isChristmas
                     ? `
 

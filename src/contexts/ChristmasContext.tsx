@@ -8,10 +8,9 @@ const STORAGE_KEY_EFFECT = 'christmas-effect-enabled';
 const STORAGE_KEY_MUSIC = 'christmas-music-muted';
 
 // Check if today is Christmas (December 25th)
-// TODO: Remove the `true ||` after Christmas testing
 function isChristmasDay(): boolean {
     const now = new Date();
-    return true || (now.getMonth() === 11 && now.getDate() === 25);
+    return now.getMonth() === 11 && now.getDate() === 25;
 }
 
 function getStoredBoolean(key: string, defaultValue: boolean): boolean {
