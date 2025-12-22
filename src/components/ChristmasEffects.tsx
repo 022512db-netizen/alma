@@ -204,27 +204,28 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
 
                 // Draw main snow body (over the input area)
                 ctx.beginPath();
-                ctx.moveTo(inputLeft, inputTop);
+                ctx.moveTo(inputLeft - 1, inputTop);
+                ctx.lineTo(inputLeft - 1, inputTop - 2); // Left edge starts 2px higher, 1px to the left
 
                 // Bumpy top edge across the input width, tapering at edges
-                for (let i = 0; i <= segments; i++) {
+                // Skip first and last points (they stay at inputTop to connect with corner drapes)
+                for (let i = 1; i < segments; i++) {
                     const x = inputLeft + (i / segments) * (inputRight - inputLeft);
                     const bump = bumpDataRef.current![i] * 0.6;
                     // Edge taper: 0.3 at edges, 1 in the middle (using smooth cosine curve)
                     const t = i / segments;
-                    const edgeTaper = 0.3 + 0.7 * Math.sin(t * Math.PI); // 0.3 -> 1 -> 0.3
+                    const edgeTaper = 0.5 + 0.5 * Math.sin(t * Math.PI); // 0.5 -> 1 -> 0.5
                     const baseHeight = 10; // base snow height
                     const y = inputTop - (baseHeight * edgeTaper + bump * edgeTaper);
-                    if (i === 0) {
-                        ctx.lineTo(x, y);
-                    } else {
-                        const segmentWidth = (inputRight - inputLeft) / segments;
-                        const cpX = x - segmentWidth / 2;
-                        ctx.quadraticCurveTo(cpX, y - 0.5 * edgeTaper, x, y);
-                    }
+                    const segmentWidth = (inputRight - inputLeft) / segments;
+                    const cpX = x - segmentWidth / 2;
+                    // For first and last few segments, use gentler control point to avoid upturn
+                    const cpY = i <= 2 || i >= segments - 2 ? y : y - 0.5 * edgeTaper;
+                    ctx.quadraticCurveTo(cpX, cpY, x, y);
                 }
 
-                ctx.lineTo(inputRight, inputTop);
+                ctx.lineTo(inputRight + 1, inputTop - 2); // Right edge 2px higher, 1px to the right
+                ctx.lineTo(inputRight + 1, inputTop);
                 ctx.closePath();
                 ctx.fill();
 
