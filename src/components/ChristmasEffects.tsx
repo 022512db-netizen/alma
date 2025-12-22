@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, memo } from 'react';
 import { useChristmas } from '@/contexts/ChristmasContext';
+import { useTheme } from '@/hooks';
 
 const SNOWFLAKE_COUNT = 150;
 
@@ -19,10 +20,12 @@ interface Snowflake {
 
 export const Snowfall = memo(function Snowfall() {
     const { isSnowing } = useChristmas();
+    const { effectiveTheme } = useTheme();
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const snowflakesRef = useRef<Snowflake[]>([]);
     const animationRef = useRef<number | null>(null);
     const timeRef = useRef(0);
+    const isDark = effectiveTheme === 'dark';
 
     useEffect(() => {
         if (!isSnowing) {
@@ -81,11 +84,26 @@ export const Snowfall = memo(function Snowfall() {
                     flake.x = canvas.width + 10;
                 }
 
+                // In light mode, draw a subtle shadow first for visibility
+                if (!isDark) {
+                    ctx.beginPath();
+                    ctx.arc(flake.x + 0.5, flake.y + 0.5, flake.radius * 1.2, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(180, 195, 210, ${flake.opacity * 0.4})`;
+                    ctx.fill();
+                }
+
                 // Draw realistic snowflake with gradient
                 const gradient = ctx.createRadialGradient(flake.x, flake.y, 0, flake.x, flake.y, flake.radius);
-                gradient.addColorStop(0, `rgba(255, 255, 255, ${flake.opacity})`);
-                gradient.addColorStop(0.5, `rgba(255, 255, 255, ${flake.opacity * 0.8})`);
-                gradient.addColorStop(1, `rgba(255, 255, 255, 0)`);
+                if (isDark) {
+                    gradient.addColorStop(0, `rgba(255, 255, 255, ${flake.opacity})`);
+                    gradient.addColorStop(0.5, `rgba(255, 255, 255, ${flake.opacity * 0.8})`);
+                    gradient.addColorStop(1, `rgba(255, 255, 255, 0)`);
+                } else {
+                    // Light mode: slightly blue-tinted snow for better visibility
+                    gradient.addColorStop(0, `rgba(240, 248, 255, ${flake.opacity})`);
+                    gradient.addColorStop(0.5, `rgba(230, 242, 255, ${flake.opacity * 0.85})`);
+                    gradient.addColorStop(1, `rgba(220, 235, 250, 0)`);
+                }
 
                 ctx.beginPath();
                 ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
@@ -104,7 +122,7 @@ export const Snowfall = memo(function Snowfall() {
                 cancelAnimationFrame(animationRef.current);
             }
         };
-    }, [isSnowing]);
+    }, [isSnowing, isDark]);
 
     if (!isSnowing) return null;
 
@@ -151,8 +169,10 @@ export const SnowAccumulation = memo(function SnowAccumulation({
     showSparkles = true,
 }: SnowAccumulationProps) {
     const { isSnowing } = useChristmas();
+    const { effectiveTheme } = useTheme();
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const bumpDataRef = useRef<number[] | null>(null);
+    const isDark = effectiveTheme === 'dark';
 
     useEffect(() => {
         if (!isSnowing) return;
@@ -180,21 +200,34 @@ export const SnowAccumulation = memo(function SnowAccumulation({
                 }
             }
 
-            // Main snow gradient - subtle blue tint for realism
+            // Main snow gradient - adjust based on theme
             const gradient = ctx.createLinearGradient(0, 0, 0, height);
-            gradient.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-            gradient.addColorStop(0.3, 'rgba(250, 252, 255, 0.95)');
-            gradient.addColorStop(0.7, 'rgba(240, 245, 250, 0.92)');
-            gradient.addColorStop(1, 'rgba(230, 238, 245, 0.88)');
+            if (isDark) {
+                gradient.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+                gradient.addColorStop(0.3, 'rgba(250, 252, 255, 0.95)');
+                gradient.addColorStop(0.7, 'rgba(240, 245, 250, 0.92)');
+                gradient.addColorStop(1, 'rgba(230, 238, 245, 0.88)');
+            } else {
+                // Light mode: more visible blue-tinted snow
+                gradient.addColorStop(0, 'rgba(235, 245, 255, 0.98)');
+                gradient.addColorStop(0.3, 'rgba(220, 235, 250, 0.95)');
+                gradient.addColorStop(0.7, 'rgba(200, 220, 240, 0.92)');
+                gradient.addColorStop(1, 'rgba(180, 205, 230, 0.88)');
+            }
 
             ctx.fillStyle = gradient;
             ctx.beginPath();
 
             if (variant === 'hanging') {
-                // Layer 1: Shadow layer for depth
+                // Layer 1: Shadow layer for depth - stronger in light mode
                 const shadowGradient = ctx.createLinearGradient(0, 0, 0, 16);
-                shadowGradient.addColorStop(0, 'rgba(220, 230, 245, 0.5)');
-                shadowGradient.addColorStop(1, 'rgba(200, 215, 235, 0.3)');
+                if (isDark) {
+                    shadowGradient.addColorStop(0, 'rgba(220, 230, 245, 0.5)');
+                    shadowGradient.addColorStop(1, 'rgba(200, 215, 235, 0.3)');
+                } else {
+                    shadowGradient.addColorStop(0, 'rgba(160, 180, 210, 0.7)');
+                    shadowGradient.addColorStop(1, 'rgba(140, 165, 200, 0.5)');
+                }
 
                 ctx.fillStyle = shadowGradient;
                 ctx.beginPath();
@@ -242,10 +275,15 @@ export const SnowAccumulation = memo(function SnowAccumulation({
                 const inputTop = 14; // Top edge of input
                 const edgeHeight = 2 * heightScale;
 
-                // Layer 1: Shadow layer for depth
+                // Layer 1: Shadow layer for depth - stronger in light mode
                 const shadowGradient = ctx.createLinearGradient(0, 0, 0, inputTop);
-                shadowGradient.addColorStop(0, 'rgba(215, 228, 242, 0.6)');
-                shadowGradient.addColorStop(1, 'rgba(230, 240, 250, 0.3)');
+                if (isDark) {
+                    shadowGradient.addColorStop(0, 'rgba(215, 228, 242, 0.6)');
+                    shadowGradient.addColorStop(1, 'rgba(230, 240, 250, 0.3)');
+                } else {
+                    shadowGradient.addColorStop(0, 'rgba(150, 175, 205, 0.75)');
+                    shadowGradient.addColorStop(1, 'rgba(170, 195, 220, 0.5)');
+                }
 
                 ctx.fillStyle = shadowGradient;
                 ctx.beginPath();
@@ -331,10 +369,15 @@ export const SnowAccumulation = memo(function SnowAccumulation({
                 // Snow piles up from bottom - bumpy top edge
                 const snowBase = height - 6;
 
-                // Layer 1: Shadow layer for depth
+                // Layer 1: Shadow layer for depth - stronger in light mode
                 const shadowGradient = ctx.createLinearGradient(0, snowBase - 10, 0, height);
-                shadowGradient.addColorStop(0, 'rgba(210, 225, 240, 0.4)');
-                shadowGradient.addColorStop(1, 'rgba(225, 238, 250, 0.5)');
+                if (isDark) {
+                    shadowGradient.addColorStop(0, 'rgba(210, 225, 240, 0.4)');
+                    shadowGradient.addColorStop(1, 'rgba(225, 238, 250, 0.5)');
+                } else {
+                    shadowGradient.addColorStop(0, 'rgba(150, 175, 200, 0.6)');
+                    shadowGradient.addColorStop(1, 'rgba(170, 195, 220, 0.7)');
+                }
 
                 ctx.fillStyle = shadowGradient;
                 ctx.beginPath();
@@ -411,7 +454,7 @@ export const SnowAccumulation = memo(function SnowAccumulation({
             window.removeEventListener('resize', resizeCanvas);
             clearInterval(interval);
         };
-    }, [isSnowing, variant, borderRadius, heightScale, showSparkles]);
+    }, [isSnowing, variant, borderRadius, heightScale, showSparkles, isDark]);
 
     if (!isSnowing) return null;
 

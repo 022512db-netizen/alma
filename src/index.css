@@ -499,10 +499,7 @@
 
 /* Settings window: cards closer to main bg (light mode only) */
 :root:not(.dark) .settings-shell {
-    /* Fallback for older engines: a bit more contrast than background */
-    --card: #f5f8fc;
-    /* Increase contrast slightly vs main background */
-    --card: color-mix(in oklch, #f1f5f9 92%, white 8%);
+    --card: #f8fafc;
 }
 
 /* Code block wrapping styles */
