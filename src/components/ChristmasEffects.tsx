@@ -169,19 +169,23 @@ export const SnowAccumulation = memo(function SnowAccumulation({
 
             ctx.clearRect(0, 0, width, height);
 
-            // Generate consistent bumps (only once per resize)
-            const segments = Math.ceil(width / 15);
+            // Generate consistent bumps with multiple frequencies for more organic look
+            const segments = Math.ceil(width / 10); // More segments for smoother curves
             if (!bumpDataRef.current || bumpDataRef.current.length !== segments + 1) {
                 bumpDataRef.current = [];
                 for (let i = 0; i <= segments; i++) {
-                    bumpDataRef.current.push(Math.sin(i * 0.8) * 3 + Math.sin(i * 1.5) * 2 + Math.random() * 2);
+                    // Layer multiple sine waves for natural-looking bumps
+                    const noise = Math.sin(i * 0.5) * 2.5 + Math.sin(i * 1.2) * 1.5 + Math.sin(i * 2.3) * 0.8 + Math.random() * 1.5;
+                    bumpDataRef.current.push(noise);
                 }
             }
 
+            // Main snow gradient - subtle blue tint for realism
             const gradient = ctx.createLinearGradient(0, 0, 0, height);
-            gradient.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-            gradient.addColorStop(0.5, 'rgba(248, 250, 252, 0.9)');
-            gradient.addColorStop(1, 'rgba(241, 245, 249, 0.85)');
+            gradient.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            gradient.addColorStop(0.3, 'rgba(250, 252, 255, 0.95)');
+            gradient.addColorStop(0.7, 'rgba(240, 245, 250, 0.92)');
+            gradient.addColorStop(1, 'rgba(230, 238, 245, 0.88)');
 
             ctx.fillStyle = gradient;
             ctx.beginPath();
@@ -333,7 +337,11 @@ export const SnowAccumulation = memo(function SnowAccumulation({
 
     return (
         <div className={`absolute inset-0 pointer-events-none overflow-visible ${className}`} style={{ zIndex: 50 }}>
-            <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ filter: 'drop-shadow(0 1px 2px rgba(200, 220, 240, 0.3))' }} />
+            <canvas
+                ref={canvasRef}
+                className="absolute inset-0 w-full h-full"
+                style={{ filter: 'drop-shadow(0 1px 1px rgba(180, 200, 220, 0.25)) drop-shadow(0 2px 3px rgba(200, 215, 230, 0.15))' }}
+            />
         </div>
     );
 });
