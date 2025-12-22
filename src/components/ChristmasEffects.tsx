@@ -4,7 +4,8 @@ import { useEffect, useRef, memo } from 'react';
 import { useChristmas } from '@/contexts/ChristmasContext';
 import { useTheme } from '@/hooks';
 
-const SNOWFLAKE_COUNT = 150;
+const SNOWFLAKE_COUNT_DARK = 150;
+const SNOWFLAKE_COUNT_LIGHT = 220; // More snowflakes in light mode for better visibility
 
 interface Snowflake {
     x: number;
@@ -51,8 +52,11 @@ export const Snowfall = memo(function Snowfall() {
         window.addEventListener('resize', resizeCanvas);
 
         // Initialize snowflakes with realistic distribution
-        if (snowflakesRef.current.length === 0) {
-            for (let i = 0; i < SNOWFLAKE_COUNT; i++) {
+        // Reinitialize when theme changes or first load
+        const targetCount = isDark ? SNOWFLAKE_COUNT_DARK : SNOWFLAKE_COUNT_LIGHT;
+        if (snowflakesRef.current.length !== targetCount) {
+            snowflakesRef.current = [];
+            for (let i = 0; i < targetCount; i++) {
                 snowflakesRef.current.push(createSnowflake(canvas.width, canvas.height, true));
             }
         }
@@ -84,31 +88,34 @@ export const Snowfall = memo(function Snowfall() {
                     flake.x = canvas.width + 10;
                 }
 
-                // In light mode, draw a subtle shadow first for visibility
-                if (!isDark) {
-                    ctx.beginPath();
-                    ctx.arc(flake.x + 0.5, flake.y + 0.5, flake.radius * 1.2, 0, Math.PI * 2);
-                    ctx.fillStyle = `rgba(180, 195, 210, ${flake.opacity * 0.4})`;
-                    ctx.fill();
-                }
-
-                // Draw realistic snowflake with gradient
+                // Draw snowflake with gradient
                 const gradient = ctx.createRadialGradient(flake.x, flake.y, 0, flake.x, flake.y, flake.radius);
                 if (isDark) {
                     gradient.addColorStop(0, `rgba(255, 255, 255, ${flake.opacity})`);
                     gradient.addColorStop(0.5, `rgba(255, 255, 255, ${flake.opacity * 0.8})`);
                     gradient.addColorStop(1, `rgba(255, 255, 255, 0)`);
                 } else {
-                    // Light mode: slightly blue-tinted snow for better visibility
-                    gradient.addColorStop(0, `rgba(240, 248, 255, ${flake.opacity})`);
-                    gradient.addColorStop(0.5, `rgba(230, 242, 255, ${flake.opacity * 0.85})`);
-                    gradient.addColorStop(1, `rgba(220, 235, 250, 0)`);
+                    // Light mode: use blur shadow + slightly gray-blue tinted snow
+                    ctx.shadowColor = 'rgba(80, 110, 150, 0.6)';
+                    ctx.shadowBlur = flake.radius * 2;
+                    ctx.shadowOffsetX = 0;
+                    ctx.shadowOffsetY = 0.5;
+                    // Slightly gray-blue core for visibility
+                    gradient.addColorStop(0, `rgba(210, 225, 245, ${flake.opacity})`);
+                    gradient.addColorStop(0.4, `rgba(225, 238, 252, ${flake.opacity * 0.85})`);
+                    gradient.addColorStop(1, `rgba(240, 248, 255, 0)`);
                 }
 
                 ctx.beginPath();
                 ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
                 ctx.fillStyle = gradient;
                 ctx.fill();
+
+                // Reset shadow for next flake
+                if (!isDark) {
+                    ctx.shadowColor = 'transparent';
+                    ctx.shadowBlur = 0;
+                }
             });
 
             animationRef.current = requestAnimationFrame(animate);
