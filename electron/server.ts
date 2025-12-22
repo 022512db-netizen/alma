@@ -2725,10 +2725,21 @@ export class APIServer {
                 break;
             }
             case 'aihubmix': {
-                // Custom fetch wrapper to add APP-Code header
+                // Check if model supports 128K output (Claude 3.7 Sonnet, Claude 4 series)
+                const supports128KOutput =
+                    modelId.includes('claude-3-7') ||
+                    modelId.includes('claude-3.7') ||
+                    modelId.includes('claude-sonnet-4') ||
+                    modelId.includes('claude-opus-4');
+
+                // Custom fetch wrapper to add APP-Code header and anthropic-beta header for 128K output
                 const aihubmixFetch: typeof fetch = (input, init) => {
                     const headers = new Headers(init?.headers);
                     headers.set('APP-Code', 'OJQA1051');
+                    // Add anthropic-beta header for models that support 128K output
+                    if (supports128KOutput) {
+                        headers.set('anthropic-beta', 'output-128k-2025-02-19');
+                    }
                     return networkFetch(input, { ...init, headers });
                 };
                 const aihubmix = createAihubmix({
@@ -6118,12 +6129,20 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 // ACP agents handle tool calls internally, so AI SDK should not auto-continue
                 const isAcpProvider = provider.type === 'acp';
 
+                // Set maxTokens from model capabilities to ensure full output
+                // Claude 3.5+ requires explicit max_tokens for outputs > 4096 tokens
+                // Check both enabledModel (from provider.models) and availableModels for capabilities
+                const availableModel = provider.availableModels?.find(m => m.id === modelId);
+                const maxTokens = enabledModel.capabilities?.maxOutputTokens || availableModel?.capabilities?.maxOutputTokens;
+
                 const result = streamText({
                     model: aiModel,
                     system: systemPrompt,
                     messages: modelMessages,
                     abortSignal: abortController.signal,
                     tools: selectedTools,
+                    // Set maxTokens to ensure full output for Claude models
+                    ...(maxTokens ? { maxTokens } : {}),
                     // ACP: maxSteps=1 to disable auto-continue (ACP handles tools internally)
                     // Others: use stepCountIs to limit autonomous tool steps
                     ...(isAcpProvider ? { maxSteps: 1 } : { stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS) }),
