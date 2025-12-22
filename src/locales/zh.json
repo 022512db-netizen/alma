@@ -595,6 +595,16 @@
                 "keepRecentMessagesDesc": "始终保留的最近消息数量，这些消息不会被压缩到摘要中 (2-20)。",
                 "notification": "上下文已压缩",
                 "notificationDesc": "已将 {{count}} 条消息压缩为摘要，以释放上下文空间。"
+            },
+            "defaultToolSelection": {
+                "title": "默认工具选择",
+                "description": "为新对话设置默认的工具选择",
+                "auto": "自动",
+                "autoDesc": "AI 根据上下文自动决定使用哪些工具",
+                "all": "全部工具",
+                "allDesc": "为每个对话启用所有可用工具",
+                "none": "禁用工具",
+                "noneDesc": "默认禁用工具（纯对话模式）"
             }
         },
         "ui": {

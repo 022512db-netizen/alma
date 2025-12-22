@@ -32,6 +32,7 @@ const defaultSettings: AppSettings = {
         enableMarkdown: true,
         singleDollarTextMath: false,
         modelUsageHistory: {},
+        defaultToolSelection: 'auto',
         soundEffects: {
             enabled: false,
             volume: 1.0,

@@ -42,7 +42,7 @@ import { ArtifactsAction } from '@/components/ArtifactsAction';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
-import { sortToolKeys, AUTO_TOOL_SELECTION } from '@/constants/tools';
+import { sortToolKeys, AUTO_TOOL_SELECTION, ALL_TOOL_KEYS } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { threadStates } from '@/lib/threadState';
@@ -189,6 +189,21 @@ export function Chat({
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
     const userHasModifiedToolsRef = useRef(false);
     const prevModelSupportedToolsRef = useRef(false);
+
+    // Helper to get default tool selection from settings
+    const getDefaultToolSelection = useCallback((): ExtendedToolSelectionMode => {
+        const defaultSetting = settings?.chat?.defaultToolSelection ?? 'auto';
+        switch (defaultSetting) {
+            case 'auto':
+                return AUTO_TOOL_SELECTION;
+            case 'all':
+                return [...ALL_TOOL_KEYS];
+            case 'none':
+                return [];
+            default:
+                return AUTO_TOOL_SELECTION;
+        }
+    }, [settings?.chat?.defaultToolSelection]);
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
@@ -369,7 +384,8 @@ export function Chat({
                 const serverIsGenerating = isCurrentThreadSynced ? currentThread?.isGenerating : undefined;
                 setLocalIsLoading(serverIsGenerating ?? state.isLoading);
                 setAttachedFiles(state.attachedFiles);
-                setSelectedTools(state.selectedTools ?? []);
+                // Use saved tools state if available, otherwise use default from settings
+                setSelectedTools(state.selectedTools ?? getDefaultToolSelection());
                 setSelectedMCPServers(state.selectedMCPServers ?? []);
                 // If thread has saved tools state, mark as user-modified to prevent auto-switch
                 userHasModifiedToolsRef.current = state.selectedTools !== undefined;
@@ -378,12 +394,12 @@ export function Chat({
             setInput('');
             setLocalIsLoading(false);
             setAttachedFiles([]);
-            setSelectedTools([]);
+            setSelectedTools(getDefaultToolSelection());
             setSelectedMCPServers([]);
             userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
         }
-    }, [threadId, getThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating]);
+    }, [threadId, getThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating, getDefaultToolSelection]);
 
     useEffect(() => {
         setGenerationError(null);
@@ -676,9 +692,16 @@ export function Chat({
     );
 
     // Auto-enable auto tool selection when switching to a model that supports tools
+    // But only if the user's default setting is not 'none'
     useEffect(() => {
         const justGainedToolSupport = selectedModelSupportsTools && !prevModelSupportedToolsRef.current;
         prevModelSupportedToolsRef.current = selectedModelSupportsTools;
+
+        // Skip auto-enable if user's default setting is 'none' (they explicitly want no tools)
+        const defaultSetting = settings?.chat?.defaultToolSelection ?? 'auto';
+        if (defaultSetting === 'none') {
+            return;
+        }
 
         // Auto-enable if: model supports tools AND (user hasn't modified OR just switched from non-tool model)
         // AND current selection is empty array
@@ -690,7 +713,7 @@ export function Chat({
                 }
             }
         }
-    }, [selectedModelSupportsTools, selectedTools, threadId, saveThreadState]);
+    }, [selectedModelSupportsTools, selectedTools, threadId, saveThreadState, settings?.chat?.defaultToolSelection]);
 
     const handleReasoningEffortChange = useCallback(
         (effort: ReasoningEffort) => {

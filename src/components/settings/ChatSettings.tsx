@@ -132,6 +132,39 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                 </div>
             </Card>
 
+            {/* Default Tool Selection */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.chat.defaultToolSelection.title')}</h3>
+                <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.defaultToolSelection.description')}</p>
+                <RadioGroup
+                    value={settings.chat.defaultToolSelection ?? 'auto'}
+                    onValueChange={value => handleChatUpdate('defaultToolSelection', value as 'auto' | 'all' | 'none')}
+                    className="space-y-3"
+                >
+                    <label htmlFor="tool-auto" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                        <RadioGroupItem value="auto" id="tool-auto" />
+                        <div className="ml-3 grid gap-1.5 leading-none">
+                            <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.auto')}</span>
+                            <p className="text-xs text-gray-500">{t('settings.chat.defaultToolSelection.autoDesc')}</p>
+                        </div>
+                    </label>
+                    <label htmlFor="tool-all" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                        <RadioGroupItem value="all" id="tool-all" />
+                        <div className="ml-3 grid gap-1.5 leading-none">
+                            <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.all')}</span>
+                            <p className="text-xs text-gray-500">{t('settings.chat.defaultToolSelection.allDesc')}</p>
+                        </div>
+                    </label>
+                    <label htmlFor="tool-none" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                        <RadioGroupItem value="none" id="tool-none" />
+                        <div className="ml-3 grid gap-1.5 leading-none">
+                            <span className="text-sm font-medium">{t('settings.chat.defaultToolSelection.none')}</span>
+                            <p className="text-xs text-gray-500">{t('settings.chat.defaultToolSelection.noneDesc')}</p>
+                        </div>
+                    </label>
+                </RadioGroup>
+            </Card>
+
             {/* Sound Effects Settings */}
             <Card className="p-6">
                 <div className="flex items-center justify-between mb-4">
