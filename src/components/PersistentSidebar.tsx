@@ -32,7 +32,7 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                     className="absolute z-20 pointer-events-none"
                     style={{
                         top: 'calc(0.625rem - 14px)', // m-2.5 (10px) - snow height, so snow sits on top edge
-                        left: 'calc(0.625rem - 1px)',
+                        left: 'calc(0.625rem - 2px)',
                         right: -11,
                         height: '42px', // enough for snow + corner drapes
                     }}
