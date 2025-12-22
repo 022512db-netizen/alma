@@ -298,6 +298,36 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
     return undefined;
 }
 
+/**
+ * Try to extract a known model ID from a custom/proxy model name by substring matching.
+ * Dynamically uses all model IDs from the capabilities cache.
+ * For example: "gemini-claude-opus-4-5-thinking" -> "claude-opus-4-5"
+ *
+ * @param modelId The custom model name to search in
+ * @returns The longest matching known model ID, or undefined if no match
+ */
+function extractKnownModelId(modelId: string): string | undefined {
+    if (!capabilitiesCache) {
+        return undefined;
+    }
+
+    const modelIdLower = modelId.toLowerCase();
+    let bestMatch: string | undefined;
+    let bestMatchLength = 0;
+
+    // Search through all known model IDs in the cache
+    for (const knownId of Object.keys(capabilitiesCache.data)) {
+        const knownIdLower = knownId.toLowerCase();
+        // Check if the known model ID is embedded in the custom model name
+        if (modelIdLower.includes(knownIdLower) && knownIdLower.length > bestMatchLength) {
+            bestMatch = knownId;
+            bestMatchLength = knownIdLower.length;
+        }
+    }
+
+    return bestMatch;
+}
+
 /** Default capabilities for unknown models */
 const DEFAULT_CAPABILITIES: ModelCapabilities = {
     streaming: true,
@@ -354,10 +384,20 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
     // Ensure cache is loaded
     await ensureCacheLoaded();
 
-    // Look up from cache
+    // Look up from cache with exact model ID
     const cachedCaps = getCachedCapabilities(modelId, providerType);
     if (cachedCaps) {
         return applyCapabilityOverrides(modelId, cachedCaps);
+    }
+
+    // Try to extract a known model ID from custom/proxy model names
+    // (e.g., "gemini-claude-opus-4-5-thinking" -> "claude-opus-4-5")
+    const extractedModelId = extractKnownModelId(modelId);
+    if (extractedModelId && extractedModelId.toLowerCase() !== modelId.toLowerCase()) {
+        const extractedCaps = capabilitiesCache?.data[extractedModelId];
+        if (extractedCaps) {
+            return applyCapabilityOverrides(modelId, extractedCaps);
+        }
     }
 
     // Return default for unknown models (also apply overrides in case default needs modification)
