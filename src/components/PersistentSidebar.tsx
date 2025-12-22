@@ -29,13 +29,15 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
             {/* Christmas snow accumulation - positioned at top of sidebar */}
             {!collapsed && (
                 <div
-                    className="absolute left-[10px] z-20 pointer-events-none h-[14px]"
+                    className="absolute z-20 pointer-events-none"
                     style={{
                         top: 'calc(0.625rem - 14px)', // m-2.5 (10px) - snow height, so snow sits on top edge
-                        right: 0,
+                        left: 'calc(0.625rem - 1px)',
+                        right: -11,
+                        height: '42px', // enough for snow + corner drapes
                     }}
                 >
-                    <SnowAccumulation variant="piling" />
+                    <SnowAccumulation variant="piling-rounded" borderRadius={18} />
                 </div>
             )}
         </div>
