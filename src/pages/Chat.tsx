@@ -257,8 +257,7 @@ export function Chat({
     const pendingPromptContentRef = useRef<string | null>(null);
 
     // Christmas easter egg
-    const { startSnowing } = useChristmas();
-    const christmasTriggeredRef = useRef(false);
+    const { enableChristmasForThread, setCurrentThread } = useChristmas();
     const sanitizedGenerationError = useMemo(() => {
         if (!generationError) return null;
         return sanitizeGenerationError(generationError, t('errors.generationError'));
@@ -338,31 +337,31 @@ export function Chat({
         }
     }, [currentThread?.messages]);
 
-    // Christmas easter egg detection - check for marker in streaming assistant messages
+    // Christmas easter egg detection - check for marker in assistant messages
     useEffect(() => {
-        if (christmasTriggeredRef.current) return;
-        if (!currentThread?.messages || currentThread.messages.length === 0) return;
+        if (!currentThread?.id || !currentThread?.messages || currentThread.messages.length === 0) return;
 
-        const lastMessage = currentThread.messages[currentThread.messages.length - 1];
-        if (lastMessage.message.role !== 'assistant') return;
+        // Check all assistant messages for the Christmas marker
+        for (const msg of currentThread.messages) {
+            if (msg.message.role !== 'assistant') continue;
 
-        // Check all text parts for the Christmas marker
-        const textContent =
-            lastMessage.message.parts
-                ?.filter((part): part is TextUIPart => part.type === 'text')
-                .map(part => part.text)
-                .join('') || '';
+            const textContent =
+                msg.message.parts
+                    ?.filter((part): part is TextUIPart => part.type === 'text')
+                    .map(part => part.text)
+                    .join('') || '';
 
-        if (textContent.includes(CHRISTMAS_MARKER)) {
-            christmasTriggeredRef.current = true;
-            startSnowing();
+            if (textContent.includes(CHRISTMAS_MARKER)) {
+                enableChristmasForThread(currentThread.id);
+                break;
+            }
         }
-    }, [currentThread?.messages, startSnowing]);
+    }, [currentThread?.id, currentThread?.messages, enableChristmasForThread]);
 
-    // Reset Christmas trigger when switching threads
+    // Update current thread in Christmas context when switching threads
     useEffect(() => {
-        christmasTriggeredRef.current = false;
-    }, [currentThread?.id]);
+        setCurrentThread(currentThread?.id ?? null);
+    }, [currentThread?.id, setCurrentThread]);
 
     // Get or initialize thread state
     const getThreadState = useCallback((id: string) => {
