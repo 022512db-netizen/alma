@@ -36,7 +36,10 @@
       "esbuild",
       "utf-8-validate",
       "better-sqlite3"
-    ]
+    ],
+    "overrides": {
+      "node-abi": "^4.24.0"
+    }
   },
   "dependencies": {
     "@ai-sdk-tool/parser": "^2.1.7",
