@@ -220,6 +220,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const wrapperRef = useRef<HTMLDivElement>(null);
         const [isFocused, setIsFocused] = useState(false);
         const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
+        const caretUpdateRafRef = useRef<number | null>(null);
 
         // Resize state
         const [height, setHeight] = useState<number | null>(null);
@@ -443,6 +444,26 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             caret.style.top = `${top}px`;
         }, [createTrailElement]);
 
+        // Throttled caret update - ensures only one RAF is pending at a time
+        const scheduleCaretUpdate = useCallback(() => {
+            if (caretUpdateRafRef.current !== null) {
+                return; // Already scheduled
+            }
+            caretUpdateRafRef.current = requestAnimationFrame(() => {
+                caretUpdateRafRef.current = null;
+                updateCaretPosition();
+            });
+        }, [updateCaretPosition]);
+
+        // Cleanup RAF on unmount
+        useEffect(() => {
+            return () => {
+                if (caretUpdateRafRef.current !== null) {
+                    cancelAnimationFrame(caretUpdateRafRef.current);
+                }
+            };
+        }, []);
+
         useEffect(() => {
             if (isFocused) {
                 updateCaretPosition();
@@ -468,7 +489,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = e => {
             // Don't submit if IME composition is in progress
             if (e.nativeEvent.isComposing) {
-                requestAnimationFrame(updateCaretPosition);
+                scheduleCaretUpdate();
                 return;
             }
 
@@ -487,12 +508,12 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             // Allow Shift+Enter for newline when submitKey is 'Enter'
             if (submitKey === 'Enter' && e.key === 'Enter' && e.shiftKey) {
                 // Allow newline
-                requestAnimationFrame(updateCaretPosition);
+                scheduleCaretUpdate();
                 return;
             }
 
             // Update caret position after key press
-            requestAnimationFrame(updateCaretPosition);
+            scheduleCaretUpdate();
         };
 
         // Listen for app:sendMessage event (from keybinding manager for modifier-based shortcuts)
@@ -561,16 +582,16 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     name="message"
                     onChange={e => {
                         onChange?.(e);
-                        requestAnimationFrame(updateCaretPosition);
+                        scheduleCaretUpdate();
                     }}
                     onKeyDown={handleKeyDown}
-                    onKeyUp={updateCaretPosition}
-                    onMouseUp={updateCaretPosition}
-                    onSelect={updateCaretPosition}
-                    onScroll={updateCaretPosition}
+                    onKeyUp={scheduleCaretUpdate}
+                    onMouseUp={scheduleCaretUpdate}
+                    onSelect={scheduleCaretUpdate}
+                    onScroll={scheduleCaretUpdate}
                     onFocus={() => {
                         setIsFocused(true);
-                        requestAnimationFrame(updateCaretPosition);
+                        scheduleCaretUpdate();
                     }}
                     onBlur={() => setIsFocused(false)}
                     onPaste={handlePaste}
