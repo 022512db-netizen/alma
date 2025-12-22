@@ -17,6 +17,7 @@ import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { cn } from '@/lib/utils';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
+import { Snowfall } from '@/components/ChristmasEffects';
 
 interface ChatThreadInfo {
     title: string;
@@ -308,6 +309,9 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
                     onDismiss={() => setToolModelReminderDismissed(true)}
                 />
             )}
+
+            {/* Christmas snowfall effect */}
+            <Snowfall />
         </div>
     );
 }

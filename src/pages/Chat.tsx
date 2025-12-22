@@ -45,6 +45,8 @@ import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
 import { sortToolKeys, AUTO_TOOL_SELECTION, ALL_TOOL_KEYS } from '@/constants/tools';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { useChristmas } from '@/contexts/ChristmasContext';
+import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffects';
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
 import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
@@ -253,6 +255,10 @@ export function Chat({
     const { prompts } = usePrompts();
     // Ref to store pending prompt content for immediate submission (bypasses async state update)
     const pendingPromptContentRef = useRef<string | null>(null);
+
+    // Christmas easter egg
+    const { startSnowing } = useChristmas();
+    const christmasTriggeredRef = useRef(false);
     const sanitizedGenerationError = useMemo(() => {
         if (!generationError) return null;
         return sanitizeGenerationError(generationError, t('errors.generationError'));
@@ -331,6 +337,32 @@ export function Chat({
             });
         }
     }, [currentThread?.messages]);
+
+    // Christmas easter egg detection - check for marker in streaming assistant messages
+    useEffect(() => {
+        if (christmasTriggeredRef.current) return;
+        if (!currentThread?.messages || currentThread.messages.length === 0) return;
+
+        const lastMessage = currentThread.messages[currentThread.messages.length - 1];
+        if (lastMessage.message.role !== 'assistant') return;
+
+        // Check all text parts for the Christmas marker
+        const textContent =
+            lastMessage.message.parts
+                ?.filter((part): part is TextUIPart => part.type === 'text')
+                .map(part => part.text)
+                .join('') || '';
+
+        if (textContent.includes(CHRISTMAS_MARKER)) {
+            christmasTriggeredRef.current = true;
+            startSnowing();
+        }
+    }, [currentThread?.messages, startSnowing]);
+
+    // Reset Christmas trigger when switching threads
+    useEffect(() => {
+        christmasTriggeredRef.current = false;
+    }, [currentThread?.id]);
 
     // Get or initialize thread state
     const getThreadState = useCallback((id: string) => {
@@ -1695,140 +1727,150 @@ export function Chat({
                     </div>
                 )}
 
-                <PromptInput
-                    onSubmit={e => {
-                        e.preventDefault();
-                        sendMessage();
-                    }}
-                    onFileDrop={handleFileSelect}
-                    accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
-                    maxSizeInMB={10}
-                    className="relative bg-transparent"
-                >
-                    <PromptInputAttachments attachments={attachedFiles} onRemove={handleRemoveFile} />
-                    <PromptInputTextarea
-                        ref={textAreaRef}
-                        value={input}
-                        onChange={handleTextareaChange}
-                        onImagePaste={handleImagePaste}
-                        placeholder={t('chat.typing')}
-                        disabled={!selectedModel}
-                        resizable
-                        submitKey={settings?.keybindings?.sendMessage}
-                    />
-                    <PromptInputToolbar>
-                        <PromptInputTools>
-                            <PromptInputFileUpload
-                                onFileSelect={handleFileSelect}
-                                disabled={!selectedModel || localIsLoading}
-                                accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
-                                maxSizeInMB={10}
-                            />
-                            {selectedModelSupportsTools && (
-                                <WorkspaceSelectorAction
-                                    currentWorkspaceId={currentThread?.workspaceId}
-                                    threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
-                                    onWorkspaceChange={handleWorkspaceChange}
+                <div className="relative">
+                    {/* Christmas snow accumulation on input area - wraps around top and sides */}
+                    <div className="absolute z-50 pointer-events-none" style={{ top: '-14px', left: '-4px', right: '-4px', height: '42px' }}>
+                        <SnowAccumulation variant="piling-rounded" borderRadius={12} />
+                    </div>
+                    <PromptInput
+                        onSubmit={e => {
+                            e.preventDefault();
+                            sendMessage();
+                        }}
+                        onFileDrop={handleFileSelect}
+                        accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
+                        maxSizeInMB={10}
+                        className="relative bg-transparent"
+                    >
+                        <PromptInputAttachments attachments={attachedFiles} onRemove={handleRemoveFile} />
+                        <PromptInputTextarea
+                            ref={textAreaRef}
+                            value={input}
+                            onChange={handleTextareaChange}
+                            onImagePaste={handleImagePaste}
+                            placeholder={t('chat.typing')}
+                            disabled={!selectedModel}
+                            resizable
+                            submitKey={settings?.keybindings?.sendMessage}
+                        />
+                        <PromptInputToolbar>
+                            <PromptInputTools>
+                                <PromptInputFileUpload
+                                    onFileSelect={handleFileSelect}
+                                    disabled={!selectedModel || localIsLoading}
+                                    accept="image/*,.pdf,.doc,.docx,.txt,.md,.json,.csv"
+                                    maxSizeInMB={10}
+                                />
+                                {selectedModelSupportsTools && (
+                                    <WorkspaceSelectorAction
+                                        currentWorkspaceId={currentThread?.workspaceId}
+                                        threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
+                                        onWorkspaceChange={handleWorkspaceChange}
+                                        disabled={localIsLoading}
+                                    />
+                                )}
+                                {selectedModelSupportsTools && (
+                                    <ToolSelectorAction
+                                        selectedTools={selectedTools}
+                                        onChange={handleSelectedToolsChange}
+                                        selectedMCPServers={selectedMCPServers}
+                                        onMCPServersChange={handleSelectedMCPServersChange}
+                                    />
+                                )}
+                                {selectedModelSupportsTools && (
+                                    <SkillSelectorAction
+                                        selectedSkillIds={currentThread?.skillIds ?? []}
+                                        onChange={handleSkillsChange}
+                                        disabled={localIsLoading}
+                                    />
+                                )}
+                                {selectedModelSupportsReasoning && (
+                                    <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
+                                )}
+                                <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
+                                <PromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
+                                {contextUsage && (
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <div
+                                                className={cn(
+                                                    'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
+                                                    contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
+                                                    contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
+                                                    contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
+                                                )}
+                                            >
+                                                <Gauge className="size-3" />
+                                                <span>{Math.round(contextUsage.usagePercent)}%</span>
+                                            </div>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                            <div className="text-xs">
+                                                <p className="font-medium">{t('chat.contextUsage.title')}</p>
+                                                <p className="text-muted-foreground">
+                                                    {t('chat.contextUsage.tokens', {
+                                                        used: contextUsage.totalTokens.toLocaleString(),
+                                                        total: contextUsage.contextWindow.toLocaleString(),
+                                                    })}
+                                                </p>
+                                            </div>
+                                        </TooltipContent>
+                                    </Tooltip>
+                                )}
+                            </PromptInputTools>
+                            <div className="flex items-center gap-1 shrink-0 ml-auto">
+                                <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
+                                <SpeechInputAction
+                                    onTranscript={text => {
+                                        // Append transcribed text to input
+                                        setInput(prev => (prev ? `${prev} ${text}` : text));
+                                    }}
                                     disabled={localIsLoading}
                                 />
-                            )}
-                            {selectedModelSupportsTools && (
-                                <ToolSelectorAction
-                                    selectedTools={selectedTools}
-                                    onChange={handleSelectedToolsChange}
-                                    selectedMCPServers={selectedMCPServers}
-                                    onMCPServersChange={handleSelectedMCPServersChange}
+                                {/* Stop button when generating */}
+                                {localIsLoading && (
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <Button
+                                                type="button"
+                                                size="icon"
+                                                variant="ghost"
+                                                className={cn(
+                                                    '!rounded-full',
+                                                    'bg-destructive/5 hover:bg-destructive/10 border border-destructive/15 hover:border-destructive/25',
+                                                    'dark:bg-destructive/10 dark:hover:bg-destructive/20 dark:border-destructive/30 dark:hover:border-destructive/50',
+                                                    'transition-all duration-200 ease-out',
+                                                    'hover:scale-105 active:scale-95'
+                                                )}
+                                                onClick={stopCurrentGeneration}
+                                            >
+                                                <span className="text-destructive/70 dark:text-destructive flex items-center justify-center">
+                                                    <XIcon className="size-3.5" />
+                                                </span>
+                                            </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                            <span>{t('chat.stopGeneration')}</span>
+                                        </TooltipContent>
+                                    </Tooltip>
+                                )}
+                                <PromptInputSubmit
+                                    className="prompt-submit-button rounded-md"
+                                    status={generationError ? 'error' : 'ready'}
+                                    disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
                                 />
-                            )}
-                            {selectedModelSupportsTools && (
-                                <SkillSelectorAction selectedSkillIds={currentThread?.skillIds ?? []} onChange={handleSkillsChange} disabled={localIsLoading} />
-                            )}
-                            {selectedModelSupportsReasoning && (
-                                <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
-                            )}
-                            <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
-                            <PromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
-                            {contextUsage && (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <div
-                                            className={cn(
-                                                'flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium cursor-help transition-colors',
-                                                contextUsage.usagePercent < 50 && 'text-muted-foreground/60',
-                                                contextUsage.usagePercent >= 50 && contextUsage.usagePercent < 75 && 'text-yellow-600 dark:text-yellow-500',
-                                                contextUsage.usagePercent >= 75 && 'text-orange-600 dark:text-orange-500'
-                                            )}
-                                        >
-                                            <Gauge className="size-3" />
-                                            <span>{Math.round(contextUsage.usagePercent)}%</span>
-                                        </div>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                        <div className="text-xs">
-                                            <p className="font-medium">{t('chat.contextUsage.title')}</p>
-                                            <p className="text-muted-foreground">
-                                                {t('chat.contextUsage.tokens', {
-                                                    used: contextUsage.totalTokens.toLocaleString(),
-                                                    total: contextUsage.contextWindow.toLocaleString(),
-                                                })}
-                                            </p>
-                                        </div>
-                                    </TooltipContent>
-                                </Tooltip>
-                            )}
-                        </PromptInputTools>
-                        <div className="flex items-center gap-1 shrink-0 ml-auto">
-                            <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
-                            <SpeechInputAction
-                                onTranscript={text => {
-                                    // Append transcribed text to input
-                                    setInput(prev => (prev ? `${prev} ${text}` : text));
-                                }}
-                                disabled={localIsLoading}
-                            />
-                            {/* Stop button when generating */}
-                            {localIsLoading && (
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            type="button"
-                                            size="icon"
-                                            variant="ghost"
-                                            className={cn(
-                                                '!rounded-full',
-                                                'bg-destructive/5 hover:bg-destructive/10 border border-destructive/15 hover:border-destructive/25',
-                                                'dark:bg-destructive/10 dark:hover:bg-destructive/20 dark:border-destructive/30 dark:hover:border-destructive/50',
-                                                'transition-all duration-200 ease-out',
-                                                'hover:scale-105 active:scale-95'
-                                            )}
-                                            onClick={stopCurrentGeneration}
-                                        >
-                                            <span className="text-destructive/70 dark:text-destructive flex items-center justify-center">
-                                                <XIcon className="size-3.5" />
-                                            </span>
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                        <span>{t('chat.stopGeneration')}</span>
-                                    </TooltipContent>
-                                </Tooltip>
-                            )}
-                            <PromptInputSubmit
-                                className="prompt-submit-button rounded-md"
-                                status={generationError ? 'error' : 'ready'}
-                                disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
-                            />
-                        </div>
-                    </PromptInputToolbar>
-                    {/* Prompts Picker */}
-                    <PromptsPicker
-                        open={promptsPickerOpen}
-                        onOpenChange={setPromptsPickerOpen}
-                        onSelect={handlePromptSelect}
-                        searchValue={promptsSearchValue}
-                        acpCommands={acpCommands}
-                    />
-                </PromptInput>
+                            </div>
+                        </PromptInputToolbar>
+                        {/* Prompts Picker */}
+                        <PromptsPicker
+                            open={promptsPickerOpen}
+                            onOpenChange={setPromptsPickerOpen}
+                            onSelect={handlePromptSelect}
+                            searchValue={promptsSearchValue}
+                            acpCommands={acpCommands}
+                        />
+                    </PromptInput>
+                </div>
             </div>
         </div>
     );

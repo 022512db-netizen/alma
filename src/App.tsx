@@ -18,6 +18,7 @@ import { PromptAppsProvider } from '@/contexts/PromptAppsContext';
 import { SidebarProvider } from '@/contexts/SidebarContext';
 import { ArtifactPanelProvider } from '@/contexts/ArtifactPanelContext';
 import { ArtifactWorkspaceProvider } from '@/contexts/ArtifactWorkspaceContext';
+import { ChristmasProvider } from '@/contexts/ChristmasContext';
 import { PromptAppsModals } from '@/components/prompt-apps/PromptAppsModals';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
@@ -221,7 +222,9 @@ function AppWithProviders() {
                             <SidebarProvider>
                                 <ArtifactPanelProvider>
                                     <ArtifactWorkspaceProvider>
-                                        <AppContent />
+                                        <ChristmasProvider>
+                                            <AppContent />
+                                        </ChristmasProvider>
                                     </ArtifactWorkspaceProvider>
                                 </ArtifactPanelProvider>
                             </SidebarProvider>
