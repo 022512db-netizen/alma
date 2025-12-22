@@ -417,7 +417,7 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
                 )}
             >
                 {errorText ? (
-                    <p>{errorText}</p>
+                    <p className="break-all">{errorText}</p>
                 ) : isLargeOutput ? (
                     <div className="space-y-2">
                         <div
