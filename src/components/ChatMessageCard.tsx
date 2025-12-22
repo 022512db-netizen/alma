@@ -642,16 +642,22 @@ interface TextPartProps {
     searchResults?: WebSearchResultItem[];
 }
 
+// Delayed Christmas control to avoid conflicts with streaming markdown renderer
+const DelayedChristmasControl = memo(function DelayedChristmasControl() {
+    const [show, setShow] = useState(false);
+
+    useEffect(() => {
+        const timer = setTimeout(() => setShow(true), 150);
+        return () => clearTimeout(timer);
+    }, []);
+
+    if (!show) return null;
+    return <ChristmasControl />;
+});
+
 // Helper to render text with Christmas marker replaced by ChristmasControl component
-// Only replaces marker when not streaming to avoid conflicts with streamdown rendering
-function renderTextWithChristmasControl(
-    text: string,
-    renderContent: (content: string, key: string) => React.ReactNode,
-    baseKey: string,
-    isStreaming: boolean
-): React.ReactNode {
-    // Don't replace marker during streaming to prevent white screen errors
-    if (isStreaming || !text.includes(CHRISTMAS_MARKER)) {
+function renderTextWithChristmasControl(text: string, renderContent: (content: string, key: string) => React.ReactNode, baseKey: string): React.ReactNode {
+    if (!text.includes(CHRISTMAS_MARKER)) {
         return renderContent(text, baseKey);
     }
 
@@ -661,7 +667,7 @@ function renderTextWithChristmasControl(
             {parts.map((part, index) => (
                 <span key={`${baseKey}-christmas-${index}`}>
                     {part && renderContent(part, `${baseKey}-part-${index}`)}
-                    {index < parts.length - 1 && <ChristmasControl />}
+                    {index < parts.length - 1 && <DelayedChristmasControl />}
                 </span>
             ))}
         </>
@@ -684,8 +690,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
         return renderTextWithChristmasControl(
             text,
             (content, key) => <TextWithArtifacts key={key} text={content} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />,
-            baseKey,
-            isStreaming
+            baseKey
         );
     }
     // Use ResponseWithCitations when we have search results
@@ -697,8 +702,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
                     {content}
                 </ResponseWithCitations>
             ),
-            baseKey,
-            isStreaming
+            baseKey
         );
     }
     return renderTextWithChristmasControl(
@@ -708,8 +712,7 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
                 {content}
             </Response>
         ),
-        baseKey,
-        isStreaming
+        baseKey
     );
 });
 
