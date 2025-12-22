@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { parseArtifactsWithCleanText } from '@/lib/artifactParser';
 import { ArtifactIndicator } from '@/components/artifacts';
+import { ChristmasControl, CHRISTMAS_MARKER } from '@/components/ChristmasEffects';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import type { Artifact } from '@/types/artifact';
 import {
@@ -641,6 +642,25 @@ interface TextPartProps {
     searchResults?: WebSearchResultItem[];
 }
 
+// Helper to render text with Christmas marker replaced by ChristmasControl component
+function renderTextWithChristmasControl(text: string, renderContent: (content: string, key: string) => React.ReactNode, baseKey: string): React.ReactNode {
+    if (!text.includes(CHRISTMAS_MARKER)) {
+        return renderContent(text, baseKey);
+    }
+
+    const parts = text.split(CHRISTMAS_MARKER);
+    return (
+        <>
+            {parts.map((part, index) => (
+                <span key={`${baseKey}-christmas-${index}`}>
+                    {part && renderContent(part, `${baseKey}-part-${index}`)}
+                    {index < parts.length - 1 && <ChristmasControl />}
+                </span>
+            ))}
+        </>
+    );
+}
+
 const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts, searchResults = [] }: TextPartProps) {
     if (isUser) {
         return (
@@ -649,24 +669,37 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
             </div>
         );
     }
+
+    const baseKey = `${messageId}-${partIndex}`;
+
     // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
     if (artifacts.length > 0) {
-        return (
-            <TextWithArtifacts key={`${messageId}-${partIndex}`} text={text} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />
+        return renderTextWithChristmasControl(
+            text,
+            (content, key) => <TextWithArtifacts key={key} text={content} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />,
+            baseKey
         );
     }
     // Use ResponseWithCitations when we have search results
     if (searchResults.length > 0) {
-        return (
-            <ResponseWithCitations key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
-                {text}
-            </ResponseWithCitations>
+        return renderTextWithChristmasControl(
+            text,
+            (content, key) => (
+                <ResponseWithCitations key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
+                    {content}
+                </ResponseWithCitations>
+            ),
+            baseKey
         );
     }
-    return (
-        <Response key={`${messageId}-${partIndex}`} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
-            {text}
-        </Response>
+    return renderTextWithChristmasControl(
+        text,
+        (content, key) => (
+            <Response key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
+                {content}
+            </Response>
+        ),
+        baseKey
     );
 });
 
