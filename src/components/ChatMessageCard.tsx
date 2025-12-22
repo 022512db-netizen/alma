@@ -643,8 +643,15 @@ interface TextPartProps {
 }
 
 // Helper to render text with Christmas marker replaced by ChristmasControl component
-function renderTextWithChristmasControl(text: string, renderContent: (content: string, key: string) => React.ReactNode, baseKey: string): React.ReactNode {
-    if (!text.includes(CHRISTMAS_MARKER)) {
+// Only replaces marker when not streaming to avoid conflicts with streamdown rendering
+function renderTextWithChristmasControl(
+    text: string,
+    renderContent: (content: string, key: string) => React.ReactNode,
+    baseKey: string,
+    isStreaming: boolean
+): React.ReactNode {
+    // Don't replace marker during streaming to prevent white screen errors
+    if (isStreaming || !text.includes(CHRISTMAS_MARKER)) {
         return renderContent(text, baseKey);
     }
 
@@ -677,7 +684,8 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
         return renderTextWithChristmasControl(
             text,
             (content, key) => <TextWithArtifacts key={key} text={content} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />,
-            baseKey
+            baseKey,
+            isStreaming
         );
     }
     // Use ResponseWithCitations when we have search results
@@ -689,7 +697,8 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
                     {content}
                 </ResponseWithCitations>
             ),
-            baseKey
+            baseKey,
+            isStreaming
         );
     }
     return renderTextWithChristmasControl(
@@ -699,7 +708,8 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
                 {content}
             </Response>
         ),
-        baseKey
+        baseKey,
+        isStreaming
     );
 });
 
