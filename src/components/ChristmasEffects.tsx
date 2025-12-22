@@ -191,7 +191,33 @@ export const SnowAccumulation = memo(function SnowAccumulation({
             ctx.beginPath();
 
             if (variant === 'hanging') {
-                // Snow hangs down from top - bumpy bottom edge
+                // Layer 1: Shadow layer for depth
+                const shadowGradient = ctx.createLinearGradient(0, 0, 0, 16);
+                shadowGradient.addColorStop(0, 'rgba(220, 230, 245, 0.5)');
+                shadowGradient.addColorStop(1, 'rgba(200, 215, 235, 0.3)');
+
+                ctx.fillStyle = shadowGradient;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.lineTo(0, 7);
+                for (let i = 0; i <= segments; i++) {
+                    const x = (i / segments) * width;
+                    const bump = bumpDataRef.current![i] * 1.15;
+                    const y = 7 + bump;
+                    if (i === 0) {
+                        ctx.lineTo(x, y);
+                    } else {
+                        const cpX = x - width / segments / 2;
+                        ctx.quadraticCurveTo(cpX, y + 1, x, y);
+                    }
+                }
+                ctx.lineTo(width, 0);
+                ctx.closePath();
+                ctx.fill();
+
+                // Layer 2: Main snow layer
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
                 ctx.moveTo(0, 0);
                 ctx.lineTo(0, 6);
                 for (let i = 0; i <= segments; i++) {
@@ -207,37 +233,63 @@ export const SnowAccumulation = memo(function SnowAccumulation({
                 }
                 ctx.lineTo(width, 0);
                 ctx.closePath();
+                ctx.fill();
             } else if (variant === 'piling-rounded') {
                 // Snow piles on top with edges draping down along the outside of the input's border radius
                 // Canvas is positioned: extends 4px beyond input on each side, 14px above input top
                 const inputLeft = 4; // Left edge of input in canvas coords
                 const inputRight = width - 4; // Right edge of input
                 const inputTop = 14; // Top edge of input
-
-                // Draw main snow body (over the input area)
                 const edgeHeight = 2 * heightScale;
-                ctx.beginPath();
-                ctx.moveTo(inputLeft - 1, inputTop);
-                ctx.lineTo(inputLeft - 1, inputTop - edgeHeight); // Left edge starts higher, 1px to the left
 
-                // Bumpy top edge across the input width, tapering at edges
-                // Skip first and last points (they stay at inputTop to connect with corner drapes)
+                // Layer 1: Shadow layer for depth
+                const shadowGradient = ctx.createLinearGradient(0, 0, 0, inputTop);
+                shadowGradient.addColorStop(0, 'rgba(215, 228, 242, 0.6)');
+                shadowGradient.addColorStop(1, 'rgba(230, 240, 250, 0.3)');
+
+                ctx.fillStyle = shadowGradient;
+                ctx.beginPath();
+                ctx.moveTo(inputLeft - 1, inputTop + 1);
+                ctx.lineTo(inputLeft - 1, inputTop - edgeHeight);
+
                 for (let i = 1; i < segments; i++) {
                     const x = inputLeft + (i / segments) * (inputRight - inputLeft);
-                    const bump = bumpDataRef.current![i] * 0.6 * heightScale;
-                    // Edge taper: 0.5 at edges, 1 in the middle (using smooth cosine curve)
+                    const bump = bumpDataRef.current![i] * 0.7 * heightScale;
                     const t = i / segments;
-                    const edgeTaper = 0.5 + 0.5 * Math.sin(t * Math.PI); // 0.5 -> 1 -> 0.5
-                    const baseHeight = 10 * heightScale; // base snow height
-                    const y = inputTop - (baseHeight * edgeTaper + bump * edgeTaper);
+                    const edgeTaper = 0.5 + 0.5 * Math.sin(t * Math.PI);
+                    const baseHeight = 11 * heightScale;
+                    const y = inputTop - (baseHeight * edgeTaper + bump * edgeTaper) + 1;
                     const segmentWidth = (inputRight - inputLeft) / segments;
                     const cpX = x - segmentWidth / 2;
-                    // For first and last few segments, use gentler control point to avoid upturn
                     const cpY = i <= 2 || i >= segments - 2 ? y : y - 0.5 * edgeTaper * heightScale;
                     ctx.quadraticCurveTo(cpX, cpY, x, y);
                 }
 
-                ctx.lineTo(inputRight + 1, inputTop - edgeHeight); // Right edge higher, 1px to the right
+                ctx.lineTo(inputRight + 1, inputTop - edgeHeight);
+                ctx.lineTo(inputRight + 1, inputTop + 1);
+                ctx.closePath();
+                ctx.fill();
+
+                // Layer 2: Main snow body
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.moveTo(inputLeft - 1, inputTop);
+                ctx.lineTo(inputLeft - 1, inputTop - edgeHeight);
+
+                for (let i = 1; i < segments; i++) {
+                    const x = inputLeft + (i / segments) * (inputRight - inputLeft);
+                    const bump = bumpDataRef.current![i] * 0.6 * heightScale;
+                    const t = i / segments;
+                    const edgeTaper = 0.5 + 0.5 * Math.sin(t * Math.PI);
+                    const baseHeight = 10 * heightScale;
+                    const y = inputTop - (baseHeight * edgeTaper + bump * edgeTaper);
+                    const segmentWidth = (inputRight - inputLeft) / segments;
+                    const cpX = x - segmentWidth / 2;
+                    const cpY = i <= 2 || i >= segments - 2 ? y : y - 0.5 * edgeTaper * heightScale;
+                    ctx.quadraticCurveTo(cpX, cpY, x, y);
+                }
+
+                ctx.lineTo(inputRight + 1, inputTop - edgeHeight);
                 ctx.lineTo(inputRight + 1, inputTop);
                 ctx.closePath();
                 ctx.fill();
@@ -277,12 +329,21 @@ export const SnowAccumulation = memo(function SnowAccumulation({
                 return;
             } else {
                 // Snow piles up from bottom - bumpy top edge
+                const snowBase = height - 6;
+
+                // Layer 1: Shadow layer for depth
+                const shadowGradient = ctx.createLinearGradient(0, snowBase - 10, 0, height);
+                shadowGradient.addColorStop(0, 'rgba(210, 225, 240, 0.4)');
+                shadowGradient.addColorStop(1, 'rgba(225, 238, 250, 0.5)');
+
+                ctx.fillStyle = shadowGradient;
+                ctx.beginPath();
                 ctx.moveTo(0, height);
-                ctx.lineTo(0, height - 6);
+                ctx.lineTo(0, snowBase - 1);
                 for (let i = 0; i <= segments; i++) {
                     const x = (i / segments) * width;
-                    const bump = bumpDataRef.current![i];
-                    const y = height - 6 - bump;
+                    const bump = bumpDataRef.current![i] * 1.15;
+                    const y = snowBase - 1 - bump;
                     if (i === 0) {
                         ctx.lineTo(x, y);
                     } else {
@@ -292,9 +353,28 @@ export const SnowAccumulation = memo(function SnowAccumulation({
                 }
                 ctx.lineTo(width, height);
                 ctx.closePath();
-            }
+                ctx.fill();
 
-            ctx.fill();
+                // Layer 2: Main snow layer
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.moveTo(0, height);
+                ctx.lineTo(0, snowBase);
+                for (let i = 0; i <= segments; i++) {
+                    const x = (i / segments) * width;
+                    const bump = bumpDataRef.current![i];
+                    const y = snowBase - bump;
+                    if (i === 0) {
+                        ctx.lineTo(x, y);
+                    } else {
+                        const cpX = x - width / segments / 2;
+                        ctx.quadraticCurveTo(cpX, y - 1, x, y);
+                    }
+                }
+                ctx.lineTo(width, height);
+                ctx.closePath();
+                ctx.fill();
+            }
 
             // Add subtle sparkles (only for hanging and piling variants - piling-rounded handles its own)
             if (showSparkles) {
