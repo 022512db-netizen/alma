@@ -110,7 +110,7 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
     const [isCompactView, setIsCompactView] = useState(false);
     const [isRefreshingMCP, setIsRefreshingMCP] = useState(false);
     const [isMCPSectionOpen, setIsMCPSectionOpen] = useState(false);
-    const { mcpTools: allMcpTools } = useMCPClientTools();
+    const { mcpTools: allMcpTools, mutate: mutateMCPTools } = useMCPClientTools();
     const { mcpServers, isLoading: isMCPLoading, mutate: mutateMCPServers } = useMCPServers();
     const { refresh: refreshMCPClient } = useMCPClientStatus();
 
@@ -202,17 +202,26 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
             if (checked) {
                 if (!selectedMCPServers.includes(serverId)) {
                     onMCPServersChange([...selectedMCPServers, serverId]);
+                    // Refresh tools if we don't have tools for this server yet
+                    const hasToolsForServer = allMcpTools.some(tool => tool.serverName === serverId);
+                    if (!hasToolsForServer) {
+                        mutateMCPTools();
+                    }
                 }
             } else {
                 onMCPServersChange(selectedMCPServers.filter(id => id !== serverId));
             }
         },
-        [selectedMCPServers, onMCPServersChange]
+        [selectedMCPServers, onMCPServersChange, allMcpTools, mutateMCPTools]
     );
 
     const handleSelectAllMCPServers = useCallback(() => {
         onMCPServersChange(enabledMCPServers.map(s => s.id));
-    }, [enabledMCPServers, onMCPServersChange]);
+        // Refresh tools if we might be missing some
+        if (allMcpTools.length === 0) {
+            mutateMCPTools();
+        }
+    }, [enabledMCPServers, onMCPServersChange, allMcpTools.length, mutateMCPTools]);
 
     const handleClearAllMCPServers = useCallback(() => {
         onMCPServersChange([]);
@@ -242,10 +251,11 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
         try {
             await refreshMCPClient();
             await mutateMCPServers();
+            await mutateMCPTools(); // Also refresh tools list after reconnecting
         } finally {
             setIsRefreshingMCP(false);
         }
-    }, [refreshMCPClient, mutateMCPServers]);
+    }, [refreshMCPClient, mutateMCPServers, mutateMCPTools]);
 
     const handleSelectGroup = useCallback(
         (groupKeys: (ToolKey | string)[]) => {
