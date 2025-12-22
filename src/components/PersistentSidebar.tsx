@@ -37,7 +37,7 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                         height: '42px', // enough for snow + corner drapes
                     }}
                 >
-                    <SnowAccumulation variant="piling-rounded" borderRadius={18} />
+                    <SnowAccumulation variant="piling-rounded" borderRadius={18} heightScale={0.55} />
                 </div>
             )}
         </div>

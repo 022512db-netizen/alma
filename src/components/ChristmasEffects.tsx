@@ -139,9 +139,10 @@ interface SnowAccumulationProps {
     variant: 'hanging' | 'piling' | 'piling-rounded';
     className?: string;
     borderRadius?: number; // for piling-rounded variant
+    heightScale?: number; // scale the snow height (default 1)
 }
 
-export const SnowAccumulation = memo(function SnowAccumulation({ variant, className = '', borderRadius = 12 }: SnowAccumulationProps) {
+export const SnowAccumulation = memo(function SnowAccumulation({ variant, className = '', borderRadius = 12, heightScale = 1 }: SnowAccumulationProps) {
     const { isSnowing } = useChristmas();
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const bumpDataRef = useRef<number[] | null>(null);
@@ -203,28 +204,29 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
                 const inputTop = 14; // Top edge of input
 
                 // Draw main snow body (over the input area)
+                const edgeHeight = 2 * heightScale;
                 ctx.beginPath();
                 ctx.moveTo(inputLeft - 1, inputTop);
-                ctx.lineTo(inputLeft - 1, inputTop - 2); // Left edge starts 2px higher, 1px to the left
+                ctx.lineTo(inputLeft - 1, inputTop - edgeHeight); // Left edge starts higher, 1px to the left
 
                 // Bumpy top edge across the input width, tapering at edges
                 // Skip first and last points (they stay at inputTop to connect with corner drapes)
                 for (let i = 1; i < segments; i++) {
                     const x = inputLeft + (i / segments) * (inputRight - inputLeft);
-                    const bump = bumpDataRef.current![i] * 0.6;
-                    // Edge taper: 0.3 at edges, 1 in the middle (using smooth cosine curve)
+                    const bump = bumpDataRef.current![i] * 0.6 * heightScale;
+                    // Edge taper: 0.5 at edges, 1 in the middle (using smooth cosine curve)
                     const t = i / segments;
                     const edgeTaper = 0.5 + 0.5 * Math.sin(t * Math.PI); // 0.5 -> 1 -> 0.5
-                    const baseHeight = 10; // base snow height
+                    const baseHeight = 10 * heightScale; // base snow height
                     const y = inputTop - (baseHeight * edgeTaper + bump * edgeTaper);
                     const segmentWidth = (inputRight - inputLeft) / segments;
                     const cpX = x - segmentWidth / 2;
                     // For first and last few segments, use gentler control point to avoid upturn
-                    const cpY = i <= 2 || i >= segments - 2 ? y : y - 0.5 * edgeTaper;
+                    const cpY = i <= 2 || i >= segments - 2 ? y : y - 0.5 * edgeTaper * heightScale;
                     ctx.quadraticCurveTo(cpX, cpY, x, y);
                 }
 
-                ctx.lineTo(inputRight + 1, inputTop - 2); // Right edge 2px higher, 1px to the right
+                ctx.lineTo(inputRight + 1, inputTop - edgeHeight); // Right edge higher, 1px to the right
                 ctx.lineTo(inputRight + 1, inputTop);
                 ctx.closePath();
                 ctx.fill();
@@ -314,7 +316,7 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
             window.removeEventListener('resize', resizeCanvas);
             clearInterval(interval);
         };
-    }, [isSnowing, variant, borderRadius]);
+    }, [isSnowing, variant, borderRadius, heightScale]);
 
     if (!isSnowing) return null;
 
