@@ -14,7 +14,7 @@ import type {
     ToolPermissionRequest,
     QueuedMessage,
 } from '@/types/chat';
-import { useI18n, useSettings, usePrompts } from '@/hooks';
+import { useI18n, useSettings, usePrompts, useMCPServers, useMCPClientTools } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
@@ -166,6 +166,15 @@ export function Chat({
     const { t } = useI18n();
     const { settings } = useSettings();
     const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
+    const { mcpServers } = useMCPServers();
+    const { mcpTools: allMcpTools } = useMCPClientTools();
+    // Get enabled MCP server IDs and tool IDs
+    const enabledMCPServerNames = useMemo(() => new Set(mcpServers.filter(s => s.enabled).map(s => s.name)), [mcpServers]);
+    const allEnabledMCPServerIds = useMemo(() => mcpServers.filter(s => s.enabled).map(s => s.id), [mcpServers]);
+    const enabledMCPToolIds = useMemo(
+        () => allMcpTools.filter(t => enabledMCPServerNames.has(t.serverName)).map(t => t.id),
+        [allMcpTools, enabledMCPServerNames]
+    );
     const {
         updateStreamingFile,
         removeStreamingFile,
@@ -197,13 +206,14 @@ export function Chat({
             case 'auto':
                 return AUTO_TOOL_SELECTION;
             case 'all':
-                return [...ALL_TOOL_KEYS];
+                // Include all built-in tools and enabled MCP tools
+                return [...ALL_TOOL_KEYS, ...enabledMCPToolIds];
             case 'none':
                 return [];
             default:
                 return AUTO_TOOL_SELECTION;
         }
-    }, [settings?.chat?.defaultToolSelection]);
+    }, [settings?.chat?.defaultToolSelection, enabledMCPToolIds]);
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
@@ -1225,11 +1235,13 @@ export function Chat({
         try {
             setFollowBottom(true);
             const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+            // In Auto mode, use all enabled MCP servers; otherwise use manually selected ones
+            const mcpServerIdsForApi = selectedTools === AUTO_TOOL_SELECTION ? allEnabledMCPServerIds : selectedMCPServers;
 
             await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
                 tools: toolsForApi,
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
-                enabledMCPServerIds: selectedMCPServers,
+                enabledMCPServerIds: mcpServerIdsForApi,
             });
         } catch (error) {
             console.error('Chat error sending queued messages:', error);
@@ -1244,6 +1256,7 @@ export function Chat({
         selectedModelSupportsReasoning,
         reasoningEffort,
         selectedMCPServers,
+        allEnabledMCPServerIds,
         updateThread,
         handleIsLoadingChange,
     ]);
@@ -1433,6 +1446,8 @@ export function Chat({
 
             // Convert ToolSelectionMode to array for API
             const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+            // In Auto mode, use all enabled MCP servers; otherwise use manually selected ones
+            const mcpServerIdsForApi = selectedTools === AUTO_TOOL_SELECTION ? allEnabledMCPServerIds : selectedMCPServers;
 
             setEditingTargetId(null);
             // Reset input height if exiting edit mode
@@ -1446,7 +1461,7 @@ export function Chat({
                 replaceMessageId: editingTargetIdSnapshot ?? undefined,
                 tools: toolsForApi,
                 reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
-                enabledMCPServerIds: selectedMCPServers,
+                enabledMCPServerIds: mcpServerIdsForApi,
             });
 
             shouldRollbackOptimistic = false;
