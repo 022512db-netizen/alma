@@ -381,9 +381,25 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
     // Store the initial tab for the renderer to fetch when ready
     pendingSettingsTab = initialTab || null;
 
+    // Get the display where the main window is located
+    const settingsWidth = 980;
+    const settingsHeight = 740;
+    let x: number | undefined;
+    let y: number | undefined;
+
+    if (win && !win.isDestroyed()) {
+        const winBounds = win.getBounds();
+        const display = screen.getDisplayMatching(winBounds);
+        // Center the settings window on the same display as the main window
+        x = Math.round(display.bounds.x + (display.bounds.width - settingsWidth) / 2);
+        y = Math.round(display.bounds.y + (display.bounds.height - settingsHeight) / 2);
+    }
+
     settingsWin = new BrowserWindow({
-        width: 980,
-        height: 740,
+        width: settingsWidth,
+        height: settingsHeight,
+        x,
+        y,
         minWidth: 600,
         minHeight: 640,
         title: 'Settings',
