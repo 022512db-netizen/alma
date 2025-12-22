@@ -6134,8 +6134,11 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 // Check both enabledModel (from provider.models) and availableModels for capabilities
                 const availableModel = provider.availableModels?.find(m => m.id === modelId);
                 const maxTokens = enabledModel.capabilities?.maxOutputTokens || availableModel?.capabilities?.maxOutputTokens;
+                console.log(
+                    `[Chat] maxTokens=${maxTokens} for model ${modelId} (enabledModel: ${enabledModel.capabilities?.maxOutputTokens}, availableModel: ${availableModel?.capabilities?.maxOutputTokens})`
+                );
 
-                const result = streamText({
+                const streamTextOptions = {
                     model: aiModel,
                     system: systemPrompt,
                     messages: modelMessages,
@@ -6149,10 +6152,13 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                     // Add provider-specific options if any
                     ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
                     // Capture the original error which contains detailed info like responseBody
-                    onError: ({ error }) => {
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    onError: ({ error }: any) => {
                         capturedStreamError = error;
                     },
-                });
+                };
+                console.log(`[Chat] streamTextOptions.maxTokens=${'maxTokens' in streamTextOptions ? streamTextOptions.maxTokens : 'not set'}`);
+                const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
                 const toolTimingTracker: ToolCallTimingTracker = {
                     startTimes: new Map(),
