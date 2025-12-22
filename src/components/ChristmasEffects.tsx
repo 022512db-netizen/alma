@@ -201,23 +201,26 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
                 const inputLeft = 4; // Left edge of input in canvas coords
                 const inputRight = width - 4; // Right edge of input
                 const inputTop = 14; // Top edge of input
-                const snowThickness = 3; // Thickness of corner drapes
 
                 // Draw main snow body (over the input area)
                 ctx.beginPath();
                 ctx.moveTo(inputLeft, inputTop);
 
-                // Bumpy top edge across the input width
+                // Bumpy top edge across the input width, tapering at edges
                 for (let i = 0; i <= segments; i++) {
                     const x = inputLeft + (i / segments) * (inputRight - inputLeft);
                     const bump = bumpDataRef.current![i] * 0.6;
-                    const y = 4 + bump;
+                    // Edge taper: 0.3 at edges, 1 in the middle (using smooth cosine curve)
+                    const t = i / segments;
+                    const edgeTaper = 0.3 + 0.7 * Math.sin(t * Math.PI); // 0.3 -> 1 -> 0.3
+                    const baseHeight = 10; // base snow height
+                    const y = inputTop - (baseHeight * edgeTaper + bump * edgeTaper);
                     if (i === 0) {
                         ctx.lineTo(x, y);
                     } else {
                         const segmentWidth = (inputRight - inputLeft) / segments;
                         const cpX = x - segmentWidth / 2;
-                        ctx.quadraticCurveTo(cpX, y - 0.5, x, y);
+                        ctx.quadraticCurveTo(cpX, y - 0.5 * edgeTaper, x, y);
                     }
                 }
 
@@ -225,63 +228,23 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
                 ctx.closePath();
                 ctx.fill();
 
-                // Draw left corner drape - follows the curve down from top
+                // Left corner drape - thin snow following border radius down
                 ctx.beginPath();
                 ctx.moveTo(inputLeft, inputTop);
-                // Go down along the input's left edge, following the border radius curve
-                ctx.arc(
-                    inputLeft + borderRadius,
-                    inputTop + borderRadius,
-                    borderRadius, // inner edge follows input exactly
-                    -Math.PI / 2, // start at top
-                    Math.PI, // end at left side
-                    true // counterclockwise (top -> left)
-                );
-                // Continue down a bit as a drip
-                ctx.lineTo(inputLeft, inputTop + borderRadius + 6);
-                // Taper outward to a point
-                ctx.lineTo(inputLeft - snowThickness * 0.5, inputTop + borderRadius + 10);
-                // Go back up on the outer edge
-                ctx.lineTo(inputLeft - snowThickness, inputTop + borderRadius);
-                // Outer arc going back up
-                ctx.arc(
-                    inputLeft + borderRadius,
-                    inputTop + borderRadius,
-                    borderRadius + snowThickness,
-                    Math.PI, // start at left
-                    -Math.PI / 2, // end at top
-                    false // clockwise (left -> top)
-                );
+                ctx.lineTo(inputLeft - 2, inputTop);
+                ctx.lineTo(inputLeft - 2, inputTop + borderRadius);
+                ctx.lineTo(inputLeft, inputTop + borderRadius);
+                ctx.arc(inputLeft + borderRadius, inputTop + borderRadius, borderRadius, Math.PI, -Math.PI / 2, false);
                 ctx.closePath();
                 ctx.fill();
 
-                // Draw right corner drape - follows the curve down from top
+                // Right corner drape - thin snow following border radius down
                 ctx.beginPath();
                 ctx.moveTo(inputRight, inputTop);
-                // Go down along the input's right edge, following the border radius curve
-                ctx.arc(
-                    inputRight - borderRadius,
-                    inputTop + borderRadius,
-                    borderRadius, // inner edge follows input exactly
-                    -Math.PI / 2, // start at top
-                    0, // end at right side
-                    false // clockwise (top -> right)
-                );
-                // Continue down a bit as a drip
-                ctx.lineTo(inputRight, inputTop + borderRadius + 6);
-                // Taper outward to a point
-                ctx.lineTo(inputRight + snowThickness * 0.5, inputTop + borderRadius + 10);
-                // Go back up on the outer edge
-                ctx.lineTo(inputRight + snowThickness, inputTop + borderRadius);
-                // Outer arc going back up
-                ctx.arc(
-                    inputRight - borderRadius,
-                    inputTop + borderRadius,
-                    borderRadius + snowThickness,
-                    0, // start at right
-                    -Math.PI / 2, // end at top
-                    true // counterclockwise (right -> top)
-                );
+                ctx.lineTo(inputRight + 2, inputTop);
+                ctx.lineTo(inputRight + 2, inputTop + borderRadius);
+                ctx.lineTo(inputRight, inputTop + borderRadius);
+                ctx.arc(inputRight - borderRadius, inputTop + borderRadius, borderRadius, 0, -Math.PI / 2, true);
                 ctx.closePath();
                 ctx.fill();
 
