@@ -140,9 +140,16 @@ interface SnowAccumulationProps {
     className?: string;
     borderRadius?: number; // for piling-rounded variant
     heightScale?: number; // scale the snow height (default 1)
+    showSparkles?: boolean; // show sparkle animation (default true)
 }
 
-export const SnowAccumulation = memo(function SnowAccumulation({ variant, className = '', borderRadius = 12, heightScale = 1 }: SnowAccumulationProps) {
+export const SnowAccumulation = memo(function SnowAccumulation({
+    variant,
+    className = '',
+    borderRadius = 12,
+    heightScale = 1,
+    showSparkles = true,
+}: SnowAccumulationProps) {
     const { isSnowing } = useChristmas();
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const bumpDataRef = useRef<number[] | null>(null);
@@ -252,14 +259,16 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
                 ctx.fill();
 
                 // Add sparkles on main snow
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-                for (let i = 0; i < 12; i++) {
-                    const sparkleX = inputLeft + (i * (inputRight - inputLeft)) / 12 + Math.random() * ((inputRight - inputLeft) / 12);
-                    const sparkleY = 6 + Math.random() * 6;
-                    const sparkleSize = Math.random() * 1.2 + 0.4;
-                    ctx.beginPath();
-                    ctx.arc(sparkleX, sparkleY, sparkleSize, 0, Math.PI * 2);
-                    ctx.fill();
+                if (showSparkles) {
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                    for (let i = 0; i < 12; i++) {
+                        const sparkleX = inputLeft + (i * (inputRight - inputLeft)) / 12 + Math.random() * ((inputRight - inputLeft) / 12);
+                        const sparkleY = 6 + Math.random() * 6;
+                        const sparkleSize = Math.random() * 1.2 + 0.4;
+                        ctx.beginPath();
+                        ctx.arc(sparkleX, sparkleY, sparkleSize, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
                 }
                 return;
             } else {
@@ -284,15 +293,17 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
             ctx.fill();
 
             // Add subtle sparkles (only for hanging and piling variants - piling-rounded handles its own)
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-            const sparkleCount = 12;
-            for (let i = 0; i < sparkleCount; i++) {
-                const sparkleX = (i * width) / sparkleCount + Math.random() * (width / sparkleCount);
-                const sparkleY = variant === 'hanging' ? Math.random() * 5 + 2 : height - Math.random() * 5 - 2;
-                const sparkleSize = Math.random() * 1.2 + 0.4;
-                ctx.beginPath();
-                ctx.arc(sparkleX, sparkleY, sparkleSize, 0, Math.PI * 2);
-                ctx.fill();
+            if (showSparkles) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                const sparkleCount = 12;
+                for (let i = 0; i < sparkleCount; i++) {
+                    const sparkleX = (i * width) / sparkleCount + Math.random() * (width / sparkleCount);
+                    const sparkleY = variant === 'hanging' ? Math.random() * 5 + 2 : height - Math.random() * 5 - 2;
+                    const sparkleSize = Math.random() * 1.2 + 0.4;
+                    ctx.beginPath();
+                    ctx.arc(sparkleX, sparkleY, sparkleSize, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
         };
 
@@ -316,7 +327,7 @@ export const SnowAccumulation = memo(function SnowAccumulation({ variant, classN
             window.removeEventListener('resize', resizeCanvas);
             clearInterval(interval);
         };
-    }, [isSnowing, variant, borderRadius, heightScale]);
+    }, [isSnowing, variant, borderRadius, heightScale, showSparkles]);
 
     if (!isSnowing) return null;
 
@@ -334,7 +345,7 @@ export const ChristmasControl = memo(function ChristmasControl() {
     const { isEffectEnabled, isMusicMuted, toggleEffect, toggleMusicMute } = useChristmas();
 
     return (
-        <div className="inline-flex items-center gap-2 px-2.5 py-1 my-2 rounded-md bg-gradient-to-r from-red-500/[0.06] to-emerald-500/[0.06] dark:from-red-400/[0.08] dark:to-emerald-400/[0.08] border border-red-500/10 dark:border-red-400/10">
+        <div className="inline-flex items-center gap-2 px-2.5 py-1 my-2 rounded-md bg-rose-500/[0.06] dark:bg-rose-400/[0.08] border border-rose-500/15 dark:border-rose-400/15 border-l-emerald-600/40 dark:border-l-emerald-400/40 border-l-2">
             <span className="text-sm">🎄</span>
             <span className="text-xs text-muted-foreground/80 italic">Merry Christmas</span>
             <div className="w-px h-3 bg-border/50" />
