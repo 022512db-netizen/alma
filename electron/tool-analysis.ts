@@ -74,7 +74,7 @@ export interface ContextMessage {
 export interface ToolAnalysisProgress {
     stage: 'analyzing' | 'selecting' | 'ready';
     message: string;
-    selectedTools?: AnalyzableToolKey[];
+    selectedTools?: string[]; // Built-in tool keys + MCP tool IDs (serverName__toolName)
 }
 
 // macOS-specific guidelines and examples for osascript via Bash
@@ -349,11 +349,11 @@ Analyze this message and return the appropriate tools as JSON.`;
 
         const totalToolCount = validBuiltInTools.length + validMcpTools.length;
 
-        // Report ready stage with selected tools
+        // Report ready stage with selected tools (both built-in and MCP)
         onProgress?.({
             stage: 'ready',
             message: totalToolCount > 0 ? `Selected ${totalToolCount} tool${totalToolCount > 1 ? 's' : ''}` : 'No tools needed',
-            selectedTools: validBuiltInTools,
+            selectedTools: [...validBuiltInTools, ...validMcpTools],
         });
 
         return {
