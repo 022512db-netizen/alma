@@ -116,6 +116,12 @@
             "title": "コンテキスト使用量",
             "tokens": "{{used}} / {{total}} トークン"
         },
+        "queuedMessages": {
+            "count": "{{count}} 件の待機中メッセージ",
+            "count_plural": "{{count}} 件の待機中メッセージ",
+            "sendNow": "待機中のメッセージを今すぐ送信",
+            "files": "ファイル"
+        },
         "messageMenu": {
             "copy": "コピー",
             "copyAsMarkdown": "Markdown でコピー",

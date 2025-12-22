@@ -116,6 +116,12 @@
             "title": "上下文使用量",
             "tokens": "{{used}} / {{total}} tokens"
         },
+        "queuedMessages": {
+            "count": "{{count}} 条待发送消息",
+            "count_plural": "{{count}} 条待发送消息",
+            "sendNow": "立即发送待发送消息",
+            "files": "个文件"
+        },
         "messageMenu": {
             "copy": "复制",
             "copyAsMarkdown": "复制为 Markdown",

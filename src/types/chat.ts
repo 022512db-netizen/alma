@@ -207,5 +207,17 @@ export interface WebSearchResult {
     results: WebSearchResultItem[];
 }
 
+// Queued message for messages submitted while generation is in progress
+export interface QueuedMessage {
+    id: string;
+    content: string;
+    attachedFiles: Array<{
+        file: File;
+        dataUrl?: string;
+        mediaType?: string;
+    }>;
+    timestamp: string;
+}
+
 // Re-export UI types from ai package for convenience
 export type { FileUIPart, TextUIPart, UIMessage, ToolUIPart, DynamicToolUIPart };

@@ -12,11 +12,12 @@ import type {
     RetrievedMemory,
     PermissionDecisionAction,
     ToolPermissionRequest,
+    QueuedMessage,
 } from '@/types/chat';
 import { useI18n, useSettings, usePrompts } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
-import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
     PromptInput,
@@ -192,6 +193,8 @@ export function Chat({
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
+    // Queued messages submitted while generation is in progress
+    const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
     const retryingMessageIndex = useMemo(() => {
         if (!retryingMessageId || !currentThread?.messages) return -1;
@@ -1089,28 +1092,194 @@ export function Chat({
         return () => resizeObserver.disconnect();
     }, [currentThread?.id]);
 
+    // Function to stop the current generation
+    const stopCurrentGeneration = async () => {
+        if (!currentThread) return;
+        try {
+            await chatThreadManager.stopGeneration(currentThread.id);
+            // Wait a short time to ensure stop completes
+            await new Promise(resolve => setTimeout(resolve, 100));
+        } catch (error) {
+            console.error('Failed to stop generation:', error);
+        }
+    };
+
+    // Function to remove a queued message
+    const removeQueuedMessage = useCallback((id: string) => {
+        setQueuedMessages(prev => prev.filter(m => m.id !== id));
+    }, []);
+
+    // Function to send queued messages (called when generation completes)
+    const sendQueuedMessages = useCallback(async () => {
+        if (queuedMessages.length === 0 || !currentThread || !selectedModel) return;
+
+        // Get all queued messages and clear the queue
+        const messagesToSend = [...queuedMessages];
+        setQueuedMessages([]);
+
+        // Combine all queued messages into a single user message
+        const combinedContent = messagesToSend
+            .map(m => m.content)
+            .filter(c => c.trim())
+            .join('\n\n');
+        const combinedFiles = messagesToSend.flatMap(m => m.attachedFiles);
+
+        // Create content parts for text and files
+        const contentParts: Array<TextUIPart | FileUIPart> = [];
+
+        if (combinedContent.trim()) {
+            contentParts.push({
+                type: 'text',
+                text: combinedContent.trim(),
+            });
+        }
+
+        // Add file parts
+        for (const attachment of combinedFiles) {
+            if (!attachment.dataUrl) continue;
+            const mt = attachment.mediaType || 'application/octet-stream';
+            const filePart: FileUIPart = {
+                type: 'file',
+                mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                url: attachment.dataUrl,
+                filename: attachment.file.name,
+            };
+            contentParts.push(filePart);
+        }
+
+        if (contentParts.length === 0) return;
+
+        const userMessage = {
+            role: 'user' as const,
+            parts: contentParts,
+        };
+
+        handleIsLoadingChange(true);
+
+        // Optimistic UI update
+        const optimisticMessageId = `optimistic-${Date.now()}`;
+        const optimisticTimestamp = new Date().toISOString();
+        const activeThreadId = currentThread.id;
+
+        if (updateThread) {
+            updateThread(thread => {
+                if (thread.id !== activeThreadId) return thread;
+                const lastMetadata = thread.messages.length > 0 ? (thread.messages[thread.messages.length - 1].metadata ?? {}) : {};
+                const optimisticUiMessage: ChatMessage['message'] = {
+                    id: optimisticMessageId,
+                    role: userMessage.role,
+                    parts: userMessage.parts,
+                };
+                const optimisticMessage: ChatMessage = {
+                    id: optimisticMessageId,
+                    threadId: thread.id,
+                    message: optimisticUiMessage,
+                    timestamp: optimisticTimestamp,
+                    createdAt: optimisticTimestamp,
+                    updatedAt: optimisticTimestamp,
+                    metadata: {
+                        ...lastMetadata,
+                        depth: thread.messages.length,
+                        slotId: optimisticMessageId,
+                        versionIndex: 0,
+                        versionCount: 1,
+                    },
+                };
+                return { ...thread, messages: [...thread.messages, optimisticMessage] };
+            });
+        }
+
+        const rollbackOptimistic = () => {
+            if (!updateThread) return;
+            updateThread(thread => {
+                if (thread.id !== activeThreadId) return thread;
+                const remaining = thread.messages.filter(m => m.id !== optimisticMessageId);
+                if (remaining.length === thread.messages.length) return thread;
+                return { ...thread, messages: remaining };
+            });
+        };
+
+        try {
+            setFollowBottom(true);
+            const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+
+            await chatThreadManager.generateResponse(currentThread.id, selectedModel, userMessage, {
+                tools: toolsForApi,
+                reasoningEffort: selectedModelSupportsReasoning ? reasoningEffort : undefined,
+                enabledMCPServerIds: selectedMCPServers,
+            });
+        } catch (error) {
+            console.error('Chat error sending queued messages:', error);
+            rollbackOptimistic();
+            handleIsLoadingChange(false);
+        }
+    }, [
+        queuedMessages,
+        currentThread,
+        selectedModel,
+        selectedTools,
+        selectedModelSupportsReasoning,
+        reasoningEffort,
+        selectedMCPServers,
+        updateThread,
+        handleIsLoadingChange,
+    ]);
+
+    // Track previous loading state to detect when generation completes
+    const prevIsLoadingRef = useRef(localIsLoading);
+
+    // Send queued messages when generation completes
+    useEffect(() => {
+        const wasLoading = prevIsLoadingRef.current;
+        prevIsLoadingRef.current = localIsLoading;
+
+        // If generation just completed (was loading, now not loading) and we have queued messages
+        if (wasLoading && !localIsLoading && queuedMessages.length > 0) {
+            // Small delay to ensure the UI has updated before sending next message
+            const timer = setTimeout(() => {
+                sendQueuedMessages();
+            }, 100);
+            return () => clearTimeout(timer);
+        }
+    }, [localIsLoading, queuedMessages.length, sendQueuedMessages]);
+
     const sendMessage = async () => {
         if (!currentThread) return;
 
         setGenerationError(null);
-
-        // If currently generating, stop generation first
-        if (localIsLoading) {
-            try {
-                await chatThreadManager.stopGeneration(currentThread.id);
-                // Wait a short time to ensure stop completes
-                await new Promise(resolve => setTimeout(resolve, 100));
-                return;
-            } catch (error) {
-                console.error('Failed to stop generation:', error);
-            }
-        }
 
         // Use pending prompt content if available (from prompt picker), otherwise use input state
         const messageContent = pendingPromptContentRef.current ?? input;
         pendingPromptContentRef.current = null; // Clear the ref after use
 
         if ((!messageContent.trim() && attachedFiles.length === 0) || !selectedModel) return;
+
+        // If currently generating, queue the message instead of sending
+        if (localIsLoading && !editingTargetId) {
+            const queuedMessage: QueuedMessage = {
+                id: `queued-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+                content: messageContent.trim(),
+                attachedFiles: attachedFiles.map(f => ({
+                    file: f.file,
+                    dataUrl: f.dataUrl,
+                    mediaType: f.mediaType,
+                })),
+                timestamp: new Date().toISOString(),
+            };
+            setQueuedMessages(prev => [...prev, queuedMessage]);
+            handleInputChange('');
+            setAttachedFiles([]);
+            if (threadId) {
+                saveThreadState(threadId, { attachedFiles: [] });
+            }
+            // Keep input focused
+            setTimeout(() => {
+                if (textAreaRef.current) {
+                    textAreaRef.current.focus();
+                }
+            }, 0);
+            return;
+        }
 
         // Create content parts for text and images
         const contentParts: Array<TextUIPart | FileUIPart> = [];
@@ -1436,6 +1605,58 @@ export function Chat({
                     </div>
                 )}
 
+                {/* Queued messages indicator */}
+                {queuedMessages.length > 0 && (
+                    <div className="mb-2 rounded-lg border border-border/50 bg-muted/30 overflow-hidden">
+                        {/* Header */}
+                        <div className="flex items-center justify-between px-3 py-2 border-b border-border/30">
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <Clock className="h-4 w-4" />
+                                <span>{t('chat.queuedMessages.count', { count: queuedMessages.length })}</span>
+                            </div>
+                            <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7 rounded-full hover:bg-primary/10"
+                                onClick={() => {
+                                    // Stop current generation and send queued messages
+                                    stopCurrentGeneration().then(() => {
+                                        sendQueuedMessages();
+                                    });
+                                }}
+                                title={t('chat.queuedMessages.sendNow')}
+                            >
+                                <ArrowUpIcon className="h-4 w-4" />
+                            </Button>
+                        </div>
+                        {/* Queued message list */}
+                        <div className="max-h-32 overflow-y-auto">
+                            {queuedMessages.map((msg, index) => (
+                                <div
+                                    key={msg.id}
+                                    className={cn(
+                                        'flex items-start justify-between gap-2 px-3 py-2',
+                                        index !== queuedMessages.length - 1 && 'border-b border-border/20'
+                                    )}
+                                >
+                                    <p className="flex-1 text-sm text-foreground line-clamp-2 break-words">
+                                        {msg.content || (msg.attachedFiles.length > 0 ? `[${msg.attachedFiles.length} ${t('chat.queuedMessages.files')}]` : '')}
+                                    </p>
+                                    <button
+                                        type="button"
+                                        aria-label={t('common.delete')}
+                                        className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                                        onClick={() => removeQueuedMessage(msg.id)}
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 <PromptInput
                     onSubmit={e => {
                         e.preventDefault();
@@ -1527,10 +1748,37 @@ export function Chat({
                                 }}
                                 disabled={localIsLoading}
                             />
+                            {/* Stop button when generating */}
+                            {localIsLoading && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            type="button"
+                                            size="icon"
+                                            variant="ghost"
+                                            className={cn(
+                                                '!rounded-full',
+                                                'bg-destructive/5 hover:bg-destructive/10 border border-destructive/15 hover:border-destructive/25',
+                                                'dark:bg-destructive/10 dark:hover:bg-destructive/20 dark:border-destructive/30 dark:hover:border-destructive/50',
+                                                'transition-all duration-200 ease-out',
+                                                'hover:scale-105 active:scale-95'
+                                            )}
+                                            onClick={stopCurrentGeneration}
+                                        >
+                                            <span className="text-destructive/70 dark:text-destructive flex items-center justify-center">
+                                                <XIcon className="size-3.5" />
+                                            </span>
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                        <span>{t('chat.stopGeneration')}</span>
+                                    </TooltipContent>
+                                </Tooltip>
+                            )}
                             <PromptInputSubmit
                                 className="prompt-submit-button rounded-md"
-                                status={generationError ? 'error' : localIsLoading ? 'streaming' : 'ready'}
-                                disabled={!selectedModel || (!localIsLoading && !input.trim() && attachedFiles.length === 0)}
+                                status={generationError ? 'error' : 'ready'}
+                                disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
                             />
                         </div>
                     </PromptInputToolbar>

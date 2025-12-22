@@ -116,6 +116,12 @@
             "title": "Context Usage",
             "tokens": "{{used}} / {{total}} tokens"
         },
+        "queuedMessages": {
+            "count": "{{count}} queued message",
+            "count_plural": "{{count}} queued messages",
+            "sendNow": "Send queued messages now",
+            "files": "file(s)"
+        },
         "messageMenu": {
             "copy": "Copy",
             "copyAsMarkdown": "Copy as Markdown",
