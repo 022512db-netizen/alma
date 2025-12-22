@@ -334,41 +334,36 @@ export const ChristmasControl = memo(function ChristmasControl() {
     const { isEffectEnabled, isMusicMuted, toggleEffect, toggleMusicMute } = useChristmas();
 
     return (
-        <div className="inline-flex items-center gap-1 px-2 py-1 my-2 rounded-lg bg-gradient-to-r from-red-500/10 via-green-500/10 to-red-500/10 border border-red-500/20 dark:border-red-400/20">
+        <div className="inline-flex items-center gap-2 px-2.5 py-1 my-2 rounded-md bg-gradient-to-r from-red-500/[0.06] to-emerald-500/[0.06] dark:from-red-400/[0.08] dark:to-emerald-400/[0.08] border border-red-500/10 dark:border-red-400/10">
             <span className="text-sm">🎄</span>
-            <span className="text-xs font-medium text-foreground/80">Merry Christmas!</span>
-            <div className="flex items-center gap-0.5 ml-1">
+            <span className="text-xs text-muted-foreground/80 italic">Merry Christmas</span>
+            <div className="w-px h-3 bg-border/50" />
+            <div className="flex items-center gap-1">
                 <button
                     onClick={toggleEffect}
-                    className={`p-1 rounded transition-colors ${isEffectEnabled ? 'text-blue-500 hover:bg-blue-500/10' : 'text-muted-foreground hover:bg-muted'}`}
+                    className={`p-0.5 rounded transition-colors ${isEffectEnabled ? 'text-foreground/60 hover:text-foreground' : 'text-muted-foreground/40 hover:text-muted-foreground'}`}
                     title={isEffectEnabled ? 'Disable snow effect' : 'Enable snow effect'}
                 >
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        {isEffectEnabled ? (
-                            <>
-                                <path d="M12 2v20M2 12h20M6 6l12 12M18 6L6 18" strokeLinecap="round" />
-                            </>
-                        ) : (
-                            <path d="M12 2v20M2 12h20M6 6l12 12M18 6L6 18" strokeLinecap="round" strokeOpacity="0.3" />
-                        )}
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M12 2v20M2 12h20M6 6l12 12M18 6L6 18" strokeLinecap="round" />
                     </svg>
                 </button>
                 <button
                     onClick={toggleMusicMute}
-                    className={`p-1 rounded transition-colors ${!isMusicMuted ? 'text-foreground/70 hover:bg-muted' : 'text-muted-foreground hover:bg-muted'}`}
+                    className={`p-0.5 rounded transition-colors ${!isMusicMuted ? 'text-foreground/60 hover:text-foreground' : 'text-muted-foreground/40 hover:text-muted-foreground'}`}
                     title={isMusicMuted ? 'Play Christmas music' : 'Mute Christmas music'}
                 >
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         {isMusicMuted ? (
                             <>
                                 <path d="M11 5L6 9H2v6h4l5 4V5z" strokeLinecap="round" strokeLinejoin="round" />
-                                <line x1="23" y1="9" x2="17" y2="15" strokeLinecap="round" />
-                                <line x1="17" y1="9" x2="23" y2="15" strokeLinecap="round" />
+                                <line x1="22" y1="9" x2="16" y2="15" strokeLinecap="round" />
+                                <line x1="16" y1="9" x2="22" y2="15" strokeLinecap="round" />
                             </>
                         ) : (
                             <>
                                 <path d="M11 5L6 9H2v6h4l5 4V5z" strokeLinecap="round" strokeLinejoin="round" />
-                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" strokeLinecap="round" />
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" strokeLinecap="round" />
                             </>
                         )}
                     </svg>

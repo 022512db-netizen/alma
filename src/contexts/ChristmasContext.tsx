@@ -1,6 +1,28 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useRef, useEffect, type ReactNode } from 'react';
+
+const CHRISTMAS_MUSIC_URL = "https://assets.alma.now/audios/Vienna%20Boys'%20Choir-Jingle%20Bells.m4a";
+const MUSIC_VOLUME = 0.7;
+const STORAGE_KEY_EFFECT = 'christmas-effect-enabled';
+const STORAGE_KEY_MUSIC = 'christmas-music-muted';
+
+// Check if today is Christmas (December 25th)
+// TODO: Remove the `true ||` after Christmas testing
+function isChristmasDay(): boolean {
+    const now = new Date();
+    return true || (now.getMonth() === 11 && now.getDate() === 25);
+}
+
+function getStoredBoolean(key: string, defaultValue: boolean): boolean {
+    try {
+        const stored = localStorage.getItem(key);
+        if (stored === null) return defaultValue;
+        return stored === 'true';
+    } catch {
+        return defaultValue;
+    }
+}
 
 interface ChristmasContextType {
     isSnowing: boolean;
@@ -16,13 +38,49 @@ interface ChristmasContextType {
 const ChristmasContext = createContext<ChristmasContextType | null>(null);
 
 export function ChristmasProvider({ children }: { children: ReactNode }) {
-    const [isEffectEnabled, setIsEffectEnabled] = useState(true);
-    const [isMusicMuted, setIsMusicMuted] = useState(true); // Start muted by default
+    const [isEffectEnabled, setIsEffectEnabled] = useState(() => getStoredBoolean(STORAGE_KEY_EFFECT, true));
+    const [isMusicMuted, setIsMusicMuted] = useState(() => getStoredBoolean(STORAGE_KEY_MUSIC, false));
     const [isChristmasThread, setIsChristmasThread] = useState(false);
     const christmasThreadsRef = useRef<Set<string>>(new Set());
     const currentThreadIdRef = useRef<string | null>(null);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
+    const hasAutoPlayedRef = useRef(false);
+
+    // Initialize audio element
+    useEffect(() => {
+        const audio = new Audio(CHRISTMAS_MUSIC_URL);
+        audio.loop = true;
+        audio.volume = MUSIC_VOLUME;
+        audioRef.current = audio;
+
+        return () => {
+            audio.pause();
+            audio.src = '';
+        };
+    }, []);
+
+    // Handle music playback based on Christmas thread and mute state
+    useEffect(() => {
+        const audio = audioRef.current;
+        if (!audio) return;
+
+        if (isChristmasThread && !isMusicMuted) {
+            // Auto-play when entering Christmas thread (only once per session)
+            if (!hasAutoPlayedRef.current) {
+                hasAutoPlayedRef.current = true;
+            }
+            audio.play().catch(() => {
+                // Browser may block autoplay, user needs to interact first
+            });
+        } else {
+            audio.pause();
+        }
+    }, [isChristmasThread, isMusicMuted]);
 
     const enableChristmasForThread = useCallback((threadId: string) => {
+        // Only enable Christmas effects on Christmas day
+        if (!isChristmasDay()) return;
+
         christmasThreadsRef.current.add(threadId);
         // If this is the current thread, mark as Christmas thread
         if (currentThreadIdRef.current === threadId) {
@@ -32,17 +90,33 @@ export function ChristmasProvider({ children }: { children: ReactNode }) {
 
     const setCurrentThread = useCallback((threadId: string | null) => {
         currentThreadIdRef.current = threadId;
-        // Check if this thread has Christmas enabled
-        const hasChristmas = threadId ? christmasThreadsRef.current.has(threadId) : false;
+        // Check if this thread has Christmas enabled (and it's still Christmas day)
+        const hasChristmas = threadId && isChristmasDay() ? christmasThreadsRef.current.has(threadId) : false;
         setIsChristmasThread(hasChristmas);
     }, []);
 
     const toggleEffect = useCallback(() => {
-        setIsEffectEnabled(prev => !prev);
+        setIsEffectEnabled(prev => {
+            const newValue = !prev;
+            try {
+                localStorage.setItem(STORAGE_KEY_EFFECT, String(newValue));
+            } catch {
+                // Ignore localStorage errors
+            }
+            return newValue;
+        });
     }, []);
 
     const toggleMusicMute = useCallback(() => {
-        setIsMusicMuted(prev => !prev);
+        setIsMusicMuted(prev => {
+            const newValue = !prev;
+            try {
+                localStorage.setItem(STORAGE_KEY_MUSIC, String(newValue));
+            } catch {
+                // Ignore localStorage errors
+            }
+            return newValue;
+        });
     }, []);
 
     // Only show snow if it's a Christmas thread AND effects are enabled
