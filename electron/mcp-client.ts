@@ -57,13 +57,14 @@ class MCPClientManager extends EventEmitter {
     private servers: Map<string, MCPServerInstance> = new Map();
     private configPath: string;
     private initialized = false;
+    private stderrBuffers: Map<string, string[]> = new Map();
 
     constructor() {
         super();
         this.configPath = path.join(app.getPath('home'), '.config', 'alma', 'mcp.json');
     }
 
-    private formatErrorMessage(error: unknown): string {
+    private formatErrorMessage(error: unknown, serverName?: string): string {
         if (!(error instanceof Error)) {
             return String(error);
         }
@@ -76,6 +77,15 @@ class MCPClientManager extends EventEmitter {
             message += ` (${cause.message})`;
         } else if (cause) {
             message += ` (${String(cause)})`;
+        }
+
+        // Include stderr output if available and this is a connection error
+        if (serverName) {
+            const stderrLines = this.stderrBuffers.get(serverName);
+            if (stderrLines && stderrLines.length > 0) {
+                const stderrOutput = stderrLines.join('\n');
+                message = `${stderrOutput}\n\n${message}`;
+            }
         }
 
         return message;
@@ -182,12 +192,14 @@ class MCPClientManager extends EventEmitter {
 
             instance.initialized = true;
             instance.lastError = undefined;
+            // Clean up stderr buffer after successful initialization
+            this.stderrBuffers.delete(name);
             console.log(`[MCP:${name}] Server initialized with ${instance.tools.length} tools`);
         } catch (error) {
             console.error(`[MCP:${name}] Failed to start server:`, error);
             const instance = this.servers.get(name);
             if (instance) {
-                instance.lastError = this.formatErrorMessage(error);
+                instance.lastError = this.formatErrorMessage(error, name);
             } else {
                 // Create a placeholder instance with error
                 this.servers.set(name, {
@@ -197,18 +209,41 @@ class MCPClientManager extends EventEmitter {
                     transport: null as any,
                     tools: [],
                     initialized: false,
-                    lastError: this.formatErrorMessage(error),
+                    lastError: this.formatErrorMessage(error, name),
                 });
             }
+            // Clean up stderr buffer after capturing error
+            this.stderrBuffers.delete(name);
         }
     }
 
-    private async createStdioTransport(_name: string, config: MCPStdioConfigData): Promise<Transport> {
+    private async createStdioTransport(name: string, config: MCPStdioConfigData): Promise<Transport> {
+        // Initialize stderr buffer for this server
+        this.stderrBuffers.set(name, []);
+
         const transport = new StdioClientTransport({
             command: config.command,
             args: config.args,
             env: config.env,
+            stderr: 'pipe',
         });
+
+        // Attach stderr listener immediately (before start) to capture early output
+        const stderrStream = transport.stderr;
+        if (stderrStream) {
+            stderrStream.on('data', (chunk: Buffer | string) => {
+                const text = typeof chunk === 'string' ? chunk : chunk.toString();
+                console.error(`[MCP:${name}:stderr] ${text.trim()}`);
+                const buffer = this.stderrBuffers.get(name);
+                if (buffer) {
+                    buffer.push(text.trim());
+                    // Keep only the last 10 lines to avoid memory issues
+                    if (buffer.length > 10) {
+                        buffer.shift();
+                    }
+                }
+            });
+        }
 
         return transport;
     }
@@ -261,6 +296,7 @@ class MCPClientManager extends EventEmitter {
             }
         }
         this.servers.delete(name);
+        this.stderrBuffers.delete(name);
     }
 
     async stopAll(): Promise<void> {
