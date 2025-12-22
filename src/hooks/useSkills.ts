@@ -1,7 +1,8 @@
 import useSWR from 'swr';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { Skill, UpdateSkillInput } from '@/types/skill';
 import { skillsApiClient } from '@/services/skillsApiClient';
+import { skillsSyncClient } from '@/lib/skillsSync';
 
 const SKILLS_KEY = '/api/skills';
 
@@ -10,6 +11,32 @@ export function useSkills() {
         revalidateOnFocus: false,
     });
     const [isRefreshing, setIsRefreshing] = useState(false);
+
+    // Setup WebSocket synchronization for skills
+    useEffect(() => {
+        // Initialize skills sync client
+        skillsSyncClient.initialize();
+
+        // Listen for skills changes from WebSocket
+        const unsubscribeWs = skillsSyncClient.addSkillsListener(message => {
+            if (message.type === 'skills_refreshed') {
+                // Update SWR cache with all skills
+                mutate(message.data as Skill[], false);
+            } else if (message.type === 'skill_updated') {
+                // Update single skill in cache
+                const updatedSkill = message.data as Skill;
+                mutate(current => current?.map(skill => (skill.id === updatedSkill.id ? updatedSkill : skill)), false);
+            } else if (message.type === 'skill_deleted') {
+                // Remove skill from cache
+                const { id } = message.data as { id: string };
+                mutate(current => current?.filter(skill => skill.id !== id), false);
+            }
+        });
+
+        return () => {
+            unsubscribeWs();
+        };
+    }, [mutate]);
 
     const updateSkill = useCallback(
         async (id: string, input: UpdateSkillInput) => {

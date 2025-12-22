@@ -729,6 +729,7 @@ export class APIServer {
     private settingsSyncClients = new Set<WebSocket>();
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
+    private skillsSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
     private galleryCacheDir: string;
     private whisperModelsDir: string;
@@ -4226,6 +4227,15 @@ Do NOT include any explanation, just output the title directly.`,
         });
     }
 
+    private broadcastSkillsSync(type: string, data: any) {
+        const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        this.skillsSyncClients.forEach(client => {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
+        });
+    }
+
     private broadcastProviderSync(type: string, data: any) {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         this.providerSyncClients.forEach(client => {
@@ -4407,6 +4417,15 @@ Do NOT include any explanation, just output the title directly.`,
                 ws.on('close', () => {
                     this.memorySyncClients.delete(ws);
                     console.log('Memory sync client disconnected');
+                });
+            } else if (path === '/ws/skills') {
+                // Skills sync WebSocket
+                this.skillsSyncClients.add(ws);
+                console.log('Skills sync client connected');
+
+                ws.on('close', () => {
+                    this.skillsSyncClients.delete(ws);
+                    console.log('Skills sync client disconnected');
                 });
             } else if (path.startsWith('/ws/terminal/')) {
                 // Terminal WebSocket
@@ -8185,6 +8204,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 return;
             }
 
+            // Broadcast skill update to all connected clients
+            this.broadcastSkillsSync('skill_updated', skill);
+
             res.json(skill);
         } catch (error) {
             console.error('Error updating skill:', error);
@@ -8202,6 +8224,9 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                 return;
             }
 
+            // Broadcast skill deletion to all connected clients
+            this.broadcastSkillsSync('skill_deleted', { id });
+
             res.status(204).send();
         } catch (error) {
             console.error('Error deleting skill:', error);
@@ -8212,6 +8237,10 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
     private async refreshSkills(_req: express.Request, res: express.Response) {
         try {
             const skills = await skillsManager.refresh();
+
+            // Broadcast skills refresh to all connected clients
+            this.broadcastSkillsSync('skills_refreshed', skills);
+
             res.json({ skills });
         } catch (error) {
             console.error('Error refreshing skills:', error);
