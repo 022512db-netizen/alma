@@ -456,7 +456,7 @@ export function NewProvidersSettings() {
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('openai');
     const [showCustomDialog, setShowCustomDialog] = useState(false);
-    const [customProvider, setCustomProvider] = useState({ name: '', baseURL: '', apiKey: '' });
+    const [customProvider, setCustomProvider] = useState({ name: '', baseURL: '', apiKey: '', isResponseAPI: false });
     const [showCustomACPDialog, setShowCustomACPDialog] = useState(false);
     const [customACPProvider, setCustomACPProvider] = useState({ name: '', acpCommand: '', acpArgs: '' });
     const [searchQuery, setSearchQuery] = useState('');
@@ -955,6 +955,7 @@ export function NewProvidersSettings() {
                 type: 'custom',
                 apiKey: customProvider.apiKey.trim(),
                 baseURL: customProvider.baseURL.trim(),
+                isResponseAPI: customProvider.isResponseAPI,
                 models: [],
                 enabled: true,
             });
@@ -962,7 +963,7 @@ export function NewProvidersSettings() {
             track(AnalyticsEvents.PROVIDER_CUSTOM_ADDED, {
                 provider_name: customProvider.name.trim(),
             });
-            setCustomProvider({ name: '', baseURL: '', apiKey: '' });
+            setCustomProvider({ name: '', baseURL: '', apiKey: '', isResponseAPI: false });
             setShowCustomDialog(false);
         } catch (error) {
             console.error('Failed to create custom provider:', error);
@@ -2012,6 +2013,23 @@ export function NewProvidersSettings() {
                                                     </div>
                                                 </div>
 
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">API Format</label>
+                                                    <Select
+                                                        value={provider.isResponseAPI ? 'responses' : 'chat-completions'}
+                                                        onValueChange={value => handleIsResponseAPIChange(provider.id, value === 'responses')}
+                                                    >
+                                                        <SelectTrigger>
+                                                            <SelectValue />
+                                                        </SelectTrigger>
+                                                        <SelectContent>
+                                                            <SelectItem value="chat-completions">Chat Completions (/chat/completions)</SelectItem>
+                                                            <SelectItem value="responses">Responses (/responses)</SelectItem>
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
+                                                </div>
+
                                                 {provider.apiKey && (
                                                     <div>
                                                         <div className="flex items-center justify-between mb-3">
@@ -2617,6 +2635,22 @@ export function NewProvidersSettings() {
                                 onChange={e => setCustomProvider(prev => ({ ...prev, apiKey: e.target.value }))}
                                 placeholder="your-api-key"
                             />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium mb-2">API Format</label>
+                            <Select
+                                value={customProvider.isResponseAPI ? 'responses' : 'chat-completions'}
+                                onValueChange={value => setCustomProvider(prev => ({ ...prev, isResponseAPI: value === 'responses' }))}
+                            >
+                                <SelectTrigger>
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="chat-completions">Chat Completions (/chat/completions)</SelectItem>
+                                    <SelectItem value="responses">Responses (/responses)</SelectItem>
+                                </SelectContent>
+                            </Select>
+                            <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
                         </div>
                     </div>
                     <DialogFooter>

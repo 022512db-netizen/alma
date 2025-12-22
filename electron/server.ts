@@ -2805,14 +2805,14 @@ export class APIServer {
                 break;
             }
             case 'custom': {
-                // For custom providers, assume OpenAI-compatible API
-                const openai = createOpenAICompatible({
-                    name: provider.name,
+                // For custom providers, use OpenAI SDK which supports both chat completions and responses API
+                const openai = createOpenAI({
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL!,
                     fetch: networkFetch,
                 });
-                model = openai(modelId);
+                // Use responses API or chat completions API based on provider setting
+                model = provider.isResponseAPI ? openai.responses(modelId) : openai(modelId);
                 break;
             }
             case 'acp': {
