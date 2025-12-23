@@ -15,6 +15,7 @@ const tabs = [
 ];
 
 const ANIMATION_DURATION = 300; // ms
+const CONTENT_RENDER_DELAY = 50; // ms - delay before rendering content to let animation start smoothly
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, isArtifactModeEnabled, selectedFilePath, previewServer } =
@@ -31,8 +32,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     // Handle content visibility with delay for smooth animation
     useEffect(() => {
         if (isOpen) {
-            // Show content immediately when opening
-            setIsContentVisible(true);
+            // Delay showing content slightly to let the animation start smoothly
+            // This prevents heavy component initialization from blocking the animation
+            const timer = setTimeout(() => {
+                setIsContentVisible(true);
+            }, CONTENT_RENDER_DELAY);
+            return () => clearTimeout(timer);
         } else {
             // Delay hiding content until animation completes
             const timer = setTimeout(() => {
