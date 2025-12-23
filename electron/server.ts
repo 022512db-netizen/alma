@@ -1903,7 +1903,6 @@ export class APIServer {
                 // We don't wait for the stream to complete, just for the commands to arrive
                 const acpSession = acpSessionManager.getSession(threadId, providerId);
                 if (acpSession) {
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     const model = acpSession.provider.languageModel() as any;
 
                     // Start the stream in background - don't await it
@@ -2798,7 +2797,6 @@ export class APIServer {
             workspacePath?: string;
         }
     ): Promise<LanguageModel> {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         let model: any;
 
         switch (provider.type) {
@@ -3123,7 +3121,7 @@ export class APIServer {
 
                 // If model ID is "default", don't pass it to languageModel() - use the agent's default
                 // Some ACP agents don't support session/set_model method
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
                 let acpModel: any;
                 if (normalizedModelId === 'default') {
                     console.log('[ACP] Using default model (no model ID passed)');
@@ -3147,7 +3145,7 @@ export class APIServer {
                 console.log(`[Server] Model ${modelId} doesn't support function calling natively, wrapping with tool middleware`);
                 model = wrapLanguageModel({
                     model,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
                     middleware: hermesToolMiddleware as any,
                 });
             }
