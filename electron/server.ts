@@ -3474,21 +3474,15 @@ export class APIServer {
             const userSelectedModel = acpSessionManager.getTargetModelForLinkedProvider(providerId);
             if (userSelectedModel) {
                 targetModel = userSelectedModel;
-                console.log(`[Responses API] Using user-selected model: ${requestModel} -> ${targetModel}`);
-            } else {
-                // Fallback: try to find a suitable model from the provider's models
-                console.log(`[Responses API] No user-selected model found, checking provider models`);
-                console.log(`[Responses API] Provider models count: ${provider.models?.length || 0}`);
-
-                if (provider.models && provider.models.length > 0) {
-                    // models array contains enabled models
-                    console.log(`[Responses API] Enabled models: ${provider.models.map(m => m.id).join(', ') || '(none)'}`);
-                    // Use the first enabled model
-                    targetModel = provider.models[0].id;
-                    console.log(`[Responses API] Model mapping: ${requestModel} -> ${targetModel}`);
-                } else {
-                    console.log(`[Responses API] No models configured, using request model: ${requestModel}`);
-                }
+                console.log(`[Responses API] Using user-selected model from ACP session: ${requestModel} -> ${targetModel}`);
+            } else if (requestModel) {
+                // User specified a model in request, use it directly
+                targetModel = requestModel;
+                console.log(`[Responses API] Using request model: ${targetModel}`);
+            } else if (provider.models && provider.models.length > 0) {
+                // Fallback: use first enabled model only when no model specified
+                targetModel = provider.models[0].id;
+                console.log(`[Responses API] No model specified, using first enabled model: ${targetModel}`);
             }
 
             // Override the model in the request body
@@ -3597,11 +3591,15 @@ export class APIServer {
             const userSelectedModel = acpSessionManager.getTargetModelForLinkedProvider(providerId);
             if (userSelectedModel) {
                 targetModel = userSelectedModel;
-                console.log(`[Anthropic API] Using user-selected model: ${requestModel} -> ${targetModel}`);
+                console.log(`[Anthropic API] Using user-selected model from ACP session: ${requestModel} -> ${targetModel}`);
+            } else if (requestModel) {
+                // User specified a model in request, use it directly
+                targetModel = requestModel;
+                console.log(`[Anthropic API] Using request model: ${targetModel}`);
             } else if (provider.models && provider.models.length > 0) {
-                // Fallback: use first enabled model
+                // Fallback: use first enabled model only when no model specified
                 targetModel = provider.models[0].id;
-                console.log(`[Anthropic API] Model mapping: ${requestModel} -> ${targetModel}`);
+                console.log(`[Anthropic API] No model specified, using first enabled model: ${targetModel}`);
             }
 
             // Override the model in the request body
