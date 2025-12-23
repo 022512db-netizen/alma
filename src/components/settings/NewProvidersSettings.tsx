@@ -576,27 +576,23 @@ export CLAUDE_CODE_SUBAGENT_MODEL=${modelId}`;
                         <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.anthropicApi.description')}</p>
 
                         {/* Claude Code usage hint */}
-                        <div className="mt-3 p-3 bg-primary/5 border border-primary/20 rounded-md overflow-hidden">
-                            <div className="flex items-start gap-2">
-                                <Terminal className="h-4 w-4 text-primary mt-0.5 shrink-0" />
-                                <div className="space-y-1 min-w-0 flex-1">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="text-xs font-medium text-primary">{t('settings.providers.proxyEndpoints.claudeCodeHint.title')}</p>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-6 w-6 shrink-0"
-                                            onClick={() => copyToClipboard(claudeCodeEnvVars, 'claudeCode')}
-                                        >
-                                            {copiedEndpoint === 'claudeCode' ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
-                                        </Button>
-                                    </div>
-                                    <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.claudeCodeHint.description')}</p>
-                                    <pre className="block text-xs bg-muted px-2 py-2 rounded mt-1 font-mono break-all whitespace-pre-wrap">
-                                        {claudeCodeEnvVars}
-                                    </pre>
+                        <div className="mt-3 p-3 bg-primary/5 border border-primary/20 rounded-md overflow-hidden space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <Terminal className="h-4 w-4 text-primary shrink-0" />
+                                    <span className="text-xs font-medium text-primary">{t('settings.providers.proxyEndpoints.claudeCodeHint.title')}</span>
                                 </div>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-6 w-6 shrink-0"
+                                    onClick={() => copyToClipboard(claudeCodeEnvVars, 'claudeCode')}
+                                >
+                                    {copiedEndpoint === 'claudeCode' ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+                                </Button>
                             </div>
+                            <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.claudeCodeHint.description')}</p>
+                            <pre className="block text-xs bg-muted px-2 py-2 rounded font-mono break-all whitespace-pre-wrap">{claudeCodeEnvVars}</pre>
                         </div>
                     </div>
                 </div>
