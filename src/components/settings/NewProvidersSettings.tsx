@@ -543,7 +543,7 @@ export CLAUDE_CODE_SUBAGENT_MODEL=${modelId}`;
                         </div>
                         <div className="flex items-center gap-2">
                             <code className="flex-1 text-xs bg-muted px-3 py-2 rounded-md font-mono truncate">{responsesApiUrl}</code>
-                            <Button variant="outline" size="sm" onClick={() => copyToClipboard(responsesApiUrl, 'responses')} className="shrink-0">
+                            <Button variant="outline" size="icon" onClick={() => copyToClipboard(responsesApiUrl, 'responses')} className="shrink-0 h-8 w-8">
                                 {copiedEndpoint === 'responses' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
                             </Button>
                         </div>
@@ -569,7 +569,7 @@ export CLAUDE_CODE_SUBAGENT_MODEL=${modelId}`;
                         </div>
                         <div className="flex items-center gap-2">
                             <code className="flex-1 text-xs bg-muted px-3 py-2 rounded-md font-mono truncate">{anthropicApiUrl}</code>
-                            <Button variant="outline" size="sm" onClick={() => copyToClipboard(anthropicApiUrl, 'anthropic')} className="shrink-0">
+                            <Button variant="outline" size="icon" onClick={() => copyToClipboard(anthropicApiUrl, 'anthropic')} className="shrink-0 h-8 w-8">
                                 {copiedEndpoint === 'anthropic' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
                             </Button>
                         </div>
@@ -584,8 +584,8 @@ export CLAUDE_CODE_SUBAGENT_MODEL=${modelId}`;
                                         <p className="text-xs font-medium text-primary">{t('settings.providers.proxyEndpoints.claudeCodeHint.title')}</p>
                                         <Button
                                             variant="ghost"
-                                            size="sm"
-                                            className="h-5 w-5 p-0 shrink-0"
+                                            size="icon"
+                                            className="h-6 w-6 shrink-0"
                                             onClick={() => copyToClipboard(claudeCodeEnvVars, 'claudeCode')}
                                         >
                                             {copiedEndpoint === 'claudeCode' ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
