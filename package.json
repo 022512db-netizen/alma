@@ -39,6 +39,9 @@
     ],
     "overrides": {
       "node-abi": "^4.24.0"
+    },
+    "patchedDependencies": {
+      "@mcpc-tech/acp-ai-provider": "patches/@mcpc-tech__acp-ai-provider.patch"
     }
   },
   "dependencies": {

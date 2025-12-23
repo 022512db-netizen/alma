@@ -1,0 +1,30 @@
+diff --git a/index.cjs b/index.cjs
+index 9227113f47bc8b1c069d2bd96f2c24f990d3ad3d..0323b59def7d8a5ae786f055e026ffb0955e0331 100644
+--- a/index.cjs
++++ b/index.cjs
+@@ -379,9 +379,8 @@ function acpTools(tools) {
+ function getACPDynamicTool() {
+   return {
+     [ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME]: (0, import_ai.tool)({
+-      type: "provider-defined",
++      type: "provider",
+       id: ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME,
+-      name: ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME,
+       args: {},
+       inputSchema: (0, import_ai.jsonSchema)({})
+     })
+diff --git a/index.mjs b/index.mjs
+index 978d57a1d3a800aa459ce695668630d4db048602..d7faadc270be0f1ae2b2ac363109eef338a69980 100644
+--- a/index.mjs
++++ b/index.mjs
+@@ -340,9 +340,8 @@ function acpTools(tools) {
+ function getACPDynamicTool() {
+   return {
+     [ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME]: tool({
+-      type: "provider-defined",
++      type: "provider",
+       id: ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME,
+-      name: ACP_PROVIDER_AGENT_DYNAMIC_TOOL_NAME,
+       args: {},
+       inputSchema: jsonSchema({})
+     })
