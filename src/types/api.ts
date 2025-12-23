@@ -1,7 +1,10 @@
 export interface ModelCapabilities {
     vision?: boolean;
     imageOutput?: boolean;
+    /** Model natively supports function/tool calling */
     functionCalling?: boolean;
+    /** Model supports function calling via XML middleware (when native functionCalling is false) */
+    functionCallingViaXml?: boolean;
     jsonMode?: boolean;
     streaming?: boolean;
     reasoning?: boolean;

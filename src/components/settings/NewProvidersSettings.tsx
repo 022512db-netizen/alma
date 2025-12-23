@@ -41,6 +41,7 @@ import {
     ChevronDown,
     ChevronRight,
     Server,
+    Code2,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
@@ -118,6 +119,15 @@ function getModelCapabilityBadges(capabilities: ModelCapabilities | undefined) {
             icon: <Wrench className="h-3 w-3 opacity-70" />,
             color: badgeStyle,
             tooltip: 'Supports function calling',
+        });
+    } else if (capabilities.functionCallingViaXml) {
+        // Different icon for XML-based tool calling
+        badges.push({
+            key: 'tools-xml',
+            label: 'Tools',
+            icon: <Code2 className="h-3 w-3 opacity-70" />,
+            color: badgeStyle,
+            tooltip: 'Supports function calling via XML middleware',
         });
     }
 

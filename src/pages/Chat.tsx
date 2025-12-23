@@ -288,11 +288,11 @@ export function Chat({
         return model?.capabilities?.reasoning === true;
     }, [selectedModel, models]);
 
-    // Check if current model supports tools (function calling)
+    // Check if current model supports tools (native function calling or via XML middleware)
     const selectedModelSupportsTools = useMemo(() => {
         if (!selectedModel || !models) return false;
         const model = models.find(m => `${m.providerId}:${m.id}` === selectedModel);
-        return model?.capabilities?.functionCalling === true;
+        return model?.capabilities?.functionCalling === true || model?.capabilities?.functionCallingViaXml === true;
     }, [selectedModel, models]);
 
     // Extract provider info from selected model to check if it's ACP

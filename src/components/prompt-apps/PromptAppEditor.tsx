@@ -91,11 +91,11 @@ export function PromptAppEditor({ open, onOpenChange, promptApp }: PromptAppEdit
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
 
-    // Check if selected model supports tools/reasoning
+    // Check if selected model supports tools (native function calling or via XML middleware)
     const selectedModelSupportsTools = useMemo(() => {
         if (!selectedModel || !models) return false;
         const model = models.find(m => `${m.providerId}:${m.id}` === selectedModel);
-        return model?.capabilities?.functionCalling === true;
+        return model?.capabilities?.functionCalling === true || model?.capabilities?.functionCallingViaXml === true;
     }, [selectedModel, models]);
 
     const selectedModelSupportsReasoning = useMemo(() => {

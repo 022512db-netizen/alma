@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import type { ChatStatus } from 'ai';
-import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon, Eye, Wrench, Brain } from 'lucide-react';
+import { CheckIcon, ChevronDownIcon, ImageIcon, Loader2Icon, PaperclipIcon, SendIcon, SquareIcon, XIcon, Eye, Wrench, Brain, Code2 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ModelCapabilities } from '@/types/api';
 import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler, PointerEvent as ReactPointerEvent } from 'react';
@@ -777,6 +777,12 @@ function getModelCapabilityIcons(capabilities: ModelCapabilities | undefined) {
             key: 'tools',
             icon: <Wrench className="h-2.5 w-2.5 opacity-50" />,
             tooltip: 'Tools',
+        });
+    } else if (capabilities.functionCallingViaXml) {
+        icons.push({
+            key: 'tools-xml',
+            icon: <Code2 className="h-2.5 w-2.5 opacity-50" />,
+            tooltip: 'Tools (via XML)',
         });
     }
 

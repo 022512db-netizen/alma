@@ -17,8 +17,10 @@ export interface ModelCapabilities {
     vision?: boolean;
     /** Model can generate images as output */
     imageOutput?: boolean;
-    /** Model supports function/tool calling */
+    /** Model natively supports function/tool calling */
     functionCalling?: boolean;
+    /** Model supports function calling via XML middleware (when native functionCalling is false) */
+    functionCallingViaXml?: boolean;
     /** Model supports JSON mode / structured output */
     jsonMode?: boolean;
     /** Model supports streaming responses */
@@ -406,15 +408,19 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
 
 /**
  * Get capabilities for a model for API response (async)
- * Same as getModelCapabilities but always sets functionCalling to true
- * because we have middleware that enables tool support for all models
+ * Sets functionCallingViaXml: true when model doesn't natively support function calling,
+ * since we have middleware that enables tool support for all models via XML
  */
 export async function getModelCapabilitiesForApi(modelId: string, providerType?: string): Promise<ModelCapabilities> {
     const capabilities = await getModelCapabilities(modelId, providerType);
-    return {
-        ...capabilities,
-        functionCalling: true, // All models support tools via middleware
-    };
+    // If model doesn't natively support function calling, mark it as supported via XML middleware
+    if (!capabilities.functionCalling) {
+        return {
+            ...capabilities,
+            functionCallingViaXml: true,
+        };
+    }
+    return capabilities;
 }
 
 /**
