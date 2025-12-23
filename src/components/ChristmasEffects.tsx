@@ -484,12 +484,12 @@ export const ChristmasControl = memo(function ChristmasControl() {
 
     return (
         <div className="inline-flex items-center my-2">
-            <div className="relative" style={{ width: '200px', height: '48px' }}>
+            <div className="relative" style={{ width: '160px', height: '48px' }}>
                 {/* Main stocking SVG */}
                 <svg
-                    width="200"
+                    width="160"
                     height="48"
-                    viewBox="0 0 200 48"
+                    viewBox="0 0 160 48"
                     className="absolute inset-0 drop-shadow-md"
                     style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.15))' }}
                 >
@@ -534,77 +534,77 @@ export const ChristmasControl = memo(function ChristmasControl() {
                         </pattern>
                         {/* Stocking body clip */}
                         <clipPath id="xmas-body-clip">
-                            <path d="M28 4 L168 4 Q176 4 180 10 L194 30 Q198 36 194 40 L184 44 Q178 46 172 42 L166 38 Q162 34 156 34 L28 34 Q22 34 22 27 L22 11 Q22 4 28 4 Z" />
+                            <path d="M24 4 L128 4 Q136 4 140 10 L152 28 Q156 34 152 38 L144 42 Q138 44 132 40 L126 36 Q122 32 116 32 L24 32 Q18 32 18 26 L18 10 Q18 4 24 4 Z" />
                         </clipPath>
                     </defs>
 
                     {/* Stocking body base */}
                     <path
-                        d="M28 4 L168 4 Q176 4 180 10 L194 30 Q198 36 194 40 L184 44 Q178 46 172 42 L166 38 Q162 34 156 34 L28 34 Q22 34 22 27 L22 11 Q22 4 28 4 Z"
+                        d="M24 4 L128 4 Q136 4 140 10 L152 28 Q156 34 152 38 L144 42 Q138 44 132 40 L126 36 Q122 32 116 32 L24 32 Q18 32 18 26 L18 10 Q18 4 24 4 Z"
                         fill="url(#xmas-red)"
                     />
 
                     {/* Stripes group with clip */}
                     <g clipPath="url(#xmas-body-clip)">
                         {/* Base colors */}
-                        <rect x="22" y="2" width="180" height="46" fill="url(#xmas-red)" />
+                        <rect x="18" y="2" width="140" height="46" fill="url(#xmas-red)" />
                         {/* Green stripes */}
-                        <rect x="46" y="2" width="18" height="34" fill="url(#xmas-green)" />
-                        <rect x="82" y="2" width="18" height="34" fill="url(#xmas-green)" />
-                        <rect x="118" y="2" width="18" height="34" fill="url(#xmas-green)" />
+                        <rect x="38" y="2" width="14" height="32" fill="url(#xmas-green)" />
+                        <rect x="66" y="2" width="14" height="32" fill="url(#xmas-green)" />
+                        <rect x="94" y="2" width="14" height="32" fill="url(#xmas-green)" />
                         {/* Toe area - green */}
-                        <path d="M156 2 L200 2 L200 48 L156 48 Z" fill="url(#xmas-green)" />
+                        <path d="M116 2 L160 2 L160 48 L116 48 Z" fill="url(#xmas-green)" />
 
                         {/* Knit texture overlays - red areas */}
-                        <rect x="22" y="2" width="24" height="34" fill="url(#xmas-knit-red)" />
-                        <rect x="64" y="2" width="18" height="34" fill="url(#xmas-knit-red)" />
-                        <rect x="100" y="2" width="18" height="34" fill="url(#xmas-knit-red)" />
-                        <rect x="136" y="2" width="20" height="34" fill="url(#xmas-knit-red)" />
+                        <rect x="18" y="2" width="20" height="32" fill="url(#xmas-knit-red)" />
+                        <rect x="52" y="2" width="14" height="32" fill="url(#xmas-knit-red)" />
+                        <rect x="80" y="2" width="14" height="32" fill="url(#xmas-knit-red)" />
+                        <rect x="108" y="2" width="8" height="32" fill="url(#xmas-knit-red)" />
 
                         {/* Knit texture overlays - green areas */}
-                        <rect x="46" y="2" width="18" height="34" fill="url(#xmas-knit-green)" />
-                        <rect x="82" y="2" width="18" height="34" fill="url(#xmas-knit-green)" />
-                        <rect x="118" y="2" width="18" height="34" fill="url(#xmas-knit-green)" />
-                        <rect x="156" y="2" width="44" height="46" fill="url(#xmas-knit-green)" />
+                        <rect x="38" y="2" width="14" height="32" fill="url(#xmas-knit-green)" />
+                        <rect x="66" y="2" width="14" height="32" fill="url(#xmas-knit-green)" />
+                        <rect x="94" y="2" width="14" height="32" fill="url(#xmas-knit-green)" />
+                        <rect x="116" y="2" width="44" height="46" fill="url(#xmas-knit-green)" />
                     </g>
 
                     {/* Stocking outline for definition */}
                     <path
-                        d="M28 4 L168 4 Q176 4 180 10 L194 30 Q198 36 194 40 L184 44 Q178 46 172 42 L166 38 Q162 34 156 34 L28 34 Q22 34 22 27 L22 11 Q22 4 28 4 Z"
+                        d="M24 4 L128 4 Q136 4 140 10 L152 28 Q156 34 152 38 L144 42 Q138 44 132 40 L126 36 Q122 32 116 32 L24 32 Q18 32 18 26 L18 10 Q18 4 24 4 Z"
                         fill="none"
                         stroke="rgba(0,0,0,0.1)"
                         strokeWidth="0.5"
                     />
 
-                    {/* White fur cuff - narrower */}
-                    <rect x="4" y="4" width="22" height="30" rx="5" ry="5" fill="url(#xmas-cuff)" />
-                    <rect x="4" y="4" width="22" height="30" rx="5" ry="5" fill="none" stroke="rgba(0,0,0,0.08)" strokeWidth="0.5" />
+                    {/* White fur cuff */}
+                    <rect x="2" y="4" width="20" height="28" rx="4" ry="4" fill="url(#xmas-cuff)" />
+                    <rect x="2" y="4" width="20" height="28" rx="4" ry="4" fill="none" stroke="rgba(0,0,0,0.08)" strokeWidth="0.5" />
 
                     {/* Cuff fluffy edge */}
-                    <ellipse cx="26" cy="10" rx="4" ry="5" fill="#fafafa" />
-                    <ellipse cx="27" cy="19" rx="4" ry="5" fill="#f8f8f8" />
-                    <ellipse cx="26" cy="28" rx="4" ry="5" fill="#fafafa" />
+                    <ellipse cx="22" cy="10" rx="4" ry="5" fill="#fafafa" />
+                    <ellipse cx="23" cy="18" rx="4" ry="5" fill="#f8f8f8" />
+                    <ellipse cx="22" cy="26" rx="4" ry="5" fill="#fafafa" />
 
                     {/* Cuff texture dots */}
-                    <circle cx="10" cy="12" r="1.2" fill="rgba(0,0,0,0.04)" />
-                    <circle cx="16" cy="10" r="0.8" fill="rgba(0,0,0,0.03)" />
-                    <circle cx="12" cy="20" r="1" fill="rgba(0,0,0,0.04)" />
-                    <circle cx="18" cy="18" r="0.8" fill="rgba(0,0,0,0.03)" />
-                    <circle cx="10" cy="28" r="0.8" fill="rgba(0,0,0,0.04)" />
-                    <circle cx="16" cy="26" r="1" fill="rgba(0,0,0,0.03)" />
+                    <circle cx="8" cy="12" r="0.8" fill="rgba(0,0,0,0.04)" />
+                    <circle cx="13" cy="10" r="0.6" fill="rgba(0,0,0,0.03)" />
+                    <circle cx="9" cy="18" r="0.7" fill="rgba(0,0,0,0.04)" />
+                    <circle cx="14" cy="17" r="0.6" fill="rgba(0,0,0,0.03)" />
+                    <circle cx="8" cy="24" r="0.6" fill="rgba(0,0,0,0.04)" />
+                    <circle cx="13" cy="23" r="0.7" fill="rgba(0,0,0,0.03)" />
 
-                    {/* Holly decoration - smaller */}
-                    <ellipse cx="13" cy="17" rx="3" ry="2.2" fill="#15803d" transform="rotate(-20 13 17)" />
-                    <ellipse cx="16" cy="18.5" rx="3" ry="2.2" fill="#16a34a" transform="rotate(20 16 18.5)" />
-                    <circle cx="14.5" cy="20" r="2" fill="#dc2626" />
-                    <circle cx="14.5" cy="20" r="1.2" fill="#ef4444" />
-                    <ellipse cx="14.5" cy="19.6" rx="0.6" ry="0.4" fill="rgba(255,255,255,0.4)" />
+                    {/* Holly decoration */}
+                    <ellipse cx="10" cy="15" rx="2.2" ry="1.6" fill="#15803d" transform="rotate(-20 10 15)" />
+                    <ellipse cx="12" cy="16" rx="2.2" ry="1.6" fill="#16a34a" transform="rotate(20 12 16)" />
+                    <circle cx="11" cy="18" r="1.5" fill="#dc2626" />
+                    <circle cx="11" cy="18" r="0.9" fill="#ef4444" />
+                    <ellipse cx="11" cy="17.7" rx="0.4" ry="0.25" fill="rgba(255,255,255,0.4)" />
                 </svg>
 
                 {/* Content inside stocking - positioned to match stocking shape */}
-                <div className="absolute flex items-center" style={{ left: '38px', top: '6px', width: '100px', height: '28px' }}>
+                <div className="absolute flex items-center" style={{ left: '34px', top: '4px', width: '75px', height: '26px' }}>
                     {/* Text in the main body area */}
-                    <span className="text-[11px] text-white italic font-semibold drop-shadow-md leading-tight">
+                    <span className="text-[10px] text-white italic font-semibold drop-shadow-md leading-tight">
                         Merry
                         <br />
                         Christmas
@@ -612,7 +612,7 @@ export const ChristmasControl = memo(function ChristmasControl() {
                 </div>
 
                 {/* Controls - positioned in the straight part before toe curves down */}
-                <div className="absolute flex items-center gap-1" style={{ left: '120px', top: '8px', height: '20px' }}>
+                <div className="absolute flex items-center gap-0.5" style={{ left: '90px', top: '8px', height: '18px' }}>
                     <button
                         onClick={toggleEffect}
                         className={`p-0.5 rounded transition-all ${isEffectEnabled ? 'text-white hover:text-white/80' : 'text-white/40 hover:text-white/60'}`}
