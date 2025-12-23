@@ -17,6 +17,7 @@ import type {
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
 import { getModelCapabilities } from './model-capabilities';
+import { networkFetch } from './network';
 
 // ============================================================================
 // Anthropic Types
@@ -225,16 +226,38 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
                 res.write(`data: ${JSON.stringify(event)}\n\n`);
             }
         } catch (error) {
-            console.error('[Anthropic API] Stream error:', error);
-            const errorEvent = {
-                type: 'error',
-                error: {
-                    type: 'api_error',
-                    message: error instanceof Error ? error.message : 'An error occurred',
-                },
-            };
-            res.write(`event: error\n`);
-            res.write(`data: ${JSON.stringify(errorEvent)}\n\n`);
+            // Check if this is a "not a chat model" error, if so try Responses API
+            if (isNotChatModelError(error)) {
+                console.log(`[Anthropic API] Chat Completions failed, falling back to Responses API`);
+                try {
+                    for await (const event of runAnthropicStreamViaResponses(body, openaiBaseUrl, apiKey)) {
+                        res.write(`event: ${event.type}\n`);
+                        res.write(`data: ${JSON.stringify(event)}\n\n`);
+                    }
+                } catch (responsesError) {
+                    console.error('[Anthropic API] Responses API fallback error:', responsesError);
+                    const errorEvent = {
+                        type: 'error',
+                        error: {
+                            type: 'api_error',
+                            message: responsesError instanceof Error ? responsesError.message : 'An error occurred',
+                        },
+                    };
+                    res.write(`event: error\n`);
+                    res.write(`data: ${JSON.stringify(errorEvent)}\n\n`);
+                }
+            } else {
+                console.error('[Anthropic API] Stream error:', error);
+                const errorEvent = {
+                    type: 'error',
+                    error: {
+                        type: 'api_error',
+                        message: error instanceof Error ? error.message : 'An error occurred',
+                    },
+                };
+                res.write(`event: error\n`);
+                res.write(`data: ${JSON.stringify(errorEvent)}\n\n`);
+            }
         }
         res.end();
     } else {
@@ -242,14 +265,32 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
             const response = await runAnthropicNonStream(body, openaiBaseUrl, apiKey);
             res.json(response);
         } catch (error) {
-            console.error('[Anthropic API] Error:', error);
-            res.status(500).json({
-                type: 'error',
-                error: {
-                    type: 'api_error',
-                    message: error instanceof Error ? error.message : 'An error occurred',
-                },
-            });
+            // Check if this is a "not a chat model" error, if so try Responses API
+            if (isNotChatModelError(error)) {
+                console.log(`[Anthropic API] Chat Completions failed, falling back to Responses API`);
+                try {
+                    const response = await runAnthropicNonStreamViaResponses(body, openaiBaseUrl, apiKey);
+                    res.json(response);
+                } catch (responsesError) {
+                    console.error('[Anthropic API] Responses API fallback error:', responsesError);
+                    res.status(500).json({
+                        type: 'error',
+                        error: {
+                            type: 'api_error',
+                            message: responsesError instanceof Error ? responsesError.message : 'An error occurred',
+                        },
+                    });
+                }
+            } else {
+                console.error('[Anthropic API] Error:', error);
+                res.status(500).json({
+                    type: 'error',
+                    error: {
+                        type: 'api_error',
+                        message: error instanceof Error ? error.message : 'An error occurred',
+                    },
+                });
+            }
         }
     }
 }
@@ -736,6 +777,409 @@ async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, openai
         usage: {
             input_tokens: response.usage?.prompt_tokens || 0,
             output_tokens: response.usage?.completion_tokens || 0,
+        },
+    };
+}
+
+// ============================================================================
+// Responses API Fallback Implementation
+// ============================================================================
+
+/**
+ * Check if an error indicates that the model only supports Responses API
+ */
+function isNotChatModelError(error: unknown): boolean {
+    if (error instanceof Error) {
+        const message = error.message.toLowerCase();
+        return (
+            message.includes('not a chat model') ||
+            message.includes('not supported in the v1/chat/completions') ||
+            message.includes('use v1/completions') ||
+            message.includes('use v1/responses')
+        );
+    }
+    return false;
+}
+
+/**
+ * Convert Anthropic messages to Responses API input format
+ */
+function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Record<string, unknown>> {
+    const input: Array<Record<string, unknown>> = [];
+
+    for (const msg of body.messages) {
+        if (msg.role === 'user') {
+            if (typeof msg.content === 'string') {
+                input.push({
+                    type: 'message',
+                    role: 'user',
+                    content: [{ type: 'input_text', text: msg.content }],
+                });
+            } else {
+                const contentParts: Array<Record<string, unknown>> = [];
+                for (const block of msg.content) {
+                    if (block.type === 'text') {
+                        contentParts.push({ type: 'input_text', text: block.text });
+                    } else if (block.type === 'image') {
+                        contentParts.push({
+                            type: 'input_image',
+                            image_url: `data:${block.source.media_type};base64,${block.source.data}`,
+                        });
+                    } else if (block.type === 'tool_result') {
+                        // Add tool result as function_call_output
+                        let resultContent = '';
+                        if (typeof block.content === 'string') {
+                            resultContent = block.content;
+                        } else if (Array.isArray(block.content)) {
+                            resultContent = block.content
+                                .filter((b): b is AnthropicTextBlock => b.type === 'text')
+                                .map(b => b.text)
+                                .join('\n');
+                        }
+                        input.push({
+                            type: 'function_call_output',
+                            call_id: block.tool_use_id,
+                            output: block.is_error ? `Error: ${resultContent}` : resultContent,
+                        });
+                    }
+                }
+                if (contentParts.length > 0) {
+                    input.push({
+                        type: 'message',
+                        role: 'user',
+                        content: contentParts,
+                    });
+                }
+            }
+        } else if (msg.role === 'assistant') {
+            if (typeof msg.content === 'string') {
+                input.push({
+                    type: 'message',
+                    role: 'assistant',
+                    content: [{ type: 'output_text', text: msg.content }],
+                });
+            } else {
+                const textParts: string[] = [];
+                for (const block of msg.content) {
+                    if (block.type === 'text') {
+                        textParts.push(block.text);
+                    } else if (block.type === 'tool_use') {
+                        // Add tool call as function_call
+                        input.push({
+                            type: 'function_call',
+                            call_id: block.id,
+                            name: block.name,
+                            arguments: JSON.stringify(block.input),
+                        });
+                    }
+                }
+                if (textParts.length > 0) {
+                    input.push({
+                        type: 'message',
+                        role: 'assistant',
+                        content: [{ type: 'output_text', text: textParts.join('\n') }],
+                    });
+                }
+            }
+        }
+    }
+
+    return input;
+}
+
+/**
+ * Convert Anthropic tools to Responses API format
+ */
+function convertToResponsesTools(tools?: AnthropicTool[]): Array<Record<string, unknown>> | undefined {
+    if (!tools || tools.length === 0) {
+        return undefined;
+    }
+
+    return tools.map(tool => ({
+        type: 'function',
+        name: tool.name,
+        description: tool.description,
+        parameters: tool.input_schema,
+    }));
+}
+
+/**
+ * Stream implementation using Responses API
+ */
+async function* runAnthropicStreamViaResponses(
+    body: AnthropicMessagesRequestInput,
+    openaiBaseUrl: string,
+    apiKey: string
+): AsyncGenerator<AnthropicStreamEvent> {
+    const messageId = generateUniqueId('msg');
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    // Build system/instructions from body.system
+    let instructions: string | null = null;
+    if (body.system) {
+        instructions = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
+    }
+
+    // Handle assistant prefill
+    const { hasPrefill, prefillContent } = detectAssistantPrefill(body.messages);
+    if (hasPrefill && prefillContent) {
+        const prefillInstruction = `\n\nIMPORTANT: Your response must start with "${prefillContent}" and be valid JSON.`;
+        instructions = (instructions || '') + prefillInstruction;
+        console.log(`[Anthropic API/Responses] Detected assistant prefill "${prefillContent}", moved to instructions`);
+    }
+
+    const messagesToConvert = hasPrefill ? { ...body, messages: body.messages.slice(0, -1) } : body;
+
+    // Get model capabilities to determine max output tokens
+    const capabilities = await getModelCapabilities(body.model);
+    const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
+    const maxOutputTokens = Math.min(body.max_tokens, modelMaxTokens);
+
+    // Build Responses API payload
+    const payload = {
+        model: body.model,
+        input: convertToResponsesInput(messagesToConvert),
+        instructions,
+        max_output_tokens: maxOutputTokens,
+        temperature: body.temperature,
+        top_p: body.top_p,
+        tools: convertToResponsesTools(body.tools),
+        stream: true,
+    };
+
+    console.log(`[Anthropic API/Responses] Payload:`, JSON.stringify(payload).slice(0, 1000));
+
+    // Make request to Responses API
+    const responsesUrl = `${openaiBaseUrl}/responses`;
+    const response = await networkFetch(responsesUrl, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Responses API error: ${response.status} ${errorText}`);
+    }
+
+    // Emit message_start
+    yield {
+        type: 'message_start',
+        message: {
+            id: messageId,
+            type: 'message',
+            role: 'assistant',
+            content: [],
+            model: body.model,
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 },
+        },
+    };
+
+    // Parse SSE stream
+    const reader = response.body?.getReader();
+    if (!reader) {
+        throw new Error('No response body');
+    }
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let currentContentIndex = -1;
+    let hasStartedText = false;
+    let currentToolCall: { id: string; name: string; arguments: string } | null = null;
+    let stopReason: AnthropicResponseMessage['stop_reason'] = null;
+
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || '';
+
+            for (const line of lines) {
+                if (!line.startsWith('data: ')) continue;
+                const data = line.slice(6).trim();
+                if (data === '[DONE]') continue;
+
+                try {
+                    const event = JSON.parse(data);
+
+                    // Handle different event types
+                    if (event.type === 'response.output_text.delta' && event.delta) {
+                        if (!hasStartedText) {
+                            hasStartedText = true;
+                            currentContentIndex++;
+                            yield {
+                                type: 'content_block_start',
+                                index: currentContentIndex,
+                                content_block: { type: 'text', text: '' },
+                            };
+                        }
+                        yield {
+                            type: 'content_block_delta',
+                            index: currentContentIndex,
+                            delta: { type: 'text_delta', text: event.delta },
+                        };
+                    } else if (event.type === 'response.function_call_arguments.delta' && event.delta) {
+                        if (currentToolCall) {
+                            currentToolCall.arguments += event.delta;
+                            yield {
+                                type: 'content_block_delta',
+                                index: currentContentIndex,
+                                delta: { type: 'input_json_delta', partial_json: event.delta },
+                            };
+                        }
+                    } else if (event.type === 'response.output_item.added' && event.item?.type === 'function_call') {
+                        // Close previous content block if needed
+                        if (hasStartedText) {
+                            yield { type: 'content_block_stop', index: currentContentIndex };
+                            hasStartedText = false;
+                        }
+                        currentContentIndex++;
+                        currentToolCall = {
+                            id: event.item.call_id || generateUniqueId('toolu'),
+                            name: event.item.name,
+                            arguments: '',
+                        };
+                        yield {
+                            type: 'content_block_start',
+                            index: currentContentIndex,
+                            content_block: {
+                                type: 'tool_use',
+                                id: currentToolCall.id,
+                                name: currentToolCall.name,
+                                input: {},
+                            },
+                        };
+                    } else if (event.type === 'response.output_item.done' && currentToolCall) {
+                        yield { type: 'content_block_stop', index: currentContentIndex };
+                        currentToolCall = null;
+                    } else if (event.type === 'response.completed' && event.response) {
+                        inputTokens = event.response.usage?.input_tokens || 0;
+                        outputTokens = event.response.usage?.output_tokens || 0;
+                        stopReason = event.response.status === 'completed' ? 'end_turn' : null;
+                    }
+                } catch {
+                    // Ignore JSON parse errors
+                }
+            }
+        }
+    } finally {
+        reader.releaseLock();
+    }
+
+    // Close any open content block
+    if (hasStartedText || currentToolCall) {
+        yield { type: 'content_block_stop', index: currentContentIndex };
+    }
+
+    // Emit message_delta with final usage
+    yield {
+        type: 'message_delta',
+        delta: {
+            type: 'message_delta',
+            stop_reason: stopReason || 'end_turn',
+            stop_sequence: null,
+        },
+        usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+    };
+
+    yield { type: 'message_stop' };
+}
+
+/**
+ * Non-streaming implementation using Responses API
+ */
+async function runAnthropicNonStreamViaResponses(
+    body: AnthropicMessagesRequestInput,
+    openaiBaseUrl: string,
+    apiKey: string
+): Promise<AnthropicResponseMessage> {
+    // Build system/instructions
+    let instructions: string | null = null;
+    if (body.system) {
+        instructions = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
+    }
+
+    // Handle assistant prefill
+    const { hasPrefill, prefillContent } = detectAssistantPrefill(body.messages);
+    if (hasPrefill && prefillContent) {
+        const prefillInstruction = `\n\nIMPORTANT: Your response must start with "${prefillContent}" and be valid JSON.`;
+        instructions = (instructions || '') + prefillInstruction;
+    }
+
+    const messagesToConvert = hasPrefill ? { ...body, messages: body.messages.slice(0, -1) } : body;
+
+    // Get model capabilities
+    const capabilities = await getModelCapabilities(body.model);
+    const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
+    const maxOutputTokens = Math.min(body.max_tokens, modelMaxTokens);
+
+    const payload = {
+        model: body.model,
+        input: convertToResponsesInput(messagesToConvert),
+        instructions,
+        max_output_tokens: maxOutputTokens,
+        temperature: body.temperature,
+        top_p: body.top_p,
+        tools: convertToResponsesTools(body.tools),
+        stream: false,
+    };
+
+    const responsesUrl = `${openaiBaseUrl}/responses`;
+    const response = await networkFetch(responsesUrl, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Responses API error: ${response.status} ${errorText}`);
+    }
+
+    const result = await response.json();
+    const content: AnthropicContentBlock[] = [];
+
+    // Convert output to Anthropic format
+    for (const item of result.output || []) {
+        if (item.type === 'message' && item.content) {
+            for (const part of item.content) {
+                if (part.type === 'output_text') {
+                    content.push({ type: 'text', text: part.text });
+                }
+            }
+        } else if (item.type === 'function_call') {
+            content.push({
+                type: 'tool_use',
+                id: item.call_id || generateUniqueId('toolu'),
+                name: item.name,
+                input: JSON.parse(item.arguments || '{}'),
+            });
+        }
+    }
+
+    return {
+        id: generateUniqueId('msg'),
+        type: 'message',
+        role: 'assistant',
+        content,
+        model: body.model,
+        stop_reason: result.status === 'completed' ? 'end_turn' : null,
+        stop_sequence: null,
+        usage: {
+            input_tokens: result.usage?.input_tokens || 0,
+            output_tokens: result.usage?.output_tokens || 0,
         },
     };
 }
