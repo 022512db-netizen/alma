@@ -404,6 +404,10 @@ function convertToolChoice(
 // Streaming Implementation
 // ============================================================================
 
+// Default max tokens cap to prevent errors with models that have lower limits
+// Most models support at least 16384 tokens, Claude Code often requests more
+const DEFAULT_MAX_TOKENS_CAP = 16384;
+
 async function* runAnthropicStream(body: AnthropicMessagesRequestInput, openaiBaseUrl: string, apiKey: string): AsyncGenerator<AnthropicStreamEvent> {
     const client = new OpenAI({
         baseURL: openaiBaseUrl,
@@ -413,12 +417,18 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, openaiBa
     const messages = convertToOpenAIMessages(body);
     const tools = convertToOpenAITools(body.tools);
 
+    // Cap max_tokens to prevent errors with models that have lower limits
+    const maxTokens = Math.min(body.max_tokens, DEFAULT_MAX_TOKENS_CAP);
+    if (body.max_tokens > DEFAULT_MAX_TOKENS_CAP) {
+        console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${DEFAULT_MAX_TOKENS_CAP}`);
+    }
+
     const payload: ChatCompletionCreateParamsStreaming = {
         model: body.model,
         messages,
         stream: true,
         stream_options: { include_usage: true },
-        max_completion_tokens: body.max_tokens,
+        max_completion_tokens: maxTokens,
         temperature: body.temperature,
         top_p: body.top_p,
         stop: body.stop_sequences,
@@ -597,10 +607,16 @@ async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, openai
     const messages = convertToOpenAIMessages(body);
     const tools = convertToOpenAITools(body.tools);
 
+    // Cap max_tokens to prevent errors with models that have lower limits
+    const maxTokens = Math.min(body.max_tokens, DEFAULT_MAX_TOKENS_CAP);
+    if (body.max_tokens > DEFAULT_MAX_TOKENS_CAP) {
+        console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${DEFAULT_MAX_TOKENS_CAP}`);
+    }
+
     const response = await client.chat.completions.create({
         model: body.model,
         messages,
-        max_completion_tokens: body.max_tokens,
+        max_completion_tokens: maxTokens,
         temperature: body.temperature,
         top_p: body.top_p,
         stop: body.stop_sequences,
