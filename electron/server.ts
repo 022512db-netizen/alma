@@ -1220,12 +1220,15 @@ export class APIServer {
                         availableModels.map(async m => {
                             const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
                             const storedCapabilities = m.capabilities || {};
-                            // Auto capabilities first, then stored overrides
-                            const mergedCapabilities = { ...autoCapabilities, ...storedCapabilities };
-                            // Ensure functionCalling and functionCallingViaXml are mutually exclusive
-                            if (mergedCapabilities.functionCalling) {
-                                delete mergedCapabilities.functionCallingViaXml;
-                            }
+                            // Merge: auto first, then stored overrides, but keep auto's functionCalling/functionCallingViaXml
+                            // This ensures hardcoded overrides take precedence over stale cached data
+                            const mergedCapabilities = {
+                                ...autoCapabilities,
+                                ...storedCapabilities,
+                                // Always use auto's functionCalling/functionCallingViaXml (hardcoded overrides)
+                                functionCalling: autoCapabilities.functionCalling,
+                                functionCallingViaXml: autoCapabilities.functionCallingViaXml,
+                            };
                             return {
                                 ...m,
                                 capabilities: mergedCapabilities,
@@ -1701,12 +1704,14 @@ export class APIServer {
                         // Get auto-detected capabilities and merge with user's custom overrides
                         const autoCapabilities = await getModelCapabilitiesForApi(model.id, provider.type);
                         const userCapabilities = model.capabilities || {};
-                        // User's custom capabilities override auto-detected ones
-                        const mergedCapabilities = { ...autoCapabilities, ...userCapabilities };
-                        // Ensure functionCalling and functionCallingViaXml are mutually exclusive
-                        if (mergedCapabilities.functionCalling) {
-                            delete mergedCapabilities.functionCallingViaXml;
-                        }
+                        // Merge: auto first, then user overrides, but keep auto's functionCalling/functionCallingViaXml
+                        const mergedCapabilities = {
+                            ...autoCapabilities,
+                            ...userCapabilities,
+                            // Always use auto's functionCalling/functionCallingViaXml (hardcoded overrides)
+                            functionCalling: autoCapabilities.functionCalling,
+                            functionCallingViaXml: autoCapabilities.functionCallingViaXml,
+                        };
                         return {
                             providerId: provider.id,
                             providerName: provider.name,
@@ -1743,12 +1748,14 @@ export class APIServer {
                     // Get auto-detected capabilities and merge with stored ones
                     const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
                     const storedCapabilities = m.capabilities || {};
-                    // Stored capabilities override auto-detected ones
-                    const mergedCapabilities = { ...autoCapabilities, ...storedCapabilities };
-                    // Ensure functionCalling and functionCallingViaXml are mutually exclusive
-                    if (mergedCapabilities.functionCalling) {
-                        delete mergedCapabilities.functionCallingViaXml;
-                    }
+                    // Merge: auto first, then stored overrides, but keep auto's functionCalling/functionCallingViaXml
+                    const mergedCapabilities = {
+                        ...autoCapabilities,
+                        ...storedCapabilities,
+                        // Always use auto's functionCalling/functionCallingViaXml (hardcoded overrides)
+                        functionCalling: autoCapabilities.functionCalling,
+                        functionCallingViaXml: autoCapabilities.functionCallingViaXml,
+                    };
                     return {
                         id: m.id,
                         name: m.name,
