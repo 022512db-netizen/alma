@@ -454,3 +454,76 @@ export async function supportsReasoning(modelId: string, providerType?: string):
     const capabilities = await getModelCapabilities(modelId, providerType);
     return capabilities.reasoning === true;
 }
+
+/**
+ * Options for getting model capabilities with user overrides
+ */
+export interface GetCapabilitiesOptions {
+    /** User-customized capabilities from provider.models */
+    userCapabilities?: StoredModelCapabilities;
+    /** Whether to include functionCallingViaXml for API responses */
+    forApiResponse?: boolean;
+}
+
+/**
+ * Get capabilities for a model with optional user customizations merged in.
+ * This is the unified function that should be used throughout the backend
+ * to ensure user customizations are always respected.
+ *
+ * @param modelId - The model ID
+ * @param providerType - The provider type (e.g., 'openai', 'anthropic')
+ * @param options - Optional settings including user customizations
+ * @returns Merged capabilities with user overrides applied
+ */
+export async function getModelCapabilitiesWithOverrides(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): Promise<ModelCapabilities> {
+    const { userCapabilities, forApiResponse = true } = options || {};
+
+    // Get auto-detected capabilities (with hardcoded overrides applied)
+    const autoCapabilities = forApiResponse ? await getModelCapabilitiesForApi(modelId, providerType) : await getModelCapabilities(modelId, providerType);
+
+    // If no user customizations, return auto capabilities
+    if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
+        return autoCapabilities;
+    }
+
+    // Check if user explicitly set functionCalling
+    const userSetFunctionCalling = 'functionCalling' in userCapabilities;
+
+    // Merge capabilities: auto first, then user customizations
+    const mergedCapabilities: ModelCapabilities = {
+        ...autoCapabilities,
+        ...userCapabilities,
+    };
+
+    // Special handling for functionCalling/functionCallingViaXml
+    if (userSetFunctionCalling) {
+        mergedCapabilities.functionCalling = userCapabilities.functionCalling;
+        // Recompute functionCallingViaXml based on user's functionCalling value
+        if (forApiResponse) {
+            mergedCapabilities.functionCallingViaXml = !userCapabilities.functionCalling ? true : undefined;
+        }
+    } else {
+        // Use auto capabilities for functionCalling/functionCallingViaXml
+        mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
+        mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
+    }
+
+    // Clean up: remove functionCallingViaXml if it's falsy
+    if (!mergedCapabilities.functionCallingViaXml) {
+        delete mergedCapabilities.functionCallingViaXml;
+    }
+
+    return mergedCapabilities;
+}
+
+/**
+ * Helper to find user capabilities for a model from a provider's models array
+ */
+export function findUserCapabilities(
+    modelId: string,
+    providerModels?: Array<{ id: string; capabilities?: StoredModelCapabilities }>
+): StoredModelCapabilities | undefined {
+    if (!providerModels) return undefined;
+    const model = providerModels.find(m => m.id === modelId);
+    return model?.capabilities && Object.keys(model.capabilities).length > 0 ? model.capabilities : undefined;
+}

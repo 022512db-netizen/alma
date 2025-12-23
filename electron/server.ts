@@ -39,7 +39,7 @@ import net from 'net';
 import { handleResponsesApiRequest } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
-import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, StoredModelCapabilities } from './database-schema';
+import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import {
     memoryService,
     type EmbeddingProvider,
@@ -60,6 +60,8 @@ import { parse as bestEffortJsonParse } from 'best-effort-json-parser';
 import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, normalizeProxySettings } from './network';
 import {
     getModelCapabilitiesForApi,
+    getModelCapabilitiesWithOverrides,
+    findUserCapabilities,
     supportsImageOutput,
     supportsReasoning,
     supportsFunctionCalling,
@@ -1210,57 +1212,19 @@ export class APIServer {
         try {
             const providers = databaseService.getAllProviders();
 
-            // Process each provider to add functionCallingViaXml for models that don't have native functionCalling
+            // Process each provider to merge user customizations with auto-detected capabilities
             const processedProviders = await Promise.all(
                 providers.map(async provider => {
                     const availableModels = (provider.availableModels || []) as StoredProviderModel[];
-                    const enabledModels = (provider.models || []) as StoredProviderModel[];
 
-                    // Create a map of user-customized capabilities from enabled models
-                    const userCustomCapabilities = new Map<string, StoredModelCapabilities>();
-                    for (const em of enabledModels) {
-                        if (em.capabilities && Object.keys(em.capabilities).length > 0) {
-                            userCustomCapabilities.set(em.id, em.capabilities);
-                        }
-                    }
-
-                    // Process availableModels to add functionCallingViaXml
+                    // Process availableModels with user customizations from provider.models
                     const processedAvailableModels = await Promise.all(
                         availableModels.map(async m => {
-                            const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
-                            const storedCapabilities = m.capabilities || {};
-
-                            // Check if user has explicitly customized functionCalling for this model
-                            const userCaps = userCustomCapabilities.get(m.id);
-                            const userSetFunctionCalling = userCaps && 'functionCalling' in userCaps;
-
-                            // Merge capabilities:
-                            // 1. Start with auto capabilities as base
-                            // 2. Apply stored capabilities from availableModels
-                            // 3. Apply ALL user customizations from provider.models
-                            // 4. Special handling for functionCalling/functionCallingViaXml
-                            const mergedCapabilities = {
-                                ...autoCapabilities,
-                                ...storedCapabilities,
-                                ...(userCaps || {}), // Apply all user customizations
-                            };
-
-                            // Special handling for functionCalling/functionCallingViaXml
-                            if (userSetFunctionCalling) {
-                                mergedCapabilities.functionCalling = userCaps.functionCalling;
-                                // Recompute functionCallingViaXml based on user's functionCalling value
-                                mergedCapabilities.functionCallingViaXml = !userCaps.functionCalling ? true : undefined;
-                            } else {
-                                // Use auto capabilities for functionCalling/functionCallingViaXml
-                                mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
-                                mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
-                            }
-
-                            // Clean up: remove functionCallingViaXml if it's falsy
-                            if (!mergedCapabilities.functionCallingViaXml) {
-                                delete mergedCapabilities.functionCallingViaXml;
-                            }
-
+                            const userCaps = findUserCapabilities(m.id, provider.models);
+                            const mergedCapabilities = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
+                                userCapabilities: userCaps,
+                                forApiResponse: true,
+                            });
                             return {
                                 ...m,
                                 capabilities: mergedCapabilities,
@@ -1733,32 +1697,11 @@ export class APIServer {
                     return provider.models.map(async model => {
                         // Prefer display name from availableModels, then from model itself, fallback to id
                         const displayName = modelNameMap.get(model.id) || (model.name !== model.id ? model.name : model.id);
-                        // Get auto-detected capabilities and merge with user's custom overrides
-                        const autoCapabilities = await getModelCapabilitiesForApi(model.id, provider.type);
-                        const userCapabilities = model.capabilities || {};
-                        const userSetFunctionCalling = userCapabilities && 'functionCalling' in userCapabilities;
-
-                        // Merge capabilities
-                        const mergedCapabilities = {
-                            ...autoCapabilities,
-                            ...userCapabilities,
-                        };
-
-                        // If user explicitly set functionCalling, use their value
-                        if (userSetFunctionCalling) {
-                            mergedCapabilities.functionCalling = userCapabilities.functionCalling;
-                            // Recompute functionCallingViaXml based on user's functionCalling value
-                            mergedCapabilities.functionCallingViaXml = !userCapabilities.functionCalling ? true : undefined;
-                        } else {
-                            // Use auto capabilities for functionCalling/functionCallingViaXml
-                            mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
-                            mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
-                        }
-
-                        // Clean up: remove functionCallingViaXml if it's falsy
-                        if (!mergedCapabilities.functionCallingViaXml) {
-                            delete mergedCapabilities.functionCallingViaXml;
-                        }
+                        // Get capabilities with user customizations merged
+                        const mergedCapabilities = await getModelCapabilitiesWithOverrides(model.id, provider.type, {
+                            userCapabilities: model.capabilities,
+                            forApiResponse: true,
+                        });
 
                         return {
                             providerId: provider.id,
@@ -1789,50 +1732,16 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            // Return stored availableModels from database, merged with dynamic capabilities
+            // Return stored availableModels from database, merged with user customizations
             const availableModels = (provider.availableModels || []) as StoredProviderModel[];
-            const enabledModels = (provider.models || []) as StoredProviderModel[];
-
-            // Create a map of user-customized capabilities from enabled models
-            const userCustomCapabilities = new Map<string, StoredModelCapabilities>();
-            for (const em of enabledModels) {
-                if (em.capabilities && Object.keys(em.capabilities).length > 0) {
-                    userCustomCapabilities.set(em.id, em.capabilities);
-                }
-            }
 
             const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
                 availableModels.map(async m => {
-                    // Get auto-detected capabilities and merge with stored ones
-                    const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
-                    const storedCapabilities = m.capabilities || {};
-
-                    // Check if user has explicitly customized functionCalling for this model
-                    const userCaps = userCustomCapabilities.get(m.id);
-                    const userSetFunctionCalling = userCaps && 'functionCalling' in userCaps;
-
-                    // Merge capabilities: auto -> stored -> user customizations
-                    const mergedCapabilities = {
-                        ...autoCapabilities,
-                        ...storedCapabilities,
-                        ...(userCaps || {}), // Apply all user customizations
-                    };
-
-                    // Special handling for functionCalling/functionCallingViaXml
-                    if (userSetFunctionCalling) {
-                        mergedCapabilities.functionCalling = userCaps.functionCalling;
-                        // Recompute functionCallingViaXml based on user's functionCalling value
-                        mergedCapabilities.functionCallingViaXml = !userCaps.functionCalling ? true : undefined;
-                    } else {
-                        // Use auto capabilities for functionCalling/functionCallingViaXml
-                        mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
-                        mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
-                    }
-
-                    // Clean up: remove functionCallingViaXml if it's falsy
-                    if (!mergedCapabilities.functionCallingViaXml) {
-                        delete mergedCapabilities.functionCallingViaXml;
-                    }
+                    const userCaps = findUserCapabilities(m.id, provider.models);
+                    const mergedCapabilities = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
+                        userCapabilities: userCaps,
+                        forApiResponse: true,
+                    });
 
                     return {
                         id: m.id,
@@ -2796,16 +2705,24 @@ export class APIServer {
             const manualModels = existingAvailableModels.filter(m => m.isManual);
 
             // Merge fetched models with manual models
+            // Note: We don't store capabilities in availableModels anymore.
+            // Capabilities are fetched dynamically from model_capabilities_cache via getModelCapabilitiesWithOverrides.
             const fetchedModelIds = new Set(modelsWithCapabilities.map(m => m.id));
             const modelsToStore: StoredProviderModel[] = [
-                // Fetched models (without isManual flag)
+                // Fetched models (without isManual flag, without capabilities)
                 ...modelsWithCapabilities.map(m => ({
                     id: m.id,
                     name: m.name,
-                    capabilities: m.capabilities,
                 })),
-                // Manual models that are not in fetched results
-                ...manualModels.filter(m => !fetchedModelIds.has(m.id)),
+                // Manual models that are not in fetched results (keep their existing fields but remove capabilities)
+                ...manualModels
+                    .filter(m => !fetchedModelIds.has(m.id))
+                    .map(m => ({
+                        id: m.id,
+                        name: m.name,
+                        isManual: m.isManual,
+                        providerOptions: m.providerOptions,
+                    })),
             ];
 
             // Store in provider's availableModels field
@@ -2818,15 +2735,24 @@ export class APIServer {
             // Broadcast provider update
             this.broadcastProviderSync('provider_updated', updatedProvider);
 
-            // Return the updated models
+            // Build a map of capabilities from the fetched models for response
+            const capsMap = new Map(modelsWithCapabilities.map(m => [m.id, m.capabilities]));
+
+            // Return the updated models with dynamically fetched capabilities
             res.json({
                 data: modelsToStore.map(m => m.id),
-                models: modelsToStore.map(m => ({
-                    id: m.id,
-                    name: m.name,
-                    capabilities: m.capabilities || {},
-                    isManual: m.isManual,
-                })),
+                models: await Promise.all(
+                    modelsToStore.map(async m => {
+                        // Use capabilities from fetch result, or dynamically fetch for manual models
+                        const caps = capsMap.get(m.id) || (await getModelCapabilitiesForApi(m.id, provider.type));
+                        return {
+                            id: m.id,
+                            name: m.name,
+                            capabilities: caps,
+                            isManual: m.isManual,
+                        };
+                    })
+                ),
             });
         } catch (error) {
             console.error('Error fetching provider models:', error);
