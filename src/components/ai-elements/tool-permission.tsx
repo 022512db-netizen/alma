@@ -22,11 +22,7 @@ export const ToolPermission = ({ className, permissionRequest, toolCallId, onDec
     const [rejectReason, setRejectReason] = useState('');
 
     const handleDecision = (decision: PermissionDecisionAction, reason?: string) => {
-        console.log('[ToolPermission] handleDecision called:', { toolCallId, decision, reason, hasOnDecision: !!onDecision });
-        if (!onDecision) {
-            console.warn('[ToolPermission] onDecision is undefined!');
-            return;
-        }
+        if (!onDecision) return;
         // No need to wait - parent uses optimistic update so UI updates immediately
         onDecision(toolCallId, decision, reason);
     };

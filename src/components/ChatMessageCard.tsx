@@ -1306,11 +1306,6 @@ export const ChatMessageCard = memo(
         onPermissionDecision,
         isDeleting = false,
     }: ChatMessageProps) {
-        // Debug: log message render
-        useEffect(() => {
-            console.log('[ChatMessageCard] Render:', { messageId: message.id, role: message.message.role });
-        }, [message.id, message.message.role]);
-
         // Determine if this message is currently streaming
         const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
         const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
