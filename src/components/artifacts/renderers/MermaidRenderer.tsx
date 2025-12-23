@@ -3,6 +3,7 @@ import type { Artifact } from '@/types/artifact';
 import { useTheme } from '@/hooks';
 import { AlertCircle, Loader2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 interface MermaidRendererProps {
     artifact: Artifact;
@@ -243,7 +244,7 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
             >
                 <div
                     ref={contentRef}
-                    className="flex items-center justify-center p-4 min-h-full origin-center transition-transform duration-75"
+                    className={cn('flex items-center justify-center p-4 min-h-full origin-center', !isDragging && 'transition-transform duration-75')}
                     style={{
                         transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
                     }}

@@ -140,8 +140,8 @@ export function ArtifactPanel() {
         <div
             ref={panelRef}
             className={cn(
-                'flex flex-col border-l border-border/50 bg-background transition-all duration-200',
-                isResizing && 'select-none',
+                'relative flex flex-col border-l border-border/50 bg-background',
+                isResizing ? 'select-none' : 'transition-all duration-200',
                 isFullscreen && 'fixed inset-0 z-[110] border-l-0'
             )}
             style={{ width: isFullscreen ? '100%' : width }}
