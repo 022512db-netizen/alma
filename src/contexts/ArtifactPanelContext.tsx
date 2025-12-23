@@ -1,4 +1,4 @@
-import { ReactNode, useState, useCallback, useEffect } from 'react';
+import { ReactNode, useState, useCallback, useEffect, useRef } from 'react';
 import { useSettings } from '@/hooks';
 import { ArtifactPanelContext } from './artifactPanelContextDef';
 import type { Artifact, ArtifactViewMode } from '@/types/artifact';
@@ -12,13 +12,24 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
     const [activeArtifactId, setActiveArtifactId] = useState<string | null>(null);
     const [viewMode, setViewMode] = useState<ArtifactViewMode>('preview');
     const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+    const widthRef = useRef(width);
+    const lastWidthChangeTime = useRef<number>(0);
 
-    // Sync width from settings
+    // Sync width from settings (but not while resizing or shortly after local changes)
     useEffect(() => {
-        if (settings?.ui?.artifactPanelWidth) {
-            setWidthState(settings.ui.artifactPanelWidth);
+        const settingsWidth = settings?.ui?.artifactPanelWidth;
+        const timeSinceLastChange = Date.now() - lastWidthChangeTime.current;
+        if (isResizing) {
+            return;
         }
-    }, [settings?.ui?.artifactPanelWidth]);
+        // Skip sync if width was changed locally within last 500ms
+        if (timeSinceLastChange < 500) {
+            return;
+        }
+        if (settingsWidth && Math.abs(settingsWidth - width) > 1) {
+            setWidthState(settingsWidth);
+        }
+    }, [settings?.ui?.artifactPanelWidth, isResizing, width]);
 
     const setIsOpen = useCallback((open: boolean) => {
         setIsOpenState(open);
@@ -27,23 +38,28 @@ export function ArtifactPanelProvider({ children }: { children: ReactNode }) {
 
     const setWidth = useCallback((newWidth: number) => {
         const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, newWidth));
+        widthRef.current = constrainedWidth;
+        lastWidthChangeTime.current = Date.now(); // Mark time of local change
         setWidthState(constrainedWidth);
     }, []);
 
     const handleSetIsResizing = useCallback(
         (resizing: boolean) => {
+            const currentWidth = widthRef.current;
             setIsResizing(resizing);
-            // Save width to settings when resizing ends
-            if (!resizing && settings && width !== settings.ui?.artifactPanelWidth) {
+            // Save width to settings when resizing ends (use ref to get latest value)
+            if (!resizing && settings && currentWidth !== settings.ui?.artifactPanelWidth) {
+                // Update timestamp to prevent sync from overwriting
+                lastWidthChangeTime.current = Date.now();
                 updateSettings({
                     ui: {
                         ...settings.ui,
-                        artifactPanelWidth: width,
+                        artifactPanelWidth: currentWidth,
                     },
                 });
             }
         },
-        [settings, width, updateSettings]
+        [settings, updateSettings]
     );
 
     const addArtifact = useCallback((artifact: Artifact) => {

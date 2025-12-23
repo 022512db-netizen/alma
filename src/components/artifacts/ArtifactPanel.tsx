@@ -27,11 +27,10 @@ export function ArtifactPanel() {
         removeArtifact,
     } = useArtifactPanelContext();
 
-    const [startX, setStartX] = useState(0);
-    const [startWidth, setStartWidth] = useState(width);
     const [copySuccess, setCopySuccess] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const panelRef = useRef<HTMLDivElement>(null);
+    const resizeRef = useRef({ startX: 0, startWidth: width });
 
     const activeArtifact = useMemo(() => {
         return artifacts.find(a => a.id === activeArtifactId) || artifacts[0] || null;
@@ -47,9 +46,8 @@ export function ArtifactPanel() {
     const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
             e.preventDefault();
+            resizeRef.current = { startX: e.clientX, startWidth: width };
             setIsResizing(true);
-            setStartX(e.clientX);
-            setStartWidth(width);
         },
         [setIsResizing, width]
     );
@@ -59,6 +57,7 @@ export function ArtifactPanel() {
 
         const handleMouseMove = (e: MouseEvent) => {
             // Resize from left edge, so decreasing X increases width
+            const { startX, startWidth } = resizeRef.current;
             const deltaX = startX - e.clientX;
             const newWidth = startWidth + deltaX;
             const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, newWidth));
@@ -76,7 +75,7 @@ export function ArtifactPanel() {
             document.removeEventListener('mousemove', handleMouseMove);
             document.removeEventListener('mouseup', handleMouseUp);
         };
-    }, [isResizing, startX, startWidth, setWidth, setIsResizing]);
+    }, [isResizing, setWidth, setIsResizing]);
 
     const handleClose = useCallback(() => {
         setIsOpen(false);
