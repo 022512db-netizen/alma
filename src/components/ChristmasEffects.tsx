@@ -546,26 +546,14 @@ export const ChristmasControl = memo(function ChristmasControl() {
 
                     {/* Stripes group with clip */}
                     <g clipPath="url(#xmas-body-clip)">
-                        {/* Base colors */}
-                        <rect x="18" y="2" width="140" height="46" fill="url(#xmas-red)" />
-                        {/* Green stripes */}
-                        <rect x="38" y="2" width="14" height="32" fill="url(#xmas-green)" />
-                        <rect x="66" y="2" width="14" height="32" fill="url(#xmas-green)" />
-                        <rect x="94" y="2" width="14" height="32" fill="url(#xmas-green)" />
-                        {/* Toe area - green */}
-                        <path d="M116 2 L160 2 L160 48 L116 48 Z" fill="url(#xmas-green)" />
+                        {/* Base color - green */}
+                        <rect x="18" y="2" width="140" height="46" fill="url(#xmas-green)" />
+                        {/* Knit texture overlay - green */}
+                        <rect x="18" y="2" width="140" height="46" fill="url(#xmas-knit-green)" />
 
-                        {/* Knit texture overlays - red areas */}
-                        <rect x="18" y="2" width="20" height="32" fill="url(#xmas-knit-red)" />
-                        <rect x="52" y="2" width="14" height="32" fill="url(#xmas-knit-red)" />
-                        <rect x="80" y="2" width="14" height="32" fill="url(#xmas-knit-red)" />
-                        <rect x="108" y="2" width="8" height="32" fill="url(#xmas-knit-red)" />
-
-                        {/* Knit texture overlays - green areas */}
-                        <rect x="38" y="2" width="14" height="32" fill="url(#xmas-knit-green)" />
-                        <rect x="66" y="2" width="14" height="32" fill="url(#xmas-knit-green)" />
-                        <rect x="94" y="2" width="14" height="32" fill="url(#xmas-knit-green)" />
-                        <rect x="116" y="2" width="44" height="46" fill="url(#xmas-knit-green)" />
+                        {/* Red section near cuff */}
+                        <rect x="18" y="2" width="22" height="32" fill="url(#xmas-red)" />
+                        <rect x="18" y="2" width="22" height="32" fill="url(#xmas-knit-red)" />
                     </g>
 
                     {/* Stocking outline for definition */}
@@ -602,7 +590,7 @@ export const ChristmasControl = memo(function ChristmasControl() {
                 </svg>
 
                 {/* Content inside stocking - positioned to match stocking shape */}
-                <div className="absolute flex items-center" style={{ left: '34px', top: '4px', width: '75px', height: '26px' }}>
+                <div className="absolute flex items-center" style={{ left: '46px', top: '4px', width: '62px', height: '26px' }}>
                     {/* Text in the main body area */}
                     <span className="text-[10px] text-white italic font-semibold drop-shadow-md leading-tight">
                         Merry
@@ -612,7 +600,7 @@ export const ChristmasControl = memo(function ChristmasControl() {
                 </div>
 
                 {/* Controls - positioned in the straight part before toe curves down */}
-                <div className="absolute flex items-center gap-0.5" style={{ left: '98px', top: '8px', height: '18px' }}>
+                <div className="absolute flex items-center gap-0.5" style={{ left: '102px', top: '8px', height: '18px' }}>
                     <button
                         onClick={toggleEffect}
                         className={`p-0.5 rounded transition-all ${isEffectEnabled ? 'text-white hover:text-white/80' : 'text-white/40 hover:text-white/60'}`}
