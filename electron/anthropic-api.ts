@@ -187,6 +187,24 @@ function generateUniqueId(prefix: string): string {
     return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
 }
 
+// Cache for models that require Responses API instead of Chat Completions
+// Key format: `${baseUrl}:${model}` -> true if model requires Responses API
+const responsesApiRequiredCache = new Map<string, boolean>();
+
+function getModelCacheKey(baseUrl: string, model: string): string {
+    return `${baseUrl}:${model}`;
+}
+
+function isModelResponsesApiRequired(baseUrl: string, model: string): boolean {
+    return responsesApiRequiredCache.get(getModelCacheKey(baseUrl, model)) === true;
+}
+
+function markModelAsResponsesApiRequired(baseUrl: string, model: string): void {
+    const key = getModelCacheKey(baseUrl, model);
+    responsesApiRequiredCache.set(key, true);
+    console.log(`[Anthropic API] Cached: model "${model}" at "${baseUrl}" requires Responses API`);
+}
+
 // ============================================================================
 // Main Handler
 // ============================================================================
@@ -214,12 +232,42 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
 
     const body = parseResult.data;
 
+    // Check if this model is cached as requiring Responses API
+    const useResponsesApi = isModelResponsesApiRequired(openaiBaseUrl, body.model);
+    if (useResponsesApi) {
+        console.log(`[Anthropic API] Using cached Responses API for model "${body.model}"`);
+    }
+
     if (body.stream) {
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Connection', 'keep-alive');
         res.setHeader('Cache-Control', 'no-cache');
         res.flushHeaders();
 
+        // If cached as Responses API, use it directly
+        if (useResponsesApi) {
+            try {
+                for await (const event of runAnthropicStreamViaResponses(body, openaiBaseUrl, apiKey)) {
+                    res.write(`event: ${event.type}\n`);
+                    res.write(`data: ${JSON.stringify(event)}\n\n`);
+                }
+            } catch (error) {
+                console.error('[Anthropic API] Responses API error:', error);
+                const errorEvent = {
+                    type: 'error',
+                    error: {
+                        type: 'api_error',
+                        message: error instanceof Error ? error.message : 'An error occurred',
+                    },
+                };
+                res.write(`event: error\n`);
+                res.write(`data: ${JSON.stringify(errorEvent)}\n\n`);
+            }
+            res.end();
+            return;
+        }
+
+        // Try Chat Completions first
         try {
             for await (const event of runAnthropicStream(body, openaiBaseUrl, apiKey)) {
                 res.write(`event: ${event.type}\n`);
@@ -229,6 +277,7 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
             // Check if this is a "not a chat model" error, if so try Responses API
             if (isNotChatModelError(error)) {
                 console.log(`[Anthropic API] Chat Completions failed, falling back to Responses API`);
+                markModelAsResponsesApiRequired(openaiBaseUrl, body.model);
                 try {
                     for await (const event of runAnthropicStreamViaResponses(body, openaiBaseUrl, apiKey)) {
                         res.write(`event: ${event.type}\n`);
@@ -261,6 +310,25 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
         }
         res.end();
     } else {
+        // If cached as Responses API, use it directly
+        if (useResponsesApi) {
+            try {
+                const response = await runAnthropicNonStreamViaResponses(body, openaiBaseUrl, apiKey);
+                res.json(response);
+            } catch (error) {
+                console.error('[Anthropic API] Responses API error:', error);
+                res.status(500).json({
+                    type: 'error',
+                    error: {
+                        type: 'api_error',
+                        message: error instanceof Error ? error.message : 'An error occurred',
+                    },
+                });
+            }
+            return;
+        }
+
+        // Try Chat Completions first
         try {
             const response = await runAnthropicNonStream(body, openaiBaseUrl, apiKey);
             res.json(response);
@@ -268,6 +336,7 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
             // Check if this is a "not a chat model" error, if so try Responses API
             if (isNotChatModelError(error)) {
                 console.log(`[Anthropic API] Chat Completions failed, falling back to Responses API`);
+                markModelAsResponsesApiRequired(openaiBaseUrl, body.model);
                 try {
                     const response = await runAnthropicNonStreamViaResponses(body, openaiBaseUrl, apiKey);
                     res.json(response);
