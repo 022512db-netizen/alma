@@ -258,17 +258,68 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
 // Request Conversion: Anthropic → OpenAI
 // ============================================================================
 
+/**
+ * Detect if the last message is an "assistant prefill" - a technique used by Claude
+ * to guide JSON output by starting the assistant response with `{` or `[`.
+ * Many OpenAI-compatible providers don't support this pattern.
+ */
+function detectAssistantPrefill(messages: AnthropicMessagesRequestInput['messages']): { hasPrefill: boolean; prefillContent: string | null } {
+    if (messages.length === 0) {
+        return { hasPrefill: false, prefillContent: null };
+    }
+
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg.role !== 'assistant') {
+        return { hasPrefill: false, prefillContent: null };
+    }
+
+    // Get the text content of the assistant message
+    let textContent = '';
+    if (typeof lastMsg.content === 'string') {
+        textContent = lastMsg.content;
+    } else {
+        textContent = lastMsg.content
+            .filter((block): block is AnthropicTextBlock => block.type === 'text')
+            .map(block => block.text)
+            .join('');
+    }
+
+    // Check if it looks like a JSON prefill (very short content starting with { or [)
+    const trimmed = textContent.trim();
+    if (trimmed.length <= 10 && (trimmed.startsWith('{') || trimmed.startsWith('['))) {
+        return { hasPrefill: true, prefillContent: trimmed };
+    }
+
+    return { hasPrefill: false, prefillContent: null };
+}
+
 function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompletionMessageParam[] {
     const messages: ChatCompletionMessageParam[] = [];
 
-    // Add system message if present
+    // Detect assistant prefill (e.g., "{" to force JSON output)
+    const { hasPrefill, prefillContent } = detectAssistantPrefill(body.messages);
+
+    // Build system message
+    let systemContent = '';
     if (body.system) {
-        const systemContent = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
+        systemContent = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
+    }
+
+    // If there's an assistant prefill, add instruction to system prompt instead
+    if (hasPrefill && prefillContent) {
+        const prefillInstruction = `\n\nIMPORTANT: Your response must start with "${prefillContent}" and be valid JSON.`;
+        systemContent += prefillInstruction;
+        console.log(`[Anthropic API] Detected assistant prefill "${prefillContent}", moved to system prompt`);
+    }
+
+    if (systemContent) {
         messages.push({ role: 'system', content: systemContent });
     }
 
-    // Convert Anthropic messages to OpenAI format
-    for (const msg of body.messages) {
+    // Convert Anthropic messages to OpenAI format (excluding prefill if detected)
+    const messagesToConvert = hasPrefill ? body.messages.slice(0, -1) : body.messages;
+
+    for (const msg of messagesToConvert) {
         if (msg.role === 'user') {
             if (typeof msg.content === 'string') {
                 messages.push({ role: 'user', content: msg.content });
