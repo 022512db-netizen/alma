@@ -3357,9 +3357,9 @@ export class APIServer {
                             },
                         ],
                         usage: {
-                            prompt_tokens: result.usage.inputTokens || -1,
-                            completion_tokens: result.usage.outputTokens || -1,
-                            total_tokens: result.usage.totalTokens || -1,
+                            prompt_tokens: result.usage?.inputTokens ?? -1,
+                            completion_tokens: result.usage?.outputTokens ?? -1,
+                            total_tokens: result.usage?.totalTokens ?? -1,
                         },
                     };
 
