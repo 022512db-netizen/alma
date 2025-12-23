@@ -146,8 +146,8 @@ const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): 
 /**
  * Race a promise against a timeout. Returns undefined if timeout expires.
  */
-const withTimeout = <T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> => {
-    return Promise.race([promise, new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), timeoutMs))]);
+const withTimeout = <T>(promiseLike: PromiseLike<T>, timeoutMs: number): Promise<T | undefined> => {
+    return Promise.race([Promise.resolve(promiseLike), new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), timeoutMs))]);
 };
 
 /**
@@ -1903,7 +1903,8 @@ export class APIServer {
                 // We don't wait for the stream to complete, just for the commands to arrive
                 const acpSession = acpSessionManager.getSession(threadId, providerId);
                 if (acpSession) {
-                    const model = acpSession.provider.languageModel();
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    const model = acpSession.provider.languageModel() as any;
 
                     // Start the stream in background - don't await it
                     // The stream triggers available_commands_update which resolves commandPromise
@@ -2797,7 +2798,8 @@ export class APIServer {
             workspacePath?: string;
         }
     ): Promise<LanguageModel> {
-        let model: LanguageModel;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let model: any;
 
         switch (provider.type) {
             case 'openai': {
@@ -3121,7 +3123,8 @@ export class APIServer {
 
                 // If model ID is "default", don't pass it to languageModel() - use the agent's default
                 // Some ACP agents don't support session/set_model method
-                let acpModel: LanguageModel;
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                let acpModel: any;
                 if (normalizedModelId === 'default') {
                     console.log('[ACP] Using default model (no model ID passed)');
                     acpModel = acpProvider.languageModel();
@@ -3144,7 +3147,8 @@ export class APIServer {
                 console.log(`[Server] Model ${modelId} doesn't support function calling natively, wrapping with tool middleware`);
                 model = wrapLanguageModel({
                     model,
-                    middleware: hermesToolMiddleware,
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    middleware: hermesToolMiddleware as any,
                 });
             }
         }
@@ -3355,7 +3359,7 @@ export class APIServer {
 
                 try {
                     const normalizedMessages = normalizeMessagesForConversion(messages);
-                    let convertedMessages = convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
+                    let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     // Use AI SDK to generate streaming response
@@ -3435,7 +3439,7 @@ export class APIServer {
                 try {
                     // Convert messages to ensure image support
                     const normalizedMessages = normalizeMessagesForConversion(messages);
-                    let convertedMessages = convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
+                    let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
                     const result = await generateText({
@@ -6094,7 +6098,7 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
                 // Normalize tool part states then convert messages to ensure image support
                 const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);
-                let modelMessages = convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
+                let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
                 console.log('Model messages after conversion:', modelMessages.length, 'messages');
 

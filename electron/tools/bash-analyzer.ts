@@ -1,4 +1,4 @@
-import { generateText } from 'ai';
+import { generateText, type LanguageModel } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -353,7 +353,8 @@ export async function analyzeBashCommand(command: string): Promise<BashAnalysisR
     console.log('[BashAnalyzer] Provider found:', provider.name, 'type:', provider.type);
 
     try {
-        const aiModel = getAIModel(provider, modelId);
+        // Type assertion needed for providers that haven't upgraded to AI SDK v3 types yet
+        const aiModel = getAIModel(provider, modelId) as LanguageModel;
         const language = getUserLanguage();
         console.log('[BashAnalyzer] Calling AI model for analysis... (language:', language, ')');
 

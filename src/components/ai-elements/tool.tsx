@@ -113,8 +113,11 @@ const getStatusBadge = (status: ToolState) => {
         'input-available': 'Running',
         'output-available': 'Completed',
         'output-error': 'Error',
+        'output-denied': 'Denied',
         'permission-requested': 'Requesting Permission',
         'permission-denied': 'Rejected',
+        'approval-requested': 'Approval Requested',
+        'approval-responded': 'Approval Responded',
     };
 
     const icons: Record<ToolState, React.ReactNode> = {
@@ -122,8 +125,11 @@ const getStatusBadge = (status: ToolState) => {
         'input-available': <ClockIcon className="size-4 animate-pulse" />,
         'output-available': <CheckCircleIcon className="size-4 text-green-600" />,
         'output-error': <XCircleIcon className="size-4 text-red-600" />,
+        'output-denied': <XCircleIcon className="size-4 text-red-600" />,
         'permission-requested': <ShieldAlert className="size-4" />,
         'permission-denied': <XCircleIcon className="size-4" />,
+        'approval-requested': <ShieldAlert className="size-4" />,
+        'approval-responded': <CheckCircleIcon className="size-4" />,
     };
 
     const badgeClassNames: Partial<Record<ToolState, string>> = {

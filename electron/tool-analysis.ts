@@ -1,4 +1,4 @@
-import { generateText } from 'ai';
+import { generateText, type LanguageModel } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -276,7 +276,8 @@ export async function analyzeToolsForMessage(
     const mcpToolIdSet = new Set(mcpTools?.map(t => t.id) || []);
 
     try {
-        const aiModel = await getAIModel(provider, modelId);
+        // Type assertion needed for providers that haven't upgraded to AI SDK v3 types yet
+        const aiModel = (await getAIModel(provider, modelId)) as LanguageModel;
 
         // Build dynamic system prompt with MCP tools
         const systemPrompt = buildToolAnalysisPrompt(mcpTools);
