@@ -1701,14 +1701,23 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            // Return stored availableModels from database
+            // Return stored availableModels from database, merged with dynamic capabilities
             const availableModels = (provider.availableModels || []) as StoredProviderModel[];
-            const modelsWithCapabilities: ModelWithCapabilities[] = availableModels.map(m => ({
-                id: m.id,
-                name: m.name,
-                capabilities: m.capabilities || {},
-                isManual: m.isManual,
-            }));
+            const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
+                availableModels.map(async m => {
+                    // Get auto-detected capabilities and merge with stored ones
+                    const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
+                    const storedCapabilities = m.capabilities || {};
+                    // Stored capabilities override auto-detected ones
+                    const mergedCapabilities = { ...autoCapabilities, ...storedCapabilities };
+                    return {
+                        id: m.id,
+                        name: m.name,
+                        capabilities: mergedCapabilities,
+                        isManual: m.isManual,
+                    };
+                })
+            );
 
             res.json({
                 data: modelsWithCapabilities.map(m => m.id),
