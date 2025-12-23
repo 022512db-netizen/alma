@@ -159,6 +159,7 @@ export interface StoredModelCapabilities {
     vision?: boolean;
     imageOutput?: boolean;
     functionCalling?: boolean;
+    functionCallingViaXml?: boolean;
     jsonMode?: boolean;
     streaming?: boolean;
     reasoning?: boolean;

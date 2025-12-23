@@ -1910,7 +1910,7 @@ export class DatabaseService {
         return result.changes > 0;
     }
 
-    updateProviderModels(providerId: string, models: { id: string; name: string }[]): Provider | undefined {
+    updateProviderModels(providerId: string, models: StoredProviderModel[]): Provider | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }

@@ -1667,13 +1667,18 @@ export class APIServer {
                     return provider.models.map(async model => {
                         // Prefer display name from availableModels, then from model itself, fallback to id
                         const displayName = modelNameMap.get(model.id) || (model.name !== model.id ? model.name : model.id);
+                        // Get auto-detected capabilities and merge with user's custom overrides
+                        const autoCapabilities = await getModelCapabilitiesForApi(model.id, provider.type);
+                        const userCapabilities = model.capabilities || {};
+                        // User's custom capabilities override auto-detected ones
+                        const mergedCapabilities = { ...autoCapabilities, ...userCapabilities };
                         return {
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
                             id: model.id,
                             name: displayName,
-                            capabilities: await getModelCapabilitiesForApi(model.id, provider.type),
+                            capabilities: mergedCapabilities,
                         };
                     });
                 })

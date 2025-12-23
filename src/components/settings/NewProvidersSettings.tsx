@@ -646,6 +646,8 @@ export function NewProvidersSettings() {
     const [editingModelOptions, setEditingModelOptions] = useState<{ providerId: string; model: ProviderModel } | null>(null);
     const [modelOptionsJson, setModelOptionsJson] = useState('');
     const [modelOptionsError, setModelOptionsError] = useState<string | null>(null);
+    // Model capabilities editing state
+    const [editingCapabilities, setEditingCapabilities] = useState<ModelCapabilities>({});
 
     // Fetch models from provider API and store in database
     const fetchProviderModels = useCallback(async (providerId: string) => {
@@ -1034,6 +1036,7 @@ export function NewProvidersSettings() {
         setEditingModelOptions({ providerId, model });
         setModelOptionsJson(model.providerOptions ? JSON.stringify(model.providerOptions, null, 2) : '{\n  \n}');
         setModelOptionsError(null);
+        setEditingCapabilities(model.capabilities || {});
     };
 
     // Handle saving model options
@@ -1059,11 +1062,20 @@ export function NewProvidersSettings() {
             }
         }
 
-        // Update the model with new providerOptions
+        // Update the model with new providerOptions and capabilities
         const provider = providers.find(p => p.id === providerId);
         if (!provider) return;
 
-        const updatedModels = provider.models.map(m => (m.id === model.id ? { ...m, providerOptions: parsedOptions } : m));
+        // Clean up capabilities - remove undefined/null values
+        const cleanedCapabilities = Object.fromEntries(
+            Object.entries(editingCapabilities).filter(([, v]) => v !== undefined && v !== null)
+        ) as ModelCapabilities;
+
+        const updatedModels = provider.models.map(m =>
+            m.id === model.id
+                ? { ...m, providerOptions: parsedOptions, capabilities: Object.keys(cleanedCapabilities).length > 0 ? cleanedCapabilities : undefined }
+                : m
+        );
 
         // Update local state
         setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, models: updatedModels } : p)));
@@ -2903,21 +2915,103 @@ export function NewProvidersSettings() {
 
             {/* Model Provider Options Dialog */}
             <Dialog open={!!editingModelOptions} onOpenChange={open => !open && setEditingModelOptions(null)}>
-                <DialogContent className="max-w-lg">
+                <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <Settings2 className="h-5 w-5" />
-                            Provider Options
+                            Model Options
                         </DialogTitle>
                     </DialogHeader>
-                    <div className="space-y-4 px-6 pb-6">
+                    <div className="space-y-6 px-6 pb-6">
                         <p className="text-sm text-muted-foreground">
-                            Configure AI SDK provider options for <code className="text-foreground bg-muted px-1 rounded">{editingModelOptions?.model.id}</code>
+                            Configure options for <code className="text-foreground bg-muted px-1 rounded">{editingModelOptions?.model.id}</code>
                         </p>
+
+                        {/* Model Capabilities Section */}
+                        <div className="space-y-3">
+                            <label className="text-sm font-medium">Model Capabilities</label>
+                            <p className="text-xs text-muted-foreground">Override the auto-detected capabilities for this model</p>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                                    <div className="flex items-center gap-2">
+                                        <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+                                        <span className="text-sm">Vision</span>
+                                    </div>
+                                    <Switch
+                                        checked={editingCapabilities.vision === true}
+                                        onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, vision: checked }))}
+                                    />
+                                </div>
+                                <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                                    <div className="flex items-center gap-2">
+                                        <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                                        <span className="text-sm">Image Output</span>
+                                    </div>
+                                    <Switch
+                                        checked={editingCapabilities.imageOutput === true}
+                                        onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, imageOutput: checked }))}
+                                    />
+                                </div>
+                                <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                                    <div className="flex items-center gap-2">
+                                        <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
+                                        <span className="text-sm">Tool Calling</span>
+                                    </div>
+                                    <Switch
+                                        checked={editingCapabilities.functionCalling === true}
+                                        onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, functionCalling: checked }))}
+                                    />
+                                </div>
+                                <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                                    <div className="flex items-center gap-2">
+                                        <Brain className="h-3.5 w-3.5 text-muted-foreground" />
+                                        <span className="text-sm">Reasoning</span>
+                                    </div>
+                                    <Switch
+                                        checked={editingCapabilities.reasoning === true}
+                                        onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, reasoning: checked }))}
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                    <label className="text-xs text-muted-foreground">Context Window</label>
+                                    <Input
+                                        type="number"
+                                        placeholder="e.g., 128000"
+                                        value={editingCapabilities.contextWindow || ''}
+                                        onChange={e =>
+                                            setEditingCapabilities(prev => ({
+                                                ...prev,
+                                                contextWindow: e.target.value ? parseInt(e.target.value, 10) : undefined,
+                                            }))
+                                        }
+                                        className="h-8"
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <label className="text-xs text-muted-foreground">Max Output Tokens</label>
+                                    <Input
+                                        type="number"
+                                        placeholder="e.g., 4096"
+                                        value={editingCapabilities.maxOutputTokens || ''}
+                                        onChange={e =>
+                                            setEditingCapabilities(prev => ({
+                                                ...prev,
+                                                maxOutputTokens: e.target.value ? parseInt(e.target.value, 10) : undefined,
+                                            }))
+                                        }
+                                        className="h-8"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Provider Options JSON Section */}
                         <div className="space-y-2">
                             <label className="text-sm font-medium">Provider Options (JSON)</label>
                             <textarea
-                                className="w-full h-48 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
+                                className="w-full h-32 p-3 text-sm font-mono bg-muted border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-ring"
                                 value={modelOptionsJson}
                                 onChange={e => {
                                     setModelOptionsJson(e.target.value);
