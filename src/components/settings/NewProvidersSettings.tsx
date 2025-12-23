@@ -1071,14 +1071,19 @@ export function NewProvidersSettings() {
             Object.entries(editingCapabilities).filter(([, v]) => v !== undefined && v !== null)
         ) as ModelCapabilities;
 
-        const updatedModels = provider.models.map(m =>
-            m.id === model.id
-                ? { ...m, providerOptions: parsedOptions, capabilities: Object.keys(cleanedCapabilities).length > 0 ? cleanedCapabilities : undefined }
-                : m
+        const newCapabilities = Object.keys(cleanedCapabilities).length > 0 ? cleanedCapabilities : undefined;
+
+        const updatedModels = provider.models.map(m => (m.id === model.id ? { ...m, providerOptions: parsedOptions, capabilities: newCapabilities } : m));
+
+        // Also update availableModelsWithCapabilities for UI display
+        const updatedAvailableModelsWithCapabilities = provider.availableModelsWithCapabilities.map(m =>
+            m.id === model.id ? { ...m, capabilities: { ...m.capabilities, ...newCapabilities } } : m
         );
 
         // Update local state
-        setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, models: updatedModels } : p)));
+        setProviders(prev =>
+            prev.map(p => (p.id === providerId ? { ...p, models: updatedModels, availableModelsWithCapabilities: updatedAvailableModelsWithCapabilities } : p))
+        );
 
         // Save to backend
         try {
