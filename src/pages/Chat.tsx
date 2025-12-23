@@ -1843,38 +1843,28 @@ export function Chat({
                                     }}
                                     disabled={localIsLoading}
                                 />
-                                {/* Stop button when generating */}
-                                {localIsLoading && (
+                                {/* Stop button when generating, otherwise show submit button */}
+                                {localIsLoading ? (
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <Button
+                                            <PromptInputSubmit
+                                                className="prompt-submit-button"
+                                                status="streaming"
                                                 type="button"
-                                                size="icon"
-                                                variant="ghost"
-                                                className={cn(
-                                                    '!rounded-full',
-                                                    'bg-destructive/5 hover:bg-destructive/10 border border-destructive/15 hover:border-destructive/25',
-                                                    'dark:bg-destructive/10 dark:hover:bg-destructive/20 dark:border-destructive/30 dark:hover:border-destructive/50',
-                                                    'transition-all duration-200 ease-out',
-                                                    'hover:scale-105 active:scale-95'
-                                                )}
                                                 onClick={stopCurrentGeneration}
-                                            >
-                                                <span className="text-destructive/70 dark:text-destructive flex items-center justify-center">
-                                                    <XIcon className="size-3.5" />
-                                                </span>
-                                            </Button>
+                                            />
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
                                             <span>{t('chat.stopGeneration')}</span>
                                         </TooltipContent>
                                     </Tooltip>
+                                ) : (
+                                    <PromptInputSubmit
+                                        className="prompt-submit-button"
+                                        status={generationError ? 'error' : 'ready'}
+                                        disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
+                                    />
                                 )}
-                                <PromptInputSubmit
-                                    className="prompt-submit-button rounded-md"
-                                    status={generationError ? 'error' : 'ready'}
-                                    disabled={!selectedModel || (!input.trim() && attachedFiles.length === 0)}
-                                />
                             </div>
                         </PromptInputToolbar>
                         {/* Prompts Picker */}
