@@ -1,19 +1,154 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import type { Artifact } from '@/types/artifact';
 import { useTheme } from '@/hooks';
-import { AlertCircle, Loader2 } from 'lucide-react';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { AlertCircle, Loader2, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 interface MermaidRendererProps {
     artifact: Artifact;
 }
 
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 4;
+const ZOOM_STEP = 0.25;
+
 export function MermaidRenderer({ artifact }: MermaidRendererProps) {
     const containerRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
     const { theme } = useTheme();
     const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [svg, setSvg] = useState<string>('');
+    const [scale, setScale] = useState(1);
+    const [position, setPosition] = useState({ x: 0, y: 0 });
+    const [isDragging, setIsDragging] = useState(false);
+    const lastTouchDistance = useRef<number | null>(null);
+    const lastTouchCenter = useRef<{ x: number; y: number } | null>(null);
+    const dragStart = useRef<{ x: number; y: number; posX: number; posY: number } | null>(null);
+
+    // Zoom handlers
+    const handleZoomIn = useCallback(() => {
+        setScale(s => Math.min(MAX_SCALE, s + ZOOM_STEP));
+    }, []);
+
+    const handleZoomOut = useCallback(() => {
+        setScale(s => Math.max(MIN_SCALE, s - ZOOM_STEP));
+    }, []);
+
+    const handleReset = useCallback(() => {
+        setScale(1);
+        setPosition({ x: 0, y: 0 });
+    }, []);
+
+    // Mouse wheel zoom (with ctrl/cmd key)
+    const handleWheel = useCallback((e: React.WheelEvent) => {
+        if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? -ZOOM_STEP : ZOOM_STEP;
+            setScale(s => Math.max(MIN_SCALE, Math.min(MAX_SCALE, s + delta)));
+        }
+    }, []);
+
+    // Touch events for pinch zoom
+    const getTouchDistance = (touches: React.TouchList) => {
+        if (touches.length < 2) return null;
+        const dx = touches[0].clientX - touches[1].clientX;
+        const dy = touches[0].clientY - touches[1].clientY;
+        return Math.sqrt(dx * dx + dy * dy);
+    };
+
+    const getTouchCenter = (touches: React.TouchList) => {
+        if (touches.length < 2) return null;
+        return {
+            x: (touches[0].clientX + touches[1].clientX) / 2,
+            y: (touches[0].clientY + touches[1].clientY) / 2,
+        };
+    };
+
+    const handleTouchStart = useCallback(
+        (e: React.TouchEvent) => {
+            if (e.touches.length === 2) {
+                e.preventDefault();
+                lastTouchDistance.current = getTouchDistance(e.touches);
+                lastTouchCenter.current = getTouchCenter(e.touches);
+            } else if (e.touches.length === 1 && scale > 1) {
+                // Single touch drag when zoomed in
+                dragStart.current = {
+                    x: e.touches[0].clientX,
+                    y: e.touches[0].clientY,
+                    posX: position.x,
+                    posY: position.y,
+                };
+                setIsDragging(true);
+            }
+        },
+        [scale, position]
+    );
+
+    const handleTouchMove = useCallback(
+        (e: React.TouchEvent) => {
+            if (e.touches.length === 2) {
+                e.preventDefault();
+                const newDistance = getTouchDistance(e.touches);
+                if (newDistance && lastTouchDistance.current) {
+                    const scaleFactor = newDistance / lastTouchDistance.current;
+                    setScale(s => Math.max(MIN_SCALE, Math.min(MAX_SCALE, s * scaleFactor)));
+                    lastTouchDistance.current = newDistance;
+                }
+            } else if (e.touches.length === 1 && isDragging && dragStart.current) {
+                const dx = e.touches[0].clientX - dragStart.current.x;
+                const dy = e.touches[0].clientY - dragStart.current.y;
+                setPosition({
+                    x: dragStart.current.posX + dx,
+                    y: dragStart.current.posY + dy,
+                });
+            }
+        },
+        [isDragging]
+    );
+
+    const handleTouchEnd = useCallback(() => {
+        lastTouchDistance.current = null;
+        lastTouchCenter.current = null;
+        dragStart.current = null;
+        setIsDragging(false);
+    }, []);
+
+    // Mouse drag for panning when zoomed
+    const handleMouseDown = useCallback(
+        (e: React.MouseEvent) => {
+            if (scale > 1) {
+                e.preventDefault();
+                dragStart.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    posX: position.x,
+                    posY: position.y,
+                };
+                setIsDragging(true);
+            }
+        },
+        [scale, position]
+    );
+
+    const handleMouseMove = useCallback(
+        (e: React.MouseEvent) => {
+            if (isDragging && dragStart.current) {
+                const dx = e.clientX - dragStart.current.x;
+                const dy = e.clientY - dragStart.current.y;
+                setPosition({
+                    x: dragStart.current.posX + dx,
+                    y: dragStart.current.posY + dy,
+                });
+            }
+        },
+        [isDragging]
+    );
+
+    const handleMouseUp = useCallback(() => {
+        dragStart.current = null;
+        setIsDragging(false);
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -77,8 +212,44 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
     }
 
     return (
-        <ScrollArea className="h-full">
-            <div ref={containerRef} className="flex items-center justify-center p-4 min-h-full" dangerouslySetInnerHTML={{ __html: svg }} />
-        </ScrollArea>
+        <div className="relative h-full flex flex-col">
+            {/* Zoom controls */}
+            <div className="absolute top-2 right-2 z-10 flex items-center gap-1 bg-background/80 backdrop-blur-sm rounded-md border p-1">
+                <Button variant="ghost" size="icon" className="size-7" onClick={handleZoomOut} disabled={scale <= MIN_SCALE}>
+                    <ZoomOut className="size-4" />
+                </Button>
+                <span className="text-xs text-muted-foreground min-w-[3rem] text-center">{Math.round(scale * 100)}%</span>
+                <Button variant="ghost" size="icon" className="size-7" onClick={handleZoomIn} disabled={scale >= MAX_SCALE}>
+                    <ZoomIn className="size-4" />
+                </Button>
+                <Button variant="ghost" size="icon" className="size-7" onClick={handleReset} disabled={scale === 1 && position.x === 0 && position.y === 0}>
+                    <RotateCcw className="size-4" />
+                </Button>
+            </div>
+
+            {/* Zoomable content */}
+            <div
+                ref={containerRef}
+                className="flex-1 overflow-hidden touch-none"
+                onWheel={handleWheel}
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onMouseLeave={handleMouseUp}
+                style={{ cursor: scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'default' }}
+            >
+                <div
+                    ref={contentRef}
+                    className="flex items-center justify-center p-4 min-h-full origin-center transition-transform duration-75"
+                    style={{
+                        transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
+                    }}
+                    dangerouslySetInnerHTML={{ __html: svg }}
+                />
+            </div>
+        </div>
     );
 }
