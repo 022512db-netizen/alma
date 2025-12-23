@@ -612,7 +612,7 @@ export const ChristmasControl = memo(function ChristmasControl() {
                 </div>
 
                 {/* Controls - positioned in the straight part before toe curves down */}
-                <div className="absolute flex items-center gap-0.5" style={{ left: '90px', top: '8px', height: '18px' }}>
+                <div className="absolute flex items-center gap-0.5" style={{ left: '98px', top: '8px', height: '18px' }}>
                     <button
                         onClick={toggleEffect}
                         className={`p-0.5 rounded transition-all ${isEffectEnabled ? 'text-white hover:text-white/80' : 'text-white/40 hover:text-white/60'}`}
