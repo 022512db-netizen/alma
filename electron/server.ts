@@ -1222,6 +1222,10 @@ export class APIServer {
                             const storedCapabilities = m.capabilities || {};
                             // Auto capabilities first, then stored overrides
                             const mergedCapabilities = { ...autoCapabilities, ...storedCapabilities };
+                            // Ensure functionCalling and functionCallingViaXml are mutually exclusive
+                            if (mergedCapabilities.functionCalling) {
+                                delete mergedCapabilities.functionCallingViaXml;
+                            }
                             return {
                                 ...m,
                                 capabilities: mergedCapabilities,
@@ -1699,6 +1703,10 @@ export class APIServer {
                         const userCapabilities = model.capabilities || {};
                         // User's custom capabilities override auto-detected ones
                         const mergedCapabilities = { ...autoCapabilities, ...userCapabilities };
+                        // Ensure functionCalling and functionCallingViaXml are mutually exclusive
+                        if (mergedCapabilities.functionCalling) {
+                            delete mergedCapabilities.functionCallingViaXml;
+                        }
                         return {
                             providerId: provider.id,
                             providerName: provider.name,
@@ -1737,6 +1745,10 @@ export class APIServer {
                     const storedCapabilities = m.capabilities || {};
                     // Stored capabilities override auto-detected ones
                     const mergedCapabilities = { ...autoCapabilities, ...storedCapabilities };
+                    // Ensure functionCalling and functionCallingViaXml are mutually exclusive
+                    if (mergedCapabilities.functionCalling) {
+                        delete mergedCapabilities.functionCallingViaXml;
+                    }
                     return {
                         id: m.id,
                         name: m.name,
