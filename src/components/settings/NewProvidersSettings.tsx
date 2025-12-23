@@ -15,6 +15,7 @@ import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useMCPServers } from '@/hooks/useMCPServers';
 import { cn } from '@/lib/utils';
+import { writeTextToClipboard } from '@/lib/clipboard';
 import {
     Search,
     Trash2,
@@ -480,12 +481,10 @@ function ProxyEndpointsSection({ providerId, providerName, providerType, enabled
     }, []);
 
     const copyToClipboard = async (text: string, endpointType: string) => {
-        try {
-            await navigator.clipboard.writeText(text);
+        const success = await writeTextToClipboard(text);
+        if (success) {
             setCopiedEndpoint(endpointType);
             setTimeout(() => setCopiedEndpoint(null), 2000);
-        } catch (err) {
-            console.error('Failed to copy:', err);
         }
     };
 
