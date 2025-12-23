@@ -39,7 +39,7 @@ import net from 'net';
 import { handleResponsesApiRequest } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
-import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
+import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage, StoredModelCapabilities } from './database-schema';
 import {
     memoryService,
     type EmbeddingProvider,
@@ -1214,21 +1214,53 @@ export class APIServer {
             const processedProviders = await Promise.all(
                 providers.map(async provider => {
                     const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+                    const enabledModels = (provider.models || []) as StoredProviderModel[];
+
+                    // Create a map of user-customized capabilities from enabled models
+                    const userCustomCapabilities = new Map<string, StoredModelCapabilities>();
+                    for (const em of enabledModels) {
+                        if (em.capabilities && Object.keys(em.capabilities).length > 0) {
+                            userCustomCapabilities.set(em.id, em.capabilities);
+                        }
+                    }
 
                     // Process availableModels to add functionCallingViaXml
                     const processedAvailableModels = await Promise.all(
                         availableModels.map(async m => {
                             const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
                             const storedCapabilities = m.capabilities || {};
-                            // Merge: auto first, then stored overrides, but keep auto's functionCalling/functionCallingViaXml
-                            // This ensures hardcoded overrides take precedence over stale cached data
+
+                            // Check if user has explicitly customized functionCalling for this model
+                            const userCaps = userCustomCapabilities.get(m.id);
+                            const userSetFunctionCalling = userCaps && 'functionCalling' in userCaps;
+
+                            // Merge capabilities:
+                            // 1. Start with auto capabilities as base
+                            // 2. Apply stored capabilities from availableModels
+                            // 3. Apply ALL user customizations from provider.models
+                            // 4. Special handling for functionCalling/functionCallingViaXml
                             const mergedCapabilities = {
                                 ...autoCapabilities,
                                 ...storedCapabilities,
-                                // Always use auto's functionCalling/functionCallingViaXml (hardcoded overrides)
-                                functionCalling: autoCapabilities.functionCalling,
-                                functionCallingViaXml: autoCapabilities.functionCallingViaXml,
+                                ...(userCaps || {}), // Apply all user customizations
                             };
+
+                            // Special handling for functionCalling/functionCallingViaXml
+                            if (userSetFunctionCalling) {
+                                mergedCapabilities.functionCalling = userCaps.functionCalling;
+                                // Recompute functionCallingViaXml based on user's functionCalling value
+                                mergedCapabilities.functionCallingViaXml = !userCaps.functionCalling ? true : undefined;
+                            } else {
+                                // Use auto capabilities for functionCalling/functionCallingViaXml
+                                mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
+                                mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
+                            }
+
+                            // Clean up: remove functionCallingViaXml if it's falsy
+                            if (!mergedCapabilities.functionCallingViaXml) {
+                                delete mergedCapabilities.functionCallingViaXml;
+                            }
+
                             return {
                                 ...m,
                                 capabilities: mergedCapabilities,
@@ -1704,14 +1736,30 @@ export class APIServer {
                         // Get auto-detected capabilities and merge with user's custom overrides
                         const autoCapabilities = await getModelCapabilitiesForApi(model.id, provider.type);
                         const userCapabilities = model.capabilities || {};
-                        // Merge: auto first, then user overrides, but keep auto's functionCalling/functionCallingViaXml
+                        const userSetFunctionCalling = userCapabilities && 'functionCalling' in userCapabilities;
+
+                        // Merge capabilities
                         const mergedCapabilities = {
                             ...autoCapabilities,
                             ...userCapabilities,
-                            // Always use auto's functionCalling/functionCallingViaXml (hardcoded overrides)
-                            functionCalling: autoCapabilities.functionCalling,
-                            functionCallingViaXml: autoCapabilities.functionCallingViaXml,
                         };
+
+                        // If user explicitly set functionCalling, use their value
+                        if (userSetFunctionCalling) {
+                            mergedCapabilities.functionCalling = userCapabilities.functionCalling;
+                            // Recompute functionCallingViaXml based on user's functionCalling value
+                            mergedCapabilities.functionCallingViaXml = !userCapabilities.functionCalling ? true : undefined;
+                        } else {
+                            // Use auto capabilities for functionCalling/functionCallingViaXml
+                            mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
+                            mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
+                        }
+
+                        // Clean up: remove functionCallingViaXml if it's falsy
+                        if (!mergedCapabilities.functionCallingViaXml) {
+                            delete mergedCapabilities.functionCallingViaXml;
+                        }
+
                         return {
                             providerId: provider.id,
                             providerName: provider.name,
@@ -1743,19 +1791,49 @@ export class APIServer {
 
             // Return stored availableModels from database, merged with dynamic capabilities
             const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+            const enabledModels = (provider.models || []) as StoredProviderModel[];
+
+            // Create a map of user-customized capabilities from enabled models
+            const userCustomCapabilities = new Map<string, StoredModelCapabilities>();
+            for (const em of enabledModels) {
+                if (em.capabilities && Object.keys(em.capabilities).length > 0) {
+                    userCustomCapabilities.set(em.id, em.capabilities);
+                }
+            }
+
             const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
                 availableModels.map(async m => {
                     // Get auto-detected capabilities and merge with stored ones
                     const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
                     const storedCapabilities = m.capabilities || {};
-                    // Merge: auto first, then stored overrides, but keep auto's functionCalling/functionCallingViaXml
+
+                    // Check if user has explicitly customized functionCalling for this model
+                    const userCaps = userCustomCapabilities.get(m.id);
+                    const userSetFunctionCalling = userCaps && 'functionCalling' in userCaps;
+
+                    // Merge capabilities: auto -> stored -> user customizations
                     const mergedCapabilities = {
                         ...autoCapabilities,
                         ...storedCapabilities,
-                        // Always use auto's functionCalling/functionCallingViaXml (hardcoded overrides)
-                        functionCalling: autoCapabilities.functionCalling,
-                        functionCallingViaXml: autoCapabilities.functionCallingViaXml,
+                        ...(userCaps || {}), // Apply all user customizations
                     };
+
+                    // Special handling for functionCalling/functionCallingViaXml
+                    if (userSetFunctionCalling) {
+                        mergedCapabilities.functionCalling = userCaps.functionCalling;
+                        // Recompute functionCallingViaXml based on user's functionCalling value
+                        mergedCapabilities.functionCallingViaXml = !userCaps.functionCalling ? true : undefined;
+                    } else {
+                        // Use auto capabilities for functionCalling/functionCallingViaXml
+                        mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
+                        mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
+                    }
+
+                    // Clean up: remove functionCallingViaXml if it's falsy
+                    if (!mergedCapabilities.functionCallingViaXml) {
+                        delete mergedCapabilities.functionCallingViaXml;
+                    }
+
                     return {
                         id: m.id,
                         name: m.name,
