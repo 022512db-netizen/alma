@@ -16,6 +16,7 @@ import type {
 } from 'openai/resources/chat/completions';
 import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
+import { getModelCapabilities } from './model-capabilities';
 
 // ============================================================================
 // Anthropic Types
@@ -404,9 +405,8 @@ function convertToolChoice(
 // Streaming Implementation
 // ============================================================================
 
-// Default max tokens cap to prevent errors with models that have lower limits
-// Most models support at least 16384 tokens, Claude Code often requests more
-const DEFAULT_MAX_TOKENS_CAP = 16384;
+// Default fallback for max tokens when model capabilities are not available
+const DEFAULT_MAX_TOKENS_FALLBACK = 16384;
 
 async function* runAnthropicStream(body: AnthropicMessagesRequestInput, openaiBaseUrl: string, apiKey: string): AsyncGenerator<AnthropicStreamEvent> {
     const client = new OpenAI({
@@ -417,10 +417,14 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, openaiBa
     const messages = convertToOpenAIMessages(body);
     const tools = convertToOpenAITools(body.tools);
 
-    // Cap max_tokens to prevent errors with models that have lower limits
-    const maxTokens = Math.min(body.max_tokens, DEFAULT_MAX_TOKENS_CAP);
-    if (body.max_tokens > DEFAULT_MAX_TOKENS_CAP) {
-        console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${DEFAULT_MAX_TOKENS_CAP}`);
+    // Get model capabilities to determine max output tokens
+    const capabilities = await getModelCapabilities(body.model);
+    const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
+
+    // Cap max_tokens to model's limit to prevent errors
+    const maxTokens = Math.min(body.max_tokens, modelMaxTokens);
+    if (body.max_tokens > modelMaxTokens) {
+        console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${modelMaxTokens} (model: ${body.model})`);
     }
 
     const payload: ChatCompletionCreateParamsStreaming = {
@@ -607,10 +611,14 @@ async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, openai
     const messages = convertToOpenAIMessages(body);
     const tools = convertToOpenAITools(body.tools);
 
-    // Cap max_tokens to prevent errors with models that have lower limits
-    const maxTokens = Math.min(body.max_tokens, DEFAULT_MAX_TOKENS_CAP);
-    if (body.max_tokens > DEFAULT_MAX_TOKENS_CAP) {
-        console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${DEFAULT_MAX_TOKENS_CAP}`);
+    // Get model capabilities to determine max output tokens
+    const capabilities = await getModelCapabilities(body.model);
+    const modelMaxTokens = capabilities.maxOutputTokens || DEFAULT_MAX_TOKENS_FALLBACK;
+
+    // Cap max_tokens to model's limit to prevent errors
+    const maxTokens = Math.min(body.max_tokens, modelMaxTokens);
+    if (body.max_tokens > modelMaxTokens) {
+        console.log(`[Anthropic API] Capping max_tokens from ${body.max_tokens} to ${modelMaxTokens} (model: ${body.model})`);
     }
 
     const response = await client.chat.completions.create({
