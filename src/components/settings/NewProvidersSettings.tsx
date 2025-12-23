@@ -460,9 +460,10 @@ interface ProxyEndpointsSectionProps {
     providerId: string;
     providerName: string;
     providerType: string;
+    enabledModels?: string[];
 }
 
-function ProxyEndpointsSection({ providerId, providerName, providerType }: ProxyEndpointsSectionProps) {
+function ProxyEndpointsSection({ providerId, providerName, providerType, enabledModels }: ProxyEndpointsSectionProps) {
     const { t } = useI18n();
     const [isExpanded, setIsExpanded] = useState(false);
     const [baseURL, setBaseURL] = useState<string | null>(null);
@@ -497,6 +498,11 @@ function ProxyEndpointsSection({ providerId, providerName, providerType }: Proxy
 
     const responsesApiUrl = `${baseURL}/proxy/${providerId}/v1/responses`;
     const anthropicApiUrl = `${baseURL}/anthropic-proxy/${providerId}/v1/messages`;
+    const modelId = enabledModels?.[0] || '<model-id>';
+    const claudeCodeEnvVars = `export ANTHROPIC_BASE_URL=${anthropicApiUrl.replace('/v1/messages', '')}
+export ANTHROPIC_MODEL=${modelId}
+export ANTHROPIC_SMALL_FAST_MODEL=${modelId}
+export CLAUDE_CODE_SUBAGENT_MODEL=${modelId}`;
 
     return (
         <div className="border border-border rounded-lg overflow-hidden">
@@ -575,11 +581,21 @@ function ProxyEndpointsSection({ providerId, providerName, providerType }: Proxy
                             <div className="flex items-start gap-2">
                                 <Terminal className="h-4 w-4 text-primary mt-0.5 shrink-0" />
                                 <div className="space-y-1 min-w-0 flex-1">
-                                    <p className="text-xs font-medium text-primary">{t('settings.providers.proxyEndpoints.claudeCodeHint.title')}</p>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-xs font-medium text-primary">{t('settings.providers.proxyEndpoints.claudeCodeHint.title')}</p>
+                                        <Button
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-5 w-5 p-0 shrink-0"
+                                            onClick={() => copyToClipboard(claudeCodeEnvVars, 'claudeCode')}
+                                        >
+                                            {copiedEndpoint === 'claudeCode' ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+                                        </Button>
+                                    </div>
                                     <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.claudeCodeHint.description')}</p>
-                                    <code className="block text-xs bg-muted px-2 py-1 rounded mt-1 font-mono break-all">
-                                        ANTHROPIC_BASE_URL={anthropicApiUrl.replace('/v1/messages', '')}
-                                    </code>
+                                    <pre className="block text-xs bg-muted px-2 py-2 rounded mt-1 font-mono break-all whitespace-pre-wrap">
+                                        {claudeCodeEnvVars}
+                                    </pre>
                                 </div>
                             </div>
                         </div>
@@ -1437,6 +1453,7 @@ export function NewProvidersSettings() {
                                                         providerId={provider.id}
                                                         providerName={provider.name}
                                                         providerType={predefinedProvider.type}
+                                                        enabledModels={provider.models.map(m => m.id)}
                                                     />
 
                                                     {/* GitHub Copilot uses OAuth instead of API key */}
@@ -2129,7 +2146,12 @@ export function NewProvidersSettings() {
                                         <div className="flex-1 min-h-0 overflow-hidden mt-6">
                                             <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
                                                 {/* Proxy Endpoints Section - at the top */}
-                                                <ProxyEndpointsSection providerId={provider.id} providerName={provider.name} providerType={provider.type} />
+                                                <ProxyEndpointsSection
+                                                    providerId={provider.id}
+                                                    providerName={provider.name}
+                                                    providerType={provider.type}
+                                                    enabledModels={provider.models.map(m => m.id)}
+                                                />
 
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">Provider Name</label>
