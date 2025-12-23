@@ -187,22 +187,31 @@ function generateUniqueId(prefix: string): string {
     return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
 }
 
-// Cache for models that require Responses API instead of Chat Completions
-// Key format: `${baseUrl}:${model}` -> true if model requires Responses API
-const responsesApiRequiredCache = new Map<string, boolean>();
+// Cache for model API type detection
+// Key format: `${baseUrl}:${model}` -> 'chat' | 'responses' | undefined
+type ModelApiType = 'chat' | 'responses';
+const modelApiTypeCache = new Map<string, ModelApiType>();
 
 function getModelCacheKey(baseUrl: string, model: string): string {
     return `${baseUrl}:${model}`;
 }
 
-function isModelResponsesApiRequired(baseUrl: string, model: string): boolean {
-    return responsesApiRequiredCache.get(getModelCacheKey(baseUrl, model)) === true;
+function getModelApiType(baseUrl: string, model: string): ModelApiType | undefined {
+    return modelApiTypeCache.get(getModelCacheKey(baseUrl, model));
+}
+
+function markModelAsChatCompletions(baseUrl: string, model: string): void {
+    const key = getModelCacheKey(baseUrl, model);
+    if (!modelApiTypeCache.has(key)) {
+        modelApiTypeCache.set(key, 'chat');
+        console.log(`[Anthropic API] Cached: model "${model}" supports Chat Completions API`);
+    }
 }
 
 function markModelAsResponsesApiRequired(baseUrl: string, model: string): void {
     const key = getModelCacheKey(baseUrl, model);
-    responsesApiRequiredCache.set(key, true);
-    console.log(`[Anthropic API] Cached: model "${model}" at "${baseUrl}" requires Responses API`);
+    modelApiTypeCache.set(key, 'responses');
+    console.log(`[Anthropic API] Cached: model "${model}" requires Responses API`);
 }
 
 // ============================================================================
@@ -232,10 +241,10 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
 
     const body = parseResult.data;
 
-    // Check if this model is cached as requiring Responses API
-    const useResponsesApi = isModelResponsesApiRequired(openaiBaseUrl, body.model);
-    if (useResponsesApi) {
-        console.log(`[Anthropic API] Using cached Responses API for model "${body.model}"`);
+    // Check cached API type for this model
+    const cachedApiType = getModelApiType(openaiBaseUrl, body.model);
+    if (cachedApiType) {
+        console.log(`[Anthropic API] Using cached API type "${cachedApiType}" for model "${body.model}"`);
     }
 
     if (body.stream) {
@@ -245,7 +254,7 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
         res.flushHeaders();
 
         // If cached as Responses API, use it directly
-        if (useResponsesApi) {
+        if (cachedApiType === 'responses') {
             try {
                 for await (const event of runAnthropicStreamViaResponses(body, openaiBaseUrl, apiKey)) {
                     res.write(`event: ${event.type}\n`);
@@ -267,12 +276,14 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
             return;
         }
 
-        // Try Chat Completions first
+        // Try Chat Completions (or use directly if cached as 'chat')
         try {
             for await (const event of runAnthropicStream(body, openaiBaseUrl, apiKey)) {
                 res.write(`event: ${event.type}\n`);
                 res.write(`data: ${JSON.stringify(event)}\n\n`);
             }
+            // Success - cache as Chat Completions
+            markModelAsChatCompletions(openaiBaseUrl, body.model);
         } catch (error) {
             // Check if this is a "not a chat model" error, if so try Responses API
             if (isNotChatModelError(error)) {
@@ -311,7 +322,7 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
         res.end();
     } else {
         // If cached as Responses API, use it directly
-        if (useResponsesApi) {
+        if (cachedApiType === 'responses') {
             try {
                 const response = await runAnthropicNonStreamViaResponses(body, openaiBaseUrl, apiKey);
                 res.json(response);
@@ -328,9 +339,11 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
             return;
         }
 
-        // Try Chat Completions first
+        // Try Chat Completions (or use directly if cached as 'chat')
         try {
             const response = await runAnthropicNonStream(body, openaiBaseUrl, apiKey);
+            // Success - cache as Chat Completions
+            markModelAsChatCompletions(openaiBaseUrl, body.model);
             res.json(response);
         } catch (error) {
             // Check if this is a "not a chat model" error, if so try Responses API
