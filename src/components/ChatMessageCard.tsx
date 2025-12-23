@@ -988,10 +988,30 @@ const ChatMessageContent = memo(function ChatMessageContent({
 
         // If we have cleaned text parts (artifact content removed), use them for text content
         if (cleanedTextParts !== null) {
-            // Replace text parts with cleaned text, keep other parts (tools, files, reasoning, etc.)
-            const nonTextParts = originalParts.filter(p => !isTextPart(p));
-            const parts = [...cleanedTextParts, ...nonTextParts];
-            return groupPartsForRendering(parts as typeof originalParts);
+            // Replace text parts with cleaned text while preserving original order
+            // Since cleanedTextParts combines all text parts into one, we insert it at the first text part's position
+            const parts: typeof originalParts = [];
+            let cleanedTextInserted = false;
+
+            for (const part of originalParts) {
+                if (isTextPart(part)) {
+                    // Insert cleaned text parts at the position of the first text part
+                    if (!cleanedTextInserted) {
+                        parts.push(...cleanedTextParts);
+                        cleanedTextInserted = true;
+                    }
+                    // Skip other text parts as they've been merged into cleanedTextParts
+                } else {
+                    parts.push(part);
+                }
+            }
+
+            // If no text parts were found in original (shouldn't happen), append cleaned text
+            if (!cleanedTextInserted && cleanedTextParts.length > 0) {
+                parts.push(...cleanedTextParts);
+            }
+
+            return groupPartsForRendering(parts);
         }
 
         return groupPartsForRendering(originalParts);
