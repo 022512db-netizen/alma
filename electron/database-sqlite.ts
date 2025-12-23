@@ -336,6 +336,8 @@ export class DatabaseService {
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
             'CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON chat_messages(timestamp)',
+            // Covering index for versionInfo query - allows fetching id, slot_id, created_at without reading the main table (which contains large message JSON)
+            'CREATE INDEX IF NOT EXISTS idx_messages_version_info ON chat_messages(thread_id, timestamp, id, slot_id, created_at)',
             'CREATE INDEX IF NOT EXISTS idx_messages_parent_id ON chat_messages(parent_id)',
             'CREATE INDEX IF NOT EXISTS idx_messages_slot_id ON chat_messages(slot_id)',
             'CREATE INDEX IF NOT EXISTS idx_messages_depth ON chat_messages(depth)',
@@ -1356,7 +1358,10 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
+        const t0 = Date.now();
         const thread = this.db.select().from(chatThreads).where(eq(chatThreads.id, id)).get();
+        const t1 = Date.now();
+        console.log(`[getThreadWithMessages] getThread: ${t1 - t0}ms`);
         if (!thread) return undefined;
 
         // Determine active path from metadata or initialize
@@ -1379,6 +1384,7 @@ export class DatabaseService {
         }
 
         // First, fetch lightweight version info for ALL messages (only id, slotId, createdAt - no content)
+        const t2 = Date.now();
         const versionInfo = this.db
             .select({
                 id: chatMessages.id,
@@ -1389,6 +1395,8 @@ export class DatabaseService {
             .where(eq(chatMessages.threadId, id))
             .orderBy(asc(chatMessages.timestamp))
             .all();
+        const t3 = Date.now();
+        console.log(`[getThreadWithMessages] versionInfo query: ${t3 - t2}ms, count=${versionInfo.length}`);
 
         // Build version metadata from lightweight query
         const bySlot = new Map<string, { id: string; createdAt: string }[]>();
@@ -1404,7 +1412,10 @@ export class DatabaseService {
         // Now fetch ONLY the messages in activePath (with full content) using IN clause
         let messages: ChatMessage[] = [];
         if (activePath.length > 0) {
+            const t4 = Date.now();
             const fetchedMessages = this.db.select().from(chatMessages).where(inArray(chatMessages.id, activePath)).all();
+            const t5 = Date.now();
+            console.log(`[getThreadWithMessages] fetchMessages query: ${t5 - t4}ms, count=${fetchedMessages.length}`);
             // Sort by activePath order
             const mapById = new Map(fetchedMessages.map(m => [m.id, m]));
             messages = activePath.map(mid => mapById.get(mid)).filter((m): m is ChatMessage => m !== undefined);

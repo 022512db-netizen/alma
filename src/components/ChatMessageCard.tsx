@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatThreadWithMessages } from '@/services';
+import isEqual from 'fast-deep-equal';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
@@ -66,43 +67,16 @@ function isImageFilePart(part: unknown): part is FileUIPart {
     return isFilePart(part) && part.mediaType.includes('image');
 }
 
-// Global cache for Blob URLs to avoid repeated Base64 conversions
-// Key: hash of data URL (first 100 chars + length), Value: blob URL
+// Global cache for Blob URLs to avoid repeated Base64 conversions (for legacy data URL support)
 const blobUrlCache = new Map<string, string>();
 const blobUrlRefCounts = new Map<string, number>();
 
 function getDataUrlCacheKey(dataUrl: string): string {
-    // Use prefix + length as cache key to avoid storing huge data URLs as keys
     return `${dataUrl.slice(0, 100)}_${dataUrl.length}`;
 }
 
-// Convert base64 data URL to Blob directly (faster than fetch for large data URLs)
-function dataUrlToBlob(dataUrl: string): Blob | null {
-    try {
-        const [header, base64Data] = dataUrl.split(',');
-        if (!base64Data) return null;
-
-        const mimeMatch = header.match(/data:([^;]+)/);
-        const mimeType = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-
-        const binaryString = atob(base64Data);
-        const len = binaryString.length;
-        const bytes = new Uint8Array(len);
-        for (let i = 0; i < len; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-        }
-
-        return new Blob([bytes], { type: mimeType });
-    } catch {
-        return null;
-    }
-}
-
-// Convert data URL to Blob URL asynchronously with caching
 async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
     const cacheKey = getDataUrlCacheKey(dataUrl);
-
-    // Check cache first
     const cached = blobUrlCache.get(cacheKey);
     if (cached) {
         blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
@@ -110,31 +84,21 @@ async function dataUrlToBlobUrlAsync(dataUrl: string): Promise<string | null> {
     }
 
     try {
-        // Use direct base64 decoding instead of fetch (faster for large data URLs)
-        // Yield to the event loop to avoid blocking UI
-        await new Promise(resolve => setTimeout(resolve, 0));
-
-        const blob = dataUrlToBlob(dataUrl);
-        if (!blob) {
-            throw new Error('Failed to decode data URL');
-        }
+        // Use fetch() - more efficient than manual atob() + loop
+        const response = await fetch(dataUrl);
+        const blob = await response.blob();
         const blobUrl = URL.createObjectURL(blob);
-
-        // Cache the result
         blobUrlCache.set(cacheKey, blobUrl);
         blobUrlRefCounts.set(cacheKey, 1);
-
         return blobUrl;
     } catch {
         return null;
     }
 }
 
-// Release a cached blob URL (decrement ref count, revoke if zero)
 function releaseBlobUrl(dataUrl: string): void {
     const cacheKey = getDataUrlCacheKey(dataUrl);
     const refCount = blobUrlRefCounts.get(cacheKey) || 0;
-
     if (refCount <= 1) {
         const blobUrl = blobUrlCache.get(cacheKey);
         if (blobUrl) {
@@ -147,102 +111,89 @@ function releaseBlobUrl(dataUrl: string): void {
     }
 }
 
-// Optimized image component that converts data URL to blob URL for better performance
+// Image component with loading state and legacy data URL support
 const OptimizedImage = ({
     src,
     alt,
     className,
     onClick,
     onContextMenu,
-    loading = 'lazy',
 }: {
     src: string;
     alt: string;
     className?: string;
     onClick?: () => void;
     onContextMenu?: (event: React.MouseEvent<HTMLImageElement>) => void;
-    loading?: 'lazy' | 'eager';
 }) => {
-    // Check cache immediately on render to avoid flash of data URL
-    const cacheKey = getDataUrlCacheKey(src);
-    const cachedUrl = blobUrlCache.get(cacheKey);
-    const [blobUrl, setBlobUrl] = useState<string | null>(cachedUrl || null);
-    const [isLoaded, setIsLoaded] = useState(false);
-    const srcRef = useRef<string>(src);
     const isDataUrl = src.startsWith('data:');
-    const isConvertingRef = useRef(false);
+    const cacheKey = isDataUrl ? getDataUrlCacheKey(src) : '';
+    const cachedUrl = isDataUrl ? blobUrlCache.get(cacheKey) : null;
+    const [blobUrl, setBlobUrl] = useState<string | null>(cachedUrl || null);
+    const srcRef = useRef<string>(src);
 
+    // Debug: log image mount/unmount with timing
+    const mountTimeRef = useRef<number>(0);
+    useEffect(() => {
+        mountTimeRef.current = performance.now();
+        const srcPreview = src.slice(0, 80);
+        console.log('[OptimizedImage] Mount:', { isDataUrl, srcPreview, time: mountTimeRef.current.toFixed(0) });
+        return () => {
+            console.log('[OptimizedImage] Unmount:', { srcPreview });
+        };
+    }, [src, isDataUrl]);
+
+    // Convert data URL to blob URL (for legacy support)
     useEffect(() => {
         if (!isDataUrl) return;
-
-        // Skip if src hasn't changed and we already have a blobUrl
-        if (srcRef.current === src && blobUrl) {
-            return;
-        }
-
-        // Skip if already converting the same src
-        if (srcRef.current === src && isConvertingRef.current) {
-            return;
-        }
-
+        if (srcRef.current === src && blobUrl) return;
         srcRef.current = src;
 
-        // Check cache first - if already cached, just update state
         const cached = blobUrlCache.get(cacheKey);
         if (cached) {
-            if (blobUrl !== cached) {
-                setBlobUrl(cached);
-            }
+            setBlobUrl(cached);
             blobUrlRefCounts.set(cacheKey, (blobUrlRefCounts.get(cacheKey) || 0) + 1);
             return;
         }
 
         let cancelled = false;
-        isConvertingRef.current = true;
-
-        // Convert data URL to blob URL asynchronously with caching
         dataUrlToBlobUrlAsync(src).then(url => {
-            isConvertingRef.current = false;
-            if (!cancelled && url && srcRef.current === src) {
-                setBlobUrl(url);
-            }
+            if (!cancelled && url) setBlobUrl(url);
         });
-
         return () => {
             cancelled = true;
         };
     }, [src, isDataUrl, cacheKey, blobUrl]);
 
-    // Release blob URL only when component unmounts
+    // Release blob URL on unmount
     useEffect(() => {
         return () => {
-            if (srcRef.current) {
+            if (srcRef.current?.startsWith('data:')) {
                 releaseBlobUrl(srcRef.current);
             }
         };
     }, []);
 
-    // Use blob URL if ready, otherwise use original src (data URL or regular URL)
     const displaySrc = blobUrl || src;
 
-    // Reset loaded state when src changes
-    const prevDisplaySrcRef = useRef<string>(displaySrc);
+    // Debug: Track when React actually renders the img tag
     useEffect(() => {
-        if (prevDisplaySrcRef.current !== displaySrc) {
-            setIsLoaded(false);
-            prevDisplaySrcRef.current = displaySrc;
-        }
-    }, [displaySrc]);
+        console.log('[OptimizedImage] img element rendered, starting fetch for:', src.slice(0, 80));
+    }, [src]);
 
     return (
         <img
             src={displaySrc}
             alt={alt}
-            className={`${className || ''} ${isLoaded ? '' : 'invisible'}`}
+            className={className}
             onClick={onClick}
             onContextMenu={onContextMenu}
-            loading={loading}
-            onLoad={() => setIsLoaded(true)}
+            loading="eager" // Force eager loading to test if lazy loading causes delay
+            decoding="async"
+            onLoad={() => {
+                const loadTime = performance.now();
+                const duration = loadTime - mountTimeRef.current;
+                console.log('[OptimizedImage] Loaded:', { srcPreview: src.slice(0, 80), duration: duration.toFixed(0) + 'ms' });
+            }}
         />
     );
 };
@@ -1334,6 +1285,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     onPermissionDecision,
     isDeleting = false,
 }: ChatMessageProps) {
+    // Debug: log message render
+    useEffect(() => {
+        console.log('[ChatMessageCard] Render:', { messageId: message.id, role: message.message.role });
+    }, [message.id, message.message.role]);
+
     // Determine if this message is currently streaming
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
     const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
@@ -2296,4 +2252,4 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             {memoryDetailPortal}
         </div>
     );
-});
+}, isEqual);

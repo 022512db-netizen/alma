@@ -813,32 +813,54 @@ export class APIServer {
      * Extract and persist base64 image data from message parts.
      * Returns a new message with base64 URLs replaced by HTTP URLs.
      * This reduces WebSocket payload size during streaming by ~10MB per image.
+     * Uses gallery_images cache to avoid re-creating files on every request.
      */
     private extractAndPersistImages(message: import('./database-sqlite').ChatMessage): import('./database-sqlite').ChatMessage {
         const parts = message.message?.parts;
         if (!parts) return message;
 
         let modified = false;
+        let imageIndex = 0;
         const newParts = parts.map(part => {
             if (part.type === 'file') {
                 const filePart = part as { type: 'file'; url?: string; mediaType?: string };
-                if (filePart.url?.startsWith('data:') && filePart.mediaType?.includes('image')) {
-                    // Extract base64 data
-                    const base64Match = filePart.url.match(/^data:[^;]+;base64,(.+)$/);
-                    if (base64Match) {
-                        const base64Data = base64Match[1];
-                        const ext = filePart.mediaType.split('/')[1] || 'png';
-                        const filename = `stream-${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-                        const filePath = path.join(this.galleryCacheDir, filename);
+                if (filePart.mediaType?.includes('image')) {
+                    const currentImageIndex = imageIndex++;
 
-                        // Write synchronously to ensure file exists before broadcast
-                        fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
-
+                    // Check gallery_images cache first
+                    const cacheId = `${message.id}-${currentImageIndex}`;
+                    const cached = databaseService.getGalleryImageByIdCached(cacheId);
+                    if (cached?.filePath && fs.existsSync(cached.filePath)) {
+                        // Use cached file path
+                        const filename = path.basename(cached.filePath);
                         modified = true;
                         return {
                             ...filePart,
                             url: `http://localhost:${this.port}/api/gallery/cache/${filename}`,
                         };
+                    }
+
+                    // No cache, check if it's a base64 URL that needs conversion
+                    if (filePart.url?.startsWith('data:')) {
+                        const base64Match = filePart.url.match(/^data:[^;]+;base64,(.+)$/);
+                        if (base64Match) {
+                            const base64Data = base64Match[1];
+                            const ext = filePart.mediaType.split('/')[1] || 'png';
+                            // Use stable filename based on message ID and image index
+                            const stableFilename = `${message.id}-${currentImageIndex}.${ext}`;
+                            const stableFilePath = path.join(this.galleryCacheDir, stableFilename);
+
+                            // Only write if file doesn't exist
+                            if (!fs.existsSync(stableFilePath)) {
+                                fs.writeFileSync(stableFilePath, Buffer.from(base64Data, 'base64'));
+                            }
+
+                            modified = true;
+                            return {
+                                ...filePart,
+                                url: `http://localhost:${this.port}/api/gallery/cache/${stableFilename}`,
+                            };
+                        }
                     }
                 }
             }
@@ -934,9 +956,26 @@ export class APIServer {
         // Increase payload size limit for image uploads (50MB)
         this.app.use(express.json({ limit: '50mb' }));
         this.app.use(express.urlencoded({ limit: '50mb', extended: true }));
-        // Serve persisted gallery binaries
+        // Serve persisted gallery binaries with timing logs
         fs.mkdirSync(this.galleryCacheDir, { recursive: true });
-        this.app.use('/api/gallery/cache', express.static(this.galleryCacheDir));
+        this.app.use(
+            '/api/gallery/cache',
+            (req, res, next) => {
+                const start = Date.now();
+                const filePath = path.join(this.galleryCacheDir, req.path);
+                const fileSize = fs.existsSync(filePath) ? fs.statSync(filePath).size : 0;
+                console.log(`[Gallery] START ${req.path} (${(fileSize / 1024 / 1024).toFixed(2)} MB)`);
+                res.on('finish', () => {
+                    console.log(`[Gallery] END ${req.path} - ${Date.now() - start}ms`);
+                });
+                next();
+            },
+            express.static(this.galleryCacheDir, {
+                maxAge: '1d', // Cache for 1 day
+                etag: true,
+                lastModified: true,
+            })
+        );
         this.app.use((req, _res, next) => {
             console.log(`${new Date().toISOString()} ${req.method} ${req.path}`);
             next();
@@ -3635,8 +3674,10 @@ export class APIServer {
 
     private getThread(req: express.Request, res: express.Response) {
         try {
+            const startTime = Date.now();
             const { id } = req.params;
             let thread = databaseService.getThreadWithMessages(id);
+            const dbTime = Date.now() - startTime;
             if (!thread) {
                 return res.status(404).json({ error: 'Thread not found' });
             }
@@ -3654,7 +3695,11 @@ export class APIServer {
             }
 
             // Extract images to HTTP URLs to reduce response size
+            const extractStart = Date.now();
             const messagesWithExtractedImages = thread.messages.map(m => this.extractAndPersistImages(m));
+            const extractTime = Date.now() - extractStart;
+            const totalTime = Date.now() - startTime;
+            console.log(`[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}`);
             res.json({ ...thread, messages: messagesWithExtractedImages });
         } catch (error) {
             console.error('Error getting thread:', error);
@@ -3964,10 +4009,9 @@ export class APIServer {
             let targetId = toMessageId || '';
             if (!targetId) {
                 const slotId = current.slotId || current.id;
-                const siblings = databaseService
-                    .getMessagesByThreadId(threadId)
-                    .filter(m => (m.slotId || m.id) === slotId)
-                    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+                // Use lightweight query to get version info (avoids loading 7MB message content)
+                const versionInfo = databaseService.getMessageVersionInfoByThreadId(threadId);
+                const siblings = versionInfo.filter(m => (m.slotId || m.id) === slotId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
                 const idx = siblings.findIndex(m => m.id === current.id);
                 if (idx === -1) return res.status(400).json({ error: 'Current message not among siblings' });
                 if (direction === 'prev') targetId = siblings[(idx - 1 + siblings.length) % siblings.length].id;
@@ -7814,16 +7858,24 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
 
     private async getWorkspace(req: express.Request, res: express.Response) {
         try {
+            const startTime = Date.now();
             const { id } = req.params;
             const workspace = databaseService.getWorkspaceById(id);
+            const dbTime = Date.now() - startTime;
 
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
+            const countStart = Date.now();
+            const threadCount = databaseService.getThreadCountByWorkspaceId(workspace.id);
+            const countTime = Date.now() - countStart;
+            const totalTime = Date.now() - startTime;
+            console.log(`[getWorkspace] id=${id} dbTime=${dbTime}ms countTime=${countTime}ms totalTime=${totalTime}ms`);
+
             res.json({
                 ...workspace,
-                threadCount: databaseService.getThreadCountByWorkspaceId(workspace.id),
+                threadCount,
             });
         } catch (error) {
             console.error('Error getting workspace:', error);

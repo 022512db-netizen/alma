@@ -59,10 +59,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const activePathRef = useRef<string[]>([]);
 
     // Use SWR for thread data fetching (automatic deduplication, caching)
+    // keepPreviousData prevents unmount/remount during thread switches by keeping old data until new data arrives
     const { data: swrThread } = useSWR(threadId ? `thread-${threadId}` : null, () => fetchThread(threadId!), {
         revalidateOnFocus: false,
         revalidateOnReconnect: false,
         dedupingInterval: 2000, // Dedupe requests within 2 seconds
+        keepPreviousData: true,
     });
 
     const clearDeletionState = useCallback(() => {
@@ -243,10 +245,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 artifactWorkspaceId: currentThread?.artifactWorkspaceId,
             });
 
-            // If artifacts is disabled, cleanup the workspace
+            // If artifacts is disabled, skip cleanup here since it's already done
+            // by the thread change effect above. Only proceed if artifacts are enabled.
             if (!currentThread?.enableArtifacts) {
-                console.log('[ChatLayout] Artifacts disabled, cleaning up workspace');
-                cleanupWorkspace();
+                console.log('[ChatLayout] Artifacts disabled, skipping (cleanup done on thread change)');
                 return;
             }
 
@@ -275,7 +277,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             }
         };
         initArtifactWorkspace();
-    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace, cleanupWorkspace]);
+    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace]);
 
     // Sync SWR thread data to local state (for real-time updates from WebSocket)
     useEffect(() => {

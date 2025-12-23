@@ -227,6 +227,14 @@ export function Chat({
         if (!retryingMessageId || !currentThread?.messages) return -1;
         return currentThread.messages.findIndex(m => m.id === retryingMessageId);
     }, [retryingMessageId, currentThread?.messages]);
+
+    // Memoize visible messages (filtered by retry state) for virtualization
+    const visibleMessages = useMemo(() => {
+        if (!currentThread?.messages) return [];
+        if (retryingMessageIndex === -1) return currentThread.messages;
+        return currentThread.messages.slice(0, retryingMessageIndex);
+    }, [currentThread?.messages, retryingMessageIndex]);
+
     const [inputHeight, setInputHeight] = useState(0);
     const [toolAnalysisStage, setToolAnalysisStage] = useState<ToolAnalysisStage | null>(null);
     const [toolAnalysisMessage, setToolAnalysisMessage] = useState<string | null>(null);
@@ -249,6 +257,16 @@ export function Chat({
     const [followBottom, setFollowBottom] = useState(true);
     const followBottomRef = useRef(followBottom);
     followBottomRef.current = followBottom;
+
+    // Debug: log when thread changes
+    useEffect(() => {
+        console.log('[Chat] Thread changed:', {
+            threadId: currentThread?.id,
+            messageCount: currentThread?.messages?.length,
+            visibleMessagesCount: visibleMessages.length,
+        });
+    }, [currentThread?.id, currentThread?.messages?.length, visibleMessages.length]);
+
     // Prompts picker state
     const [promptsPickerOpen, setPromptsPickerOpen] = useState(false);
     const [promptsSearchValue, setPromptsSearchValue] = useState('');
@@ -1133,9 +1151,9 @@ export function Chat({
         setActiveTab,
     ]);
 
-    const scrollToBottom = () => {
+    const scrollToBottom = useCallback(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
-    };
+    }, []);
 
     // Monitor messages container height changes (for Markdown rendering completion)
     // Observe content height changes (e.g., streaming tokens, images loading)
@@ -1146,15 +1164,23 @@ export function Chat({
         const contentEl = messagesContentRef.current;
         if (!contentEl) return;
 
+        // Throttle scroll using requestAnimationFrame to avoid excessive reflows
+        let rafId: number | null = null;
         const resizeObserver = new ResizeObserver(() => {
-            if (followBottomRef.current) {
-                scrollToBottom();
+            if (followBottomRef.current && rafId === null) {
+                rafId = requestAnimationFrame(() => {
+                    rafId = null;
+                    scrollToBottom();
+                });
             }
         });
 
         resizeObserver.observe(contentEl);
-        return () => resizeObserver.disconnect();
-    }, [currentThread?.id]);
+        return () => {
+            resizeObserver.disconnect();
+            if (rafId !== null) cancelAnimationFrame(rafId);
+        };
+    }, [currentThread?.id, scrollToBottom]);
 
     // Function to stop the current generation
     const stopCurrentGeneration = async () => {
@@ -1546,64 +1572,55 @@ export function Chat({
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
                 }}
             >
+                {/* Message list */}
                 <div ref={messagesContentRef} className="space-y-4 pb-4">
-                    {currentThread.messages.length > 0 && (
-                        <>
-                            {currentThread.messages.map((message, index) => {
-                                // Hide message that is being retried and all messages after it (optimistic UI)
-                                // This implements the expected behavior:
-                                // - For retry of assistant message: that message and all following messages should disappear
-                                // - For retry of user message (which actually retries the next assistant): same behavior
-                                if (retryingMessageIndex !== -1 && index >= retryingMessageIndex) {
-                                    return null;
-                                }
-                                // Pass autoSelectedTools and retrievedMemories to the last assistant message
-                                // Don't require localIsLoading - metadata update may arrive after streaming ends
-                                const isLastMessage = message === currentThread.messages[currentThread.messages.length - 1];
-                                const isLastAssistant = isLastMessage && message.message.role === 'assistant';
-                                const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
-                                const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
+                    {visibleMessages.map((message, index) => {
+                        // Pass autoSelectedTools and retrievedMemories to the last assistant message
+                        const isLastMessage = index === visibleMessages.length - 1;
+                        const isLastAssistant = isLastMessage && message.message.role === 'assistant';
+                        const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
+                        const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
 
-                                return (
-                                    <ChatMessageCard
-                                        key={message.metadata?.slotId || message.id}
-                                        currentThread={currentThread}
-                                        message={message}
-                                        isLoading={localIsLoading}
-                                        selectedModel={selectedModel}
-                                        selectedTools={selectedTools}
-                                        selectedMCPServers={selectedMCPServers}
-                                        reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
-                                        autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
-                                        retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
-                                        pendingPermissionRequests={pendingPermissionRequests}
-                                        isDeleting={Boolean(deletingMessageIds?.has(message.id))}
-                                        onEditRequest={handleEditRequest}
-                                        onBranchRequest={handleBranchRequest}
-                                        onRetryStart={handleRetryStart}
-                                        onPermissionDecision={handlePermissionDecision}
-                                    />
-                                );
-                            })}
-                            {(localIsLoading || retryingMessageId) &&
-                                currentThread.messages &&
-                                currentThread.messages.length > 0 &&
-                                (retryingMessageId || currentThread.messages[currentThread.messages.length - 1].message.role === 'user') && (
-                                    <TypingIndicator
-                                        toolAnalysisStage={toolAnalysisStage}
-                                        toolAnalysisMessage={toolAnalysisMessage}
-                                        selectedTools={toolAnalysisSelectedTools}
-                                        memoryRetrievalStage={memoryRetrievalStage}
-                                        memoryRetrievalMessage={memoryRetrievalMessage}
-                                        retrievedMemories={retrievedMemories}
-                                        isCompacting={isCompacting}
-                                        compactionInfo={compactionInfo}
-                                    />
-                                )}
-                        </>
-                    )}
+                        return (
+                            <ChatMessageCard
+                                key={message.metadata?.slotId || message.id}
+                                currentThread={currentThread}
+                                message={message}
+                                isLoading={localIsLoading}
+                                selectedModel={selectedModel}
+                                selectedTools={selectedTools}
+                                selectedMCPServers={selectedMCPServers}
+                                reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
+                                autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
+                                retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
+                                pendingPermissionRequests={pendingPermissionRequests}
+                                isDeleting={Boolean(deletingMessageIds?.has(message.id))}
+                                onEditRequest={handleEditRequest}
+                                onBranchRequest={handleBranchRequest}
+                                onRetryStart={handleRetryStart}
+                                onPermissionDecision={handlePermissionDecision}
+                            />
+                        );
+                    })}
                     <div ref={messagesEndRef} />
                 </div>
+                {/* Typing indicator */}
+                {(localIsLoading || retryingMessageId) &&
+                    visibleMessages.length > 0 &&
+                    (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user') && (
+                        <div className="pb-4">
+                            <TypingIndicator
+                                toolAnalysisStage={toolAnalysisStage}
+                                toolAnalysisMessage={toolAnalysisMessage}
+                                selectedTools={toolAnalysisSelectedTools}
+                                memoryRetrievalStage={memoryRetrievalStage}
+                                memoryRetrievalMessage={memoryRetrievalMessage}
+                                retrievedMemories={retrievedMemories}
+                                isCompacting={isCompacting}
+                                compactionInfo={compactionInfo}
+                            />
+                        </div>
+                    )}
             </div>
 
             {!followBottom && (
