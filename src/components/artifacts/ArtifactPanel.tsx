@@ -155,7 +155,10 @@ export function ArtifactPanel() {
             )}
 
             {/* Header */}
-            <div className="flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0">
+            <div
+                className="relative z-20 flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0"
+                style={isFullscreen ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined}
+            >
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                     <span className="text-sm font-medium truncate">{activeArtifact?.title || t('artifact.panel.title')}</span>
                 </div>
@@ -237,7 +240,7 @@ export function ArtifactPanel() {
             {artifacts.length > 1 && <ArtifactTabs artifacts={artifacts} activeId={activeArtifactId} onSelect={setActiveArtifactId} onClose={handleCloseTab} />}
 
             {/* Content */}
-            <div className="flex-1 overflow-hidden">{activeArtifact && <ArtifactContent artifact={activeArtifact} viewMode={viewMode} />}</div>
+            <div className="relative flex-1 overflow-hidden">{activeArtifact && <ArtifactContent artifact={activeArtifact} viewMode={viewMode} />}</div>
         </div>
     );
 }

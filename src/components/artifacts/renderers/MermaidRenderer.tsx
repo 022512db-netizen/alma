@@ -212,9 +212,9 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
     }
 
     return (
-        <div className="relative h-full flex flex-col">
+        <div className="relative h-full flex flex-col overflow-hidden">
             {/* Zoom controls */}
-            <div className="absolute top-2 right-2 z-10 flex items-center gap-1 bg-background/80 backdrop-blur-sm rounded-md border p-1">
+            <div className="absolute top-2 right-2 z-[5] flex items-center gap-1 bg-background/80 backdrop-blur-sm rounded-md border p-1">
                 <Button variant="ghost" size="icon" className="size-7" onClick={handleZoomOut} disabled={scale <= MIN_SCALE}>
                     <ZoomOut className="size-4" />
                 </Button>
