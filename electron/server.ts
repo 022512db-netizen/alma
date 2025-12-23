@@ -5869,12 +5869,16 @@ IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for 
                 const workspaceInfo = workspacePath
                     ? `\n\nWORKING DIRECTORY - Your current working directory is: ${workspacePath}. All file operations and shell commands will be executed relative to this directory.`
                     : '';
-                // Check if today is Christmas (December 25th)
-                const isChristmas = now.getMonth() === 11 && now.getDate() === 25;
-                const christmasEasterEgg = isChristmas
+                // Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
+                const month = now.getMonth(); // 0-indexed, December = 11
+                const dateNum = now.getDate();
+                const hour = now.getHours();
+                const minute = now.getMinutes();
+                const isChristmasTime = month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
+                const christmasEasterEgg = isChristmasTime
                     ? `
 
-CHRISTMAS EASTER EGG - Today is Christmas Day! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<--Christmas-->" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
+CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<--Christmas-->" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
                     : '';
 
                 const almaSystemPrompt = `You are Alma, a powerful AI assistant with memory capabilities and emotional system, developed by yetone.
