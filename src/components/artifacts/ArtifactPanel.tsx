@@ -142,7 +142,7 @@ export function ArtifactPanel() {
             className={cn(
                 'flex flex-col border-l border-border/50 bg-background transition-all duration-200',
                 isResizing && 'select-none',
-                isFullscreen && 'fixed inset-0 z-50 border-l-0'
+                isFullscreen && 'fixed inset-0 z-[110] border-l-0'
             )}
             style={{ width: isFullscreen ? '100%' : width }}
         >
@@ -157,12 +157,12 @@ export function ArtifactPanel() {
             {/* Header */}
             <div
                 className="relative z-20 flex items-center justify-between h-12 px-3 border-b border-border/50 shrink-0"
-                style={isFullscreen ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined}
+                style={isFullscreen ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
             >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                     <span className="text-sm font-medium truncate">{activeArtifact?.title || t('artifact.panel.title')}</span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 shrink-0" style={isFullscreen ? ({ WebkitAppRegion: 'no-drag' } as React.CSSProperties) : undefined}>
                     {/* View mode toggle */}
                     <div className="flex items-center border rounded-md p-0.5 mr-2">
                         <Tooltip>
