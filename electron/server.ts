@@ -1209,7 +1209,34 @@ export class APIServer {
     private async getProviders(_req: express.Request, res: express.Response) {
         try {
             const providers = databaseService.getAllProviders();
-            res.json(providers);
+
+            // Process each provider to add functionCallingViaXml for models that don't have native functionCalling
+            const processedProviders = await Promise.all(
+                providers.map(async provider => {
+                    const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+
+                    // Process availableModels to add functionCallingViaXml
+                    const processedAvailableModels = await Promise.all(
+                        availableModels.map(async m => {
+                            const autoCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
+                            const storedCapabilities = m.capabilities || {};
+                            // Auto capabilities first, then stored overrides
+                            const mergedCapabilities = { ...autoCapabilities, ...storedCapabilities };
+                            return {
+                                ...m,
+                                capabilities: mergedCapabilities,
+                            };
+                        })
+                    );
+
+                    return {
+                        ...provider,
+                        availableModels: processedAvailableModels,
+                    };
+                })
+            );
+
+            res.json(processedProviders);
         } catch (error) {
             console.error('Error loading providers:', error);
             res.status(500).json({ error: 'Failed to load providers' });
