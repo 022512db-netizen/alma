@@ -36,6 +36,10 @@ import {
     Settings2,
     Check,
     ChevronsUpDown,
+    Copy,
+    ChevronDown,
+    ChevronRight,
+    Server,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
@@ -445,6 +449,144 @@ function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxPr
                 </Command>
             </PopoverContent>
         </Popover>
+    );
+}
+
+// OpenAI-compatible provider types that support proxy endpoints
+const OPENAI_COMPATIBLE_PROVIDER_TYPES = ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'custom'] as const;
+
+// Proxy Endpoints Section Component for OpenAI-compatible Providers
+interface ProxyEndpointsSectionProps {
+    providerId: string;
+    providerName: string;
+    providerType: string;
+}
+
+function ProxyEndpointsSection({ providerId, providerName, providerType }: ProxyEndpointsSectionProps) {
+    const { t } = useI18n();
+    const [isExpanded, setIsExpanded] = useState(false);
+    const [baseURL, setBaseURL] = useState<string | null>(null);
+    const [copiedEndpoint, setCopiedEndpoint] = useState<string | null>(null);
+
+    useEffect(() => {
+        const fetchBaseURL = async () => {
+            if (typeof window !== 'undefined' && window.apiServer) {
+                const info = await window.apiServer.getInfo();
+                setBaseURL(info.baseURL);
+            }
+        };
+        fetchBaseURL();
+    }, []);
+
+    const copyToClipboard = async (text: string, endpointType: string) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            setCopiedEndpoint(endpointType);
+            setTimeout(() => setCopiedEndpoint(null), 2000);
+        } catch (err) {
+            console.error('Failed to copy:', err);
+        }
+    };
+
+    // Only show for OpenAI-compatible providers
+    if (!OPENAI_COMPATIBLE_PROVIDER_TYPES.includes(providerType as (typeof OPENAI_COMPATIBLE_PROVIDER_TYPES)[number])) {
+        return null;
+    }
+
+    if (!baseURL) return null;
+
+    const responsesApiUrl = `${baseURL}/proxy/${providerId}/v1/responses`;
+    const anthropicApiUrl = `${baseURL}/anthropic-proxy/${providerId}/v1/messages`;
+
+    return (
+        <div className="border border-border rounded-lg overflow-hidden">
+            <button
+                type="button"
+                className="w-full flex items-center justify-between px-4 py-3 bg-muted/30 hover:bg-muted/50 transition-colors"
+                onClick={() => setIsExpanded(!isExpanded)}
+            >
+                <div className="flex items-center gap-2">
+                    <Server className="h-4 w-4 text-muted-foreground" />
+                    <span className="text-sm font-medium">{t('settings.providers.proxyEndpoints.title')}</span>
+                    <Badge variant="secondary" className="text-xs">
+                        {t('settings.providers.proxyEndpoints.advanced')}
+                    </Badge>
+                </div>
+                {isExpanded ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+            </button>
+
+            {isExpanded && (
+                <div className="p-4 space-y-4 bg-background">
+                    <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.description', { providerName })}</p>
+
+                    {/* OpenAI Responses API Proxy */}
+                    <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium">{t('settings.providers.proxyEndpoints.responsesApi.title')}</span>
+                            <TooltipProvider>
+                                <Tooltip>
+                                    <TooltipTrigger>
+                                        <Badge variant="outline" className="text-xs">
+                                            OpenAI
+                                        </Badge>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <p className="max-w-xs">{t('settings.providers.proxyEndpoints.responsesApi.tooltip')}</p>
+                                    </TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <code className="flex-1 text-xs bg-muted px-3 py-2 rounded-md font-mono truncate">{responsesApiUrl}</code>
+                            <Button variant="outline" size="sm" onClick={() => copyToClipboard(responsesApiUrl, 'responses')} className="shrink-0">
+                                {copiedEndpoint === 'responses' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                            </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.responsesApi.description')}</p>
+                    </div>
+
+                    {/* Anthropic Messages API Proxy */}
+                    <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium">{t('settings.providers.proxyEndpoints.anthropicApi.title')}</span>
+                            <TooltipProvider>
+                                <Tooltip>
+                                    <TooltipTrigger>
+                                        <Badge variant="outline" className="text-xs">
+                                            Anthropic
+                                        </Badge>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <p className="max-w-xs">{t('settings.providers.proxyEndpoints.anthropicApi.tooltip')}</p>
+                                    </TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <code className="flex-1 text-xs bg-muted px-3 py-2 rounded-md font-mono truncate">{anthropicApiUrl}</code>
+                            <Button variant="outline" size="sm" onClick={() => copyToClipboard(anthropicApiUrl, 'anthropic')} className="shrink-0">
+                                {copiedEndpoint === 'anthropic' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                            </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.anthropicApi.description')}</p>
+
+                        {/* Claude Code usage hint */}
+                        <div className="mt-3 p-3 bg-primary/5 border border-primary/20 rounded-md overflow-hidden">
+                            <div className="flex items-start gap-2">
+                                <Terminal className="h-4 w-4 text-primary mt-0.5 shrink-0" />
+                                <div className="space-y-1 min-w-0 flex-1">
+                                    <p className="text-xs font-medium text-primary">{t('settings.providers.proxyEndpoints.claudeCodeHint.title')}</p>
+                                    <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.claudeCodeHint.description')}</p>
+                                    <code className="block text-xs bg-muted px-2 py-1 rounded mt-1 font-mono break-all">
+                                        ANTHROPIC_BASE_URL={anthropicApiUrl.replace('/v1/messages', '')}
+                                    </code>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
     );
 }
 
@@ -1290,6 +1432,13 @@ export function NewProvidersSettings() {
                                         {provider && (
                                             <div className="flex-1 min-h-0 overflow-hidden">
                                                 <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
+                                                    {/* Proxy Endpoints Section for OpenAI-compatible providers - at the top */}
+                                                    <ProxyEndpointsSection
+                                                        providerId={provider.id}
+                                                        providerName={provider.name}
+                                                        providerType={predefinedProvider.type}
+                                                    />
+
                                                     {/* GitHub Copilot uses OAuth instead of API key */}
                                                     {predefinedProvider.type === 'copilot' ? (
                                                         <GithubCopilotSettings
@@ -1979,6 +2128,9 @@ export function NewProvidersSettings() {
 
                                         <div className="flex-1 min-h-0 overflow-hidden mt-6">
                                             <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
+                                                {/* Proxy Endpoints Section - at the top */}
+                                                <ProxyEndpointsSection providerId={provider.id} providerName={provider.name} providerType={provider.type} />
+
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">Provider Name</label>
                                                     <Input

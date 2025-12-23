@@ -563,7 +563,26 @@
             "addProviderToGetStarted": "点击\"添加提供商\"开始使用",
             "defaultModelForNewChats": "这将是新聊天会话的默认模型",
             "deleteProviderConfirm": "确定要删除此提供商吗？",
-            "searchProvidersPlaceholder": "搜索提供商..."
+            "searchProvidersPlaceholder": "搜索提供商...",
+            "proxyEndpoints": {
+                "title": "API 代理端点",
+                "advanced": "高级",
+                "description": "Alma 为 {{providerName}} 提供 API 代理端点。这些端点会将 API 请求转换为 Chat Completions 格式，以兼容各种 AI 工具。",
+                "responsesApi": {
+                    "title": "OpenAI Responses API 代理",
+                    "tooltip": "将 OpenAI Responses API 请求转换为 Chat Completions API",
+                    "description": "将此端点用于需要 OpenAI Responses API 的工具（如 Codex）。请求将被转换为 Chat Completions 格式。"
+                },
+                "anthropicApi": {
+                    "title": "Anthropic Messages API 代理",
+                    "tooltip": "将 Anthropic Messages API 请求转换为 Chat Completions API",
+                    "description": "将此端点用于 Anthropic 兼容的工具。请求将被转换为 Chat Completions 格式。"
+                },
+                "claudeCodeHint": {
+                    "title": "与 Claude Code 一起使用",
+                    "description": "您可以通过设置以下环境变量，将此提供商与 Claude Code 一起使用："
+                }
+            }
         },
         "chat": {
             "title": "聊天",

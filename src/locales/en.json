@@ -563,7 +563,26 @@
             "addProviderToGetStarted": "Click \"Add Provider\" to get started",
             "defaultModelForNewChats": "This will be the default model for new chat sessions",
             "deleteProviderConfirm": "Are you sure you want to delete this Provider?",
-            "searchProvidersPlaceholder": "Search providers..."
+            "searchProvidersPlaceholder": "Search providers...",
+            "proxyEndpoints": {
+                "title": "API Proxy Endpoints",
+                "advanced": "Advanced",
+                "description": "Alma provides API proxy endpoints for {{providerName}}. These endpoints convert API requests to Chat Completions format, enabling compatibility with various AI tools.",
+                "responsesApi": {
+                    "title": "OpenAI Responses API Proxy",
+                    "tooltip": "Converts OpenAI Responses API requests to Chat Completions API",
+                    "description": "Use this endpoint with tools that require OpenAI's Responses API (e.g., Codex). Requests will be converted to Chat Completions format."
+                },
+                "anthropicApi": {
+                    "title": "Anthropic Messages API Proxy",
+                    "tooltip": "Converts Anthropic Messages API requests to Chat Completions API",
+                    "description": "Use this endpoint with Anthropic-compatible tools. Requests will be converted to Chat Completions format."
+                },
+                "claudeCodeHint": {
+                    "title": "Use with Claude Code",
+                    "description": "You can use this provider with Claude Code by setting the following environment variable:"
+                }
+            }
         },
         "chat": {
             "title": "Chat",

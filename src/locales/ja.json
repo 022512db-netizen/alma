@@ -558,7 +558,26 @@
             "addProviderToGetStarted": "「プロバイダーを追加」をクリックして開始してください",
             "defaultModelForNewChats": "これは新しいチャットセッションのデフォルトモデルになります",
             "deleteProviderConfirm": "このプロバイダーを削除してよろしいですか？",
-            "searchProvidersPlaceholder": "プロバイダーを検索..."
+            "searchProvidersPlaceholder": "プロバイダーを検索...",
+            "proxyEndpoints": {
+                "title": "APIプロキシエンドポイント",
+                "advanced": "高度な設定",
+                "description": "Almaは{{providerName}}用のAPIプロキシエンドポイントを提供します。これらのエンドポイントはAPIリクエストをChat Completions形式に変換し、様々なAIツールとの互換性を実現します。",
+                "responsesApi": {
+                    "title": "OpenAI Responses APIプロキシ",
+                    "tooltip": "OpenAI Responses APIリクエストをChat Completions APIに変換",
+                    "description": "OpenAI Responses APIを必要とするツール（例：Codex）でこのエンドポイントを使用してください。リクエストはChat Completions形式に変換されます。"
+                },
+                "anthropicApi": {
+                    "title": "Anthropic Messages APIプロキシ",
+                    "tooltip": "Anthropic Messages APIリクエストをChat Completions APIに変換",
+                    "description": "Anthropic互換ツールでこのエンドポイントを使用してください。リクエストはChat Completions形式に変換されます。"
+                },
+                "claudeCodeHint": {
+                    "title": "Claude Codeで使用",
+                    "description": "以下の環境変数を設定することで、このプロバイダーをClaude Codeで使用できます："
+                }
+            }
         },
         "chat": {
             "title": "チャット",
