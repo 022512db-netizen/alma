@@ -2812,14 +2812,24 @@ export class APIServer {
                 break;
             }
             case 'custom': {
-                // For custom providers, use OpenAI SDK which supports both chat completions and responses API
-                const openai = createOpenAI({
-                    apiKey: provider.apiKey,
-                    baseURL: provider.baseURL!,
-                    fetch: networkFetch,
-                });
-                // Use responses API or chat completions API based on provider setting
-                model = provider.isResponseAPI ? openai.responses(modelId) : openai(modelId);
+                if (provider.isResponseAPI) {
+                    // Use OpenAI SDK for Responses API support
+                    const openai = createOpenAI({
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL!,
+                        fetch: networkFetch,
+                    });
+                    model = openai.responses(modelId);
+                } else {
+                    // Use OpenAI-compatible for better third-party service support
+                    const openai = createOpenAICompatible({
+                        name: provider.name,
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL!,
+                        fetch: networkFetch,
+                    });
+                    model = openai(modelId);
+                }
                 break;
             }
             case 'acp': {
