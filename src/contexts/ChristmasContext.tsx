@@ -7,10 +7,23 @@ const MUSIC_VOLUME = 0.7;
 const STORAGE_KEY_EFFECT = 'christmas-effect-enabled';
 const STORAGE_KEY_MUSIC = 'christmas-music-muted';
 
-// Check if today is Christmas (December 25th)
-function isChristmasDay(): boolean {
+// Check if it's Christmas time (Dec 24th 18:30+ or Dec 25th all day)
+function isChristmasTime(): boolean {
     const now = new Date();
-    return now.getMonth() === 11 && now.getDate() === 25;
+    const month = now.getMonth(); // 0-indexed, December = 11
+    const date = now.getDate();
+    const hour = now.getHours();
+    const minute = now.getMinutes();
+
+    if (month !== 11) return false; // Not December
+
+    // December 25th - all day
+    if (date === 25) return true;
+
+    // December 24th - from 18:30 onwards (Christmas Eve)
+    if (date === 24 && (hour > 18 || (hour === 18 && minute >= 30))) return true;
+
+    return false;
 }
 
 function getStoredBoolean(key: string, defaultValue: boolean): boolean {
@@ -77,8 +90,8 @@ export function ChristmasProvider({ children }: { children: ReactNode }) {
     }, [isChristmasThread, isMusicMuted]);
 
     const enableChristmasForThread = useCallback((threadId: string) => {
-        // Only enable Christmas effects on Christmas day
-        if (!isChristmasDay()) return;
+        // Only enable Christmas effects during Christmas time
+        if (!isChristmasTime()) return;
 
         christmasThreadsRef.current.add(threadId);
         // If this is the current thread, mark as Christmas thread
@@ -90,7 +103,7 @@ export function ChristmasProvider({ children }: { children: ReactNode }) {
     const setCurrentThread = useCallback((threadId: string | null) => {
         currentThreadIdRef.current = threadId;
         // Check if this thread has Christmas enabled (and it's still Christmas day)
-        const hasChristmas = threadId && isChristmasDay() ? christmasThreadsRef.current.has(threadId) : false;
+        const hasChristmas = threadId && isChristmasTime() ? christmasThreadsRef.current.has(threadId) : false;
         setIsChristmasThread(hasChristmas);
     }, []);
 
