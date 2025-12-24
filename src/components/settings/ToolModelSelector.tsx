@@ -435,9 +435,9 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                 (() => {
                     const totalTime = testResult.metrics.totalTimeMs;
                     const isUnusable = testResult.success && totalTime > 5000;
-                    const isSlow = testResult.success && totalTime > 2300 && totalTime <= 5000;
+                    const isSlow = testResult.success && totalTime > 2500 && totalTime <= 5000;
 
-                    // Determine status: failed, unusable (>5s), slow (>2.3s), or good
+                    // Determine status: failed, unusable (>5s), slow (>2.5s), or good
                     const status = !testResult.success ? 'failed' : isUnusable ? 'unusable' : isSlow ? 'slow' : 'good';
 
                     const statusConfig = {
