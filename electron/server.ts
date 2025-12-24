@@ -2722,13 +2722,30 @@ export class APIServer {
                     delete headers['user-agent'];
 
                     // Log the actual request for debugging
+                    let bodyPreview = '';
+                    if (init?.body) {
+                        try {
+                            const bodyStr = typeof init.body === 'string' ? init.body : JSON.stringify(init.body);
+                            const bodyObj = JSON.parse(bodyStr);
+                            bodyPreview = JSON.stringify({
+                                model: bodyObj.model,
+                                stream: bodyObj.stream,
+                                max_tokens: bodyObj.max_tokens,
+                                messageCount: bodyObj.messages?.length,
+                            });
+                        } catch {
+                            bodyPreview = 'unable to parse';
+                        }
+                    }
                     console.log('[ClaudeSubscription] Fetch request:', {
                         url: typeof input === 'string' ? input : input.toString(),
+                        method: init?.method,
                         hasAuthorization: !!headers.authorization,
                         anthropicBeta: headers['anthropic-beta'],
                         hasXApiKey: 'x-api-key' in headers,
                         hasUserAgent: 'user-agent' in headers,
                         allHeaders: Object.keys(headers),
+                        bodyPreview,
                     });
 
                     // Use native fetch like opencode does (not networkFetch)
