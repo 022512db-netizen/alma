@@ -2069,6 +2069,18 @@ export class APIServer {
                     );
                     break;
                 }
+                case 'claude-subscription': {
+                    // Claude Pro/Max subscription - return available models
+                    const claudeModels = claudeSubscriptionService.getAvailableModels();
+                    modelsWithCapabilities = await Promise.all(
+                        claudeModels.map(async model => ({
+                            id: model.id,
+                            name: model.name,
+                            capabilities: await getModelCapabilitiesForApi(model.id, 'anthropic'),
+                        }))
+                    );
+                    break;
+                }
                 case 'azure': {
                     // Azure OpenAI uses deployment names which are custom per resource
                     // We provide common deployment name suggestions, users should add their actual deployment names
