@@ -2070,15 +2070,43 @@ export class APIServer {
                     break;
                 }
                 case 'claude-subscription': {
-                    // Claude Pro/Max subscription - return available models
-                    const claudeModels = claudeSubscriptionService.getAvailableModels();
-                    modelsWithCapabilities = await Promise.all(
-                        claudeModels.map(async model => ({
-                            id: model.id,
-                            name: model.name,
-                            capabilities: await getModelCapabilitiesForApi(model.id, 'anthropic'),
-                        }))
-                    );
+                    // Claude Pro/Max subscription - fetch models from Anthropic API using OAuth token
+                    try {
+                        const accessToken = await claudeSubscriptionService.getAccessToken();
+                        const response = await networkFetch('https://api.anthropic.com/v1/models', {
+                            headers: {
+                                Authorization: `Bearer ${accessToken}`,
+                                'anthropic-version': '2023-06-01',
+                                'anthropic-beta': claudeSubscriptionService.getAnthropicBetaHeader(),
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            modelsWithCapabilities = await Promise.all(
+                                modelIds.map(async (id: string) => ({
+                                    id,
+                                    name: id,
+                                    capabilities: await getModelCapabilitiesForApi(id, 'anthropic'),
+                                }))
+                            );
+                        } else {
+                            const errorText = await response.text().catch(() => response.statusText);
+                            console.error('[ClaudeSubscription] Failed to fetch models:', response.status, errorText);
+                            return res.status(response.status).json({
+                                error: `Failed to fetch models: ${response.status} ${response.statusText}`,
+                                details: errorText,
+                            });
+                        }
+                    } catch (error) {
+                        console.error('[ClaudeSubscription] Error fetching models:', error);
+                        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                        return res.status(500).json({
+                            error: `Failed to fetch models: ${errorMessage}`,
+                        });
+                    }
                     break;
                 }
                 case 'azure': {
