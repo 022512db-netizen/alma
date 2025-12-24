@@ -16,6 +16,7 @@ import { exitPlanModeTool } from './exitPlanMode';
 import { skillTool } from './skill';
 import { slashCommandTool } from './slashCommand';
 import { recallTool } from './recall';
+import { toolSearchTool } from './toolSearch';
 import { WORKSPACE_ROOT } from './utils';
 
 export const builtInTools = {
@@ -37,6 +38,7 @@ export const builtInTools = {
     Skill: skillTool,
     SlashCommand: slashCommandTool,
     Recall: recallTool,
+    ToolSearch: toolSearchTool,
 };
 
 export type BuiltInToolSet = typeof builtInTools;

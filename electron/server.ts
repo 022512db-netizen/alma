@@ -3231,6 +3231,14 @@ export class APIServer {
             toolEntries.push(['Recall', builtInTools.Recall]);
         }
 
+        // Auto-inject ToolSearch tool if:
+        // 1. Tools are enabled (toolEntries.length > 0)
+        // 2. ToolSearch is not already in the list
+        // This allows the LLM to discover and search for available tools on-demand
+        if (!toolKeys.includes('ToolSearch')) {
+            toolEntries.push(['ToolSearch', builtInTools.ToolSearch]);
+        }
+
         const finalTools = Object.fromEntries(toolEntries);
         console.log('[Tools] Final tools being passed to LLM:', Object.keys(finalTools));
         return finalTools;
@@ -5834,6 +5842,13 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
                     const recallGuidance = `
 MEMORY RETRIEVAL - You have access to a persistent memory system containing valuable context from past interactions, including user preferences, prior decisions, project details, and historical conversations. When the information provided in the current conversation is insufficient to fully address the user's request, proactively use the Recall tool to search your memory for relevant context. Do not ask the user for information that may already exist in memory—retrieve it yourself first.`;
                     systemPrompt = `${systemPrompt}\n${recallGuidance}`;
+                }
+
+                // Add ToolSearch tool guidance if available
+                if (selectedTools && 'ToolSearch' in selectedTools) {
+                    const toolSearchGuidance = `
+TOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (both built-in and MCP tools) using semantic search. When you need to find tools for a specific task, or when the user asks what tools are available, use ToolSearch to find relevant tools by describing what you want to do. This is especially useful for discovering MCP server tools whose capabilities you may not know about.`;
+                    systemPrompt = `${systemPrompt}\n${toolSearchGuidance}`;
                 }
 
                 // Add Artifacts mode guidance if enabled (reuse threadForArtifactTools from earlier)

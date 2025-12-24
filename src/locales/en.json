@@ -267,6 +267,10 @@
                 "WebSearch": {
                     "label": "Web search",
                     "description": "Search the web for fresh information."
+                },
+                "ToolSearch": {
+                    "label": "Tool search",
+                    "description": "Search and discover available tools by name or description."
                 }
             }
         },

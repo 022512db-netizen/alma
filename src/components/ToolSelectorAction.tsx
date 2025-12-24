@@ -88,6 +88,7 @@ const TOOL_ICON_MAP: Record<ToolKey, LucideIcon> = {
     ExitPlanMode: StopCircleIcon,
     Skill: ZapIcon,
     SlashCommand: SlashIcon,
+    ToolSearch: WrenchIcon,
 };
 
 type ToolSelectorActionProps = {

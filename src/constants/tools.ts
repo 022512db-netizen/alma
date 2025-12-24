@@ -92,6 +92,11 @@ export const TOOL_DEFINITIONS = {
         descriptionKey: 'chat.tools.items.WebSearch.description',
         group: 'web',
     },
+    ToolSearch: {
+        labelKey: 'chat.tools.items.ToolSearch.label',
+        descriptionKey: 'chat.tools.items.ToolSearch.description',
+        group: 'planning',
+    },
 } as const satisfies Record<string, ToolDefinition>;
 
 export type ToolKey = keyof typeof TOOL_DEFINITIONS;

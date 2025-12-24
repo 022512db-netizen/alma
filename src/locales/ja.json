@@ -267,6 +267,10 @@
                 "WebSearch": {
                     "label": "ウェブ検索",
                     "description": "最新情報をウェブで検索します。"
+                },
+                "ToolSearch": {
+                    "label": "ツール検索",
+                    "description": "名前や説明でツールを検索・発見します。"
                 }
             }
         },

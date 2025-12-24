@@ -38,6 +38,10 @@ const TOOL_DESCRIPTIONS = {
 
     // Memory Tools
     Recall: 'Search and retrieve memories from past conversations - useful when user asks about previous discussions, wants to recall stored information, or when automatically retrieved memories are insufficient',
+
+    // Tool Discovery
+    ToolSearch:
+        'Search and discover available tools by name or description - useful when user asks what tools are available, wants to find specific MCP tools, or needs to explore tool capabilities',
 } as const;
 
 export type AnalyzableToolKey = keyof typeof TOOL_DESCRIPTIONS;

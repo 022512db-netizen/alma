@@ -267,6 +267,10 @@
                 "WebSearch": {
                     "label": "网络搜索",
                     "description": "在网上搜索最新信息。"
+                },
+                "ToolSearch": {
+                    "label": "工具搜索",
+                    "description": "按名称或描述搜索和发现可用工具。"
                 }
             }
         },
