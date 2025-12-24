@@ -2679,20 +2679,28 @@ export class APIServer {
             }
             case 'claude-subscription': {
                 // Claude Subscription (Pro/Max) uses OAuth tokens with Anthropic API
-                // The token is fetched from claudeSubscriptionService which handles OAuth
+                // Based on opencode-anthropic-auth implementation
                 const accessToken = await claudeSubscriptionService.getAccessToken();
                 const claudeSubscriptionFetch: typeof fetch = (input, init) => {
                     const headers = new Headers(init?.headers);
+                    // Remove x-api-key header (SDK adds it automatically, but OAuth doesn't use it)
+                    headers.delete('x-api-key');
                     // Use Bearer token authentication for OAuth
                     headers.set('Authorization', `Bearer ${accessToken}`);
-                    // Add the OAuth beta header
-                    headers.set('anthropic-beta', claudeSubscriptionService.getAnthropicBetaHeader());
+                    // Merge OAuth beta headers with any existing beta headers
+                    const existingBeta = headers.get('anthropic-beta') || '';
+                    const existingBetas = existingBeta
+                        .split(',')
+                        .map(b => b.trim())
+                        .filter(Boolean);
+                    const oauthBetas = claudeSubscriptionService.getAnthropicBetaHeader().split(',');
+                    const mergedBetas = [...new Set([...oauthBetas, ...existingBetas])].join(',');
+                    headers.set('anthropic-beta', mergedBetas);
                     return networkFetch(input, { ...init, headers });
                 };
                 const anthropic = createAnthropic({
-                    // OAuth doesn't use API key, but we need to set something for the SDK
-                    apiKey: 'oauth-token',
-                    baseURL: claudeSubscriptionService.getApiBaseUrl(),
+                    // OAuth doesn't use API key, but SDK requires it - will be removed by fetch wrapper
+                    apiKey: 'oauth-placeholder',
                     fetch: claudeSubscriptionFetch,
                 });
                 model = anthropic(modelId);
