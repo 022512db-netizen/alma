@@ -434,10 +434,10 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
             {testResult &&
                 (() => {
                     const totalTime = testResult.metrics.totalTimeMs;
-                    const isUnusable = testResult.success && totalTime > 4000;
-                    const isSlow = testResult.success && totalTime > 1500 && totalTime <= 4000;
+                    const isUnusable = testResult.success && totalTime > 5000;
+                    const isSlow = testResult.success && totalTime > 2300 && totalTime <= 5000;
 
-                    // Determine status: failed, unusable (>4s), slow (>1.5s), or good
+                    // Determine status: failed, unusable (>5s), slow (>2.3s), or good
                     const status = !testResult.success ? 'failed' : isUnusable ? 'unusable' : isSlow ? 'slow' : 'good';
 
                     const statusConfig = {
@@ -478,23 +478,13 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                     {testResult.success ? (
                                         <>
                                             <p className="text-xs text-muted-foreground mt-1">
-                                                {t('settings.toolModel.generatedTitle')}: <span className="font-mono">{testResult.title}</span>
+                                                {t('settings.toolModel.selectedTools')}:{' '}
+                                                <span className="font-mono">{testResult.selectedTools?.join(', ')}</span>
                                             </p>
                                             <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
                                                 <span>
                                                     {t('settings.toolModel.totalTime')}: <span className="font-mono">{totalTime}ms</span>
                                                 </span>
-                                                {testResult.metrics.timeToFirstTokenMs !== undefined && (
-                                                    <span>
-                                                        {t('settings.toolModel.ttft')}:{' '}
-                                                        <span className="font-mono">{testResult.metrics.timeToFirstTokenMs}ms</span>
-                                                    </span>
-                                                )}
-                                                {testResult.metrics.tokensPerSecond && (
-                                                    <span>
-                                                        {t('settings.toolModel.tps')}: <span className="font-mono">{testResult.metrics.tokensPerSecond}</span>
-                                                    </span>
-                                                )}
                                             </div>
                                         </>
                                     ) : (

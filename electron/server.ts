@@ -4179,66 +4179,40 @@ export class APIServer {
                 return res.status(400).json({ error: 'Invalid tool model format' });
             }
 
-            const { providerId, modelId } = parsedToolModel;
+            const { providerId } = parsedToolModel;
             const provider = databaseService.getProviderById(providerId);
             if (!provider || !provider.enabled) {
                 return res.status(400).json({ error: 'Tool model provider not found or disabled' });
             }
 
-            // Sample conversation for title generation test
-            const testConversation = `user: How can I improve the performance of my React application?
-assistant: There are several ways to optimize React performance: use React.memo, implement virtualization for long lists, avoid unnecessary re-renders, and use code splitting.`;
+            // Test message that should require Bash tool
+            const testMessage = '~/Downloads 下有多少文件夹';
+            const expectedTool = 'Bash';
 
-            const aiModel = await this.getAIModel(provider, modelId);
+            // Use tool analysis to test if model can correctly identify the required tool
+            const analysisResult = await analyzeToolsForMessage(
+                testMessage,
+                undefined, // no progress callback needed for test
+                undefined, // no context messages
+                undefined, // no MCP tools
+                toolModelString // use the model being tested
+            );
 
-            const firstTokenTime = { value: 0 };
-            let outputTokens = 0;
-
-            const result = streamText({
-                model: aiModel,
-                messages: [
-                    {
-                        role: 'system',
-                        content: `You are a helpful assistant that generates concise, descriptive titles for chat conversations.
-Generate a short title (3-8 words) that captures the main topic or purpose of the conversation.
-The title should be clear and informative, not generic.
-Do NOT use quotes around the title.
-Do NOT include any explanation, just output the title directly.`,
-                    },
-                    {
-                        role: 'user',
-                        content: `Generate a concise title for this conversation:\n\n${testConversation}`,
-                    },
-                ],
-                onChunk: ({ chunk }) => {
-                    if (chunk.type === 'text-delta' && firstTokenTime.value === 0) {
-                        firstTokenTime.value = performance.now() - startTime;
-                    }
-                },
-                onFinish: ({ usage }) => {
-                    outputTokens = usage?.outputTokens || 0;
-                },
-            });
-
-            const title = (await result.text).trim().replace(/^["']|["']$/g, '');
             const totalTime = performance.now() - startTime;
-            const timeToFirstToken = firstTokenTime.value;
-            const generationTime = totalTime - timeToFirstToken;
+            const selectedTools = analysisResult.tools;
+            const hasExpectedTool = selectedTools.includes(expectedTool as AnalyzableToolKey);
 
-            // Calculate tokens per second (only for generation time, excluding TTFT)
-            const tokensPerSecond = generationTime > 0 && outputTokens > 0 ? (outputTokens / (generationTime / 1000)).toFixed(2) : null;
-
-            // Check if title was actually generated
-            if (!title) {
+            if (!hasExpectedTool) {
+                // Model failed to identify the required tool - capability too weak
                 res.json({
                     success: false,
-                    error: 'Model returned empty response',
+                    error: `Model failed to identify "${expectedTool}" tool for test message. Selected tools: ${selectedTools.length > 0 ? selectedTools.join(', ') : 'none'}`,
+                    selectedTools,
+                    testMessage,
+                    expectedTool,
+                    reasoning: analysisResult.reasoning,
                     metrics: {
                         totalTimeMs: Math.round(totalTime),
-                        timeToFirstTokenMs: Math.round(timeToFirstToken),
-                        generationTimeMs: Math.round(generationTime),
-                        outputTokens,
-                        tokensPerSecond: tokensPerSecond ? parseFloat(tokensPerSecond) : null,
                     },
                     model: toolModelString,
                 });
@@ -4247,13 +4221,12 @@ Do NOT include any explanation, just output the title directly.`,
 
             res.json({
                 success: true,
-                title,
+                selectedTools,
+                testMessage,
+                expectedTool,
+                reasoning: analysisResult.reasoning,
                 metrics: {
                     totalTimeMs: Math.round(totalTime),
-                    timeToFirstTokenMs: Math.round(timeToFirstToken),
-                    generationTimeMs: Math.round(generationTime),
-                    outputTokens,
-                    tokensPerSecond: tokensPerSecond ? parseFloat(tokensPerSecond) : null,
                 },
                 model: toolModelString,
             });

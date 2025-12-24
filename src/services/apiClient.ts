@@ -254,14 +254,13 @@ export interface RebuildProgress {
 
 export interface ToolModelTestResult {
     success: boolean;
-    title?: string;
+    selectedTools?: string[];
+    testMessage?: string;
+    expectedTool?: string;
+    reasoning?: string;
     error?: string;
     metrics: {
         totalTimeMs: number;
-        timeToFirstTokenMs?: number;
-        generationTimeMs?: number;
-        outputTokens?: number;
-        tokensPerSecond?: number | null;
     };
     model?: string;
 }

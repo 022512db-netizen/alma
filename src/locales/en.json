@@ -541,6 +541,7 @@
             "testSlow": "Model Too Slow - Consider choosing a faster model",
             "testUnusable": "Model Unusable - Response time is too long, please choose another model",
             "generatedTitle": "Generated title",
+            "selectedTools": "Selected tools",
             "totalTime": "Total time",
             "ttft": "TTFT",
             "tps": "TPS"

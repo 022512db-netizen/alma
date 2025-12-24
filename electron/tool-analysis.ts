@@ -1,17 +1,8 @@
 import { generateText, type LanguageModel } from 'ai';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { createAihubmix } from '@aihubmix/ai-sdk-provider';
-import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { createDeepSeek } from '@ai-sdk/deepseek';
-import { createAzure } from '@ai-sdk/azure';
-import { databaseService, type Provider } from './database-sqlite';
+import { databaseService } from './database-sqlite';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
-import { networkFetch } from './network';
-import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
+import { getAIModel } from './ai-model';
 
 // Check if running on macOS
 const isMacOS = process.platform === 'darwin';
@@ -100,100 +91,6 @@ const MACOS_OSASCRIPT_EXAMPLES = isMacOS
 - User asks "Am I free tomorrow afternoon?": {"tools": ["Bash"], "reasoning": "Checking calendar availability on macOS requires osascript via Bash"}`
     : '';
 
-async function getAIModel(provider: Provider, modelId: string) {
-    switch (provider.type) {
-        case 'openai': {
-            const openai = createOpenAI({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return openai(modelId);
-        }
-        case 'anthropic': {
-            const anthropic = createAnthropic({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return anthropic(modelId);
-        }
-        case 'google': {
-            const google = createGoogleGenerativeAI({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return google(modelId);
-        }
-        case 'openrouter': {
-            const openrouter = createOpenRouter({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return openrouter(modelId);
-        }
-        case 'deepseek': {
-            const deepseek = createDeepSeek({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return deepseek(modelId);
-        }
-        case 'aihubmix': {
-            // Custom fetch wrapper to add APP-Code header
-            const aihubmixFetch: typeof fetch = (input, init) => {
-                const headers = new Headers(init?.headers);
-                headers.set('APP-Code', 'OJQA1051');
-                return networkFetch(input, { ...init, headers });
-            };
-            const aihubmix = createAihubmix({
-                apiKey: provider.apiKey,
-                fetch: aihubmixFetch,
-            });
-            return aihubmix(modelId);
-        }
-        case 'azure': {
-            if (!provider.baseURL) {
-                throw new Error('Base URL (Azure resource endpoint) is required for Azure provider');
-            }
-            const azure = createAzure({
-                resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
-                apiKey: provider.apiKey,
-                apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
-                useDeploymentBasedUrls: !provider.isResponseAPI,
-                fetch: networkFetch,
-            });
-            return azure(modelId);
-        }
-        case 'copilot': {
-            // GitHub Copilot uses OpenAI-compatible API with dynamic token
-            const copilotToken = await copilotService.getToken();
-            const copilot = createOpenAICompatible({
-                name: 'github-copilot',
-                apiKey: copilotToken.token,
-                baseURL: 'https://api.githubcopilot.com',
-                headers: COPILOT_REQUEST_HEADERS,
-                fetch: networkFetch,
-            });
-            return copilot(modelId);
-        }
-        case 'custom': {
-            const openai = createOpenAICompatible({
-                name: provider.name,
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL!,
-                fetch: networkFetch,
-            });
-            return openai(modelId);
-        }
-        default:
-            throw new Error(`Unsupported provider type: ${provider.type}`);
-    }
-}
-
 function buildToolAnalysisPrompt(mcpTools?: MCPToolInfo[]): string {
     const toolDescriptions = Object.entries(TOOL_DESCRIPTIONS)
         .map(([name, desc]) => `- ${name}: ${desc}`)
@@ -240,22 +137,38 @@ Example responses:
 - User asks "What was the solution we came up with last time?": {"tools": ["Recall"], "reasoning": "User referencing past discussions requires memory retrieval"}${MACOS_OSASCRIPT_EXAMPLES}`;
 }
 
+export interface AnalyzeToolsOptions {
+    userMessage: string;
+    onProgress?: (progress: ToolAnalysisProgress) => void;
+    contextMessages?: ContextMessage[];
+    mcpTools?: MCPToolInfo[];
+    modelOverride?: string; // Optional model override in format "providerId:modelId"
+}
+
 export async function analyzeToolsForMessage(
     userMessage: string,
     onProgress?: (progress: ToolAnalysisProgress) => void,
     contextMessages?: ContextMessage[],
-    mcpTools?: MCPToolInfo[]
+    mcpTools?: MCPToolInfo[],
+    modelOverride?: string
 ): Promise<ToolAnalysisResult> {
-    // Get the tool model
-    const toolModelResult = getEffectiveToolModel();
-    if (!toolModelResult.model) {
+    // Get the tool model (use override if provided)
+    let toolModelString: string | undefined;
+    if (modelOverride) {
+        toolModelString = modelOverride;
+    } else {
+        const toolModelResult = getEffectiveToolModel();
+        toolModelString = toolModelResult.model ?? undefined;
+    }
+
+    if (!toolModelString) {
         console.warn('No tool model configured, returning empty tools');
         return { tools: [], mcpTools: [], reasoning: 'No tool model configured' };
     }
 
-    const parsedModel = parseModelString(toolModelResult.model);
+    const parsedModel = parseModelString(toolModelString);
     if (!parsedModel) {
-        console.warn('Invalid tool model format:', toolModelResult.model);
+        console.warn('Invalid tool model format:', toolModelString);
         return { tools: [], mcpTools: [], reasoning: 'Invalid tool model format' };
     }
 

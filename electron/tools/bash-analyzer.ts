@@ -1,16 +1,8 @@
 import { generateText, type LanguageModel } from 'ai';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { createAihubmix } from '@aihubmix/ai-sdk-provider';
-import { createOpenRouter } from '@openrouter/ai-sdk-provider';
-import { createDeepSeek } from '@ai-sdk/deepseek';
-import { createAzure } from '@ai-sdk/azure';
-import { databaseService, type Provider } from '../database-sqlite';
+import { databaseService } from '../database-sqlite';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
-import { networkFetch } from '../network';
+import { getAIModel } from '../ai-model';
 
 export interface BashAnalysisResult {
     needsPermission: boolean;
@@ -209,92 +201,6 @@ Risk levels:
 - high: Destructive operations, system modifications, network access`;
 }
 
-function getAIModel(provider: Provider, modelId: string) {
-    switch (provider.type) {
-        case 'openai': {
-            const openai = createOpenAI({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return openai(modelId);
-        }
-        case 'anthropic': {
-            const anthropic = createAnthropic({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return anthropic(modelId);
-        }
-        case 'google': {
-            const google = createGoogleGenerativeAI({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return google(modelId);
-        }
-        case 'openrouter': {
-            const openrouter = createOpenRouter({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return openrouter(modelId);
-        }
-        case 'deepseek': {
-            const deepseek = createDeepSeek({
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL || undefined,
-                fetch: networkFetch,
-            });
-            return deepseek(modelId);
-        }
-        case 'aihubmix': {
-            // Custom fetch wrapper to add APP-Code header
-            const aihubmixFetch: typeof fetch = (input, init) => {
-                const headers = new Headers(init?.headers);
-                headers.set('APP-Code', 'OJQA1051');
-                return networkFetch(input, { ...init, headers });
-            };
-            const aihubmix = createAihubmix({
-                apiKey: provider.apiKey,
-                fetch: aihubmixFetch,
-            });
-            return aihubmix(modelId);
-        }
-        case 'azure': {
-            if (!provider.baseURL) {
-                throw new Error('Base URL (Azure resource endpoint) is required for Azure provider');
-            }
-            const azure = createAzure({
-                resourceName: provider.baseURL.replace(/^https?:\/\//, '').replace(/\.openai\.azure\.com.*$/, ''),
-                apiKey: provider.apiKey,
-                apiVersion: provider.isResponseAPI ? undefined : provider.apiVersion || '2024-08-01-preview',
-                useDeploymentBasedUrls: !provider.isResponseAPI,
-                fetch: networkFetch,
-            });
-            return azure(modelId);
-        }
-        case 'copilot': {
-            // GitHub Copilot is not supported for bash analysis
-            throw new Error('Copilot provider is not supported for bash analysis. Please use a different provider.');
-        }
-        case 'custom': {
-            const openai = createOpenAICompatible({
-                name: provider.name,
-                apiKey: provider.apiKey,
-                baseURL: provider.baseURL!,
-                fetch: networkFetch,
-            });
-            return openai(modelId);
-        }
-        default:
-            throw new Error(`Unsupported provider type: ${provider.type}`);
-    }
-}
-
 // Timeout for AI analysis (10 seconds)
 const AI_ANALYSIS_TIMEOUT_MS = 10000;
 
@@ -354,7 +260,7 @@ export async function analyzeBashCommand(command: string): Promise<BashAnalysisR
 
     try {
         // Type assertion needed for providers that haven't upgraded to AI SDK v3 types yet
-        const aiModel = getAIModel(provider, modelId) as LanguageModel;
+        const aiModel = (await getAIModel(provider, modelId)) as LanguageModel;
         const language = getUserLanguage();
         console.log('[BashAnalyzer] Calling AI model for analysis... (language:', language, ')');
 
