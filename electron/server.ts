@@ -1315,7 +1315,7 @@ export class APIServer {
         }
     }
 
-    // Test provider connection by making a simple API call
+    // Test provider connection using AI SDK
     private async testProvider(req: express.Request, res: express.Response) {
         try {
             const providerId = req.params.id;
@@ -1337,339 +1337,80 @@ export class APIServer {
             const startTime = Date.now();
             let testResult: { success: boolean; error?: string; latencyMs?: number } = { success: false };
 
-            switch (provider.type) {
-                case 'openai':
-                case 'deepseek':
-                case 'moonshot':
-                case 'openrouter':
-                case 'custom': {
-                    const baseURL =
-                        provider.baseURL ||
-                        (provider.type === 'openai'
-                            ? 'https://api.openai.com/v1'
-                            : provider.type === 'deepseek'
-                              ? 'https://api.deepseek.com'
-                              : provider.type === 'moonshot'
-                                ? 'https://api.moonshot.cn/v1'
-                                : provider.type === 'openrouter'
-                                  ? 'https://openrouter.ai/api/v1'
-                                  : '');
-
-                    if (!baseURL) {
-                        return res.status(400).json({ error: 'Base URL is required for custom providers' });
-                    }
-
-                    try {
-                        const response = await networkFetch(`${baseURL}/models`, {
-                            headers: {
-                                Authorization: `Bearer ${provider.apiKey}`,
-                                'Content-Type': 'application/json',
-                            },
-                        });
-
-                        if (response.ok) {
-                            testResult = { success: true, latencyMs: Date.now() - startTime };
-                        } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            testResult = {
-                                success: false,
-                                error: `HTTP ${response.status}: ${errorText}`,
-                                latencyMs: Date.now() - startTime,
-                            };
-                        }
-                    } catch (error) {
-                        testResult = {
-                            success: false,
-                            error: error instanceof Error ? error.message : 'Connection failed',
-                            latencyMs: Date.now() - startTime,
-                        };
-                    }
-                    break;
-                }
-
-                case 'aihubmix': {
-                    // AiHubMix's /models endpoint doesn't require authentication,
-                    // so we need to make a chat completion request to verify the API key
-                    const baseURL = provider.baseURL || 'https://aihubmix.com/v1';
-                    try {
-                        const response = await networkFetch(`${baseURL}/chat/completions`, {
-                            method: 'POST',
-                            headers: {
-                                Authorization: `Bearer ${provider.apiKey}`,
-                                'Content-Type': 'application/json',
-                                'APP-Code': 'OJQA1051',
-                            },
-                            body: JSON.stringify({
-                                model: 'gpt-4o-mini',
-                                messages: [{ role: 'user', content: 'hi' }],
-                                max_tokens: 1,
-                            }),
-                        });
-
-                        if (response.ok) {
-                            testResult = { success: true, latencyMs: Date.now() - startTime };
-                        } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            testResult = {
-                                success: false,
-                                error: `HTTP ${response.status}: ${errorText}`,
-                                latencyMs: Date.now() - startTime,
-                            };
-                        }
-                    } catch (error) {
-                        testResult = {
-                            success: false,
-                            error: error instanceof Error ? error.message : 'Connection failed',
-                            latencyMs: Date.now() - startTime,
-                        };
-                    }
-                    break;
-                }
-
-                case 'anthropic': {
-                    const baseURL = provider.baseURL || 'https://api.anthropic.com/v1';
-                    try {
-                        const response = await networkFetch(`${baseURL}/models`, {
-                            headers: {
-                                'x-api-key': provider.apiKey,
-                                'anthropic-version': '2023-06-01',
-                                'Content-Type': 'application/json',
-                            },
-                        });
-
-                        if (response.ok) {
-                            testResult = { success: true, latencyMs: Date.now() - startTime };
-                        } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            testResult = {
-                                success: false,
-                                error: `HTTP ${response.status}: ${errorText}`,
-                                latencyMs: Date.now() - startTime,
-                            };
-                        }
-                    } catch (error) {
-                        testResult = {
-                            success: false,
-                            error: error instanceof Error ? error.message : 'Connection failed',
-                            latencyMs: Date.now() - startTime,
-                        };
-                    }
-                    break;
-                }
-
-                case 'google': {
-                    const baseURL = provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta';
-                    try {
-                        const response = await networkFetch(`${baseURL}/models?key=${provider.apiKey}`);
-
-                        if (response.ok) {
-                            testResult = { success: true, latencyMs: Date.now() - startTime };
-                        } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            testResult = {
-                                success: false,
-                                error: `HTTP ${response.status}: ${errorText}`,
-                                latencyMs: Date.now() - startTime,
-                            };
-                        }
-                    } catch (error) {
-                        testResult = {
-                            success: false,
-                            error: error instanceof Error ? error.message : 'Connection failed',
-                            latencyMs: Date.now() - startTime,
-                        };
-                    }
-                    break;
-                }
-
-                case 'azure': {
-                    if (!provider.baseURL) {
-                        return res.status(400).json({ error: 'API Host is required for Azure OpenAI' });
-                    }
-
-                    // Get configured deployments from availableModels or models
-                    const deployments = provider.availableModels?.length ? provider.availableModels : provider.models?.length ? provider.models : null;
-
-                    if (!deployments || deployments.length === 0) {
-                        return res.status(400).json({
-                            error: 'Please add at least one deployment to test the connection',
-                        });
-                    }
-
-                    // Helper to check if a model is an image-only generation model (not chat-capable)
-                    const isImageOnlyModel = (modelId: string): boolean => {
-                        const lowerModelId = modelId.toLowerCase();
-                        return lowerModelId.includes('gpt-image') || lowerModelId.includes('dall-e') || lowerModelId === 'dalle';
+            // ACP providers need special handling - test by initializing a session
+            if (provider.type === 'acp') {
+                try {
+                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand})`);
+                    const acpOptions: Parameters<typeof createACPProvider>[0] = {
+                        command: provider.acpCommand!,
+                        args: provider.acpArgs || [],
+                        session: { cwd: process.cwd(), mcpServers: [] },
                     };
+                    // Claude Code ACP handles auth externally - don't pass authMethodId
+                    if (provider.acpAuthMethodId && provider.acpCommand !== 'claude-code-acp') {
+                        (acpOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
+                    }
+                    const tempProvider = createACPProvider(acpOptions);
 
-                    // Helper to check if a model is an embedding model
-                    const isEmbeddingModel = (modelId: string): boolean => {
-                        const lowerModelId = modelId.toLowerCase();
-                        return lowerModelId.includes('embedding') || lowerModelId.includes('text-embedding');
+                    try {
+                        const session = await tempProvider.initSession();
+                        const modelCount = session.models?.availableModels?.length || 0;
+                        testResult = {
+                            success: true,
+                            latencyMs: Date.now() - startTime,
+                            error: modelCount > 0 ? undefined : 'No models discovered',
+                        };
+                    } finally {
+                        tempProvider.cleanup();
+                    }
+                } catch (error) {
+                    testResult = {
+                        success: false,
+                        error: error instanceof Error ? error.message : 'Failed to initialize ACP session',
+                        latencyMs: Date.now() - startTime,
                     };
-
-                    // Find a chat-capable model for testing (prefer non-image, non-embedding models)
-                    const chatCapableDeployment = deployments.find(d => !isImageOnlyModel(d.id) && !isEmbeddingModel(d.id));
-                    const embeddingDeployment = deployments.find(d => isEmbeddingModel(d.id));
-                    const imageDeployment = deployments.find(d => isImageOnlyModel(d.id));
-
-                    // Prefer chat model, fall back to embedding, then image
-                    const testDeployment = chatCapableDeployment || embeddingDeployment || imageDeployment;
-
-                    if (!testDeployment) {
-                        return res.status(400).json({
-                            error: 'No suitable deployment found for testing',
-                        });
-                    }
-
-                    const deploymentName = testDeployment.id;
-
-                    try {
-                        let testUrl: string;
-                        let testBody: object;
-
-                        if (provider.isResponseAPI) {
-                            // Test using Azure OpenAI Responses API
-                            testUrl = `${provider.baseURL}/openai/v1/responses`;
-                            testBody = {
-                                model: deploymentName,
-                                input: 'Hi',
-                                max_output_tokens: 16,
-                            };
-                        } else if (isEmbeddingModel(deploymentName)) {
-                            // Test using Azure OpenAI Embeddings API
-                            const apiVersion = provider.apiVersion || '2024-08-01-preview';
-                            testUrl = `${provider.baseURL}/openai/deployments/${deploymentName}/embeddings?api-version=${apiVersion}`;
-                            testBody = {
-                                input: 'Hi',
-                            };
-                        } else if (isImageOnlyModel(deploymentName)) {
-                            // Test using Azure OpenAI Images API
-                            const apiVersion = provider.apiVersion || '2024-08-01-preview';
-                            testUrl = `${provider.baseURL}/openai/deployments/${deploymentName}/images/generations?api-version=${apiVersion}`;
-                            testBody = {
-                                prompt: 'A red dot',
-                                n: 1,
-                                size: '1024x1024',
-                            };
-                        } else {
-                            // Test using Azure OpenAI Chat Completions API
-                            const apiVersion = provider.apiVersion || '2024-08-01-preview';
-                            testUrl = `${provider.baseURL}/openai/deployments/${deploymentName}/chat/completions?api-version=${apiVersion}`;
-                            testBody = {
-                                messages: [{ role: 'user', content: 'Hi' }],
-                                // Use max_completion_tokens for newer models (gpt-5.2 family, o-series)
-                                // Older models also support this parameter in newer API versions
-                                max_completion_tokens: 1,
-                            };
-                        }
-
-                        const response = await networkFetch(testUrl, {
-                            method: 'POST',
-                            headers: {
-                                'api-key': provider.apiKey,
-                                'Content-Type': 'application/json',
-                            },
-                            body: JSON.stringify(testBody),
-                        });
-
-                        if (response.ok) {
-                            testResult = { success: true, latencyMs: Date.now() - startTime };
-                        } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            // Parse error to get a cleaner message
-                            let errorMessage = `HTTP ${response.status}`;
-                            try {
-                                const errorJson = JSON.parse(errorText);
-                                errorMessage = errorJson.error?.message || errorMessage;
-                            } catch {
-                                errorMessage = errorText || errorMessage;
-                            }
-                            testResult = {
-                                success: false,
-                                error: errorMessage,
-                                latencyMs: Date.now() - startTime,
-                            };
-                        }
-                    } catch (error) {
-                        testResult = {
-                            success: false,
-                            error: error instanceof Error ? error.message : 'Connection failed',
-                            latencyMs: Date.now() - startTime,
-                        };
-                    }
-                    break;
                 }
 
-                case 'copilot': {
-                    // For GitHub Copilot, we need to get the real token from copilotService
-                    try {
-                        const copilotToken = await copilotService.getToken();
-                        const response = await networkFetch('https://api.githubcopilot.com/models', {
-                            headers: {
-                                ...COPILOT_REQUEST_HEADERS,
-                                Authorization: `Bearer ${copilotToken.token}`,
-                            },
-                        });
+                return res.json(testResult);
+            }
 
-                        if (response.ok) {
-                            testResult = { success: true, latencyMs: Date.now() - startTime };
-                        } else {
-                            const errorText = await response.text().catch(() => response.statusText);
-                            testResult = {
-                                success: false,
-                                error: `HTTP ${response.status}: ${errorText}`,
-                                latencyMs: Date.now() - startTime,
-                            };
-                        }
-                    } catch (error) {
-                        testResult = {
-                            success: false,
-                            error: error instanceof Error ? error.message : 'Connection failed',
-                            latencyMs: Date.now() - startTime,
-                        };
-                    }
-                    break;
+            // For all other providers, use AI SDK's generateText
+            // Get the first enabled model for testing, or use provider-specific defaults
+            const getDefaultTestModel = (providerType: string): string => {
+                switch (providerType) {
+                    case 'anthropic':
+                        return 'claude-3-5-haiku-latest';
+                    case 'google':
+                        return 'gemini-2.0-flash';
+                    case 'copilot':
+                        return 'gpt-4o';
+                    default:
+                        return 'gpt-4o-mini';
                 }
+            };
 
-                case 'acp': {
-                    // Test ACP provider by trying to initialize a session
-                    try {
-                        console.log(`[ACP] Testing provider ${provider.name} (command: ${provider.acpCommand})`);
-                        const acpOptions: Parameters<typeof createACPProvider>[0] = {
-                            command: provider.acpCommand!,
-                            args: provider.acpArgs || [],
-                            session: { cwd: process.cwd(), mcpServers: [] },
-                        };
-                        // Claude Code ACP handles auth externally - don't pass authMethodId
-                        if (provider.acpAuthMethodId && provider.acpCommand !== 'claude-code-acp') {
-                            (acpOptions as unknown as Record<string, unknown>).authMethodId = provider.acpAuthMethodId;
-                        }
-                        const tempProvider = createACPProvider(acpOptions);
+            const testModelId = provider.models?.[0]?.id || getDefaultTestModel(provider.type);
 
-                        try {
-                            const session = await tempProvider.initSession();
-                            const modelCount = session.models?.availableModels?.length || 0;
-                            testResult = {
-                                success: true,
-                                latencyMs: Date.now() - startTime,
-                                error: modelCount > 0 ? undefined : 'No models discovered',
-                            };
-                        } finally {
-                            tempProvider.cleanup();
-                        }
-                    } catch (error) {
-                        testResult = {
-                            success: false,
-                            error: error instanceof Error ? error.message : 'Failed to initialize ACP session',
-                            latencyMs: Date.now() - startTime,
-                        };
-                    }
-                    break;
-                }
+            try {
+                console.log(`[TestProvider] ${provider.type} - Testing with model: ${testModelId}`);
+                const aiModel = await this.getAIModel(provider, testModelId);
 
-                default:
-                    return res.status(400).json({ error: `Unknown provider type: ${provider.type}` });
+                const result = await generateText({
+                    model: aiModel,
+                    messages: [{ role: 'user', content: 'Hi' }],
+                    maxOutputTokens: 16, // Some providers require minimum 16
+                });
+
+                console.log(`[TestProvider] ${provider.type} - Success, response: ${result.text?.substring(0, 50)}...`);
+                testResult = { success: true, latencyMs: Date.now() - startTime };
+            } catch (error) {
+                const errorMessage = error instanceof Error ? error.message : 'Connection failed';
+                console.error(`[TestProvider] ${provider.type} - Error:`, errorMessage);
+                testResult = {
+                    success: false,
+                    error: errorMessage,
+                    latencyMs: Date.now() - startTime,
+                };
             }
 
             res.json(testResult);
