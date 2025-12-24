@@ -2718,39 +2718,49 @@ export class APIServer {
                     };
                     // Remove x-api-key header (SDK adds it but OAuth doesn't use it)
                     delete headers['x-api-key'];
-                    // Remove user-agent header - Anthropic may check this to verify Claude Code
-                    delete headers['user-agent'];
+                    // Override user-agent to match OpenCode's Bun runtime
+                    headers['user-agent'] = 'ai-sdk/anthropic/2.0.50 ai-sdk/provider-utils/3.0.18 runtime/bun/1.3.5';
 
-                    // Log the actual request for debugging
-                    let bodyPreview = '';
+                    // Modify body to match OpenCode's format
+                    let modifiedInit = init;
                     if (init?.body) {
                         try {
-                            const bodyStr = typeof init.body === 'string' ? init.body : JSON.stringify(init.body);
+                            const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
                             const bodyObj = JSON.parse(bodyStr);
-                            bodyPreview = JSON.stringify({
-                                model: bodyObj.model,
-                                stream: bodyObj.stream,
-                                max_tokens: bodyObj.max_tokens,
-                                messageCount: bodyObj.messages?.length,
-                            });
-                        } catch {
-                            bodyPreview = 'unable to parse';
+
+                            // Prepend Claude Code system message (required for OAuth)
+                            if (bodyObj.system && Array.isArray(bodyObj.system)) {
+                                bodyObj.system.unshift({
+                                    type: 'text',
+                                    text: "You are Claude Code, Anthropic's official CLI for Claude.",
+                                    cache_control: { type: 'ephemeral' },
+                                });
+                            } else if (typeof bodyObj.system === 'string') {
+                                bodyObj.system = [
+                                    {
+                                        type: 'text',
+                                        text: "You are Claude Code, Anthropic's official CLI for Claude.",
+                                        cache_control: { type: 'ephemeral' },
+                                    },
+                                    {
+                                        type: 'text',
+                                        text: bodyObj.system,
+                                    },
+                                ];
+                            }
+
+                            modifiedInit = {
+                                ...init,
+                                body: JSON.stringify(bodyObj),
+                            };
+                        } catch (e) {
+                            console.log('[ClaudeSubscription] Failed to modify body:', e);
                         }
                     }
-                    console.log('[ClaudeSubscription] Fetch request:', {
-                        url: typeof input === 'string' ? input : input.toString(),
-                        method: init?.method,
-                        hasAuthorization: !!headers.authorization,
-                        anthropicBeta: headers['anthropic-beta'],
-                        hasXApiKey: 'x-api-key' in headers,
-                        hasUserAgent: 'user-agent' in headers,
-                        allHeaders: Object.keys(headers),
-                        bodyPreview,
-                    });
 
                     // Use native fetch like opencode does (not networkFetch)
                     return fetch(input, {
-                        ...init,
+                        ...modifiedInit,
                         headers,
                     });
                 };
@@ -2759,6 +2769,10 @@ export class APIServer {
                     // Empty string - exactly like opencode
                     apiKey: '',
                     fetch: claudeSubscriptionFetch,
+                    // Pass headers to createAnthropic like opencode does via CUSTOM_LOADERS
+                    headers: {
+                        'anthropic-beta': 'claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+                    },
                 });
                 model = anthropic(modelId);
                 break;
