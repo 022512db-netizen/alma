@@ -2073,14 +2073,19 @@ export class APIServer {
                     // Claude Pro/Max subscription - fetch models using OAuth Bearer token
                     try {
                         const accessToken = await claudeSubscriptionService.getAccessToken();
-                        const response = await networkFetch('https://api.anthropic.com/v1/models', {
-                            headers: {
-                                authorization: `Bearer ${accessToken}`,
-                                'anthropic-version': '2023-06-01',
-                                'anthropic-beta':
-                                    'oauth-2025-04-20,claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
-                                'Content-Type': 'application/json',
-                            },
+                        const modelFetchHeaders = {
+                            authorization: `Bearer ${accessToken}`,
+                            'anthropic-version': '2023-06-01',
+                            'anthropic-beta': 'oauth-2025-04-20,claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+                            'Content-Type': 'application/json',
+                        };
+                        console.log('[ClaudeSubscription] Fetching models with headers:', {
+                            hasAuthorization: !!modelFetchHeaders.authorization,
+                            anthropicBeta: modelFetchHeaders['anthropic-beta'],
+                        });
+                        // Use native fetch like opencode does
+                        const response = await fetch('https://api.anthropic.com/v1/models', {
+                            headers: modelFetchHeaders,
                         });
 
                         if (response.ok) {
@@ -2681,10 +2686,13 @@ export class APIServer {
             case 'claude-subscription': {
                 // Claude Subscription (Pro/Max) uses OAuth tokens with Anthropic API
                 // Exactly matches opencode-anthropic-auth implementation
-                const accessToken = await claudeSubscriptionService.getAccessToken();
 
                 // Custom fetch wrapper exactly like opencode-anthropic-auth
+                // IMPORTANT: Get fresh token on EVERY request (like opencode does)
                 const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
+                    // Get fresh access token on every request (exactly like opencode)
+                    const accessToken = await claudeSubscriptionService.getAccessToken();
+
                     // Merge OAuth beta headers with any existing beta headers
                     const incomingBeta = (init?.headers as Record<string, string>)?.['anthropic-beta'] || '';
                     const incomingBetasList = incomingBeta
@@ -2711,7 +2719,17 @@ export class APIServer {
                     // Remove x-api-key header (SDK adds it but OAuth doesn't use it)
                     delete headers['x-api-key'];
 
-                    return networkFetch(input, {
+                    // Log the actual request for debugging
+                    console.log('[ClaudeSubscription] Fetch request:', {
+                        url: typeof input === 'string' ? input : input.toString(),
+                        hasAuthorization: !!headers.authorization,
+                        anthropicBeta: headers['anthropic-beta'],
+                        hasXApiKey: 'x-api-key' in headers,
+                        allHeaders: Object.keys(headers),
+                    });
+
+                    // Use native fetch like opencode does (not networkFetch)
+                    return fetch(input, {
                         ...init,
                         headers,
                     });
