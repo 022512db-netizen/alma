@@ -4228,6 +4228,23 @@ Do NOT include any explanation, just output the title directly.`,
             // Calculate tokens per second (only for generation time, excluding TTFT)
             const tokensPerSecond = generationTime > 0 && outputTokens > 0 ? (outputTokens / (generationTime / 1000)).toFixed(2) : null;
 
+            // Check if title was actually generated
+            if (!title) {
+                res.json({
+                    success: false,
+                    error: 'Model returned empty response',
+                    metrics: {
+                        totalTimeMs: Math.round(totalTime),
+                        timeToFirstTokenMs: Math.round(timeToFirstToken),
+                        generationTimeMs: Math.round(generationTime),
+                        outputTokens,
+                        tokensPerSecond: tokensPerSecond ? parseFloat(tokensPerSecond) : null,
+                    },
+                    model: toolModelString,
+                });
+                return;
+            }
+
             res.json({
                 success: true,
                 title,
