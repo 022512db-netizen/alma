@@ -40,7 +40,19 @@ export interface ModelWithCapabilities {
 export interface ProviderConfig {
     id: string;
     name: string;
-    type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom' | 'acp';
+    type:
+        | 'openai'
+        | 'anthropic'
+        | 'google'
+        | 'aihubmix'
+        | 'openrouter'
+        | 'deepseek'
+        | 'copilot'
+        | 'azure'
+        | 'moonshot'
+        | 'custom'
+        | 'acp'
+        | 'claude-subscription';
     apiKey: string;
     baseURL?: string | null;
     apiVersion?: string | null; // API version for Azure OpenAI

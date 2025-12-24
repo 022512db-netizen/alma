@@ -74,6 +74,7 @@ import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage,
 import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
+import { claudeSubscriptionService } from './claude-subscription-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
 import { previewServerManager } from './previewServerManager';
@@ -2634,6 +2635,27 @@ export class APIServer {
                     fetch: networkFetch,
                 });
                 model = copilot(modelId);
+                break;
+            }
+            case 'claude-subscription': {
+                // Claude Subscription (Pro/Max) uses OAuth tokens with Anthropic API
+                // The token is fetched from claudeSubscriptionService which handles OAuth
+                const accessToken = await claudeSubscriptionService.getAccessToken();
+                const claudeSubscriptionFetch: typeof fetch = (input, init) => {
+                    const headers = new Headers(init?.headers);
+                    // Use Bearer token authentication for OAuth
+                    headers.set('Authorization', `Bearer ${accessToken}`);
+                    // Add the OAuth beta header
+                    headers.set('anthropic-beta', claudeSubscriptionService.getAnthropicBetaHeader());
+                    return networkFetch(input, { ...init, headers });
+                };
+                const anthropic = createAnthropic({
+                    // OAuth doesn't use API key, but we need to set something for the SDK
+                    apiKey: 'oauth-token',
+                    baseURL: claudeSubscriptionService.getApiBaseUrl(),
+                    fetch: claudeSubscriptionFetch,
+                });
+                model = anthropic(modelId);
                 break;
             }
             case 'azure': {

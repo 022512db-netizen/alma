@@ -46,6 +46,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
+import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
 import { Checkbox } from '@/components/ui/checkbox';
 
 // ACP authentication method options per command
@@ -231,6 +232,15 @@ const PREDEFINED_PROVIDERS = [
         description: 'Access AI models through your GitHub Copilot subscription (requires OAuth)',
         baseURL: 'https://api.githubcopilot.com',
         models: ['gpt-4o', 'gpt-4o-mini', 'claude-3.5-sonnet', 'claude-sonnet-4', 'o1', 'o1-mini', 'o3-mini'],
+        isOAuth: true, // Special flag to indicate OAuth-based authentication
+    },
+    {
+        id: 'claude-subscription',
+        name: 'Claude Subscription',
+        type: 'claude-subscription' as const,
+        description: 'Access Claude models through your Anthropic Pro/Max subscription (requires OAuth)',
+        baseURL: 'https://api.anthropic.com',
+        models: ['claude-sonnet-4-20250514', 'claude-3-5-sonnet-20241022', 'claude-3-5-haiku-20241022', 'claude-3-opus-20240229', 'claude-opus-4-20250514'],
         isOAuth: true, // Special flag to indicate OAuth-based authentication
     },
     // ACP (Agent Communication Protocol) Providers
@@ -1098,7 +1108,19 @@ export function NewProvidersSettings() {
     const createPredefinedProvider = async (predefinedProvider: {
         id: string;
         name: string;
-        type: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom' | 'acp';
+        type:
+            | 'openai'
+            | 'anthropic'
+            | 'google'
+            | 'aihubmix'
+            | 'openrouter'
+            | 'deepseek'
+            | 'copilot'
+            | 'azure'
+            | 'moonshot'
+            | 'custom'
+            | 'acp'
+            | 'claude-subscription';
         baseURL: string;
         // ACP-specific optional fields
         acpCommand?: string;
@@ -1487,6 +1509,21 @@ export function NewProvidersSettings() {
                                                                 // After successful auth, set a placeholder API key
                                                                 // The actual token is managed by copilotService
                                                                 handleApiKeyChange(provider.id, 'copilot-oauth-token');
+                                                                fetchProviderModels(provider.id);
+                                                            }}
+                                                            onLogout={() => {
+                                                                handleApiKeyChange(provider.id, '');
+                                                            }}
+                                                        />
+                                                    ) : predefinedProvider.type === 'claude-subscription' ? (
+                                                        /* Claude Subscription (Pro/Max) uses OAuth instead of API key */
+                                                        <ClaudeSubscriptionSettings
+                                                            providerId={provider.id}
+                                                            isAuthed={!!provider.apiKey}
+                                                            onAuthSuccess={() => {
+                                                                // After successful auth, set a placeholder API key
+                                                                // The actual token is managed by claudeSubscriptionService
+                                                                handleApiKeyChange(provider.id, 'claude-subscription-oauth-token');
                                                                 fetchProviderModels(provider.id);
                                                             }}
                                                             onLogout={() => {

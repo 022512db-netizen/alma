@@ -43,6 +43,28 @@ interface CopilotUserResponse {
     avatar: string;
 }
 
+interface ClaudeSubscriptionAuthUrl {
+    authUrl: string;
+    codeVerifier: string;
+    state: string;
+}
+
+interface ClaudeSubscriptionTokens {
+    access_token: string;
+    refresh_token: string;
+    expires_in: number;
+    expires_at: number;
+    token_type: string;
+    scope?: string;
+}
+
+interface ClaudeSubscriptionModel {
+    id: string;
+    name: string;
+    maxInputTokens?: number;
+    maxOutputTokens?: number;
+}
+
 interface WhisperStatus {
     initialized: boolean;
     currentModel: string | null;
@@ -80,6 +102,17 @@ interface Window {
         logout: () => Promise<void>;
         getUser: (accessToken: string) => Promise<CopilotUserResponse>;
         isAuthenticated: () => Promise<boolean>;
+    };
+    claudeSubscription?: {
+        getAuthUrl: () => Promise<ClaudeSubscriptionAuthUrl>;
+        waitForCallback: (codeVerifier: string, state: string) => Promise<ClaudeSubscriptionTokens>;
+        authorize: () => Promise<ClaudeSubscriptionTokens>;
+        getAccessToken: () => Promise<string>;
+        refreshTokens: () => Promise<ClaudeSubscriptionTokens>;
+        isAuthenticated: () => Promise<boolean>;
+        isTokenValid: () => Promise<boolean>;
+        logout: () => Promise<void>;
+        getModels: () => Promise<ClaudeSubscriptionModel[]>;
     };
     whisper?: {
         getStatus: () => Promise<WhisperStatus>;

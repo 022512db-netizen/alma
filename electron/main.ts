@@ -10,6 +10,7 @@ import { initializeAutoUpdater, checkForUpdatesManually, getAppInfo, getUpdateIn
 import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { copilotService } from './copilot-service';
+import { claudeSubscriptionService } from './claude-subscription-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
 
@@ -1236,6 +1237,43 @@ ipcMain.handle('copilot-get-user', async (_, accessToken: string) => {
 
 ipcMain.handle('copilot-is-authenticated', async () => {
     return copilotService.isAuthenticated();
+});
+
+// Claude Subscribe (Pro/Max) OAuth IPC handlers
+ipcMain.handle('claude-subscription-get-auth-url', async () => {
+    return claudeSubscriptionService.getAuthorizationUrl();
+});
+
+ipcMain.handle('claude-subscription-wait-for-callback', async (_, codeVerifier: string, state: string) => {
+    return claudeSubscriptionService.waitForCallback(codeVerifier, state);
+});
+
+ipcMain.handle('claude-subscription-authorize', async () => {
+    return claudeSubscriptionService.authorize();
+});
+
+ipcMain.handle('claude-subscription-get-access-token', async () => {
+    return claudeSubscriptionService.getAccessToken();
+});
+
+ipcMain.handle('claude-subscription-refresh-tokens', async () => {
+    return claudeSubscriptionService.refreshTokens();
+});
+
+ipcMain.handle('claude-subscription-is-authenticated', async () => {
+    return claudeSubscriptionService.isAuthenticated();
+});
+
+ipcMain.handle('claude-subscription-is-token-valid', async () => {
+    return claudeSubscriptionService.isTokenValid();
+});
+
+ipcMain.handle('claude-subscription-logout', async () => {
+    return claudeSubscriptionService.logout();
+});
+
+ipcMain.handle('claude-subscription-get-models', async () => {
+    return claudeSubscriptionService.getAvailableModels();
 });
 
 // Microphone permission IPC handlers

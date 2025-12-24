@@ -44,6 +44,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <MoonshotMono className={iconClassName} />;
         case 'acp':
             return <Terminal className={iconClassName} />;
+        case 'claude-subscription':
+            return <AnthropicMono className={iconClassName} />;
         case 'custom':
         default:
             return <Blocks className={iconClassName} />;

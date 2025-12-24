@@ -218,6 +218,43 @@ contextBridge.exposeInMainWorld('copilot', {
     isAuthenticated: () => ipcRenderer.invoke('copilot-is-authenticated') as Promise<boolean>,
 });
 
+// Claude Subscribe (Pro/Max) OAuth types
+export interface ClaudeSubscriptionAuthUrl {
+    authUrl: string;
+    codeVerifier: string;
+    state: string;
+}
+
+export interface ClaudeSubscriptionTokens {
+    access_token: string;
+    refresh_token: string;
+    expires_in: number;
+    expires_at: number;
+    token_type: string;
+    scope?: string;
+}
+
+export interface ClaudeSubscriptionModel {
+    id: string;
+    name: string;
+    maxInputTokens?: number;
+    maxOutputTokens?: number;
+}
+
+// Expose Claude Subscribe (Pro/Max) OAuth API
+contextBridge.exposeInMainWorld('claudeSubscription', {
+    getAuthUrl: () => ipcRenderer.invoke('claude-subscription-get-auth-url') as Promise<ClaudeSubscriptionAuthUrl>,
+    waitForCallback: (codeVerifier: string, state: string) =>
+        ipcRenderer.invoke('claude-subscription-wait-for-callback', codeVerifier, state) as Promise<ClaudeSubscriptionTokens>,
+    authorize: () => ipcRenderer.invoke('claude-subscription-authorize') as Promise<ClaudeSubscriptionTokens>,
+    getAccessToken: () => ipcRenderer.invoke('claude-subscription-get-access-token') as Promise<string>,
+    refreshTokens: () => ipcRenderer.invoke('claude-subscription-refresh-tokens') as Promise<ClaudeSubscriptionTokens>,
+    isAuthenticated: () => ipcRenderer.invoke('claude-subscription-is-authenticated') as Promise<boolean>,
+    isTokenValid: () => ipcRenderer.invoke('claude-subscription-is-token-valid') as Promise<boolean>,
+    logout: () => ipcRenderer.invoke('claude-subscription-logout') as Promise<void>,
+    getModels: () => ipcRenderer.invoke('claude-subscription-get-models') as Promise<ClaudeSubscriptionModel[]>,
+});
+
 // Whisper speech-to-text types
 export interface WhisperStatus {
     initialized: boolean;
