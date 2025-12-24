@@ -86,15 +86,17 @@ class ClaudeSubscriptionService {
     }
 
     /**
-     * Generate authorization URL for Claude Max
+     * Generate authorization URL for Anthropic Console
+     * Uses console.anthropic.com to get org:create_api_key scope permission
      * Uses code=true mode which displays the code on Anthropic's page for user to copy
      */
     async getAuthorizationUrl(): Promise<{ authUrl: string; codeVerifier: string; state: string }> {
         const codeVerifier = generateCodeVerifier();
         const codeChallenge = generateCodeChallenge(codeVerifier);
 
-        // Build authorization URL
-        const url = new URL(CONFIG.API_URLS.AUTHORIZATION_MAX);
+        // Use console.anthropic.com authorization to get create_api_key permission
+        // claude.ai authorization doesn't grant this scope
+        const url = new URL(CONFIG.API_URLS.AUTHORIZATION_CONSOLE);
         url.searchParams.set('code', 'true'); // Request code display mode
         url.searchParams.set('client_id', CONFIG.CLIENT_ID);
         url.searchParams.set('response_type', 'code');
