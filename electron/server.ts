@@ -3238,6 +3238,53 @@ export class APIServer {
         return processedMessages;
     }
 
+    /**
+     * Inject dummy thought signatures into message content parts for Gemini image generation models.
+     * This is required because when using Gemini models with thinking enabled, the API requires
+     * thought signatures on ALL content parts in the conversation history.
+     * See: https://ai.google.dev/gemini-api/docs/thought-signatures
+     */
+    private injectThoughtSignaturesForGemini(modelMessages: ModelMessage[]): ModelMessage[] {
+        const DUMMY_THOUGHT_SIGNATURE = 'context_engineering_is_the_way_to_go';
+
+        const injectIntoContentPart = (part: any): any => {
+            if (!part || typeof part !== 'object') return part;
+
+            // Skip parts that already have a thought signature
+            if (part.providerOptions?.google?.thoughtSignature) return part;
+
+            // Only inject into text, image, and file parts
+            if (part.type === 'text' || part.type === 'image' || part.type === 'file') {
+                return {
+                    ...part,
+                    providerOptions: {
+                        ...part.providerOptions,
+                        google: {
+                            ...part.providerOptions?.google,
+                            thoughtSignature: DUMMY_THOUGHT_SIGNATURE,
+                        },
+                    },
+                };
+            }
+
+            return part;
+        };
+
+        return modelMessages.map(message => {
+            if (!message || !Array.isArray(message.content)) {
+                return message;
+            }
+
+            // Process user and assistant messages
+            if (message.role === 'user' || message.role === 'assistant') {
+                const newContent = message.content.map(injectIntoContentPart);
+                return { ...message, content: newContent };
+            }
+
+            return message;
+        });
+    }
+
     // Removed provider-specific patching; normalization above is provider-agnostic.
 
     private resolveToolSelection(toolKeys?: string[] | null, threadId?: string): Record<string, any> | undefined {
@@ -3360,6 +3407,13 @@ export class APIServer {
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
+                    // Inject thought signatures for Gemini image generation models
+                    const modelSupportsImageOutputForApi = await supportsImageOutput(modelId, provider.type);
+                    if (provider.type === 'google' && modelSupportsImageOutputForApi) {
+                        convertedMessages = this.injectThoughtSignaturesForGemini(convertedMessages);
+                        console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model in API: ${modelId}`);
+                    }
+
                     // Use AI SDK to generate streaming response
                     const result = streamText({
                         model: aiModel,
@@ -3439,6 +3493,13 @@ export class APIServer {
                     const normalizedMessages = normalizeMessagesForConversion(messages);
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
+
+                    // Inject thought signatures for Gemini image generation models
+                    const modelSupportsImageOutputForNonStream = await supportsImageOutput(modelId, provider.type);
+                    if (provider.type === 'google' && modelSupportsImageOutputForNonStream) {
+                        convertedMessages = this.injectThoughtSignaturesForGemini(convertedMessages);
+                        console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model in non-streaming API: ${modelId}`);
+                    }
 
                     const result = await generateText({
                         model: aiModel,
@@ -6231,6 +6292,15 @@ MEMORY RETRIEVAL - You have access to a persistent memory system containing valu
                         }
                     }
                     console.log(`[ProviderOptions] Merged user-configured options for model ${modelId}:`, enabledModel.providerOptions);
+                }
+
+                // Inject thought signatures for Gemini image generation models
+                // This is required because Gemini API requires thought signatures on all content parts
+                // when using models with thinking enabled (which includes image generation models)
+                // See: https://ai.google.dev/gemini-api/docs/thought-signatures
+                if (provider.type === 'google' && modelSupportsImageOutput) {
+                    modelMessages = this.injectThoughtSignaturesForGemini(modelMessages);
+                    console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${modelId}`);
                 }
 
                 // Get AI model instance
