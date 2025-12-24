@@ -239,6 +239,17 @@ export const Response = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
+        // Manually remove streaming-response class when streaming ends
+        // This avoids the flicker caused by key change while ensuring cursor is removed
+        useEffect(() => {
+            if (!isStreaming && containerRef.current) {
+                const streamingEl = containerRef.current.querySelector('.streaming-response');
+                if (streamingEl) {
+                    streamingEl.classList.remove('streaming-response');
+                }
+            }
+        }, [isStreaming]);
+
         return (
             <div ref={containerRef} className="relative">
                 <Streamdown

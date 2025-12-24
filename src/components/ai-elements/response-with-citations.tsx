@@ -386,6 +386,17 @@ export const ResponseWithCitations = memo(
             setSingleDollarTextMath(settings?.chat.singleDollarTextMath ?? false);
         }, [settings?.chat.singleDollarTextMath]);
 
+        // Manually remove streaming-response class when streaming ends
+        // This avoids the flicker caused by key change while ensuring cursor is removed
+        useEffect(() => {
+            if (!isStreaming && containerRef.current) {
+                const streamingEl = containerRef.current.querySelector('.streaming-response');
+                if (streamingEl) {
+                    streamingEl.classList.remove('streaming-response');
+                }
+            }
+        }, [isStreaming]);
+
         const remarkPlugins = useMemo(() => {
             return Object.entries(defaultRemarkPlugins).map(([key, plugin]) => {
                 if (key === 'math') {
