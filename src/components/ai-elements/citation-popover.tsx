@@ -31,10 +31,11 @@ export const CitationPopover = memo(function CitationPopover({ index, source, cl
                     type="button"
                     className={cn(
                         'inline-flex items-center justify-center',
-                        'min-w-[1.25rem] h-5 px-1 rounded text-xs font-medium',
+                        'size-5 rounded-full text-xs font-medium',
                         'bg-primary/10 text-primary hover:bg-primary/20',
                         'transition-colors cursor-pointer',
                         'align-baseline -translate-y-0.5',
+                        'ml-1',
                         className
                     )}
                 >
@@ -94,7 +95,7 @@ export const CitationBadges = memo(function CitationBadges({ indices, sources, c
     }
 
     return (
-        <span className={cn('inline-flex items-center gap-0.5', className)}>
+        <span className={cn('inline-flex items-center gap-1.5', className)}>
             {validCitations.map(index => {
                 const source = sources.get(index);
                 if (!source) return null;
