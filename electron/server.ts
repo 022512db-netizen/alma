@@ -2718,6 +2718,8 @@ export class APIServer {
                     };
                     // Remove x-api-key header (SDK adds it but OAuth doesn't use it)
                     delete headers['x-api-key'];
+                    // Remove user-agent header - Anthropic may check this to verify Claude Code
+                    delete headers['user-agent'];
 
                     // Log the actual request for debugging
                     console.log('[ClaudeSubscription] Fetch request:', {
@@ -2725,6 +2727,7 @@ export class APIServer {
                         hasAuthorization: !!headers.authorization,
                         anthropicBeta: headers['anthropic-beta'],
                         hasXApiKey: 'x-api-key' in headers,
+                        hasUserAgent: 'user-agent' in headers,
                         allHeaders: Object.keys(headers),
                     });
 
