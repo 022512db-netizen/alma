@@ -31,9 +31,11 @@ export interface ClaudeOAuthTokens {
     access_token: string;
     refresh_token: string;
     expires_in: number;
-    expires_at: number; // Unix timestamp
+    expires_at: number; // Unix timestamp (milliseconds)
     token_type: string;
     scope?: string;
+    // API key created from OAuth token (for actual API calls)
+    api_key?: string;
 }
 
 export interface ClaudeUserInfo {
@@ -297,6 +299,33 @@ class ClaudeSubscriptionService {
     }
 
     /**
+     * Create an API key from OAuth access token
+     * This is required because OAuth tokens can only be used with Claude Code,
+     * so we create a real API key for actual API requests.
+     */
+    private async createApiKeyFromToken(accessToken: string): Promise<string> {
+        console.log('[ClaudeSubscription] Creating API key from OAuth token...');
+
+        const response = await net.fetch(CONFIG.API_URLS.CREATE_API_KEY, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+            },
+        });
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            console.error('[ClaudeSubscription] Failed to create API key:', errorText);
+            throw new ClaudeSubscriptionServiceError(`Failed to create API key: ${response.status}`);
+        }
+
+        const data = (await response.json()) as { raw_key: string };
+        console.log('[ClaudeSubscription] API key created successfully');
+        return data.raw_key;
+    }
+
+    /**
      * Exchange authorization code for tokens
      * The code format from Anthropic is: "actualCode#state"
      */
@@ -338,6 +367,11 @@ class ClaudeSubscriptionService {
             scope?: string;
         };
 
+        console.log('[ClaudeSubscription] Token exchange successful');
+
+        // Create an API key from the OAuth token for actual API requests
+        const apiKey = await this.createApiKeyFromToken(data.access_token);
+
         const tokens: ClaudeOAuthTokens = {
             access_token: data.access_token,
             refresh_token: data.refresh_token,
@@ -345,9 +379,9 @@ class ClaudeSubscriptionService {
             expires_at: Date.now() + data.expires_in * 1000,
             token_type: data.token_type,
             scope: data.scope,
+            api_key: apiKey,
         };
 
-        console.log('[ClaudeSubscription] Token exchange successful');
         return tokens;
     }
 
@@ -391,6 +425,9 @@ class ClaudeSubscriptionService {
             scope?: string;
         };
 
+        // Create a new API key from the refreshed token
+        const apiKey = await this.createApiKeyFromToken(data.access_token);
+
         const tokens: ClaudeOAuthTokens = {
             access_token: data.access_token,
             refresh_token: data.refresh_token,
@@ -398,6 +435,7 @@ class ClaudeSubscriptionService {
             expires_at: Date.now() + data.expires_in * 1000,
             token_type: data.token_type,
             scope: data.scope,
+            api_key: apiKey,
         };
 
         await this.saveTokens(tokens);
@@ -435,6 +473,47 @@ class ClaudeSubscriptionService {
 
         this.cachedTokens = tokens;
         return tokens.access_token;
+    }
+
+    /**
+     * Get API key for making API requests
+     * This is the key created from OAuth token, not the OAuth token itself
+     */
+    async getApiKey(): Promise<string> {
+        // Check cache first
+        if (this.cachedTokens?.api_key) {
+            const now = Date.now();
+            // If token is still valid, return cached API key
+            if (this.cachedTokens.expires_at - now > 300000) {
+                return this.cachedTokens.api_key;
+            }
+        }
+
+        // Load from storage
+        const tokens = await this.getStoredTokens();
+        if (!tokens) {
+            throw new ClaudeSubscriptionServiceError('Not authenticated. Please login first.');
+        }
+
+        // If no API key stored (old token format), need to re-authenticate
+        if (!tokens.api_key) {
+            throw new ClaudeSubscriptionServiceError('No API key found. Please logout and re-authenticate.');
+        }
+
+        const now = Date.now();
+        // Refresh if expiring in less than 5 minutes (this will also create a new API key)
+        if (tokens.expires_at - now <= 300000) {
+            console.log('[ClaudeSubscription] Token expiring soon, refreshing...');
+            const newTokens = await this.refreshTokens();
+            this.cachedTokens = newTokens;
+            if (!newTokens.api_key) {
+                throw new ClaudeSubscriptionServiceError('Failed to get API key after refresh.');
+            }
+            return newTokens.api_key;
+        }
+
+        this.cachedTokens = tokens;
+        return tokens.api_key;
     }
 
     /**
