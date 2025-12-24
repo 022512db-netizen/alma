@@ -244,8 +244,10 @@ export interface ClaudeSubscriptionModel {
 // Expose Claude Subscribe (Pro/Max) OAuth API
 contextBridge.exposeInMainWorld('claudeSubscription', {
     getAuthUrl: () => ipcRenderer.invoke('claude-subscription-get-auth-url') as Promise<ClaudeSubscriptionAuthUrl>,
-    waitForCallback: (codeVerifier: string, state: string) =>
-        ipcRenderer.invoke('claude-subscription-wait-for-callback', codeVerifier, state) as Promise<ClaudeSubscriptionTokens>,
+    startAuthorization: () => ipcRenderer.invoke('claude-subscription-start-authorization') as Promise<{ codeVerifier: string }>,
+    completeAuthorization: (code: string, codeVerifier?: string) =>
+        ipcRenderer.invoke('claude-subscription-complete-authorization', code, codeVerifier) as Promise<ClaudeSubscriptionTokens>,
+    cancelAuthorization: () => ipcRenderer.invoke('claude-subscription-cancel-authorization') as Promise<void>,
     authorize: () => ipcRenderer.invoke('claude-subscription-authorize') as Promise<ClaudeSubscriptionTokens>,
     getAccessToken: () => ipcRenderer.invoke('claude-subscription-get-access-token') as Promise<string>,
     refreshTokens: () => ipcRenderer.invoke('claude-subscription-refresh-tokens') as Promise<ClaudeSubscriptionTokens>,

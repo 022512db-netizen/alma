@@ -1244,8 +1244,16 @@ ipcMain.handle('claude-subscription-get-auth-url', async () => {
     return claudeSubscriptionService.getAuthorizationUrl();
 });
 
-ipcMain.handle('claude-subscription-wait-for-callback', async (_, codeVerifier: string, state: string) => {
-    return claudeSubscriptionService.waitForCallback(codeVerifier, state);
+ipcMain.handle('claude-subscription-start-authorization', async () => {
+    return claudeSubscriptionService.startAuthorization();
+});
+
+ipcMain.handle('claude-subscription-complete-authorization', async (_, code: string, codeVerifier?: string) => {
+    return claudeSubscriptionService.completeAuthorization(code, codeVerifier);
+});
+
+ipcMain.handle('claude-subscription-cancel-authorization', async () => {
+    return claudeSubscriptionService.cancelAuthorization();
 });
 
 ipcMain.handle('claude-subscription-authorize', async () => {

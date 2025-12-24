@@ -1,7 +1,8 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Check, Loader2, LogOut, Sparkles } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Check, Loader2, LogOut, Sparkles, X } from 'lucide-react';
 
 interface ClaudeSubscriptionSettingsProps {
     providerId: string;
@@ -10,7 +11,7 @@ interface ClaudeSubscriptionSettingsProps {
     onLogout: () => void;
 }
 
-type AuthStep = 'idle' | 'authorizing' | 'success' | 'error';
+type AuthStep = 'idle' | 'waiting_for_code' | 'submitting' | 'success' | 'error';
 
 export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: initialIsAuthed, onAuthSuccess, onLogout }: ClaudeSubscriptionSettingsProps) {
     // providerId is passed for future use
@@ -20,6 +21,9 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
     const [error, setError] = useState<string>('');
     const [isAuthed, setIsAuthed] = useState(initialIsAuthed);
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+    const [authCode, setAuthCode] = useState('');
+    const [codeVerifier, setCodeVerifier] = useState<string | null>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
 
     // Check initial authentication status
     useEffect(() => {
@@ -53,37 +57,63 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
         checkAuth();
     }, []);
 
-    // Start OAuth flow
+    // Start OAuth flow - opens browser and shows code input
     const handleStartAuth = useCallback(async () => {
-        setAuthStep('authorizing');
+        setAuthStep('waiting_for_code');
+        setError('');
+        setAuthCode('');
+
+        try {
+            // Start authorization - opens browser
+            const result = await window.claudeSubscription?.startAuthorization();
+            if (result?.codeVerifier) {
+                setCodeVerifier(result.codeVerifier);
+                // Focus the input after a short delay
+                setTimeout(() => inputRef.current?.focus(), 100);
+            } else {
+                throw new Error('Failed to start authorization');
+            }
+        } catch (err) {
+            console.error('Failed to start auth:', err);
+            setError(err instanceof Error ? err.message : 'Failed to start authorization');
+            setAuthStep('error');
+        }
+    }, []);
+
+    // Submit the authorization code
+    const handleSubmitCode = useCallback(async () => {
+        if (!authCode.trim()) return;
+
+        setAuthStep('submitting');
         setError('');
 
         try {
-            // Call authorize() which handles the entire flow:
-            // 1. Opens browser to authorization URL
-            // 2. Shows dialog for user to paste the code
-            // 3. Exchanges code for tokens
-            const tokens = await window.claudeSubscription?.authorize();
+            const tokens = await window.claudeSubscription?.completeAuthorization(authCode.trim(), codeVerifier || undefined);
 
             if (tokens) {
                 setIsAuthed(true);
                 setAuthStep('success');
+                setAuthCode('');
+                setCodeVerifier(null);
                 onAuthSuccess();
             } else {
                 throw new Error('Failed to get tokens');
             }
         } catch (err) {
-            console.error('Failed to authenticate:', err);
-            const errorMessage = err instanceof Error ? err.message : 'Failed to complete authentication';
-            // Don't show error for user-cancelled operations
-            if (errorMessage.includes('cancelled') || errorMessage.includes('closed')) {
-                setAuthStep('idle');
-            } else {
-                setError(errorMessage);
-                setAuthStep('error');
-            }
+            console.error('Failed to complete auth:', err);
+            setError(err instanceof Error ? err.message : 'Failed to complete authentication');
+            setAuthStep('error');
         }
-    }, [onAuthSuccess]);
+    }, [authCode, codeVerifier, onAuthSuccess]);
+
+    // Cancel authorization
+    const handleCancelAuth = useCallback(async () => {
+        await window.claudeSubscription?.cancelAuthorization();
+        setAuthStep('idle');
+        setAuthCode('');
+        setCodeVerifier(null);
+        setError('');
+    }, []);
 
     // Logout
     const handleLogout = useCallback(async () => {
@@ -101,6 +131,8 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
     const handleReset = useCallback(() => {
         setAuthStep('idle');
         setError('');
+        setAuthCode('');
+        setCodeVerifier(null);
     }, []);
 
     if (isCheckingAuth) {
@@ -164,19 +196,36 @@ export function ClaudeSubscriptionSettings({ providerId: _providerId, isAuthed: 
                 </Button>
             )}
 
-            {authStep === 'authorizing' && (
+            {(authStep === 'waiting_for_code' || authStep === 'submitting') && (
                 <div className="space-y-4">
                     <div className="rounded-lg border p-4 space-y-3">
                         <div className="flex items-center justify-between">
-                            <span className="text-sm font-medium">Authorizing...</span>
-                            <Badge variant="outline">In Progress</Badge>
+                            <span className="text-sm font-medium">Enter Authorization Code</span>
+                            <Badge variant="outline">Step 2 of 2</Badge>
                         </div>
-                        <div className="flex items-center justify-center py-4">
-                            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                            <span className="ml-2 text-sm text-muted-foreground">Complete the login in your browser, then paste the code in the dialog.</span>
+                        <p className="text-xs text-muted-foreground">After authorizing in your browser, copy the code from the page and paste it below.</p>
+                        <div className="flex gap-2">
+                            <Input
+                                ref={inputRef}
+                                type="text"
+                                placeholder="Paste authorization code here..."
+                                value={authCode}
+                                onChange={e => setAuthCode(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === 'Enter' && authCode.trim()) {
+                                        handleSubmitCode();
+                                    }
+                                }}
+                                disabled={authStep === 'submitting'}
+                                className="flex-1"
+                            />
+                            <Button onClick={handleSubmitCode} disabled={!authCode.trim() || authStep === 'submitting'}>
+                                {authStep === 'submitting' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Submit'}
+                            </Button>
                         </div>
                     </div>
-                    <Button variant="ghost" onClick={handleReset} className="w-full">
+                    <Button variant="ghost" onClick={handleCancelAuth} className="w-full" disabled={authStep === 'submitting'}>
+                        <X className="h-4 w-4 mr-2" />
                         Cancel
                     </Button>
                 </div>

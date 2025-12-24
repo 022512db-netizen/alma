@@ -105,7 +105,9 @@ interface Window {
     };
     claudeSubscription?: {
         getAuthUrl: () => Promise<ClaudeSubscriptionAuthUrl>;
-        waitForCallback: (codeVerifier: string, state: string) => Promise<ClaudeSubscriptionTokens>;
+        startAuthorization: () => Promise<{ codeVerifier: string }>;
+        completeAuthorization: (code: string, codeVerifier?: string) => Promise<ClaudeSubscriptionTokens>;
+        cancelAuthorization: () => Promise<void>;
         authorize: () => Promise<ClaudeSubscriptionTokens>;
         getAccessToken: () => Promise<string>;
         refreshTokens: () => Promise<ClaudeSubscriptionTokens>;

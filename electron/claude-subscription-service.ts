@@ -1,4 +1,4 @@
-import { app, net, safeStorage, shell, BrowserWindow } from 'electron';
+import { app, net, safeStorage, shell } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -73,7 +73,7 @@ function generateCodeChallenge(verifier: string): string {
 class ClaudeSubscriptionService {
     private tokenFilePath: string;
     private cachedTokens: ClaudeOAuthTokens | null = null;
-    private codeInputWindow: BrowserWindow | null = null;
+    private pendingCodeVerifier: string | null = null;
 
     constructor() {
         this.tokenFilePath = this.getTokenFilePath();
@@ -112,189 +112,56 @@ class ClaudeSubscriptionService {
     }
 
     /**
-     * Complete the OAuth flow by opening browser and showing code input dialog
+     * Start the OAuth flow - opens browser and returns the codeVerifier
+     * The frontend will display the input field for the authorization code
      */
-    async authorize(): Promise<ClaudeOAuthTokens> {
+    async startAuthorization(): Promise<{ codeVerifier: string }> {
         const { authUrl, codeVerifier } = await this.getAuthorizationUrl();
+
+        // Store the code verifier for later use
+        this.pendingCodeVerifier = codeVerifier;
 
         // Open the browser for authorization
         await shell.openExternal(authUrl);
 
-        // Show dialog to get the code from user
-        const fullCode = await this.showCodeInputDialog();
+        return { codeVerifier };
+    }
+
+    /**
+     * Complete the OAuth flow with the authorization code from the user
+     */
+    async completeAuthorization(fullCode: string, codeVerifier?: string): Promise<ClaudeOAuthTokens> {
+        // Use provided codeVerifier or the pending one
+        const verifier = codeVerifier || this.pendingCodeVerifier;
+        if (!verifier) {
+            throw new ClaudeSubscriptionServiceError('No code verifier available. Please start authorization first.');
+        }
 
         // Exchange code for tokens
-        const tokens = await this.exchangeCodeForTokens(fullCode, codeVerifier);
+        const tokens = await this.exchangeCodeForTokens(fullCode, verifier);
 
         // Save tokens
         await this.saveTokens(tokens);
+
+        // Clear the pending verifier
+        this.pendingCodeVerifier = null;
 
         return tokens;
     }
 
     /**
-     * Show a dialog for user to paste the authorization code
+     * Legacy authorize method - kept for backward compatibility
+     * Now requires the code to be passed in
      */
-    private showCodeInputDialog(): Promise<string> {
-        return new Promise((resolve, reject) => {
-            // Clean up any existing window
-            if (this.codeInputWindow) {
-                this.codeInputWindow.close();
-                this.codeInputWindow = null;
-            }
-
-            this.codeInputWindow = new BrowserWindow({
-                width: 500,
-                height: 280,
-                modal: true,
-                resizable: false,
-                minimizable: false,
-                maximizable: false,
-                alwaysOnTop: true,
-                webPreferences: {
-                    nodeIntegration: false,
-                    contextIsolation: true,
-                },
-            });
-
-            const html = `
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Enter Authorization Code</title>
-    <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: #1a1a1a;
-            color: #e0e0e0;
-            padding: 24px;
-            display: flex;
-            flex-direction: column;
-            height: 100vh;
-        }
-        h2 { font-size: 18px; margin-bottom: 12px; color: #fff; }
-        p { font-size: 13px; color: #999; margin-bottom: 16px; line-height: 1.5; }
-        input {
-            width: 100%;
-            padding: 12px;
-            font-size: 14px;
-            border: 1px solid #333;
-            border-radius: 6px;
-            background: #2a2a2a;
-            color: #fff;
-            margin-bottom: 16px;
-        }
-        input:focus { outline: none; border-color: #666; }
-        .buttons { display: flex; gap: 12px; justify-content: flex-end; margin-top: auto; }
-        button {
-            padding: 10px 20px;
-            border-radius: 6px;
-            font-size: 14px;
-            cursor: pointer;
-            border: none;
-        }
-        .cancel { background: #333; color: #fff; }
-        .cancel:hover { background: #444; }
-        .submit { background: #0066cc; color: #fff; }
-        .submit:hover { background: #0077ee; }
-        .submit:disabled { background: #333; color: #666; cursor: not-allowed; }
-    </style>
-</head>
-<body>
-    <h2>Enter Authorization Code</h2>
-    <p>After authorizing in your browser, copy the code from the page and paste it below.</p>
-    <input type="text" id="code" placeholder="Paste authorization code here..." autofocus />
-    <div class="buttons">
-        <button class="cancel" onclick="cancel()">Cancel</button>
-        <button class="submit" id="submitBtn" onclick="submit()" disabled>Submit</button>
-    </div>
-    <script>
-        const input = document.getElementById('code');
-        const submitBtn = document.getElementById('submitBtn');
-
-        input.addEventListener('input', () => {
-            submitBtn.disabled = !input.value.trim();
-        });
-
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && input.value.trim()) submit();
-            if (e.key === 'Escape') cancel();
-        });
-
-        function submit() {
-            const code = input.value.trim();
-            if (code) {
-                window.location.href = 'callback://success?code=' + encodeURIComponent(code);
-            }
-        }
-
-        function cancel() {
-            window.location.href = 'callback://cancel';
-        }
-    </script>
-</body>
-</html>`;
-
-            this.codeInputWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-
-            // Handle navigation (our custom callback scheme)
-            this.codeInputWindow.webContents.on('will-navigate', (event, url) => {
-                event.preventDefault();
-
-                if (url.startsWith('callback://success')) {
-                    const urlObj = new URL(url);
-                    const code = urlObj.searchParams.get('code');
-                    if (code) {
-                        resolve(code);
-                    } else {
-                        reject(new ClaudeSubscriptionServiceError('No code received'));
-                    }
-                } else if (url.startsWith('callback://cancel')) {
-                    reject(new ClaudeSubscriptionServiceError('Authorization cancelled by user'));
-                }
-
-                if (this.codeInputWindow) {
-                    this.codeInputWindow.close();
-                    this.codeInputWindow = null;
-                }
-            });
-
-            this.codeInputWindow.on('closed', () => {
-                this.codeInputWindow = null;
-                reject(new ClaudeSubscriptionServiceError('Authorization window closed'));
-            });
-
-            // Timeout after 10 minutes
-            setTimeout(
-                () => {
-                    if (this.codeInputWindow) {
-                        this.codeInputWindow.close();
-                        this.codeInputWindow = null;
-                        reject(new ClaudeSubscriptionServiceError('Authorization timeout'));
-                    }
-                },
-                10 * 60 * 1000
-            );
-        });
+    async authorize(): Promise<ClaudeOAuthTokens> {
+        throw new ClaudeSubscriptionServiceError('Direct authorize() is deprecated. Use startAuthorization() and completeAuthorization() instead.');
     }
 
     /**
-     * Wait for the OAuth callback - this now expects the user to paste the code
-     * Note: state parameter is unused because we use codeVerifier as state in this implementation
+     * Cancel pending authorization
      */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    async waitForCallback(codeVerifier: string, _state: string): Promise<ClaudeOAuthTokens> {
-        // Show dialog to get the code from user
-        const fullCode = await this.showCodeInputDialog();
-
-        // Exchange code for tokens
-        const tokens = await this.exchangeCodeForTokens(fullCode, codeVerifier);
-
-        // Save tokens
-        await this.saveTokens(tokens);
-
-        return tokens;
+    cancelAuthorization(): void {
+        this.pendingCodeVerifier = null;
     }
 
     /**
@@ -524,11 +391,7 @@ class ClaudeSubscriptionService {
     async logout(): Promise<void> {
         try {
             this.cachedTokens = null;
-            // Close any open code input window
-            if (this.codeInputWindow) {
-                this.codeInputWindow.close();
-                this.codeInputWindow = null;
-            }
+            this.pendingCodeVerifier = null;
             try {
                 await fs.promises.access(this.tokenFilePath);
                 await fs.promises.unlink(this.tokenFilePath);
