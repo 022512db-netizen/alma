@@ -1152,7 +1152,14 @@ export function Chat({
     ]);
 
     const scrollToBottom = useCallback(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
+        const container = messagesContainerRef.current;
+        if (!container) return;
+        // Only scroll if not already at bottom (within 5px tolerance)
+        // This prevents unnecessary scroll adjustments that cause flickering
+        const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+        if (distanceFromBottom > 5) {
+            container.scrollTop = container.scrollHeight;
+        }
     }, []);
 
     // Monitor messages container height changes (for Markdown rendering completion)
@@ -1570,6 +1577,7 @@ export function Chat({
                 style={{
                     opacity: messagesVisible ? 1 : 0,
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
+                    overflowAnchor: 'none', // Disable scroll anchoring to prevent flickering when TypingIndicator is removed
                 }}
             >
                 {/* Message list */}

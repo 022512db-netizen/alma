@@ -242,7 +242,7 @@ export const Response = memo(
         return (
             <div ref={containerRef} className="relative">
                 <Streamdown
-                    key={`streamdown-${singleDollarTextMath}-${isStreaming}`}
+                    key={`streamdown-${singleDollarTextMath}`}
                     className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
                     components={mergedComponents}
                     remarkPlugins={remarkPlugins}
