@@ -2070,13 +2070,15 @@ export class APIServer {
                     break;
                 }
                 case 'claude-subscription': {
-                    // Claude Pro/Max subscription - fetch models using the API key created from OAuth
+                    // Claude Pro/Max subscription - fetch models using OAuth Bearer token
                     try {
-                        const apiKey = await claudeSubscriptionService.getApiKey();
+                        const accessToken = await claudeSubscriptionService.getAccessToken();
                         const response = await networkFetch('https://api.anthropic.com/v1/models', {
                             headers: {
-                                'x-api-key': apiKey,
+                                authorization: `Bearer ${accessToken}`,
                                 'anthropic-version': '2023-06-01',
+                                'anthropic-beta':
+                                    'oauth-2025-04-20,claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
                                 'Content-Type': 'application/json',
                             },
                         });
@@ -2677,12 +2679,48 @@ export class APIServer {
                 break;
             }
             case 'claude-subscription': {
-                // Claude Subscription uses an API key created from OAuth token
-                // OAuth tokens can only be used with Claude Code, so we create a real API key
-                const apiKey = await claudeSubscriptionService.getApiKey();
+                // Claude Subscription (Pro/Max) uses OAuth tokens with Anthropic API
+                // Exactly matches opencode-anthropic-auth implementation
+                const accessToken = await claudeSubscriptionService.getAccessToken();
+
+                // Custom fetch wrapper exactly like opencode-anthropic-auth
+                const claudeSubscriptionFetch: typeof fetch = async (input, init) => {
+                    // Merge OAuth beta headers with any existing beta headers
+                    const incomingBeta = (init?.headers as Record<string, string>)?.['anthropic-beta'] || '';
+                    const incomingBetasList = incomingBeta
+                        .split(',')
+                        .map(b => b.trim())
+                        .filter(Boolean);
+
+                    const mergedBetas = [
+                        ...new Set([
+                            'oauth-2025-04-20',
+                            'claude-code-20250219',
+                            'interleaved-thinking-2025-05-14',
+                            'fine-grained-tool-streaming-2025-05-14',
+                            ...incomingBetasList,
+                        ]),
+                    ].join(',');
+
+                    // Build headers exactly like opencode does
+                    const headers: Record<string, string> = {
+                        ...(init?.headers as Record<string, string>),
+                        authorization: `Bearer ${accessToken}`,
+                        'anthropic-beta': mergedBetas,
+                    };
+                    // Remove x-api-key header (SDK adds it but OAuth doesn't use it)
+                    delete headers['x-api-key'];
+
+                    return networkFetch(input, {
+                        ...init,
+                        headers,
+                    });
+                };
+
                 const anthropic = createAnthropic({
-                    apiKey: apiKey,
-                    fetch: networkFetch,
+                    // Empty string - exactly like opencode
+                    apiKey: '',
+                    fetch: claudeSubscriptionFetch,
                 });
                 model = anthropic(modelId);
                 break;
