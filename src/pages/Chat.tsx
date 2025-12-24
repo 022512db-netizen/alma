@@ -222,6 +222,9 @@ export function Chat({
     const [retryingMessageId, setRetryingMessageId] = useState<string | null>(null);
     // Queued messages submitted while generation is in progress
     const [queuedMessages, setQueuedMessages] = useState<QueuedMessage[]>([]);
+    // Ref to track current queuedMessages for thread switching (avoids dependency cycle in effect)
+    const queuedMessagesRef = useRef<QueuedMessage[]>([]);
+    queuedMessagesRef.current = queuedMessages;
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
     const retryingMessageIndex = useMemo(() => {
         if (!retryingMessageId || !currentThread?.messages) return -1;
@@ -391,6 +394,7 @@ export function Chat({
                 selectedTools: undefined, // undefined means user hasn't set tools yet, allowing auto-enable
                 selectedMCPServers: [],
                 reasoningEffort: 'medium',
+                queuedMessages: [],
             });
         }
         return threadStates.get(id)!;
@@ -407,6 +411,7 @@ export function Chat({
                 selectedTools: ExtendedToolSelectionMode;
                 selectedMCPServers: string[];
                 reasoningEffort: ReasoningEffort;
+                queuedMessages: QueuedMessage[];
             }>
         ) => {
             const currentState = getThreadState(id);
@@ -420,10 +425,16 @@ export function Chat({
 
     // Load thread state when threadId changes
     useEffect(() => {
-        const isThreadSwitch = prevThreadIdForStateRef.current !== threadId;
+        const prevThreadId = prevThreadIdForStateRef.current;
+        const isThreadSwitch = prevThreadId !== threadId;
         prevThreadIdForStateRef.current = threadId;
 
         if (threadId) {
+            // Save queuedMessages to old thread before switching
+            if (isThreadSwitch && prevThreadId) {
+                saveThreadState(prevThreadId, { queuedMessages: queuedMessagesRef.current });
+            }
+
             const state = getThreadState(threadId);
             // Check if currentThread has been updated to match the new threadId
             // This is important because currentThread updates asynchronously
@@ -448,8 +459,14 @@ export function Chat({
                 setSelectedMCPServers(state.selectedMCPServers ?? []);
                 // If thread has saved tools state, mark as user-modified to prevent auto-switch
                 userHasModifiedToolsRef.current = state.selectedTools !== undefined;
+                // Restore queuedMessages from new thread's state
+                setQueuedMessages(state.queuedMessages ?? []);
             }
         } else {
+            // Save queuedMessages to old thread before clearing
+            if (isThreadSwitch && prevThreadId) {
+                saveThreadState(prevThreadId, { queuedMessages: queuedMessagesRef.current });
+            }
             setInput('');
             setLocalIsLoading(false);
             setAttachedFiles([]);
@@ -457,8 +474,9 @@ export function Chat({
             setSelectedMCPServers([]);
             userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
+            setQueuedMessages([]);
         }
-    }, [threadId, getThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating, getDefaultToolSelection]);
+    }, [threadId, getThreadState, saveThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating, getDefaultToolSelection]);
 
     useEffect(() => {
         setGenerationError(null);

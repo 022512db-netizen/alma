@@ -1,6 +1,7 @@
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import type { AttachmentDraft } from '@/lib/attachmentUtils';
+import type { QueuedMessage } from '@/types/chat';
 
 export interface ThreadState {
     input: string;
@@ -9,6 +10,7 @@ export interface ThreadState {
     selectedTools: ExtendedToolSelectionMode | undefined; // undefined means user hasn't set tools yet
     selectedMCPServers: string[];
     reasoningEffort: ReasoningEffort;
+    queuedMessages: QueuedMessage[];
 }
 
 // Per-thread state storage (shared between Chat page and other components)
@@ -27,6 +29,7 @@ export function setThreadLoadingState(threadId: string, isLoading: boolean): voi
             selectedTools: undefined, // undefined means user hasn't set tools yet
             selectedMCPServers: [],
             reasoningEffort: 'medium',
+            queuedMessages: [],
         });
     }
 }
