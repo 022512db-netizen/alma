@@ -264,7 +264,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     >
                         {/* Header with tabs - add left padding when sidebar is wide to avoid traffic lights and toolbar buttons */}
                         <div
-                            className="flex items-center justify-between border-b border-border px-3 h-10 flex-shrink-0"
+                            className="flex items-center justify-between border-b border-border px-3 h-12 flex-shrink-0"
                             style={{
                                 // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
                                 // When left sidebar is expanded, toolbar buttons move right with it
