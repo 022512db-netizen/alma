@@ -300,8 +300,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 return;
             }
 
-            // If already initialized with the same workspace AND React state matches, just refresh
-            if (globalInitializedWorkspaceId === newWorkspaceId && workspaceId === newWorkspaceId) {
+            // If already initialized with the same workspace, just refresh
+            // Only check globalInitializedWorkspaceId (not React state) to avoid race conditions
+            // where the state hasn't updated yet but the effect runs again
+            if (globalInitializedWorkspaceId === newWorkspaceId) {
                 console.log('[ArtifactWorkspace] Same workspace, refreshing file tree:', newWorkspaceId);
                 refreshFileTree();
                 return;
@@ -380,7 +382,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             // Mark initialization as complete
             globalInitializing = false;
         },
-        [refreshFileTree, workspaceId]
+        [refreshFileTree]
     );
 
     // Cleanup
