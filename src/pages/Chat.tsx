@@ -1027,7 +1027,6 @@ export function Chat({
                 // Handle new permission request
                 const request = message.data as ToolPermissionRequest;
                 if (request.threadId !== threadId) return;
-                console.log('[Chat] Received permission_request:', request);
                 setPendingPermissionRequests(prev => {
                     const next = new Map(prev);
                     next.set(request.toolCallId, request);

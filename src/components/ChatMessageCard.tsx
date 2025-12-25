@@ -1,5 +1,4 @@
 import type { ChatMessage, ChatThreadWithMessages } from '@/services';
-import isEqual from 'fast-deep-equal';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
@@ -1288,999 +1287,983 @@ interface ChatMessageProps {
     isDeleting?: boolean;
 }
 
-export const ChatMessageCard = memo(
-    function ChatMessageCard({
-        currentThread,
-        message,
-        isLoading,
-        selectedModel,
-        selectedTools = [],
-        selectedMCPServers = [],
-        reasoningEffort,
-        autoSelectedTools,
-        retrievedMemories,
-        pendingPermissionRequests,
-        onEditRequest,
-        onBranchRequest,
-        onRetryStart,
-        onPermissionDecision,
-        isDeleting = false,
-    }: ChatMessageProps) {
-        // Determine if this message is currently streaming
-        const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
-        const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
-        const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
-        const isUser = message.message.role === 'user';
-        const { t } = useI18n();
-        const { track } = useAnalytics();
-        const modelForGeneration = selectedModel || currentThread.model;
+export const ChatMessageCard = memo(function ChatMessageCard({
+    currentThread,
+    message,
+    isLoading,
+    selectedModel,
+    selectedTools = [],
+    selectedMCPServers = [],
+    reasoningEffort,
+    autoSelectedTools,
+    retrievedMemories,
+    pendingPermissionRequests,
+    onEditRequest,
+    onBranchRequest,
+    onRetryStart,
+    onPermissionDecision,
+    isDeleting = false,
+}: ChatMessageProps) {
+    // Determine if this message is currently streaming
+    const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
+    const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
+    const messageIsStreaming = isLoading && isLastMessage && message.message.role === 'assistant';
+    const isUser = message.message.role === 'user';
+    const { t } = useI18n();
+    const { track } = useAnalytics();
+    const modelForGeneration = selectedModel || currentThread.model;
 
-        const animateUserEntry = useMemo(() => {
-            if (!isUser) return false;
-            const timestampSource = message.createdAt || message.timestamp;
-            if (!timestampSource) return false;
-            const createdAtMs = new Date(timestampSource).getTime();
-            if (Number.isNaN(createdAtMs)) return false;
-            const diff = Date.now() - createdAtMs;
-            return diff <= USER_MESSAGE_ENTRY_WINDOW_MS || diff < 0;
-        }, [isUser, message.createdAt, message.timestamp]);
+    const animateUserEntry = useMemo(() => {
+        if (!isUser) return false;
+        const timestampSource = message.createdAt || message.timestamp;
+        if (!timestampSource) return false;
+        const createdAtMs = new Date(timestampSource).getTime();
+        if (Number.isNaN(createdAtMs)) return false;
+        const diff = Date.now() - createdAtMs;
+        return diff <= USER_MESSAGE_ENTRY_WINDOW_MS || diff < 0;
+    }, [isUser, message.createdAt, message.timestamp]);
 
-        const plainText = (message.message.parts || [])
-            .filter(isTextPart)
-            .map(p => p.text)
-            .join('\n\n');
+    const plainText = (message.message.parts || [])
+        .filter(isTextPart)
+        .map(p => p.text)
+        .join('\n\n');
 
-        const canCopy = plainText.trim().length > 0;
-        const canGenerate = Boolean(modelForGeneration);
+    const canCopy = plainText.trim().length > 0;
+    const canGenerate = Boolean(modelForGeneration);
 
-        const nextAssistantResponse = useMemo(() => {
-            if (!isUser || messageIndex === -1) return undefined;
-            for (let i = messageIndex + 1; i < currentThread.messages.length; i += 1) {
-                const candidate = currentThread.messages[i];
-                if (candidate.message.role === 'user') break;
-                if (candidate.message.role === 'assistant') {
-                    return candidate;
-                }
+    const nextAssistantResponse = useMemo(() => {
+        if (!isUser || messageIndex === -1) return undefined;
+        for (let i = messageIndex + 1; i < currentThread.messages.length; i += 1) {
+            const candidate = currentThread.messages[i];
+            if (candidate.message.role === 'user') break;
+            if (candidate.message.role === 'assistant') {
+                return candidate;
             }
-            return undefined;
-        }, [currentThread.messages, isUser, messageIndex]);
+        }
+        return undefined;
+    }, [currentThread.messages, isUser, messageIndex]);
 
-        // More menu state
-        const [menuOpen, setMenuOpen] = useState(false);
-        const [menuDirection, setMenuDirection] = useState<MenuDirection>('down');
-        const menuRef = useRef<HTMLDivElement>(null);
-        const anchorRef = useRef<HTMLDivElement>(null);
-        const [menuPosition, setMenuPosition] = useState<MenuPosition>(hiddenMenuPosition);
+    // More menu state
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [menuDirection, setMenuDirection] = useState<MenuDirection>('down');
+    const menuRef = useRef<HTMLDivElement>(null);
+    const anchorRef = useRef<HTMLDivElement>(null);
+    const [menuPosition, setMenuPosition] = useState<MenuPosition>(hiddenMenuPosition);
 
-        // Copy animation states
-        const [copySuccess, setCopySuccess] = useState(false);
-        const [copyMarkdownSuccess, setCopyMarkdownSuccess] = useState(false);
-        const [copyPlainSuccess, setCopyPlainSuccess] = useState(false);
-        const [branching, setBranching] = useState(false);
-        const [branchSuccess, setBranchSuccess] = useState(false);
-        const usageButtonRef = useRef<HTMLButtonElement | null>(null);
-        const usagePopoverRef = useRef<HTMLDivElement | null>(null);
-        const usageHoverTimeoutRef = useRef<number | null>(null);
-        const [usagePopoverPosition, setUsagePopoverPosition] = useState<{ top: number; left: number } | null>(null);
+    // Copy animation states
+    const [copySuccess, setCopySuccess] = useState(false);
+    const [copyMarkdownSuccess, setCopyMarkdownSuccess] = useState(false);
+    const [copyPlainSuccess, setCopyPlainSuccess] = useState(false);
+    const [branching, setBranching] = useState(false);
+    const [branchSuccess, setBranchSuccess] = useState(false);
+    const usageButtonRef = useRef<HTMLButtonElement | null>(null);
+    const usagePopoverRef = useRef<HTMLDivElement | null>(null);
+    const usageHoverTimeoutRef = useRef<number | null>(null);
+    const [usagePopoverPosition, setUsagePopoverPosition] = useState<{ top: number; left: number } | null>(null);
 
-        // Memory popover state
-        const memoryButtonRef = useRef<HTMLButtonElement | null>(null);
-        const memoryPopoverRef = useRef<HTMLDivElement | null>(null);
-        const memoryHoverTimeoutRef = useRef<number | null>(null);
-        const [memoryPopoverPosition, setMemoryPopoverPosition] = useState<{ top: number; left: number } | null>(null);
-        const [memoryPopoverVisible, setMemoryPopoverVisible] = useState(false);
-        const [memoryPopoverClosing, setMemoryPopoverClosing] = useState(false);
+    // Memory popover state
+    const memoryButtonRef = useRef<HTMLButtonElement | null>(null);
+    const memoryPopoverRef = useRef<HTMLDivElement | null>(null);
+    const memoryHoverTimeoutRef = useRef<number | null>(null);
+    const [memoryPopoverPosition, setMemoryPopoverPosition] = useState<{ top: number; left: number } | null>(null);
+    const [memoryPopoverVisible, setMemoryPopoverVisible] = useState(false);
+    const [memoryPopoverClosing, setMemoryPopoverClosing] = useState(false);
 
-        // Get memory info from message metadata
-        const usedMemories = message.metadata?.usedMemories || [];
-        const createdMemories = message.metadata?.createdMemories || [];
-        const deletedMemories = message.metadata?.deletedMemories || [];
-        const hasMemories = usedMemories.length > 0 || createdMemories.length > 0 || deletedMemories.length > 0;
+    // Get memory info from message metadata
+    const usedMemories = message.metadata?.usedMemories || [];
+    const createdMemories = message.metadata?.createdMemories || [];
+    const deletedMemories = message.metadata?.deletedMemories || [];
+    const hasMemories = usedMemories.length > 0 || createdMemories.length > 0 || deletedMemories.length > 0;
 
-        // Check for compaction messages
-        const isCompactionIndicator = message.metadata?.isCompactionIndicator === true;
-        const isCompactionSummary = message.metadata?.isCompactionSummary === true;
+    // Check for compaction messages
+    const isCompactionIndicator = message.metadata?.isCompactionIndicator === true;
+    const isCompactionSummary = message.metadata?.isCompactionSummary === true;
 
-        useEffect(() => {
-            const onDocClick = (e: MouseEvent) => {
-                if (!menuRef.current) return;
-                if (!menuRef.current.contains(e.target as Node)) {
-                    setMenuOpen(false);
-                }
-            };
-            if (menuOpen) document.addEventListener('mousedown', onDocClick);
-            return () => document.removeEventListener('mousedown', onDocClick);
-        }, [menuOpen]);
-
-        useLayoutEffect(() => {
-            if (!menuOpen) {
-                setMenuPosition(hiddenMenuPosition);
-                return;
+    useEffect(() => {
+        const onDocClick = (e: MouseEvent) => {
+            if (!menuRef.current) return;
+            if (!menuRef.current.contains(e.target as Node)) {
+                setMenuOpen(false);
             }
+        };
+        if (menuOpen) document.addEventListener('mousedown', onDocClick);
+        return () => document.removeEventListener('mousedown', onDocClick);
+    }, [menuOpen]);
 
-            const updatePosition = () => {
-                const anchorEl = anchorRef.current;
-                if (!anchorEl) return;
+    useLayoutEffect(() => {
+        if (!menuOpen) {
+            setMenuPosition(hiddenMenuPosition);
+            return;
+        }
 
-                const rect = anchorEl.getBoundingClientRect();
-                const menuHeight = menuRef.current?.offsetHeight ?? 180;
-                const gap = 8;
-                const spaceBelow = window.innerHeight - rect.bottom;
-                const spaceAbove = rect.top;
-                const shouldOpenUp = spaceBelow < menuHeight && spaceAbove > spaceBelow;
-                const direction: 'up' | 'down' = shouldOpenUp ? 'up' : 'down';
-                setMenuDirection(direction);
+        const updatePosition = () => {
+            const anchorEl = anchorRef.current;
+            if (!anchorEl) return;
 
-                const rawTop = direction === 'up' ? rect.top - menuHeight - gap : rect.bottom + gap;
-                const minTop = gap;
-                const maxTop = Math.max(gap, window.innerHeight - menuHeight - gap);
-                const safeTop = Math.min(Math.max(rawTop, minTop), maxTop);
+            const rect = anchorEl.getBoundingClientRect();
+            const menuHeight = menuRef.current?.offsetHeight ?? 180;
+            const gap = 8;
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const spaceAbove = rect.top;
+            const shouldOpenUp = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+            const direction: 'up' | 'down' = shouldOpenUp ? 'up' : 'down';
+            setMenuDirection(direction);
 
-                if (isUser) {
-                    setMenuPosition({ top: safeTop, right: Math.max(gap, window.innerWidth - rect.right) });
-                } else {
-                    setMenuPosition({ top: safeTop, left: Math.max(gap, rect.left) });
-                }
-            };
+            const rawTop = direction === 'up' ? rect.top - menuHeight - gap : rect.bottom + gap;
+            const minTop = gap;
+            const maxTop = Math.max(gap, window.innerHeight - menuHeight - gap);
+            const safeTop = Math.min(Math.max(rawTop, minTop), maxTop);
 
-            updatePosition();
-            window.addEventListener('resize', updatePosition);
-            window.addEventListener('scroll', updatePosition, true);
-            return () => {
-                window.removeEventListener('resize', updatePosition);
-                window.removeEventListener('scroll', updatePosition, true);
-            };
-        }, [menuOpen, isUser]);
+            if (isUser) {
+                setMenuPosition({ top: safeTop, right: Math.max(gap, window.innerWidth - rect.right) });
+            } else {
+                setMenuPosition({ top: safeTop, left: Math.max(gap, rect.left) });
+            }
+        };
 
-        const retryAssistantMessage = useCallback(
-            async (targetMessage: ChatMessage) => {
-                if (!modelForGeneration) return;
-                // Optimistically set loading state immediately with the message being retried
-                onRetryStart?.(targetMessage.id);
+        updatePosition();
+        window.addEventListener('resize', updatePosition);
+        window.addEventListener('scroll', updatePosition, true);
+        return () => {
+            window.removeEventListener('resize', updatePosition);
+            window.removeEventListener('scroll', updatePosition, true);
+        };
+    }, [menuOpen, isUser]);
 
-                // Convert ToolSelectionMode to array for API
-                const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
-
-                await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-                // Retry mode: pass null for userMessage, backend will read messages from DB up to retryOfMessageId
-                await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
-                    retryOfMessageId: targetMessage.id,
-                    tools: toolsForApi,
-                    reasoningEffort,
-                    enabledMCPServerIds: selectedMCPServers,
-                });
-            },
-            [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
-        );
-
-        const retryFromConversationEnd = useCallback(async () => {
+    const retryAssistantMessage = useCallback(
+        async (targetMessage: ChatMessage) => {
             if (!modelForGeneration) return;
-            // Optimistically set loading state immediately (no specific message to retry)
-            onRetryStart?.('');
+            // Optimistically set loading state immediately with the message being retried
+            onRetryStart?.(targetMessage.id);
+
             // Convert ToolSelectionMode to array for API
             const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+
             await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-            // Generate new response from conversation end - no retryOfMessageId needed
-            // Backend will read all messages from activePath and generate a new response
+            // Retry mode: pass null for userMessage, backend will read messages from DB up to retryOfMessageId
             await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
+                retryOfMessageId: targetMessage.id,
                 tools: toolsForApi,
                 reasoningEffort,
                 enabledMCPServerIds: selectedMCPServers,
             });
-        }, [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
+        },
+        [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]
+    );
 
-        const markdownText = (message.message.parts || [])
-            .map(p => {
-                if (isTextPart(p)) return p.text;
-                if (isFilePart(p)) return `![file](${p.url})`;
-                if (isReasoningPart(p)) return `> ${p.text}`;
-                return '';
-            })
-            .filter((s): s is string => s.length > 0)
-            .join('\n\n');
+    const retryFromConversationEnd = useCallback(async () => {
+        if (!modelForGeneration) return;
+        // Optimistically set loading state immediately (no specific message to retry)
+        onRetryStart?.('');
+        // Convert ToolSelectionMode to array for API
+        const toolsForApi = selectedTools === AUTO_TOOL_SELECTION ? [AUTO_TOOL_SELECTION] : selectedTools;
+        await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
+        // Generate new response from conversation end - no retryOfMessageId needed
+        // Backend will read all messages from activePath and generate a new response
+        await chatThreadManager.generateResponse(currentThread.id, modelForGeneration, null, {
+            tools: toolsForApi,
+            reasoningEffort,
+            enabledMCPServerIds: selectedMCPServers,
+        });
+    }, [currentThread.id, modelForGeneration, selectedTools, selectedMCPServers, reasoningEffort, onRetryStart]);
 
-        const markdownToPlain = (md: string) => {
-            try {
-                return md
-                    .replace(/```[\s\S]*?```/g, m => m.replace(/```/g, ''))
-                    .replace(/`([^`]+)`/g, '$1')
-                    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-                    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
-                    .replace(/^>\s?/gm, '')
-                    .replace(/^#{1,6}\s*/gm, '')
-                    .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1')
-                    .replace(/^-\s+/gm, '• ')
-                    .replace(/^(\d+)\.\s+/gm, '$1) ')
-                    .replace(/\r/g, '')
-                    .trim();
-            } catch {
-                return md;
-            }
-        };
+    const markdownText = (message.message.parts || [])
+        .map(p => {
+            if (isTextPart(p)) return p.text;
+            if (isFilePart(p)) return `![file](${p.url})`;
+            if (isReasoningPart(p)) return `> ${p.text}`;
+            return '';
+        })
+        .filter((s): s is string => s.length > 0)
+        .join('\n\n');
 
-        const usageStats = !isUser ? message.metadata?.usage : undefined;
-        const formatTokenValue = (value?: number | null) => {
-            if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
-                return 'N/A';
-            }
-            return value.toLocaleString();
-        };
-        const formatDurationValue = (value?: number | null) => {
-            if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
-                return 'N/A';
-            }
-            return formatDuration(Math.round(value));
-        };
-        const formatTokensPerSecondValue = (value?: number | null) => {
-            if (typeof value !== 'number' || Number.isNaN(value) || value <= 0) {
-                return 'N/A';
-            }
-            return value >= 10 ? value.toFixed(1) : value.toFixed(2);
-        };
+    const markdownToPlain = (md: string) => {
+        try {
+            return md
+                .replace(/```[\s\S]*?```/g, m => m.replace(/```/g, ''))
+                .replace(/`([^`]+)`/g, '$1')
+                .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+                .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1')
+                .replace(/^>\s?/gm, '')
+                .replace(/^#{1,6}\s*/gm, '')
+                .replace(/[*_]{1,3}([^*_]+)[*_]{1,3}/g, '$1')
+                .replace(/^-\s+/gm, '• ')
+                .replace(/^(\d+)\.\s+/gm, '$1) ')
+                .replace(/\r/g, '')
+                .trim();
+        } catch {
+            return md;
+        }
+    };
 
-        const usageRows = usageStats
-            ? [
-                  { key: 'inputTokens', label: t('chat.messageMenu.inputTokens'), value: formatTokenValue(usageStats.inputTokens) },
-                  { key: 'outputTokens', label: t('chat.messageMenu.outputTokens'), value: formatTokenValue(usageStats.outputTokens) },
-                  { key: 'totalTokens', label: t('chat.messageMenu.totalTokens'), value: formatTokenValue(usageStats.totalTokens) },
-                  { key: 'ttft', label: t('chat.messageMenu.timeToFirstToken'), value: formatDurationValue(usageStats.timeToFirstTokenMs) },
-                  { key: 'tps', label: t('chat.messageMenu.tokensPerSecond'), value: formatTokensPerSecondValue(usageStats.tokensPerSecond) },
-              ].filter(row => row.value !== 'N/A')
-            : [];
+    const usageStats = !isUser ? message.metadata?.usage : undefined;
+    const formatTokenValue = (value?: number | null) => {
+        if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
+            return 'N/A';
+        }
+        return value.toLocaleString();
+    };
+    const formatDurationValue = (value?: number | null) => {
+        if (typeof value !== 'number' || Number.isNaN(value) || value < 0) {
+            return 'N/A';
+        }
+        return formatDuration(Math.round(value));
+    };
+    const formatTokensPerSecondValue = (value?: number | null) => {
+        if (typeof value !== 'number' || Number.isNaN(value) || value <= 0) {
+            return 'N/A';
+        }
+        return value >= 10 ? value.toFixed(1) : value.toFixed(2);
+    };
 
-        // Memory popover event handlers
-        const cancelScheduledHideMemoryDetail = useCallback(() => {
-            if (typeof window === 'undefined') return;
-            if (memoryHoverTimeoutRef.current !== null) {
-                window.clearTimeout(memoryHoverTimeoutRef.current);
-                memoryHoverTimeoutRef.current = null;
-            }
-            setMemoryPopoverClosing(false);
-        }, []);
+    const usageRows = usageStats
+        ? [
+              { key: 'inputTokens', label: t('chat.messageMenu.inputTokens'), value: formatTokenValue(usageStats.inputTokens) },
+              { key: 'outputTokens', label: t('chat.messageMenu.outputTokens'), value: formatTokenValue(usageStats.outputTokens) },
+              { key: 'totalTokens', label: t('chat.messageMenu.totalTokens'), value: formatTokenValue(usageStats.totalTokens) },
+              { key: 'ttft', label: t('chat.messageMenu.timeToFirstToken'), value: formatDurationValue(usageStats.timeToFirstTokenMs) },
+              { key: 'tps', label: t('chat.messageMenu.tokensPerSecond'), value: formatTokensPerSecondValue(usageStats.tokensPerSecond) },
+          ].filter(row => row.value !== 'N/A')
+        : [];
 
-        const scheduleHideMemoryDetail = useCallback(() => {
-            if (typeof window === 'undefined') return;
-            // Clear any existing timeout without resetting closing state
-            if (memoryHoverTimeoutRef.current !== null) {
-                window.clearTimeout(memoryHoverTimeoutRef.current);
-                memoryHoverTimeoutRef.current = null;
-            }
-            // Delay before starting close animation to allow mouse to move to popover
+    // Memory popover event handlers
+    const cancelScheduledHideMemoryDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        if (memoryHoverTimeoutRef.current !== null) {
+            window.clearTimeout(memoryHoverTimeoutRef.current);
+            memoryHoverTimeoutRef.current = null;
+        }
+        setMemoryPopoverClosing(false);
+    }, []);
+
+    const scheduleHideMemoryDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        // Clear any existing timeout without resetting closing state
+        if (memoryHoverTimeoutRef.current !== null) {
+            window.clearTimeout(memoryHoverTimeoutRef.current);
+            memoryHoverTimeoutRef.current = null;
+        }
+        // Delay before starting close animation to allow mouse to move to popover
+        memoryHoverTimeoutRef.current = window.setTimeout(() => {
+            // Start closing animation
+            setMemoryPopoverClosing(true);
             memoryHoverTimeoutRef.current = window.setTimeout(() => {
-                // Start closing animation
-                setMemoryPopoverClosing(true);
-                memoryHoverTimeoutRef.current = window.setTimeout(() => {
-                    memoryHoverTimeoutRef.current = null;
-                    setMemoryPopoverPosition(null);
-                    setMemoryPopoverVisible(false);
-                    setMemoryPopoverClosing(false);
-                }, 150); // Animation duration
-            }, 80); // Delay before starting animation
-        }, []);
-
-        const computeMemoryPopoverPosition = useCallback(() => {
-            if (typeof window === 'undefined' || !memoryButtonRef.current) {
-                return;
-            }
-            const rect = memoryButtonRef.current.getBoundingClientRect();
-            const gap = 10;
-            const width = 280;
-            const preferRight = !isUser;
-            const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
-            const canPlaceLeft = rect.left - gap - width >= gap;
-            let placeRight = preferRight;
-            if (preferRight) {
-                if (!canPlaceRight && canPlaceLeft) {
-                    placeRight = false;
-                }
-            } else if (!canPlaceLeft && canPlaceRight) {
-                placeRight = true;
-            } else if (canPlaceLeft) {
-                placeRight = false;
-            }
-            if (!canPlaceRight && !canPlaceLeft) {
-                placeRight = true;
-            }
-
-            let left = placeRight ? rect.right + gap : rect.left - gap - width;
-            const maxLeft = Math.max(gap, window.innerWidth - width - gap);
-            left = Math.min(Math.max(left, gap), maxLeft);
-            const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
-            setMemoryPopoverPosition({ top, left });
-            setMemoryPopoverVisible(true);
-        }, [isUser]);
-
-        const handleMemoryMouseEnter = useCallback(() => {
-            if (!hasMemories) return;
-            cancelScheduledHideMemoryDetail();
-            computeMemoryPopoverPosition();
-            track(AnalyticsEvents.MEMORY_CARD_VIEWED, {
-                used_memories_count: usedMemories.length,
-                created_memories_count: createdMemories.length,
-                deleted_memories_count: deletedMemories.length,
-            });
-        }, [
-            hasMemories,
-            cancelScheduledHideMemoryDetail,
-            computeMemoryPopoverPosition,
-            track,
-            usedMemories.length,
-            createdMemories.length,
-            deletedMemories.length,
-        ]);
-
-        const handleMemoryMouseLeave = useCallback(() => {
-            if (!hasMemories) return;
-            scheduleHideMemoryDetail();
-        }, [hasMemories, scheduleHideMemoryDetail]);
-
-        const handleMemoryDetailMouseEnter = useCallback(() => {
-            cancelScheduledHideMemoryDetail();
-        }, [cancelScheduledHideMemoryDetail]);
-
-        const handleMemoryDetailMouseLeave = useCallback(() => {
-            if (!hasMemories) return;
-            // Don't close if user is selecting text
-            const selection = window.getSelection();
-            if (selection && selection.toString().length > 0) {
-                return;
-            }
-            scheduleHideMemoryDetail();
-        }, [hasMemories, scheduleHideMemoryDetail]);
-
-        useEffect(() => {
-            return () => {
-                cancelScheduledHideMemoryDetail();
-            };
-        }, [cancelScheduledHideMemoryDetail]);
-
-        useEffect(() => {
-            if (typeof window === 'undefined' || !memoryPopoverPosition) return;
-            const handleDismiss = (e: Event) => {
-                // Don't dismiss if scrolling inside the popover
-                if (memoryPopoverRef.current && memoryPopoverRef.current.contains(e.target as Node)) {
-                    return;
-                }
-                cancelScheduledHideMemoryDetail();
+                memoryHoverTimeoutRef.current = null;
                 setMemoryPopoverPosition(null);
                 setMemoryPopoverVisible(false);
                 setMemoryPopoverClosing(false);
-            };
-            const handleMouseDown = (e: MouseEvent) => {
-                // Close popover if clicking outside (handles case when text was selected)
-                if (memoryPopoverRef.current && !memoryPopoverRef.current.contains(e.target as Node)) {
-                    // Also check if not clicking on memory button
-                    if (memoryButtonRef.current && !memoryButtonRef.current.contains(e.target as Node)) {
-                        scheduleHideMemoryDetail();
-                    }
-                }
-            };
-            window.addEventListener('scroll', handleDismiss, true);
-            window.addEventListener('resize', handleDismiss);
-            window.addEventListener('mousedown', handleMouseDown);
-            return () => {
-                window.removeEventListener('scroll', handleDismiss, true);
-                window.removeEventListener('resize', handleDismiss);
-                window.removeEventListener('mousedown', handleMouseDown);
-            };
-        }, [memoryPopoverPosition, cancelScheduledHideMemoryDetail, scheduleHideMemoryDetail]);
+            }, 150); // Animation duration
+        }, 80); // Delay before starting animation
+    }, []);
 
-        const cancelScheduledHideUsageDetail = useCallback(() => {
-            if (typeof window === 'undefined') return;
-            if (usageHoverTimeoutRef.current !== null) {
-                window.clearTimeout(usageHoverTimeoutRef.current);
-                usageHoverTimeoutRef.current = null;
-            }
-        }, []);
-
-        const scheduleHideUsageDetail = useCallback(() => {
-            if (typeof window === 'undefined') return;
-            cancelScheduledHideUsageDetail();
-            usageHoverTimeoutRef.current = window.setTimeout(() => {
-                usageHoverTimeoutRef.current = null;
-                setUsagePopoverPosition(null);
-            }, 80);
-        }, [cancelScheduledHideUsageDetail]);
-
-        const computeUsagePopoverPosition = useCallback(() => {
-            if (typeof window === 'undefined' || !usageButtonRef.current) {
-                return;
-            }
-            const rect = usageButtonRef.current.getBoundingClientRect();
-            const gap = 10;
-            const width = 240;
-            const preferRight = !isUser;
-            const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
-            const canPlaceLeft = rect.left - gap - width >= gap;
-            let placeRight = preferRight;
-            if (preferRight) {
-                if (!canPlaceRight && canPlaceLeft) {
-                    placeRight = false;
-                }
-            } else if (!canPlaceLeft && canPlaceRight) {
-                placeRight = true;
-            } else if (canPlaceLeft) {
+    const computeMemoryPopoverPosition = useCallback(() => {
+        if (typeof window === 'undefined' || !memoryButtonRef.current) {
+            return;
+        }
+        const rect = memoryButtonRef.current.getBoundingClientRect();
+        const gap = 10;
+        const width = 280;
+        const preferRight = !isUser;
+        const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
+        const canPlaceLeft = rect.left - gap - width >= gap;
+        let placeRight = preferRight;
+        if (preferRight) {
+            if (!canPlaceRight && canPlaceLeft) {
                 placeRight = false;
             }
-            if (!canPlaceRight && !canPlaceLeft) {
-                placeRight = true;
-            }
-
-            let left = placeRight ? rect.right + gap : rect.left - gap - width;
-            const maxLeft = Math.max(gap, window.innerWidth - width - gap);
-            left = Math.min(Math.max(left, gap), maxLeft);
-            const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
-            setUsagePopoverPosition({ top, left });
-        }, [isUser]);
-
-        const handleUsageMouseEnter = useCallback(() => {
-            if (!usageRows.length) return;
-            cancelScheduledHideUsageDetail();
-            computeUsagePopoverPosition();
-        }, [usageRows.length, cancelScheduledHideUsageDetail, computeUsagePopoverPosition]);
-
-        const handleUsageMouseLeave = useCallback(() => {
-            if (!usageRows.length) return;
-            scheduleHideUsageDetail();
-        }, [usageRows.length, scheduleHideUsageDetail]);
-
-        const handleUsageDetailMouseEnter = useCallback(() => {
-            cancelScheduledHideUsageDetail();
-        }, [cancelScheduledHideUsageDetail]);
-
-        const handleUsageDetailMouseLeave = useCallback(() => {
-            if (!usageRows.length) return;
-            scheduleHideUsageDetail();
-        }, [usageRows.length, scheduleHideUsageDetail]);
-
-        useEffect(() => {
-            if (!menuOpen) {
-                cancelScheduledHideUsageDetail();
-                setUsagePopoverPosition(null);
-            }
-        }, [menuOpen, cancelScheduledHideUsageDetail]);
-
-        useEffect(() => {
-            return () => {
-                cancelScheduledHideUsageDetail();
-            };
-        }, [cancelScheduledHideUsageDetail]);
-
-        useEffect(() => {
-            if (typeof window === 'undefined' || !usagePopoverPosition) return;
-            const handleDismiss = () => {
-                cancelScheduledHideUsageDetail();
-                setUsagePopoverPosition(null);
-            };
-            window.addEventListener('scroll', handleDismiss, true);
-            window.addEventListener('resize', handleDismiss);
-            return () => {
-                window.removeEventListener('scroll', handleDismiss, true);
-                window.removeEventListener('resize', handleDismiss);
-            };
-        }, [usagePopoverPosition, cancelScheduledHideUsageDetail]);
-
-        const usageDetailPortal =
-            usagePopoverPosition && usageRows.length > 0 && typeof document !== 'undefined'
-                ? createPortal(
-                      <div
-                          ref={usagePopoverRef}
-                          role="status"
-                          className="fixed z-[2100] w-[240px] select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-xs text-popover-foreground"
-                          style={{ top: usagePopoverPosition.top, left: usagePopoverPosition.left, transform: 'translateY(-50%)' }}
-                          onMouseEnter={handleUsageDetailMouseEnter}
-                          onMouseLeave={handleUsageDetailMouseLeave}
-                      >
-                          <div className="px-4 py-3">
-                              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('chat.messageMenu.usage')}</div>
-                              <div className="mt-2 flex flex-col gap-2 text-sm">
-                                  {usageRows.map(row => (
-                                      <div key={row.key} className="flex items-center justify-between gap-3">
-                                          <span className="text-muted-foreground">{row.label}</span>
-                                          <span className="font-mono text-foreground">{row.value}</span>
-                                      </div>
-                                  ))}
-                              </div>
-                          </div>
-                      </div>,
-                      document.body
-                  )
-                : null;
-
-        const memoryDetailPortal =
-            memoryPopoverPosition && hasMemories && memoryPopoverVisible && typeof document !== 'undefined'
-                ? createPortal(
-                      <div
-                          ref={memoryPopoverRef}
-                          role="status"
-                          className={cn(
-                              'memory-popover fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-md text-xs',
-                              memoryPopoverClosing && 'closing'
-                          )}
-                          style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left }}
-                          onMouseEnter={handleMemoryDetailMouseEnter}
-                          onMouseLeave={handleMemoryDetailMouseLeave}
-                      >
-                          <div className="px-4 py-3 flex flex-col gap-3">
-                              {usedMemories.length > 0 && (
-                                  <div>
-                                      <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-500/70 dark:text-violet-400/60 flex items-center gap-1.5">
-                                          <Brain className="size-3" />
-                                          {t('chat.messageMenu.usedMemories')}
-                                      </div>
-                                      <div className="mt-2 flex flex-col gap-2">
-                                          {usedMemories.map((memory, index) => (
-                                              <div
-                                                  key={memory.id || index}
-                                                  className="text-sm text-foreground/80 leading-relaxed border-l-2 border-violet-400/30 dark:border-violet-500/30 pl-2"
-                                              >
-                                                  {memory.content}
-                                              </div>
-                                          ))}
-                                      </div>
-                                  </div>
-                              )}
-                              {createdMemories.length > 0 && (
-                                  <div>
-                                      <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600/70 dark:text-emerald-400/60 flex items-center gap-1.5">
-                                          <Brain className="size-3" />
-                                          {t('chat.messageMenu.createdMemories')}
-                                      </div>
-                                      <div className="mt-2 flex flex-col gap-2">
-                                          {createdMemories.map((memory, index) => (
-                                              <div
-                                                  key={memory.id || index}
-                                                  className="text-sm text-foreground/80 leading-relaxed border-l-2 border-emerald-400/30 dark:border-emerald-500/30 pl-2"
-                                              >
-                                                  {memory.content}
-                                              </div>
-                                          ))}
-                                      </div>
-                                  </div>
-                              )}
-                              {deletedMemories.length > 0 && (
-                                  <div>
-                                      <div className="text-[11px] font-semibold uppercase tracking-wide text-red-500 dark:text-red-400 flex items-center gap-1.5">
-                                          <Brain className="size-3" />
-                                          {t('chat.messageMenu.deletedMemories')}
-                                      </div>
-                                      <div className="mt-2 flex flex-col gap-2">
-                                          {deletedMemories.map((memory, index) => (
-                                              <div
-                                                  key={memory.id || index}
-                                                  className="text-sm text-foreground/80 leading-relaxed border-l-2 border-red-300 dark:border-red-600 pl-2 line-through opacity-70"
-                                              >
-                                                  {memory.content}
-                                              </div>
-                                          ))}
-                                      </div>
-                                  </div>
-                              )}
-                          </div>
-                      </div>,
-                      document.body
-                  )
-                : null;
-
-        // Hide compaction summary messages (they're only for AI context)
-        if (isCompactionSummary) {
-            return null;
+        } else if (!canPlaceLeft && canPlaceRight) {
+            placeRight = true;
+        } else if (canPlaceLeft) {
+            placeRight = false;
+        }
+        if (!canPlaceRight && !canPlaceLeft) {
+            placeRight = true;
         }
 
-        // Render compaction indicator as a refined divider
-        if (isCompactionIndicator) {
-            const compactedCount = message.metadata?.compactedMessageCount ?? 0;
-            const originalTokens = message.metadata?.originalTokens ?? 0;
-            const compactedTokens = message.metadata?.compactedTokens ?? 0;
-            const savedTokens = originalTokens - compactedTokens;
+        let left = placeRight ? rect.right + gap : rect.left - gap - width;
+        const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+        left = Math.min(Math.max(left, gap), maxLeft);
+        const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
+        setMemoryPopoverPosition({ top, left });
+        setMemoryPopoverVisible(true);
+    }, [isUser]);
 
-            // Find the summary message (next message after this one with isCompactionSummary)
-            const currentIndex = currentThread.messages.findIndex(m => m.id === message.id);
-            let summaryContent = '';
-            if (currentIndex !== -1 && currentIndex + 1 < currentThread.messages.length) {
-                const nextMessage = currentThread.messages[currentIndex + 1];
-                if (nextMessage.metadata?.isCompactionSummary) {
-                    // Extract text from the summary message
-                    const textParts = (nextMessage.message.parts || []).filter(isTextPart);
-                    summaryContent = textParts
-                        .map(p => p.text)
-                        .join('\n')
-                        .replace(/<context_from_earlier_conversation>\n?/g, '')
-                        .replace(/\n?<\/context_from_earlier_conversation>/g, '')
-                        .trim();
+    const handleMemoryMouseEnter = useCallback(() => {
+        if (!hasMemories) return;
+        cancelScheduledHideMemoryDetail();
+        computeMemoryPopoverPosition();
+        track(AnalyticsEvents.MEMORY_CARD_VIEWED, {
+            used_memories_count: usedMemories.length,
+            created_memories_count: createdMemories.length,
+            deleted_memories_count: deletedMemories.length,
+        });
+    }, [
+        hasMemories,
+        cancelScheduledHideMemoryDetail,
+        computeMemoryPopoverPosition,
+        track,
+        usedMemories.length,
+        createdMemories.length,
+        deletedMemories.length,
+    ]);
+
+    const handleMemoryMouseLeave = useCallback(() => {
+        if (!hasMemories) return;
+        scheduleHideMemoryDetail();
+    }, [hasMemories, scheduleHideMemoryDetail]);
+
+    const handleMemoryDetailMouseEnter = useCallback(() => {
+        cancelScheduledHideMemoryDetail();
+    }, [cancelScheduledHideMemoryDetail]);
+
+    const handleMemoryDetailMouseLeave = useCallback(() => {
+        if (!hasMemories) return;
+        // Don't close if user is selecting text
+        const selection = window.getSelection();
+        if (selection && selection.toString().length > 0) {
+            return;
+        }
+        scheduleHideMemoryDetail();
+    }, [hasMemories, scheduleHideMemoryDetail]);
+
+    useEffect(() => {
+        return () => {
+            cancelScheduledHideMemoryDetail();
+        };
+    }, [cancelScheduledHideMemoryDetail]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !memoryPopoverPosition) return;
+        const handleDismiss = (e: Event) => {
+            // Don't dismiss if scrolling inside the popover
+            if (memoryPopoverRef.current && memoryPopoverRef.current.contains(e.target as Node)) {
+                return;
+            }
+            cancelScheduledHideMemoryDetail();
+            setMemoryPopoverPosition(null);
+            setMemoryPopoverVisible(false);
+            setMemoryPopoverClosing(false);
+        };
+        const handleMouseDown = (e: MouseEvent) => {
+            // Close popover if clicking outside (handles case when text was selected)
+            if (memoryPopoverRef.current && !memoryPopoverRef.current.contains(e.target as Node)) {
+                // Also check if not clicking on memory button
+                if (memoryButtonRef.current && !memoryButtonRef.current.contains(e.target as Node)) {
+                    scheduleHideMemoryDetail();
                 }
             }
+        };
+        window.addEventListener('scroll', handleDismiss, true);
+        window.addEventListener('resize', handleDismiss);
+        window.addEventListener('mousedown', handleMouseDown);
+        return () => {
+            window.removeEventListener('scroll', handleDismiss, true);
+            window.removeEventListener('resize', handleDismiss);
+            window.removeEventListener('mousedown', handleMouseDown);
+        };
+    }, [memoryPopoverPosition, cancelScheduledHideMemoryDetail, scheduleHideMemoryDetail]);
 
-            return (
-                <div className="flex items-center justify-center py-4 px-4">
-                    <div className="flex items-center gap-3 px-4 py-2 rounded-full bg-muted/50 border border-border/50 text-xs text-muted-foreground">
-                        <div className="flex items-center gap-1.5">
-                            <span className="text-primary">✦</span>
-                            <span>{t('chat.autoCompact.indicatorTitle')}</span>
-                        </div>
-                        <span className="text-border">•</span>
-                        {summaryContent ? (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <span className="cursor-help underline decoration-dotted underline-offset-2">
-                                        {t('chat.autoCompact.indicatorMessages', { count: compactedCount })}
-                                    </span>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom" className="max-w-lg max-h-96 overflow-y-auto p-4">
-                                    <div className="prose prose-xs dark:prose-invert prose-headings:text-sm prose-headings:font-semibold prose-headings:mt-2 prose-headings:mb-1 prose-p:my-1 prose-ul:my-1 prose-li:my-0.5 max-w-none">
-                                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{summaryContent}</ReactMarkdown>
-                                    </div>
-                                </TooltipContent>
-                            </Tooltip>
-                        ) : (
-                            <span>{t('chat.autoCompact.indicatorMessages', { count: compactedCount })}</span>
-                        )}
-                        <span className="text-border">•</span>
-                        <span>{t('chat.autoCompact.indicatorTokens', { saved: savedTokens.toLocaleString() })}</span>
-                    </div>
-                </div>
-            );
+    const cancelScheduledHideUsageDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        if (usageHoverTimeoutRef.current !== null) {
+            window.clearTimeout(usageHoverTimeoutRef.current);
+            usageHoverTimeoutRef.current = null;
+        }
+    }, []);
+
+    const scheduleHideUsageDetail = useCallback(() => {
+        if (typeof window === 'undefined') return;
+        cancelScheduledHideUsageDetail();
+        usageHoverTimeoutRef.current = window.setTimeout(() => {
+            usageHoverTimeoutRef.current = null;
+            setUsagePopoverPosition(null);
+        }, 80);
+    }, [cancelScheduledHideUsageDetail]);
+
+    const computeUsagePopoverPosition = useCallback(() => {
+        if (typeof window === 'undefined' || !usageButtonRef.current) {
+            return;
+        }
+        const rect = usageButtonRef.current.getBoundingClientRect();
+        const gap = 10;
+        const width = 240;
+        const preferRight = !isUser;
+        const canPlaceRight = rect.right + gap + width <= window.innerWidth - gap;
+        const canPlaceLeft = rect.left - gap - width >= gap;
+        let placeRight = preferRight;
+        if (preferRight) {
+            if (!canPlaceRight && canPlaceLeft) {
+                placeRight = false;
+            }
+        } else if (!canPlaceLeft && canPlaceRight) {
+            placeRight = true;
+        } else if (canPlaceLeft) {
+            placeRight = false;
+        }
+        if (!canPlaceRight && !canPlaceLeft) {
+            placeRight = true;
+        }
+
+        let left = placeRight ? rect.right + gap : rect.left - gap - width;
+        const maxLeft = Math.max(gap, window.innerWidth - width - gap);
+        left = Math.min(Math.max(left, gap), maxLeft);
+        const top = Math.min(Math.max(rect.top + rect.height / 2, gap), window.innerHeight - gap);
+        setUsagePopoverPosition({ top, left });
+    }, [isUser]);
+
+    const handleUsageMouseEnter = useCallback(() => {
+        if (!usageRows.length) return;
+        cancelScheduledHideUsageDetail();
+        computeUsagePopoverPosition();
+    }, [usageRows.length, cancelScheduledHideUsageDetail, computeUsagePopoverPosition]);
+
+    const handleUsageMouseLeave = useCallback(() => {
+        if (!usageRows.length) return;
+        scheduleHideUsageDetail();
+    }, [usageRows.length, scheduleHideUsageDetail]);
+
+    const handleUsageDetailMouseEnter = useCallback(() => {
+        cancelScheduledHideUsageDetail();
+    }, [cancelScheduledHideUsageDetail]);
+
+    const handleUsageDetailMouseLeave = useCallback(() => {
+        if (!usageRows.length) return;
+        scheduleHideUsageDetail();
+    }, [usageRows.length, scheduleHideUsageDetail]);
+
+    useEffect(() => {
+        if (!menuOpen) {
+            cancelScheduledHideUsageDetail();
+            setUsagePopoverPosition(null);
+        }
+    }, [menuOpen, cancelScheduledHideUsageDetail]);
+
+    useEffect(() => {
+        return () => {
+            cancelScheduledHideUsageDetail();
+        };
+    }, [cancelScheduledHideUsageDetail]);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || !usagePopoverPosition) return;
+        const handleDismiss = () => {
+            cancelScheduledHideUsageDetail();
+            setUsagePopoverPosition(null);
+        };
+        window.addEventListener('scroll', handleDismiss, true);
+        window.addEventListener('resize', handleDismiss);
+        return () => {
+            window.removeEventListener('scroll', handleDismiss, true);
+            window.removeEventListener('resize', handleDismiss);
+        };
+    }, [usagePopoverPosition, cancelScheduledHideUsageDetail]);
+
+    const usageDetailPortal =
+        usagePopoverPosition && usageRows.length > 0 && typeof document !== 'undefined'
+            ? createPortal(
+                  <div
+                      ref={usagePopoverRef}
+                      role="status"
+                      className="fixed z-[2100] w-[240px] select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-xs text-popover-foreground"
+                      style={{ top: usagePopoverPosition.top, left: usagePopoverPosition.left, transform: 'translateY(-50%)' }}
+                      onMouseEnter={handleUsageDetailMouseEnter}
+                      onMouseLeave={handleUsageDetailMouseLeave}
+                  >
+                      <div className="px-4 py-3">
+                          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('chat.messageMenu.usage')}</div>
+                          <div className="mt-2 flex flex-col gap-2 text-sm">
+                              {usageRows.map(row => (
+                                  <div key={row.key} className="flex items-center justify-between gap-3">
+                                      <span className="text-muted-foreground">{row.label}</span>
+                                      <span className="font-mono text-foreground">{row.value}</span>
+                                  </div>
+                              ))}
+                          </div>
+                      </div>
+                  </div>,
+                  document.body
+              )
+            : null;
+
+    const memoryDetailPortal =
+        memoryPopoverPosition && hasMemories && memoryPopoverVisible && typeof document !== 'undefined'
+            ? createPortal(
+                  <div
+                      ref={memoryPopoverRef}
+                      role="status"
+                      className={cn(
+                          'memory-popover fixed z-[2100] w-[280px] max-h-[320px] overflow-y-auto rounded-xl border bg-popover text-popover-foreground shadow-md text-xs',
+                          memoryPopoverClosing && 'closing'
+                      )}
+                      style={{ top: memoryPopoverPosition.top, left: memoryPopoverPosition.left }}
+                      onMouseEnter={handleMemoryDetailMouseEnter}
+                      onMouseLeave={handleMemoryDetailMouseLeave}
+                  >
+                      <div className="px-4 py-3 flex flex-col gap-3">
+                          {usedMemories.length > 0 && (
+                              <div>
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-violet-500/70 dark:text-violet-400/60 flex items-center gap-1.5">
+                                      <Brain className="size-3" />
+                                      {t('chat.messageMenu.usedMemories')}
+                                  </div>
+                                  <div className="mt-2 flex flex-col gap-2">
+                                      {usedMemories.map((memory, index) => (
+                                          <div
+                                              key={memory.id || index}
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-violet-400/30 dark:border-violet-500/30 pl-2"
+                                          >
+                                              {memory.content}
+                                          </div>
+                                      ))}
+                                  </div>
+                              </div>
+                          )}
+                          {createdMemories.length > 0 && (
+                              <div>
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600/70 dark:text-emerald-400/60 flex items-center gap-1.5">
+                                      <Brain className="size-3" />
+                                      {t('chat.messageMenu.createdMemories')}
+                                  </div>
+                                  <div className="mt-2 flex flex-col gap-2">
+                                      {createdMemories.map((memory, index) => (
+                                          <div
+                                              key={memory.id || index}
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-emerald-400/30 dark:border-emerald-500/30 pl-2"
+                                          >
+                                              {memory.content}
+                                          </div>
+                                      ))}
+                                  </div>
+                              </div>
+                          )}
+                          {deletedMemories.length > 0 && (
+                              <div>
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-red-500 dark:text-red-400 flex items-center gap-1.5">
+                                      <Brain className="size-3" />
+                                      {t('chat.messageMenu.deletedMemories')}
+                                  </div>
+                                  <div className="mt-2 flex flex-col gap-2">
+                                      {deletedMemories.map((memory, index) => (
+                                          <div
+                                              key={memory.id || index}
+                                              className="text-sm text-foreground/80 leading-relaxed border-l-2 border-red-300 dark:border-red-600 pl-2 line-through opacity-70"
+                                          >
+                                              {memory.content}
+                                          </div>
+                                      ))}
+                                  </div>
+                              </div>
+                          )}
+                      </div>
+                  </div>,
+                  document.body
+              )
+            : null;
+
+    // Hide compaction summary messages (they're only for AI context)
+    if (isCompactionSummary) {
+        return null;
+    }
+
+    // Render compaction indicator as a refined divider
+    if (isCompactionIndicator) {
+        const compactedCount = message.metadata?.compactedMessageCount ?? 0;
+        const originalTokens = message.metadata?.originalTokens ?? 0;
+        const compactedTokens = message.metadata?.compactedTokens ?? 0;
+        const savedTokens = originalTokens - compactedTokens;
+
+        // Find the summary message (next message after this one with isCompactionSummary)
+        const currentIndex = currentThread.messages.findIndex(m => m.id === message.id);
+        let summaryContent = '';
+        if (currentIndex !== -1 && currentIndex + 1 < currentThread.messages.length) {
+            const nextMessage = currentThread.messages[currentIndex + 1];
+            if (nextMessage.metadata?.isCompactionSummary) {
+                // Extract text from the summary message
+                const textParts = (nextMessage.message.parts || []).filter(isTextPart);
+                summaryContent = textParts
+                    .map(p => p.text)
+                    .join('\n')
+                    .replace(/<context_from_earlier_conversation>\n?/g, '')
+                    .replace(/\n?<\/context_from_earlier_conversation>/g, '')
+                    .trim();
+            }
         }
 
         return (
-            <div
-                className={`relative flex flex-col min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
-                    isDeleting ? 'message-smoke-out pointer-events-none' : ''
-                }`}
-            >
-                <ChatMessageContent
-                    message={message}
-                    isLoading={messageIsStreaming}
-                    animateUserEntry={!isDeleting && animateUserEntry}
-                    enableArtifacts={currentThread.enableArtifacts}
-                    autoSelectedTools={autoSelectedTools}
-                    retrievedMemories={retrievedMemories}
-                    pendingPermissionRequests={pendingPermissionRequests}
-                    onPermissionDecision={onPermissionDecision}
-                />
-
-                {/* Hover toolbar below the bubble */}
-                <div
-                    className={`px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
-                        menuOpen || memoryPopoverVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
-                    }`}
-                >
-                    <div className={cn('pointer-events-auto flex items-center gap-1 text-muted-foreground', memoryPopoverVisible && 'memory-popover-open')}>
-                        {hasMemories && (
-                            <Button
-                                ref={memoryButtonRef}
-                                size="icon"
-                                variant="ghost"
-                                className="text-muted-foreground"
-                                onMouseEnter={handleMemoryMouseEnter}
-                                onMouseLeave={handleMemoryMouseLeave}
-                                onClick={e => {
-                                    e.stopPropagation();
-                                }}
-                            >
-                                <Brain className="size-3" />
-                            </Button>
-                        )}
-
-                        {canCopy && (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        className={`transition-all duration-200 ${copySuccess ? 'text-green-600 dark:text-green-400 scale-110' : ''}`}
-                                        onClick={async e => {
-                                            e.stopPropagation();
-                                            try {
-                                                await writeTextToClipboard(plainText);
-                                                setCopySuccess(true);
-                                                setTimeout(() => setCopySuccess(false), 1500);
-                                            } catch (err) {
-                                                console.error('Copy failed:', err);
-                                            }
-                                        }}
-                                    >
-                                        {copySuccess ? <Check className="size-3" /> : <Copy className="size-3" />}
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>{t('chat.messageMenu.copy')}</TooltipContent>
-                            </Tooltip>
-                        )}
-
-                        {!isUser && (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        disabled={!canGenerate || messageIsStreaming}
-                                        onClick={async e => {
-                                            e.stopPropagation();
-                                            try {
-                                                await retryAssistantMessage(message);
-                                            } catch (err) {
-                                                console.error('Regenerate failed:', err);
-                                            }
-                                        }}
-                                    >
-                                        <RotateCcw className="size-3" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>{canGenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}</TooltipContent>
-                            </Tooltip>
-                        )}
-
-                        {isUser && (nextAssistantResponse || isLastMessage) && (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        disabled={!canGenerate}
-                                        onClick={async e => {
-                                            e.stopPropagation();
-                                            if (!canGenerate) return;
-                                            try {
-                                                if (nextAssistantResponse) {
-                                                    await retryAssistantMessage(nextAssistantResponse);
-                                                } else if (isLastMessage) {
-                                                    await retryFromConversationEnd();
-                                                }
-                                            } catch (err) {
-                                                console.error('Regenerate failed:', err);
-                                            }
-                                        }}
-                                    >
-                                        <RotateCcw className="size-3" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>{t('chat.messageMenu.regenerate')}</TooltipContent>
-                            </Tooltip>
-                        )}
-
-                        {isUser && (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        onClick={e => {
-                                            e.stopPropagation();
-                                            // Move user text content into input for editing
-                                            if (onEditRequest) {
-                                                onEditRequest({
-                                                    text: plainText,
-                                                    messageId: message.id,
-                                                    fileParts: (message.message.parts || []).filter(isFilePart),
-                                                });
-                                            }
-                                        }}
-                                    >
-                                        <Pencil className="size-3" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>{t('common.edit')}</TooltipContent>
-                            </Tooltip>
-                        )}
-
-                        {/* Version switcher: prev/index/next */}
-                        {typeof message.metadata?.versionCount === 'number' && (message.metadata.versionCount as number) > 1 && (
-                            <div className="flex items-center gap-0.5 ml-1 text-xs text-muted-foreground">
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            size="icon"
-                                            variant="ghost"
-                                            onClick={async e => {
-                                                e.stopPropagation();
-                                                try {
-                                                    await chatThreadManager.switchMessageVersion(message.id, 'prev');
-                                                } catch (err) {
-                                                    console.error('Switch version failed:', err);
-                                                }
-                                            }}
-                                        >
-                                            ‹
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>{t('chat.messageMenu.previousVersion')}</TooltipContent>
-                                </Tooltip>
-                                <span className="tabular-nums w-10 text-center">
-                                    {(Number(message.metadata?.versionIndex) || 0) + 1}/{message.metadata?.versionCount}
-                                </span>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            size="icon"
-                                            variant="ghost"
-                                            onClick={async e => {
-                                                e.stopPropagation();
-                                                try {
-                                                    await chatThreadManager.switchMessageVersion(message.id, 'next');
-                                                } catch (err) {
-                                                    console.error('Switch version failed:', err);
-                                                }
-                                            }}
-                                        >
-                                            ›
-                                        </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent>{t('chat.messageMenu.nextVersion')}</TooltipContent>
-                                </Tooltip>
-                            </div>
-                        )}
-
-                        <div className="relative" ref={anchorRef}>
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        onClick={e => {
-                                            e.stopPropagation();
-                                            setMenuOpen(v => !v);
-                                        }}
-                                    >
-                                        <MoreHorizontal className="size-3" />
-                                    </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>{t('chat.messageMenu.more')}</TooltipContent>
-                            </Tooltip>
-
-                            {menuOpen &&
-                                typeof document !== 'undefined' &&
-                                createPortal(
-                                    <div
-                                        ref={menuRef}
-                                        role="menu"
-                                        style={menuPosition}
-                                        data-direction={menuDirection}
-                                        className={`message-menu fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground ${
-                                            menuDirection === 'up' ? 'origin-bottom' : 'origin-top'
-                                        }`}
-                                        onClick={e => e.stopPropagation()}
-                                    >
-                                        {usageRows.length > 0 && (
-                                            <>
-                                                <button
-                                                    ref={usageButtonRef}
-                                                    role="menuitem"
-                                                    type="button"
-                                                    className="w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
-                                                    onMouseEnter={handleUsageMouseEnter}
-                                                    onMouseLeave={handleUsageMouseLeave}
-                                                    onFocus={handleUsageMouseEnter}
-                                                    onBlur={handleUsageMouseLeave}
-                                                    onClick={e => {
-                                                        e.preventDefault();
-                                                        e.stopPropagation();
-                                                    }}
-                                                >
-                                                    <Info className="w-3.5 h-3.5 flex-shrink-0" />
-                                                    {t('chat.messageMenu.usage')}
-                                                </button>
-                                                <div className="my-1 h-px bg-border" />
-                                            </>
-                                        )}
-                                        <button
-                                            role="menuitem"
-                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
-                                                copyMarkdownSuccess ? 'text-green-600 dark:text-green-400' : ''
-                                            }`}
-                                            onClick={async () => {
-                                                try {
-                                                    await writeTextToClipboard(markdownText);
-                                                    setCopyMarkdownSuccess(true);
-                                                    setTimeout(() => {
-                                                        setCopyMarkdownSuccess(false);
-                                                        setMenuOpen(false);
-                                                    }, 800);
-                                                } catch (err) {
-                                                    console.error('Copy markdown failed:', err);
-                                                }
-                                            }}
-                                        >
-                                            {copyMarkdownSuccess ? (
-                                                <Check className="w-3.5 h-3.5 flex-shrink-0" />
-                                            ) : (
-                                                <Copy className="w-3.5 h-3.5 flex-shrink-0" />
-                                            )}
-                                            {t('chat.messageMenu.copyAsMarkdown')}
-                                        </button>
-                                        <button
-                                            role="menuitem"
-                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
-                                                copyPlainSuccess ? 'text-green-600 dark:text-green-400' : ''
-                                            }`}
-                                            onClick={async () => {
-                                                try {
-                                                    const text = markdownToPlain(markdownText);
-                                                    await writeTextToClipboard(text);
-                                                    setCopyPlainSuccess(true);
-                                                    setTimeout(() => {
-                                                        setCopyPlainSuccess(false);
-                                                        setMenuOpen(false);
-                                                    }, 800);
-                                                } catch (err) {
-                                                    console.error('Copy text failed:', err);
-                                                }
-                                            }}
-                                        >
-                                            {copyPlainSuccess ? (
-                                                <Check className="w-3.5 h-3.5 flex-shrink-0" />
-                                            ) : (
-                                                <Copy className="w-3.5 h-3.5 flex-shrink-0" />
-                                            )}
-                                            {t('chat.messageMenu.copyAsPlainText')}
-                                        </button>
-                                        {onBranchRequest && (
-                                            <button
-                                                role="menuitem"
-                                                className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
-                                                    branchSuccess ? 'text-green-600 dark:text-green-400' : ''
-                                                } ${branching ? 'opacity-70 cursor-not-allowed' : ''}`}
-                                                disabled={branching}
-                                                onClick={async () => {
-                                                    if (!onBranchRequest) return;
-                                                    setBranching(true);
-                                                    try {
-                                                        await onBranchRequest(message.id);
-                                                        setBranchSuccess(true);
-                                                        setTimeout(() => {
-                                                            setBranchSuccess(false);
-                                                            setMenuOpen(false);
-                                                        }, 800);
-                                                    } catch (err) {
-                                                        console.error('Create branch failed:', err);
-                                                    } finally {
-                                                        setBranching(false);
-                                                    }
-                                                }}
-                                            >
-                                                {branchSuccess ? (
-                                                    <Check className="w-3.5 h-3.5 flex-shrink-0" />
-                                                ) : (
-                                                    <GitBranch className="w-3.5 h-3.5 flex-shrink-0" />
-                                                )}
-                                                {branchSuccess
-                                                    ? t('chat.messageMenu.branchCreated')
-                                                    : branching
-                                                      ? t('chat.messageMenu.creatingBranch')
-                                                      : t('chat.messageMenu.createBranch')}
-                                            </button>
-                                        )}
-                                        <div className="my-1 h-px bg-border" />
-                                        <button
-                                            role="menuitem"
-                                            className="w-full text-left px-3 h-8 leading-8 text-destructive hover:bg-destructive/10 flex items-center gap-2"
-                                            onClick={async () => {
-                                                try {
-                                                    await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
-                                                    await chatThreadManager.deleteMessage(message.id, currentThread.id);
-                                                    setMenuOpen(false);
-                                                } catch (err) {
-                                                    console.error('Delete message failed:', err);
-                                                }
-                                            }}
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5 flex-shrink-0" />
-                                            {t('chat.messageMenu.deleteMessage')}
-                                        </button>
-                                    </div>,
-                                    document.body
-                                )}
-                        </div>
+            <div className="flex items-center justify-center py-4 px-4">
+                <div className="flex items-center gap-3 px-4 py-2 rounded-full bg-muted/50 border border-border/50 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-1.5">
+                        <span className="text-primary">✦</span>
+                        <span>{t('chat.autoCompact.indicatorTitle')}</span>
                     </div>
+                    <span className="text-border">•</span>
+                    {summaryContent ? (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <span className="cursor-help underline decoration-dotted underline-offset-2">
+                                    {t('chat.autoCompact.indicatorMessages', { count: compactedCount })}
+                                </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom" className="max-w-lg max-h-96 overflow-y-auto p-4">
+                                <div className="prose prose-xs dark:prose-invert prose-headings:text-sm prose-headings:font-semibold prose-headings:mt-2 prose-headings:mb-1 prose-p:my-1 prose-ul:my-1 prose-li:my-0.5 max-w-none">
+                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{summaryContent}</ReactMarkdown>
+                                </div>
+                            </TooltipContent>
+                        </Tooltip>
+                    ) : (
+                        <span>{t('chat.autoCompact.indicatorMessages', { count: compactedCount })}</span>
+                    )}
+                    <span className="text-border">•</span>
+                    <span>{t('chat.autoCompact.indicatorTokens', { saved: savedTokens.toLocaleString() })}</span>
                 </div>
-                {usageDetailPortal}
-                {memoryDetailPortal}
             </div>
         );
-    },
-    (prevProps, nextProps) => {
-        // Custom comparison that skips function props (they should be stable via useCallback)
-        // and uses deep equality for data props
-        const filterNonFunctions = (obj: Record<string, unknown>) => Object.fromEntries(Object.entries(obj).filter(([, v]) => typeof v !== 'function'));
-        return isEqual(filterNonFunctions(prevProps), filterNonFunctions(nextProps));
     }
-);
+
+    return (
+        <div
+            className={`relative flex flex-col min-w-0 ${isUser ? 'justify-end' : 'justify-start'} group/message ${
+                isDeleting ? 'message-smoke-out pointer-events-none' : ''
+            }`}
+        >
+            <ChatMessageContent
+                message={message}
+                isLoading={messageIsStreaming}
+                animateUserEntry={!isDeleting && animateUserEntry}
+                enableArtifacts={currentThread.enableArtifacts}
+                autoSelectedTools={autoSelectedTools}
+                retrievedMemories={retrievedMemories}
+                pendingPermissionRequests={pendingPermissionRequests}
+                onPermissionDecision={onPermissionDecision}
+            />
+
+            {/* Hover toolbar below the bubble */}
+            <div
+                className={`px-2 ${isUser ? 'flex items-end justify-end' : ''} transition-opacity duration-150 ${
+                    menuOpen || memoryPopoverVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none group-hover/message:opacity-100'
+                }`}
+            >
+                <div className={cn('pointer-events-auto flex items-center gap-1 text-muted-foreground', memoryPopoverVisible && 'memory-popover-open')}>
+                    {hasMemories && (
+                        <Button
+                            ref={memoryButtonRef}
+                            size="icon"
+                            variant="ghost"
+                            className="text-muted-foreground"
+                            onMouseEnter={handleMemoryMouseEnter}
+                            onMouseLeave={handleMemoryMouseLeave}
+                            onClick={e => {
+                                e.stopPropagation();
+                            }}
+                        >
+                            <Brain className="size-3" />
+                        </Button>
+                    )}
+
+                    {canCopy && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className={`transition-all duration-200 ${copySuccess ? 'text-green-600 dark:text-green-400 scale-110' : ''}`}
+                                    onClick={async e => {
+                                        e.stopPropagation();
+                                        try {
+                                            await writeTextToClipboard(plainText);
+                                            setCopySuccess(true);
+                                            setTimeout(() => setCopySuccess(false), 1500);
+                                        } catch (err) {
+                                            console.error('Copy failed:', err);
+                                        }
+                                    }}
+                                >
+                                    {copySuccess ? <Check className="size-3" /> : <Copy className="size-3" />}
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('chat.messageMenu.copy')}</TooltipContent>
+                        </Tooltip>
+                    )}
+
+                    {!isUser && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    disabled={!canGenerate || messageIsStreaming}
+                                    onClick={async e => {
+                                        e.stopPropagation();
+                                        try {
+                                            await retryAssistantMessage(message);
+                                        } catch (err) {
+                                            console.error('Regenerate failed:', err);
+                                        }
+                                    }}
+                                >
+                                    <RotateCcw className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{canGenerate ? t('chat.messageMenu.regenerate') : t('chat.messageMenu.regenerateDisabled')}</TooltipContent>
+                        </Tooltip>
+                    )}
+
+                    {isUser && (nextAssistantResponse || isLastMessage) && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    disabled={!canGenerate}
+                                    onClick={async e => {
+                                        e.stopPropagation();
+                                        if (!canGenerate) return;
+                                        try {
+                                            if (nextAssistantResponse) {
+                                                await retryAssistantMessage(nextAssistantResponse);
+                                            } else if (isLastMessage) {
+                                                await retryFromConversationEnd();
+                                            }
+                                        } catch (err) {
+                                            console.error('Regenerate failed:', err);
+                                        }
+                                    }}
+                                >
+                                    <RotateCcw className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('chat.messageMenu.regenerate')}</TooltipContent>
+                        </Tooltip>
+                    )}
+
+                    {isUser && (
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        // Move user text content into input for editing
+                                        if (onEditRequest) {
+                                            onEditRequest({
+                                                text: plainText,
+                                                messageId: message.id,
+                                                fileParts: (message.message.parts || []).filter(isFilePart),
+                                            });
+                                        }
+                                    }}
+                                >
+                                    <Pencil className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('common.edit')}</TooltipContent>
+                        </Tooltip>
+                    )}
+
+                    {/* Version switcher: prev/index/next */}
+                    {typeof message.metadata?.versionCount === 'number' && (message.metadata.versionCount as number) > 1 && (
+                        <div className="flex items-center gap-0.5 ml-1 text-xs text-muted-foreground">
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        onClick={async e => {
+                                            e.stopPropagation();
+                                            try {
+                                                await chatThreadManager.switchMessageVersion(message.id, 'prev');
+                                            } catch (err) {
+                                                console.error('Switch version failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        ‹
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{t('chat.messageMenu.previousVersion')}</TooltipContent>
+                            </Tooltip>
+                            <span className="tabular-nums w-10 text-center">
+                                {(Number(message.metadata?.versionIndex) || 0) + 1}/{message.metadata?.versionCount}
+                            </span>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        onClick={async e => {
+                                            e.stopPropagation();
+                                            try {
+                                                await chatThreadManager.switchMessageVersion(message.id, 'next');
+                                            } catch (err) {
+                                                console.error('Switch version failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        ›
+                                    </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{t('chat.messageMenu.nextVersion')}</TooltipContent>
+                            </Tooltip>
+                        </div>
+                    )}
+
+                    <div className="relative" ref={anchorRef}>
+                        <Tooltip>
+                            <TooltipTrigger asChild>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        setMenuOpen(v => !v);
+                                    }}
+                                >
+                                    <MoreHorizontal className="size-3" />
+                                </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>{t('chat.messageMenu.more')}</TooltipContent>
+                        </Tooltip>
+
+                        {menuOpen &&
+                            typeof document !== 'undefined' &&
+                            createPortal(
+                                <div
+                                    ref={menuRef}
+                                    role="menu"
+                                    style={menuPosition}
+                                    data-direction={menuDirection}
+                                    className={`message-menu fixed z-[2000] min-w-[200px] overflow-hidden select-none rounded-xl border bg-popover/95 supports-[backdrop-filter]:backdrop-blur-xl shadow-md text-ui-sm text-popover-foreground ${
+                                        menuDirection === 'up' ? 'origin-bottom' : 'origin-top'
+                                    }`}
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    {usageRows.length > 0 && (
+                                        <>
+                                            <button
+                                                ref={usageButtonRef}
+                                                role="menuitem"
+                                                type="button"
+                                                className="w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 text-muted-foreground"
+                                                onMouseEnter={handleUsageMouseEnter}
+                                                onMouseLeave={handleUsageMouseLeave}
+                                                onFocus={handleUsageMouseEnter}
+                                                onBlur={handleUsageMouseLeave}
+                                                onClick={e => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                }}
+                                            >
+                                                <Info className="w-3.5 h-3.5 flex-shrink-0" />
+                                                {t('chat.messageMenu.usage')}
+                                            </button>
+                                            <div className="my-1 h-px bg-border" />
+                                        </>
+                                    )}
+                                    <button
+                                        role="menuitem"
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                            copyMarkdownSuccess ? 'text-green-600 dark:text-green-400' : ''
+                                        }`}
+                                        onClick={async () => {
+                                            try {
+                                                await writeTextToClipboard(markdownText);
+                                                setCopyMarkdownSuccess(true);
+                                                setTimeout(() => {
+                                                    setCopyMarkdownSuccess(false);
+                                                    setMenuOpen(false);
+                                                }, 800);
+                                            } catch (err) {
+                                                console.error('Copy markdown failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        {copyMarkdownSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
+                                        {t('chat.messageMenu.copyAsMarkdown')}
+                                    </button>
+                                    <button
+                                        role="menuitem"
+                                        className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                            copyPlainSuccess ? 'text-green-600 dark:text-green-400' : ''
+                                        }`}
+                                        onClick={async () => {
+                                            try {
+                                                const text = markdownToPlain(markdownText);
+                                                await writeTextToClipboard(text);
+                                                setCopyPlainSuccess(true);
+                                                setTimeout(() => {
+                                                    setCopyPlainSuccess(false);
+                                                    setMenuOpen(false);
+                                                }, 800);
+                                            } catch (err) {
+                                                console.error('Copy text failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        {copyPlainSuccess ? <Check className="w-3.5 h-3.5 flex-shrink-0" /> : <Copy className="w-3.5 h-3.5 flex-shrink-0" />}
+                                        {t('chat.messageMenu.copyAsPlainText')}
+                                    </button>
+                                    {onBranchRequest && (
+                                        <button
+                                            role="menuitem"
+                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                                branchSuccess ? 'text-green-600 dark:text-green-400' : ''
+                                            } ${branching ? 'opacity-70 cursor-not-allowed' : ''}`}
+                                            disabled={branching}
+                                            onClick={async () => {
+                                                if (!onBranchRequest) return;
+                                                setBranching(true);
+                                                try {
+                                                    await onBranchRequest(message.id);
+                                                    setBranchSuccess(true);
+                                                    setTimeout(() => {
+                                                        setBranchSuccess(false);
+                                                        setMenuOpen(false);
+                                                    }, 800);
+                                                } catch (err) {
+                                                    console.error('Create branch failed:', err);
+                                                } finally {
+                                                    setBranching(false);
+                                                }
+                                            }}
+                                        >
+                                            {branchSuccess ? (
+                                                <Check className="w-3.5 h-3.5 flex-shrink-0" />
+                                            ) : (
+                                                <GitBranch className="w-3.5 h-3.5 flex-shrink-0" />
+                                            )}
+                                            {branchSuccess
+                                                ? t('chat.messageMenu.branchCreated')
+                                                : branching
+                                                  ? t('chat.messageMenu.creatingBranch')
+                                                  : t('chat.messageMenu.createBranch')}
+                                        </button>
+                                    )}
+                                    <div className="my-1 h-px bg-border" />
+                                    <button
+                                        role="menuitem"
+                                        className="w-full text-left px-3 h-8 leading-8 text-destructive hover:bg-destructive/10 flex items-center gap-2"
+                                        onClick={async () => {
+                                            try {
+                                                await chatThreadManager.stopGeneration(currentThread.id).catch(() => {});
+                                                await chatThreadManager.deleteMessage(message.id, currentThread.id);
+                                                setMenuOpen(false);
+                                            } catch (err) {
+                                                console.error('Delete message failed:', err);
+                                            }
+                                        }}
+                                    >
+                                        <Trash2 className="w-3.5 h-3.5 flex-shrink-0" />
+                                        {t('chat.messageMenu.deleteMessage')}
+                                    </button>
+                                </div>,
+                                document.body
+                            )}
+                    </div>
+                </div>
+            </div>
+            {usageDetailPortal}
+            {memoryDetailPortal}
+        </div>
+    );
+});

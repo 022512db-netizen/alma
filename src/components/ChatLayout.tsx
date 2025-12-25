@@ -58,6 +58,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     // This is updated synchronously when thread_updated arrives to avoid race conditions
     const activePathRef = useRef<string[]>([]);
 
+    // Batch delta updates using requestAnimationFrame to avoid render queue buildup
+    // This is especially important for large Write tool content
+    const pendingDeltaUpdatesRef = useRef<Map<string, ChatMessage>>(new Map());
+    const rafIdRef = useRef<number | null>(null);
+
     // Use SWR for thread data fetching (automatic deduplication, caching)
     // keepPreviousData prevents unmount/remount during thread switches by keeping old data until new data arrives
     const { data: swrThread } = useSWR(threadId ? `thread-${threadId}` : null, () => fetchThread(threadId!), {
@@ -192,11 +197,23 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             prevThreadIdRef.current = threadId;
         }
 
+        // Clear pending delta updates when thread changes
+        pendingDeltaUpdatesRef.current.clear();
+        if (rafIdRef.current !== null) {
+            cancelAnimationFrame(rafIdRef.current);
+            rafIdRef.current = null;
+        }
+
         const timersRef = deletionTimersRef.current;
         const snapshotsRef = deletionSnapshotsRef.current;
         return () => {
             Object.values(timersRef).forEach(timer => clearTimeout(timer));
             snapshotsRef.clear();
+            // Cleanup RAF on unmount
+            if (rafIdRef.current !== null) {
+                cancelAnimationFrame(rafIdRef.current);
+                rafIdRef.current = null;
+            }
         };
     }, [threadId, clearDeletionState, clearArtifacts, cleanupWorkspace]);
 
@@ -466,19 +483,38 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     return;
                 }
 
-                // Update state immediately (no startTransition) for smooth character-by-character streaming
-                setCurrentThread(prevThread => {
-                    if (!prevThread) {
-                        return prevThread;
-                    }
-                    const idx = prevThread.messages.findIndex(m => m.id === deltaPayload.messageId);
-                    if (idx === -1) {
-                        return prevThread;
-                    }
-                    const updatedMessages = [...prevThread.messages];
-                    updatedMessages[idx] = updatedMessage;
-                    return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
-                });
+                // Batch updates using requestAnimationFrame to avoid render queue buildup
+                // This is especially important for large Write tool content
+                pendingDeltaUpdatesRef.current.set(deltaPayload.messageId, updatedMessage);
+
+                if (rafIdRef.current === null) {
+                    rafIdRef.current = requestAnimationFrame(() => {
+                        rafIdRef.current = null;
+                        const updates = pendingDeltaUpdatesRef.current;
+                        if (updates.size === 0) return;
+
+                        // Clear pending updates before applying
+                        pendingDeltaUpdatesRef.current = new Map();
+
+                        setCurrentThread(prevThread => {
+                            if (!prevThread) return prevThread;
+
+                            const updatedMessages = [...prevThread.messages];
+                            let hasChanges = false;
+
+                            for (const [msgId, updatedMsg] of updates) {
+                                const idx = updatedMessages.findIndex(m => m.id === msgId);
+                                if (idx !== -1) {
+                                    updatedMessages[idx] = updatedMsg;
+                                    hasChanges = true;
+                                }
+                            }
+
+                            if (!hasChanges) return prevThread;
+                            return applyPendingDeletions({ ...prevThread, messages: updatedMessages });
+                        });
+                    });
+                }
                 return;
             }
 
