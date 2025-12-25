@@ -17,6 +17,11 @@ const tabs = [
 const ANIMATION_DURATION = 300; // ms
 const CONTENT_RENDER_DELAY = 50; // ms - delay before rendering content to let animation start smoothly
 
+// Explorer panel constraints
+const EXPLORER_MIN_WIDTH = 120;
+const EXPLORER_MAX_WIDTH = 400;
+const EXPLORER_DEFAULT_WIDTH = 200;
+
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, fileTree, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
@@ -25,6 +30,13 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const containerRef = useRef<HTMLDivElement>(null);
     const rafRef = useRef<number | null>(null);
     const pendingWidthRef = useRef<number | null>(null);
+
+    // Explorer panel resize state
+    const [explorerWidth, setExplorerWidth] = useState(EXPLORER_DEFAULT_WIDTH);
+    const [isExplorerResizing, setIsExplorerResizing] = useState(false);
+    const explorerRef = useRef<HTMLDivElement>(null);
+    const explorerStartXRef = useRef(0);
+    const explorerStartWidthRef = useRef(0);
 
     // Track mounted state for animation
     const [isContentVisible, setIsContentVisible] = useState(isOpen);
@@ -93,6 +105,46 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             }
         };
     }, [isResizing, setIsResizing, setWidth]);
+
+    // Handle explorer panel resize
+    const handleExplorerResizeStart = useCallback(
+        (e: React.MouseEvent) => {
+            e.preventDefault();
+            setIsExplorerResizing(true);
+            explorerStartXRef.current = e.clientX;
+            explorerStartWidthRef.current = explorerWidth;
+        },
+        [explorerWidth]
+    );
+
+    useEffect(() => {
+        if (!isExplorerResizing) return;
+
+        const handleMouseMove = (e: MouseEvent) => {
+            const delta = e.clientX - explorerStartXRef.current;
+            const newWidth = Math.max(EXPLORER_MIN_WIDTH, Math.min(EXPLORER_MAX_WIDTH, explorerStartWidthRef.current + delta));
+
+            // Update DOM directly for smooth dragging
+            if (explorerRef.current) {
+                explorerRef.current.style.width = `${newWidth}px`;
+            }
+        };
+
+        const handleMouseUp = (e: MouseEvent) => {
+            const delta = e.clientX - explorerStartXRef.current;
+            const newWidth = Math.max(EXPLORER_MIN_WIDTH, Math.min(EXPLORER_MAX_WIDTH, explorerStartWidthRef.current + delta));
+            setExplorerWidth(newWidth);
+            setIsExplorerResizing(false);
+        };
+
+        document.addEventListener('mousemove', handleMouseMove);
+        document.addEventListener('mouseup', handleMouseUp);
+
+        return () => {
+            document.removeEventListener('mousemove', handleMouseMove);
+            document.removeEventListener('mouseup', handleMouseUp);
+        };
+    }, [isExplorerResizing]);
 
     // Show sidebar only when workspace has files
     const hasFiles = fileTree.length > 0;
@@ -213,11 +265,26 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         {/* Content area */}
                         <div className="flex-1 overflow-hidden">
                             {activeTab === 'files' && (
-                                <div className="h-full flex">
-                                    <div className="w-[200px] border-r border-border overflow-auto">
+                                <div className={cn('h-full flex', isExplorerResizing && 'select-none')}>
+                                    {/* File explorer panel */}
+                                    <div
+                                        ref={explorerRef}
+                                        className="flex-shrink-0 border-r border-border overflow-auto relative"
+                                        style={{ width: explorerWidth }}
+                                    >
                                         <FileExplorer />
+                                        {/* Resize handle */}
+                                        <div
+                                            className={cn(
+                                                'absolute right-0 top-0 bottom-0 w-1 cursor-col-resize z-10',
+                                                'hover:bg-primary/20',
+                                                isExplorerResizing && 'bg-primary/30'
+                                            )}
+                                            onMouseDown={handleExplorerResizeStart}
+                                        />
                                     </div>
-                                    <div className="flex-1 overflow-hidden">
+                                    {/* File preview panel */}
+                                    <div className="flex-1 overflow-hidden min-w-0">
                                         {selectedFilePath ? (
                                             <FilePreview />
                                         ) : (
