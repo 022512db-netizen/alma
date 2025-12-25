@@ -175,17 +175,15 @@ const getReadabilityBundle = (): string => {
  * Uses session-level User-Agent spoofing like deepchat
  */
 const createSearchWindow = (show: boolean = true): BrowserWindow => {
-    // Get the main window to match its position and size
-    const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
-    const mainBounds = mainWindow?.getBounds();
-
     const searchWindow = new BrowserWindow({
-        // Match main window's position and size so it's completely covered
-        width: mainBounds?.width ?? 1280,
-        height: mainBounds?.height ?? 800,
-        x: mainBounds?.x,
-        y: mainBounds?.y,
-        show, // Show window for search (user may need to solve CAPTCHA), hide for content extraction
+        width: 1280,
+        height: 800,
+        // Position far off-screen and make transparent so it doesn't disturb the user
+        // Window is still "shown" for Google anti-bot detection but not visible
+        x: -99999,
+        y: -99999,
+        opacity: 0,
+        show: false,
         title: 'Web Search',
         webPreferences: {
             nodeIntegration: false,
@@ -206,10 +204,12 @@ const createSearchWindow = (show: boolean = true): BrowserWindow => {
     // Mute audio for all search windows
     searchWindow.webContents.setAudioMuted(true);
 
-    // If showing the window, ensure it stays behind the main window
-    if (show && mainWindow && !mainWindow.isDestroyed()) {
-        // Refocus the main window to keep search window behind it
-        mainWindow.focus();
+    // Ignore mouse events so users can't accidentally click on the invisible window
+    searchWindow.setIgnoreMouseEvents(true);
+
+    if (show) {
+        // Show window off-screen without stealing focus
+        searchWindow.showInactive();
     }
 
     return searchWindow;
@@ -856,7 +856,22 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
                             timeoutId = null;
                         }
                         console.log('[WebSearch] CAPTCHA detected, bringing window to front...');
-                        // Bring window to front for user to solve CAPTCHA
+                        // Make window visible, interactive, and move to visible area for user to solve CAPTCHA
+                        window.setOpacity(1);
+                        window.setIgnoreMouseEvents(false);
+                        const mainWindow = BrowserWindow.getAllWindows().find(w => w !== window);
+                        if (mainWindow && !mainWindow.isDestroyed()) {
+                            const mainBounds = mainWindow.getBounds();
+                            window.setBounds({
+                                x: mainBounds.x,
+                                y: mainBounds.y,
+                                width: mainBounds.width,
+                                height: mainBounds.height,
+                            });
+                        } else {
+                            // Fallback to center of screen
+                            window.center();
+                        }
                         window.moveTop();
                         window.focus();
                     }
