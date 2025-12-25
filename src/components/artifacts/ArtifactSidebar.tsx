@@ -339,7 +339,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 </div>
                             )}
 
-                            {activeTab === 'terminal' && <TerminalContainer />}
+                            {/* Terminal is always mounted to preserve state across tab switches */}
+                            <div className={cn('h-full', activeTab !== 'terminal' && 'hidden')}>
+                                <TerminalContainer isVisible={activeTab === 'terminal'} />
+                            </div>
 
                             {activeTab === 'preview' && <PreviewContainer />}
                         </div>

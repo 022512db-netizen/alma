@@ -59,7 +59,11 @@ const TERMINAL_THEMES = {
     },
 };
 
-export const TerminalContainer = memo(function TerminalContainer() {
+interface TerminalContainerProps {
+    isVisible?: boolean;
+}
+
+export const TerminalContainer = memo(function TerminalContainer({ isVisible = true }: TerminalContainerProps) {
     const { terminalSessionId, createTerminal, killTerminal, workspaceId } = useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
     const { settings } = useSettings();
@@ -210,6 +214,27 @@ export const TerminalContainer = memo(function TerminalContainer() {
         }
     }, [terminalFontFamily, terminalFontSize]);
 
+    // Refit terminal when visibility changes
+    useEffect(() => {
+        if (isVisible && fitAddonRef.current && xtermRef.current) {
+            // Small delay to ensure container dimensions are settled
+            const timer = setTimeout(() => {
+                fitAddonRef.current?.fit();
+                // Send resize to server
+                if (wsRef.current?.readyState === WebSocket.OPEN && xtermRef.current) {
+                    wsRef.current.send(
+                        JSON.stringify({
+                            type: 'resize',
+                            cols: xtermRef.current.cols,
+                            rows: xtermRef.current.rows,
+                        })
+                    );
+                }
+            }, 50);
+            return () => clearTimeout(timer);
+        }
+    }, [isVisible]);
+
     // Handle resize
     useEffect(() => {
         const handleResize = () => {
@@ -313,8 +338,8 @@ export const TerminalContainer = memo(function TerminalContainer() {
             </div>
 
             {/* Terminal area */}
-            <div className="flex-1 relative overflow-hidden">
-                <div ref={terminalRef} className="absolute inset-0 p-2" />
+            <div className="flex-1 relative overflow-hidden p-2">
+                <div ref={terminalRef} className="h-full w-full overflow-hidden" />
                 {!terminalSessionId && (
                     <div className="absolute inset-0 flex items-center justify-center bg-background/80">
                         <div className="text-center text-muted-foreground">
