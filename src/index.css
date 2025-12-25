@@ -42,6 +42,38 @@
     font-display: swap;
 }
 
+@font-face {
+    font-family: 'IoskeleyMono';
+    src: url('/fonts/IoskeleyMono-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'IoskeleyMono';
+    src: url('/fonts/IoskeleyMono-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'IoskeleyMono';
+    src: url('/fonts/IoskeleyMono-Italic.woff2') format('woff2');
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'IoskeleyMono';
+    src: url('/fonts/IoskeleyMono-BoldItalic.woff2') format('woff2');
+    font-weight: 700;
+    font-style: italic;
+    font-display: swap;
+}
+
 @keyframes shimmer {
     0% {
         transform: translateX(-100%);
@@ -360,6 +392,7 @@
 }
 
 @theme inline {
+    --font-mono: 'IoskeleyMono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --color-card: var(--card);
