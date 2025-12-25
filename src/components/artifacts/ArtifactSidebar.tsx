@@ -254,9 +254,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 </div>
 
                 {/* Content wrapper - maintains width during animation */}
+                {/* pt-1 to align with toolbar buttons which have top-1 */}
                 {isContentVisible && (
                     <div
-                        className="h-full flex flex-col"
+                        className="h-full flex flex-col pt-1"
                         style={{
                             width,
                             minWidth: ARTIFACT_PANEL_DEFAULTS.minWidth,
