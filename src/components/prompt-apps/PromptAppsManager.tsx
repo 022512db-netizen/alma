@@ -37,14 +37,19 @@ export function PromptAppsManager({ open, onOpenChange }: PromptAppsManagerProps
     }, [promptApps]);
 
     const handleCreateNew = useCallback(() => {
+        onOpenChange(false); // Close manager first to prevent backdrop flicker
         setEditingApp(null);
         setIsEditorOpen(true);
-    }, []);
+    }, [onOpenChange]);
 
-    const handleEdit = useCallback((app: PromptApp) => {
-        setEditingApp(app);
-        setIsEditorOpen(true);
-    }, []);
+    const handleEdit = useCallback(
+        (app: PromptApp) => {
+            onOpenChange(false); // Close manager first to prevent backdrop flicker
+            setEditingApp(app);
+            setIsEditorOpen(true);
+        },
+        [onOpenChange]
+    );
 
     const handleDelete = useCallback(
         async (app: PromptApp) => {
@@ -71,7 +76,8 @@ export function PromptAppsManager({ open, onOpenChange }: PromptAppsManagerProps
     const handleEditorClose = useCallback(() => {
         setIsEditorOpen(false);
         setEditingApp(null);
-    }, []);
+        onOpenChange(true); // Reopen manager after editor closes
+    }, [onOpenChange]);
 
     const handleHistoryClose = useCallback(() => {
         setIsHistoryOpen(false);

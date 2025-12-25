@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useI18n, useSettings, useAnalytics, AnalyticsEvents } from '@/hooks';
 import { promptAppsApiClient } from '@/services/promptAppsApiClient';
 import { newChatThreadManager } from '@/lib/newChatThreads';
-import { History, Sparkles, Upload, X, ImageIcon, Copy, Check, ExternalLink, RefreshCw, StopCircle, Save } from 'lucide-react';
+import { History, Sparkles, Upload, X, ImageIcon, Copy, Check, ExternalLink, RefreshCw, StopCircle, Save, File as FileIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard, copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import type { PromptApp, PlaceholderConfig, ExecutePromptAppInput } from '@/types/prompt-app';
@@ -208,6 +208,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
 
     const [inputValues, setInputValues] = useState<InputValues>({});
     const [imageFilesMap, setImageFilesMap] = useState<Record<string, File[]>>({});
+    const [fileFilesMap, setFileFilesMap] = useState<Record<string, File[]>>({});
     const [isHistoryOpen, setIsHistoryOpen] = useState(false);
     const [isGenerating, setIsGenerating] = useState(false);
     const [generatedThreadId, setGeneratedThreadId] = useState<string | null>(null);
@@ -230,14 +231,19 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
     useEffect(() => {
         const initialValues: InputValues = {};
         const initialImageFilesMap: Record<string, File[]> = {};
+        const initialFileFilesMap: Record<string, File[]> = {};
         for (const placeholder of promptApp.placeholders) {
             initialValues[placeholder.name] = getDefaultValue(placeholder);
             if (placeholder.type === 'image') {
                 initialImageFilesMap[placeholder.id] = [];
             }
+            if (placeholder.type === 'file') {
+                initialFileFilesMap[placeholder.id] = [];
+            }
         }
         setInputValues(initialValues);
         setImageFilesMap(initialImageFilesMap);
+        setFileFilesMap(initialFileFilesMap);
 
         // Track prompt app runner opened
         track(AnalyticsEvents.PROMPT_APP_RUNNER_OPENED, {
@@ -439,6 +445,9 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                 if (placeholder.type === 'image') {
                     const files = imageFilesMap[placeholder.id] || [];
                     if (files.length === 0) return false;
+                } else if (placeholder.type === 'file') {
+                    const files = fileFilesMap[placeholder.id] || [];
+                    if (files.length === 0) return false;
                 } else {
                     const value = inputValues[placeholder.name];
                     if (value === undefined || value === null || value === '') return false;
@@ -446,7 +455,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             }
         }
         return true;
-    }, [promptApp.placeholders, inputValues, imageFilesMap]);
+    }, [promptApp.placeholders, inputValues, imageFilesMap, fileFilesMap]);
 
     const handleGenerate = useCallback(async () => {
         if (!isValid) return;
@@ -465,13 +474,15 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
         retryCountRef.current = 0;
         setRetryCount(0);
 
-        // Collect all image files from the map
+        // Collect all image and file attachments from the maps
         const allImageFiles = Object.values(imageFilesMap).flat();
+        const allFileFiles = Object.values(fileFilesMap).flat();
+        const allAttachments = [...allImageFiles, ...allFileFiles];
 
         try {
             const executeInput: ExecutePromptAppInput = {
                 inputValues,
-                attachmentCount: allImageFiles.length,
+                attachmentCount: allAttachments.length,
             };
 
             const result = await promptAppsApiClient.executePromptApp(promptApp.id, executeInput);
@@ -480,7 +491,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
 
             const parts: (TextUIPart | FileUIPart)[] = [{ type: 'text', text: result.generatedPrompt }];
 
-            for (const file of allImageFiles) {
+            for (const file of allAttachments) {
                 const dataUrl = await fileToDataUrl(file);
                 const mediaType = file.type || 'application/octet-stream';
                 parts.push({
@@ -516,7 +527,7 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
             setGenerationError(error instanceof Error ? error.message : 'Generation failed');
             setIsGenerating(false);
         }
-    }, [isValid, inputValues, imageFilesMap, promptApp, settings, track]);
+    }, [isValid, inputValues, imageFilesMap, fileFilesMap, promptApp, settings, track]);
 
     const handleStop = useCallback(async () => {
         if (!generatedThreadId) return;
@@ -758,6 +769,25 @@ export function PromptAppRunnerContent({ promptApp, onClose }: PromptAppRunnerCo
                                                 }))
                                             }
                                             multiple={placeholder.multiple}
+                                            t={t}
+                                        />
+                                    </div>
+                                ) : placeholder.type === 'file' ? (
+                                    <div key={placeholder.id} className="space-y-2">
+                                        <Label className="flex items-center gap-1">
+                                            {placeholder.label || placeholder.name}
+                                            {placeholder.required && <span className="text-muted-foreground">*</span>}
+                                        </Label>
+                                        <FileUploader
+                                            files={fileFilesMap[placeholder.id] || []}
+                                            onChange={files =>
+                                                setFileFilesMap(prev => ({
+                                                    ...prev,
+                                                    [placeholder.id]: files,
+                                                }))
+                                            }
+                                            multiple={placeholder.multiple}
+                                            accept={placeholder.accept}
                                             t={t}
                                         />
                                     </div>
@@ -1144,6 +1174,92 @@ function PlaceholderInput({ placeholder, value, onChange, t }: PlaceholderInputP
             )}
 
             {placeholder.type === 'date' && <Input type="date" value={String(value || '')} onChange={e => onChange(e.target.value)} />}
+        </div>
+    );
+}
+
+// ============================================
+// FileUploader - For file type placeholders
+// ============================================
+
+interface FileUploaderProps {
+    files: File[];
+    onChange: (files: File[]) => void;
+    multiple?: boolean;
+    accept?: string;
+    t: (key: string) => string;
+}
+
+function FileUploader({ files, onChange, multiple = false, accept, t }: FileUploaderProps) {
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    const handleClick = () => inputRef.current?.click();
+
+    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (e.target.files?.length) {
+            if (multiple) {
+                onChange([...files, ...Array.from(e.target.files)]);
+            } else {
+                onChange(Array.from(e.target.files));
+            }
+            e.target.value = '';
+        }
+    };
+
+    const handleRemove = (index: number) => {
+        onChange(files.filter((_, i) => i !== index));
+    };
+
+    return (
+        <div className="space-y-2">
+            <input ref={inputRef} type="file" accept={accept || '*/*'} multiple={multiple} onChange={handleInputChange} className="hidden" />
+
+            {files.length === 0 ? (
+                <div
+                    onClick={handleClick}
+                    className={cn(
+                        'border-2 border-dashed rounded-lg p-6 cursor-pointer transition-colors',
+                        'flex flex-col items-center justify-center gap-2 text-center',
+                        'hover:border-primary/50 hover:bg-muted/50',
+                        'border-muted-foreground/25'
+                    )}
+                >
+                    <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center">
+                        <Upload className="w-5 h-5 text-muted-foreground" />
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                        <span className="font-medium text-foreground">{t('promptApps.runner.clickToUpload') || 'Click to upload'}</span>
+                    </div>
+                    <div className="text-xs text-muted-foreground">{t('promptApps.runner.anyFile') || 'Any file type'}</div>
+                </div>
+            ) : (
+                <div className="space-y-2">
+                    {files.map((file, index) => (
+                        <div key={index} className="flex items-center gap-2 p-2 rounded-md bg-muted/50 group">
+                            <div className="w-8 h-8 rounded bg-muted flex items-center justify-center shrink-0">
+                                <FileIcon className="w-4 h-4 text-muted-foreground" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <div className="text-sm font-medium truncate">{file.name}</div>
+                                <div className="text-xs text-muted-foreground">{(file.size / 1024).toFixed(1)} KB</div>
+                            </div>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="opacity-0 group-hover:opacity-100 h-6 w-6 p-0"
+                                onClick={() => handleRemove(index)}
+                            >
+                                <X className="w-4 h-4" />
+                            </Button>
+                        </div>
+                    ))}
+                    <Button type="button" variant="outline" size="sm" onClick={handleClick} className="w-full">
+                        <Upload className="w-4 h-4 mr-2" />
+                        {t('promptApps.runner.addMore') || 'Add more'}
+                    </Button>
+                </div>
+            )}
         </div>
     );
 }
