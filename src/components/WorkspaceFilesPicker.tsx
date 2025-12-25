@@ -9,23 +9,19 @@ interface FlatFile {
     name: string;
     path: string;
     parentPath: string;
+    modifiedAt?: string;
 }
 
 // Maximum number of files to display at once
 const MAX_DISPLAY_FILES = 50;
 
-// Recursively flatten file tree with early termination when limit reached
-// Returns { files, hasMore } to indicate if there are more files
-function flattenFileTreeLazy(nodes: FileTreeNode[], search: string, limit: number, parentPath = ''): { files: FlatFile[]; hasMore: boolean } {
+// Recursively flatten file tree and collect all files
+function flattenFileTree(nodes: FileTreeNode[], search: string, parentPath = ''): FlatFile[] {
     const result: FlatFile[] = [];
     const searchLower = search.toLowerCase();
 
-    const traverse = (nodes: FileTreeNode[], parentPath: string): boolean => {
+    const traverse = (nodes: FileTreeNode[], parentPath: string): void => {
         for (const node of nodes) {
-            if (result.length >= limit) {
-                return true; // hasMore = true
-            }
-
             if (node.type === 'file') {
                 // Filter by search if provided
                 if (!search || node.name.toLowerCase().includes(searchLower) || node.path.toLowerCase().includes(searchLower)) {
@@ -33,20 +29,34 @@ function flattenFileTreeLazy(nodes: FileTreeNode[], search: string, limit: numbe
                         name: node.name,
                         path: node.path,
                         parentPath,
+                        modifiedAt: node.modifiedAt,
                     });
                 }
             } else if (node.type === 'directory' && node.children) {
                 const newParentPath = parentPath ? `${parentPath}/${node.name}` : node.name;
-                if (traverse(node.children, newParentPath)) {
-                    return true; // hasMore = true
-                }
+                traverse(node.children, newParentPath);
             }
         }
-        return false;
     };
 
-    const hasMore = traverse(nodes, parentPath);
-    return { files: result, hasMore };
+    traverse(nodes, parentPath);
+    return result;
+}
+
+// Sort files by modification time (most recent first), then take limit
+function getSortedFiles(files: FlatFile[], limit: number): { files: FlatFile[]; hasMore: boolean } {
+    // Sort by modifiedAt descending (most recent first)
+    const sorted = [...files].sort((a, b) => {
+        if (!a.modifiedAt && !b.modifiedAt) return 0;
+        if (!a.modifiedAt) return 1;
+        if (!b.modifiedAt) return -1;
+        return new Date(b.modifiedAt).getTime() - new Date(a.modifiedAt).getTime();
+    });
+
+    return {
+        files: sorted.slice(0, limit),
+        hasMore: sorted.length > limit,
+    };
 }
 
 export interface WorkspaceFilesPickerProps {
@@ -62,14 +72,15 @@ export function WorkspaceFilesPicker({ open, onOpenChange, onSelect, searchValue
     const [selectedIndex, setSelectedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 
-    // Lazily flatten and filter files only when picker is open
-    // Limit results to prevent performance issues with large file trees
+    // Lazily flatten, filter, and sort files only when picker is open
+    // Sort by modification time (most recent first) and limit results
     const { displayFiles, hasMore } = useMemo(() => {
         if (!open) {
             return { displayFiles: [], hasMore: false };
         }
-        const { files: flatFiles, hasMore } = flattenFileTreeLazy(files, searchValue, MAX_DISPLAY_FILES);
-        return { displayFiles: flatFiles, hasMore };
+        const allFiles = flattenFileTree(files, searchValue);
+        const { files: sortedFiles, hasMore } = getSortedFiles(allFiles, MAX_DISPLAY_FILES);
+        return { displayFiles: sortedFiles, hasMore };
     }, [open, files, searchValue]);
 
     // Reset selection when filtered list changes or picker opens
