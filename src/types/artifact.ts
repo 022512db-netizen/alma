@@ -37,6 +37,6 @@ export interface ArtifactPanelState {
  */
 export const ARTIFACT_PANEL_DEFAULTS = {
     minWidth: 300,
-    maxWidth: 600,
+    maxWidth: 1200,
     defaultWidth: 420,
 } as const;
