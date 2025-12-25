@@ -1,4 +1,5 @@
 import process from 'node:process';
+import { app } from 'electron';
 
 import { __webSearchInternal } from './webSearch';
 
@@ -23,6 +24,9 @@ const parseArgs = (): Args => {
 };
 
 const main = async () => {
+    // Wait for Electron app to be ready before creating BrowserWindows
+    await app.whenReady();
+
     const { query, maxResults } = parseArgs();
     console.log(`Running web search for "${query}" (max_results=${maxResults})...`);
     console.log('Search engine priority: Google -> Bing -> Brave -> DuckDuckGo');
