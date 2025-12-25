@@ -252,5 +252,35 @@ function detectLanguage(filePath: string): string {
     return languageMap[ext] || 'plaintext';
 }
 
+// Create an empty file (touch) - creates parent directories if needed
+export async function touchFile(workspacePath: string, relativePath: string): Promise<{ created: boolean }> {
+    const fullPath = path.join(workspacePath, relativePath);
+
+    // Security check: ensure path is within workspace
+    const resolvedPath = path.resolve(fullPath);
+    const resolvedWorkspace = path.resolve(workspacePath);
+    if (!resolvedPath.startsWith(resolvedWorkspace)) {
+        throw new Error('Path traversal detected');
+    }
+
+    // Check if file already exists
+    try {
+        await fs.access(fullPath);
+        // File exists, don't overwrite
+        return { created: false };
+    } catch {
+        // File doesn't exist, create it
+    }
+
+    // Create parent directories if needed
+    const parentDir = path.dirname(fullPath);
+    await fs.mkdir(parentDir, { recursive: true });
+
+    // Create empty file
+    await fs.writeFile(fullPath, '');
+
+    return { created: true };
+}
+
 // Singleton instance
 export const workspaceFileWatcher = new WorkspaceFileWatcher();

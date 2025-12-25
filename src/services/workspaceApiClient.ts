@@ -109,6 +109,13 @@ class WorkspaceAPIClient {
         return this.request(`/api/workspaces/${workspaceId}/files/${encodeURIComponent(filePath)}`);
     }
 
+    async touchFile(workspaceId: string, filePath: string): Promise<{ created: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/files/touch`, {
+            method: 'POST',
+            body: JSON.stringify({ filePath }),
+        });
+    }
+
     // Preview server operations
     async startPreview(workspaceId: string, entryFile?: string): Promise<PreviewServerInfo> {
         return this.request(`/api/workspaces/${workspaceId}/preview/start`, {

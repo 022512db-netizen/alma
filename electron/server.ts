@@ -75,7 +75,7 @@ import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
-import { workspaceFileWatcher, buildFileTree, getFileContent, type FileChangeEvent } from './fileWatcher';
+import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
 import { terminalManager } from './terminalManager';
 import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
@@ -1134,6 +1134,7 @@ export class APIServer {
         console.log('[Routes] Registering /api/workspaces/:id/files');
         this.app.get('/api/workspaces/:id/files', this.getWorkspaceFiles.bind(this));
         this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
+        this.app.post('/api/workspaces/:id/files/touch', this.touchWorkspaceFile.bind(this));
 
         // Debug test route
         this.app.get('/api/test-workspace-route', (_req, res) => {
@@ -6310,6 +6311,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     return cachedActivePath;
                 };
 
+                // Track files we've already touched in this generation to avoid duplicate touch calls
+                const touchedFilesThisGeneration = new Set<string>();
+
                 // Use custom stream processor for ACP providers to fix text/tool ordering issue
                 // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
                 const messageStream = isAcpProvider
@@ -6353,6 +6357,31 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                     if (!usedMemories.some(m => m.id === memory.id)) {
                                         usedMemories.push({ id: memory.id, content: memory.content });
                                     }
+                                }
+                            }
+
+                            // Create empty file when Write tool's file_path is complete
+                            // When 'content' field starts appearing, file_path is guaranteed to be complete
+                            // (JSON fields stream in order: file_path first, then content)
+                            const writeInput = (part as { input?: { file_path?: string; content?: string } }).input;
+                            if (
+                                part.type === 'tool-Write' &&
+                                workspacePath &&
+                                writeInput?.file_path &&
+                                writeInput.content !== undefined // content started streaming = file_path is complete
+                            ) {
+                                const filePath = writeInput.file_path;
+                                if (!touchedFilesThisGeneration.has(filePath)) {
+                                    touchedFilesThisGeneration.add(filePath);
+                                    // Convert absolute path to relative if needed
+                                    let relativePath = filePath;
+                                    if (filePath.startsWith(workspacePath)) {
+                                        relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
+                                    }
+                                    // Fire-and-forget: create empty file if it doesn't exist
+                                    touchFile(workspacePath, relativePath).catch(err => {
+                                        console.error('[Streaming] Failed to touch file:', err);
+                                    });
                                 }
                             }
                         }
@@ -8103,6 +8132,32 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             }
             console.error('Error getting file content:', error);
             res.status(500).json({ error: 'Failed to get file content' });
+        }
+    }
+
+    private async touchWorkspaceFile(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { filePath } = req.body;
+
+            if (!filePath) {
+                return res.status(400).json({ error: 'File path is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const result = await touchFile(workspace.path, filePath);
+            res.json(result);
+        } catch (error: any) {
+            if (error.message === 'Path traversal detected') {
+                return res.status(403).json({ error: 'Access denied' });
+            }
+            console.error('Error creating file:', error);
+            res.status(500).json({ error: 'Failed to create file' });
         }
     }
 
