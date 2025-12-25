@@ -68,27 +68,21 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         [setIsResizing]
     );
 
-    // Minimum thread width to preserve when resizing (only for snap, not hard limit)
-    const MIN_THREAD_WIDTH = 100;
-
     useEffect(() => {
         if (!isResizing) return;
 
-        // Calculate snap target width (leave some space for thread)
-        const getSnapWidth = () => window.innerWidth - MIN_THREAD_WIDTH;
-
-        // Track if we started at near-max width (to allow shrinking past threshold)
-        const startedAtMax = width >= getSnapWidth() - 10; // 10px tolerance
+        // Track if we started at full width (to allow shrinking past threshold)
+        const startedAtMax = width >= window.innerWidth - 10; // 10px tolerance
 
         const handleMouseMove = (e: MouseEvent) => {
             // Allow resizing to any width, only enforce minimum
             let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, window.innerWidth - e.clientX);
 
-            // Auto-maximize when sidebar:thread ratio >= 2:1 (sidebar takes 2/3 of window)
+            // Auto-maximize when sidebar takes 3/4 of window, snap to full width
             // Only snap when expanding, not when shrinking from max width
-            const snapThreshold = (2 / 3) * window.innerWidth;
+            const snapThreshold = (3 / 4) * window.innerWidth;
             if (!startedAtMax && newWidth >= snapThreshold) {
-                newWidth = getSnapWidth();
+                newWidth = window.innerWidth;
             }
 
             pendingWidthRef.current = newWidth;
