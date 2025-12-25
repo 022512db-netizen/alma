@@ -110,8 +110,11 @@ class WorkspaceAPIClient {
     }
 
     // Preview server operations
-    async startPreview(workspaceId: string): Promise<PreviewServerInfo> {
-        return this.request(`/api/workspaces/${workspaceId}/preview/start`, { method: 'POST' });
+    async startPreview(workspaceId: string, entryFile?: string): Promise<PreviewServerInfo> {
+        return this.request(`/api/workspaces/${workspaceId}/preview/start`, {
+            method: 'POST',
+            body: JSON.stringify({ entryFile }),
+        });
     }
 
     async stopPreview(workspaceId: string): Promise<void> {
@@ -120,6 +123,10 @@ class WorkspaceAPIClient {
 
     async getPreviewStatus(workspaceId: string): Promise<PreviewServerInfo> {
         return this.request(`/api/workspaces/${workspaceId}/preview/status`);
+    }
+
+    async getPreviewHtmlFiles(workspaceId: string): Promise<{ htmlFiles: string[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/preview/html-files`);
     }
 
     // Terminal operations

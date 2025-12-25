@@ -227,57 +227,62 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         fetchWorkspace();
     }, [currentThread?.workspaceId, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId]);
 
-    // Initialize artifact workspace when thread has artifacts enabled
+    // Initialize workspace for thread (artifact workspace or regular workspace)
     useEffect(() => {
-        const initArtifactWorkspace = async () => {
+        const initWorkspaceForThread = async () => {
             // Ensure currentThread matches the URL threadId to avoid race conditions
             // during thread transitions with animation delays
             if (currentThread?.id !== threadId) {
-                console.log('[ChatLayout] Skipping artifact init - thread ID mismatch:', {
+                console.log('[ChatLayout] Skipping workspace init - thread ID mismatch:', {
                     currentThreadId: currentThread?.id,
                     urlThreadId: threadId,
                 });
                 return;
             }
 
-            console.log('[ChatLayout] Checking artifact workspace:', {
+            // Determine which workspace to use:
+            // - If artifact mode is enabled, use artifactWorkspaceId
+            // - Otherwise, use the regular workspaceId
+            const targetWorkspaceId =
+                currentThread?.enableArtifacts && currentThread?.artifactWorkspaceId ? currentThread.artifactWorkspaceId : currentThread?.workspaceId;
+
+            console.log('[ChatLayout] Checking workspace:', {
                 enableArtifacts: currentThread?.enableArtifacts,
                 artifactWorkspaceId: currentThread?.artifactWorkspaceId,
+                workspaceId: currentThread?.workspaceId,
+                targetWorkspaceId,
             });
 
-            // If artifacts is disabled, skip cleanup here since it's already done
-            // by the thread change effect above. Only proceed if artifacts are enabled.
-            if (!currentThread?.enableArtifacts) {
-                console.log('[ChatLayout] Artifacts disabled, skipping (cleanup done on thread change)');
+            // No workspace to initialize
+            if (!targetWorkspaceId) {
+                console.log('[ChatLayout] No workspace to initialize');
                 return;
             }
 
-            if (currentThread?.enableArtifacts && currentThread.artifactWorkspaceId) {
-                try {
-                    console.log('[ChatLayout] Fetching workspace:', currentThread.artifactWorkspaceId);
-                    const workspace = await workspaceApiClient.getWorkspace(currentThread.artifactWorkspaceId);
-                    console.log('[ChatLayout] Workspace fetched:', workspace);
-                    if (workspace) {
-                        initWorkspace(currentThread.artifactWorkspaceId, workspace.path, true);
-                    }
-                } catch (error: unknown) {
-                    console.error('Failed to initialize artifact workspace:', error);
-                    // If workspace not found (404), refresh the thread to get updated workspace ID
-                    const errorMessage = error instanceof Error ? error.message : String(error);
-                    const isNotFound = errorMessage.includes('404') || errorMessage.includes('not found') || errorMessage.includes('Not found');
-                    if (isNotFound) {
-                        console.log('[ChatLayout] Workspace not found, refreshing thread to get new workspace ID');
-                        const refreshedThread = await chatThreadManager.getThread(currentThread.id);
-                        if (refreshedThread && refreshedThread.artifactWorkspaceId !== currentThread.artifactWorkspaceId) {
-                            console.log('[ChatLayout] Got new workspace ID:', refreshedThread.artifactWorkspaceId);
-                            setCurrentThread(refreshedThread);
-                        }
+            try {
+                console.log('[ChatLayout] Fetching workspace:', targetWorkspaceId);
+                const workspace = await workspaceApiClient.getWorkspace(targetWorkspaceId);
+                console.log('[ChatLayout] Workspace fetched:', workspace);
+                if (workspace) {
+                    initWorkspace(targetWorkspaceId, workspace.path, currentThread?.enableArtifacts ?? false);
+                }
+            } catch (error: unknown) {
+                console.error('Failed to initialize workspace:', error);
+                // If workspace not found (404) and it's an artifact workspace, refresh the thread
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                const isNotFound = errorMessage.includes('404') || errorMessage.includes('not found') || errorMessage.includes('Not found');
+                if (isNotFound && currentThread?.enableArtifacts) {
+                    console.log('[ChatLayout] Artifact workspace not found, refreshing thread to get new workspace ID');
+                    const refreshedThread = await chatThreadManager.getThread(currentThread.id);
+                    if (refreshedThread && refreshedThread.artifactWorkspaceId !== currentThread.artifactWorkspaceId) {
+                        console.log('[ChatLayout] Got new workspace ID:', refreshedThread.artifactWorkspaceId);
+                        setCurrentThread(refreshedThread);
                     }
                 }
             }
         };
-        initArtifactWorkspace();
-    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, initWorkspace]);
+        initWorkspaceForThread();
+    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, currentThread?.workspaceId, initWorkspace]);
 
     // Sync SWR thread data to local state (for real-time updates from WebSocket)
     useEffect(() => {

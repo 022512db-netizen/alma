@@ -59,7 +59,9 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
                 )}
                 {!isDirectory && <span className="w-4" />}
                 {getFileIcon()}
-                <span className="text-sm truncate">{node.name}</span>
+                <span className="text-sm truncate" title={node.name}>
+                    {node.name}
+                </span>
                 {isStreaming && <span className="text-[10px] text-primary/70 ml-1">writing...</span>}
             </div>
             {isDirectory && isExpanded && node.children && (

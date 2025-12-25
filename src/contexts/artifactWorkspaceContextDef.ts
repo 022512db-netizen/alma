@@ -48,7 +48,8 @@ export interface ArtifactWorkspaceContextValue {
 
     // Preview server
     previewServer: PreviewServerInfo | null;
-    startPreview: () => Promise<void>;
+    getHtmlFiles: () => Promise<string[]>;
+    startPreview: (entryFile?: string) => Promise<void>;
     stopPreview: () => Promise<void>;
 
     // Terminal

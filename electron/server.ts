@@ -1145,6 +1145,7 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/preview/stop', this.stopPreviewServer.bind(this));
         this.app.get('/api/workspaces/:id/preview/status', this.getPreviewServerStatus.bind(this));
         this.app.get('/api/workspaces/:id/preview/detect', this.detectProjectType.bind(this));
+        this.app.get('/api/workspaces/:id/preview/html-files', this.getPreviewHtmlFiles.bind(this));
 
         // Generic workspace CRUD routes - must come after specific routes
         this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
@@ -8105,17 +8106,35 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
     private async startPreviewServer(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
+            const { entryFile } = req.body || {};
             const workspace = databaseService.getWorkspaceById(id);
 
             if (!workspace) {
                 return res.status(404).json({ error: 'Workspace not found' });
             }
 
-            const info = await previewServerManager.startServer(id, workspace.path);
+            const info = await previewServerManager.startServer(id, workspace.path, entryFile);
             res.json(info);
         } catch (error: any) {
             console.error('Error starting preview server:', error);
             res.status(500).json({ error: error.message || 'Failed to start preview server' });
+        }
+    }
+
+    private getPreviewHtmlFiles(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const htmlFiles = previewServerManager.getHtmlFiles(workspace.path);
+            res.json({ htmlFiles });
+        } catch (error) {
+            console.error('Error getting HTML files:', error);
+            res.status(500).json({ error: 'Failed to get HTML files' });
         }
     }
 

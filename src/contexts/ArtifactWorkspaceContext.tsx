@@ -155,84 +155,99 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setStreamingFiles([]);
     }, []);
 
-    // Preview server management
-    const startPreview = useCallback(async () => {
-        if (!workspaceId) return;
-
-        console.log('[ArtifactWorkspace] startPreview called for workspace:', workspaceId);
-
-        // Close existing preview WebSocket if any
-        if (previewWsRef.current) {
-            previewWsRef.current.close();
-            previewWsRef.current = null;
-        }
-
-        setPreviewServer(prev => (prev ? { ...prev, status: 'starting' } : { status: 'starting' }));
-
-        // Connect to preview status WebSocket for real-time updates
+    // Get HTML files for preview
+    const getHtmlFiles = useCallback(async (): Promise<string[]> => {
+        if (!workspaceId) return [];
         try {
-            const wsBaseUrl = await workspaceApiClient.getWsBaseUrl();
-            const wsUrl = `${wsBaseUrl}/ws/preview/${workspaceId}`;
-            console.log('[ArtifactWorkspace] Connecting to preview WebSocket:', wsUrl);
+            const { htmlFiles } = await workspaceApiClient.getPreviewHtmlFiles(workspaceId);
+            return htmlFiles;
+        } catch (error) {
+            console.error('Failed to get HTML files:', error);
+            return [];
+        }
+    }, [workspaceId]);
 
-            const previewWs = new WebSocket(wsUrl);
+    // Preview server management
+    const startPreview = useCallback(
+        async (entryFile?: string) => {
+            if (!workspaceId) return;
 
-            // Wait for WebSocket to open before starting preview
-            await new Promise<void>((resolve, reject) => {
-                const timeout = setTimeout(() => {
-                    reject(new Error('WebSocket connection timeout'));
-                }, 5000);
+            console.log('[ArtifactWorkspace] startPreview called for workspace:', workspaceId, 'entryFile:', entryFile);
 
-                previewWs.onopen = () => {
-                    clearTimeout(timeout);
-                    console.log('[ArtifactWorkspace] Preview WebSocket connected');
-                    resolve();
+            // Close existing preview WebSocket if any
+            if (previewWsRef.current) {
+                previewWsRef.current.close();
+                previewWsRef.current = null;
+            }
+
+            setPreviewServer(prev => (prev ? { ...prev, status: 'starting' } : { status: 'starting' }));
+
+            // Connect to preview status WebSocket for real-time updates
+            try {
+                const wsBaseUrl = await workspaceApiClient.getWsBaseUrl();
+                const wsUrl = `${wsBaseUrl}/ws/preview/${workspaceId}`;
+                console.log('[ArtifactWorkspace] Connecting to preview WebSocket:', wsUrl);
+
+                const previewWs = new WebSocket(wsUrl);
+
+                // Wait for WebSocket to open before starting preview
+                await new Promise<void>((resolve, reject) => {
+                    const timeout = setTimeout(() => {
+                        reject(new Error('WebSocket connection timeout'));
+                    }, 5000);
+
+                    previewWs.onopen = () => {
+                        clearTimeout(timeout);
+                        console.log('[ArtifactWorkspace] Preview WebSocket connected');
+                        resolve();
+                    };
+
+                    previewWs.onerror = error => {
+                        clearTimeout(timeout);
+                        console.error('[ArtifactWorkspace] Preview WebSocket error:', error);
+                        reject(new Error('WebSocket connection failed'));
+                    };
+                });
+
+                previewWs.onmessage = event => {
+                    try {
+                        const data = JSON.parse(event.data);
+                        if (data.type === 'preview_status') {
+                            console.log('[ArtifactWorkspace] Preview status update:', data.status);
+                            setPreviewServer({
+                                port: data.port,
+                                url: data.url,
+                                status: data.status,
+                                projectType: data.projectType,
+                                lastError: data.lastError,
+                                logOutput: data.logOutput,
+                            });
+                        }
+                    } catch (e) {
+                        console.error('[ArtifactWorkspace] Failed to parse preview WebSocket message:', e);
+                    }
                 };
 
                 previewWs.onerror = error => {
-                    clearTimeout(timeout);
                     console.error('[ArtifactWorkspace] Preview WebSocket error:', error);
-                    reject(new Error('WebSocket connection failed'));
                 };
-            });
 
-            previewWs.onmessage = event => {
-                try {
-                    const data = JSON.parse(event.data);
-                    if (data.type === 'preview_status') {
-                        console.log('[ArtifactWorkspace] Preview status update:', data.status);
-                        setPreviewServer({
-                            port: data.port,
-                            url: data.url,
-                            status: data.status,
-                            projectType: data.projectType,
-                            lastError: data.lastError,
-                            logOutput: data.logOutput,
-                        });
-                    }
-                } catch (e) {
-                    console.error('[ArtifactWorkspace] Failed to parse preview WebSocket message:', e);
-                }
-            };
+                previewWs.onclose = () => {
+                    console.log('[ArtifactWorkspace] Preview WebSocket closed');
+                };
 
-            previewWs.onerror = error => {
-                console.error('[ArtifactWorkspace] Preview WebSocket error:', error);
-            };
+                previewWsRef.current = previewWs;
 
-            previewWs.onclose = () => {
-                console.log('[ArtifactWorkspace] Preview WebSocket closed');
-            };
-
-            previewWsRef.current = previewWs;
-
-            // Start the preview server (this triggers the status updates via WebSocket)
-            await workspaceApiClient.startPreview(workspaceId);
-        } catch (error: unknown) {
-            console.error('Failed to start preview server:', error);
-            const errorMessage = error instanceof Error ? error.message : 'Failed to start server';
-            setPreviewServer(prev => (prev ? { ...prev, status: 'error', lastError: errorMessage } : { status: 'error', lastError: errorMessage }));
-        }
-    }, [workspaceId]);
+                // Start the preview server (this triggers the status updates via WebSocket)
+                await workspaceApiClient.startPreview(workspaceId, entryFile);
+            } catch (error: unknown) {
+                console.error('Failed to start preview server:', error);
+                const errorMessage = error instanceof Error ? error.message : 'Failed to start server';
+                setPreviewServer(prev => (prev ? { ...prev, status: 'error', lastError: errorMessage } : { status: 'error', lastError: errorMessage }));
+            }
+        },
+        [workspaceId]
+    );
 
     const stopPreview = useCallback(async () => {
         if (!workspaceId) return;
@@ -315,7 +330,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setPreviewServer(null);
             setTerminalSessionId(null);
 
-            if (enableArtifacts && newWorkspaceId) {
+            // Connect WebSocket for any workspace (artifact mode or regular)
+            if (newWorkspaceId) {
                 // Get dynamic WebSocket URL
                 const wsBaseUrl = await workspaceApiClient.getWsBaseUrl();
                 const wsUrl = `${wsBaseUrl}/ws/workspace/${newWorkspaceId}`;
@@ -349,8 +365,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
                 wsRef.current = ws;
 
-                // Open sidebar automatically when artifact mode is enabled
-                setIsOpenState(true);
+                // Only auto-open sidebar in artifact mode
+                if (enableArtifacts) {
+                    setIsOpenState(true);
+                }
 
                 // Fetch initial file tree via HTTP as a backup
                 // (WebSocket should send file_tree_sync, but this ensures we have data)
@@ -444,6 +462,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 removeStreamingFile,
                 clearStreamingFiles,
                 previewServer,
+                getHtmlFiles,
                 startPreview,
                 stopPreview,
                 terminalSessionId,

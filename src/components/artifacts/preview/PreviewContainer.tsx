@@ -1,18 +1,23 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react';
-import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle, Download } from 'lucide-react';
+import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle, Download, FileCode, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 
 // Keys that should be prevented from scrolling when preview is running (for games etc.)
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
 
 export const PreviewContainer = memo(function PreviewContainer() {
-    const { previewServer, startPreview, stopPreview, workspaceId } = useArtifactWorkspaceContext();
+    const { previewServer, startPreview, stopPreview, workspaceId, getHtmlFiles, fileTree } = useArtifactWorkspaceContext();
     const iframeRef = useRef<HTMLIFrameElement>(null);
     const logEndRef = useRef<HTMLDivElement>(null);
     const [iframeKey, setIframeKey] = useState(0);
+    const [htmlFiles, setHtmlFiles] = useState<string[]>([]);
+    const [showFileSelector, setShowFileSelector] = useState(false);
+    const [selectedHtmlFile, setSelectedHtmlFile] = useState<string | null>(null);
 
     const isRunning = previewServer?.status === 'running';
     const isStarting = previewServer?.status === 'starting';
@@ -20,6 +25,53 @@ export const PreviewContainer = memo(function PreviewContainer() {
     const hasError = previewServer?.status === 'error';
     const previewUrl = previewServer?.url;
     const logOutput = previewServer?.logOutput;
+
+    // Check if index.html exists at root
+    const hasRootIndexHtml = fileTree.some(node => node.name === 'index.html' && node.type === 'file');
+
+    // Handle start preview with file selection logic
+    const handleStartPreview = useCallback(async () => {
+        // If index.html exists at root and no file is selected, start directly
+        if (hasRootIndexHtml && !selectedHtmlFile) {
+            startPreview();
+            return;
+        }
+
+        // If file is already selected, start with that file
+        if (selectedHtmlFile) {
+            startPreview(selectedHtmlFile);
+            return;
+        }
+
+        // Need to check available HTML files
+        const files = await getHtmlFiles();
+        setHtmlFiles(files);
+
+        // If no HTML files found, show error
+        if (files.length === 0) {
+            startPreview(); // This will show the backend error
+            return;
+        }
+
+        // If only one HTML file, use it directly
+        if (files.length === 1) {
+            startPreview(files[0]);
+            return;
+        }
+
+        // Multiple HTML files - show selector
+        setShowFileSelector(true);
+    }, [hasRootIndexHtml, selectedHtmlFile, getHtmlFiles, startPreview]);
+
+    // Handle file selection
+    const handleSelectFile = useCallback(
+        (file: string) => {
+            setSelectedHtmlFile(file);
+            setShowFileSelector(false);
+            startPreview(file);
+        },
+        [startPreview]
+    );
 
     const handleRefresh = useCallback(() => {
         setIframeKey(prev => prev + 1);
@@ -70,10 +122,37 @@ export const PreviewContainer = memo(function PreviewContainer() {
             <div className="flex items-center justify-between px-2 py-1.5 border-b border-border bg-muted/30">
                 <div className="flex items-center gap-2">
                     {!isRunning && !isStarting && !isInstalling ? (
-                        <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={startPreview} disabled={!workspaceId}>
-                            <Play className="size-3 mr-1" />
-                            Start Preview
-                        </Button>
+                        <Popover open={showFileSelector} onOpenChange={setShowFileSelector}>
+                            <PopoverTrigger asChild>
+                                <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={handleStartPreview} disabled={!workspaceId}>
+                                    <Play className="size-3 mr-1" />
+                                    Start Preview
+                                    {selectedHtmlFile && (
+                                        <>
+                                            <span className="mx-1 text-muted-foreground">·</span>
+                                            <span className="text-muted-foreground truncate max-w-[100px]">{selectedHtmlFile}</span>
+                                        </>
+                                    )}
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-64 p-0" align="start">
+                                <Command>
+                                    <CommandInput placeholder="Search HTML files..." />
+                                    <CommandList>
+                                        <CommandEmpty>No HTML files found</CommandEmpty>
+                                        <CommandGroup heading="Select entry file">
+                                            {htmlFiles.map(file => (
+                                                <CommandItem key={file} value={file} onSelect={() => handleSelectFile(file)}>
+                                                    <FileCode className="mr-2 size-4" />
+                                                    <span className="truncate">{file}</span>
+                                                    {selectedHtmlFile === file && <Check className="ml-auto size-4" />}
+                                                </CommandItem>
+                                            ))}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
                     ) : isInstalling ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground px-2">
                             <Download className="size-3 animate-pulse" />
@@ -126,7 +205,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         <AlertCircle className="size-10 text-destructive mb-3" />
                         <p className="text-sm font-medium text-destructive mb-1">Failed to start preview server</p>
                         <p className="text-xs text-muted-foreground mb-3 max-w-[250px]">{previewServer?.lastError || 'An unknown error occurred'}</p>
-                        <Button variant="outline" size="sm" onClick={startPreview}>
+                        <Button variant="outline" size="sm" onClick={handleStartPreview}>
                             <RefreshCw className="size-3 mr-1" />
                             Retry
                         </Button>
@@ -165,7 +244,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         </div>
                         <p className="text-sm mb-1">No preview running</p>
                         <p className="text-xs text-muted-foreground/60 mb-3 max-w-[200px] text-center">Start a preview server to see your project live</p>
-                        <Button variant="outline" size="sm" onClick={startPreview} disabled={!workspaceId}>
+                        <Button variant="outline" size="sm" onClick={handleStartPreview} disabled={!workspaceId}>
                             <Play className="size-3 mr-1" />
                             Start Preview
                         </Button>

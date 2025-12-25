@@ -18,7 +18,7 @@ const ANIMATION_DURATION = 300; // ms
 const CONTENT_RENDER_DELAY = 50; // ms - delay before rendering content to let animation start smoothly
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
-    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, isArtifactModeEnabled, selectedFilePath, previewServer } =
+    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, fileTree, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
 
     const resizeRef = useRef<HTMLDivElement>(null);
@@ -94,7 +94,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         };
     }, [isResizing, setIsResizing, setWidth]);
 
-    if (!isArtifactModeEnabled) {
+    // Show sidebar only when workspace has files
+    const hasFiles = fileTree.length > 0;
+    if (!workspaceId || !hasFiles) {
         return null;
     }
 

@@ -22,6 +22,8 @@ export interface ProjectConfig {
     useBuiltIn?: boolean;
     /** If true, requires Bun runtime (will auto-install if not found) */
     needsBun?: boolean;
+    /** Available HTML files for static projects */
+    htmlFiles?: string[];
 }
 
 export interface PreviewServerInfo {
@@ -49,6 +51,34 @@ interface ServerInstance {
 class PreviewServerManager {
     private servers = new Map<string, ServerInstance>();
     private callbacks = new Set<PreviewServerCallback>();
+
+    /**
+     * Recursively find all HTML files in a directory
+     */
+    private findHtmlFiles(dirPath: string, basePath: string = dirPath, maxDepth: number = 3): string[] {
+        const htmlFiles: string[] = [];
+        const currentDepth = dirPath.split(path.sep).length - basePath.split(path.sep).length;
+
+        if (currentDepth >= maxDepth) return htmlFiles;
+
+        try {
+            const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+            for (const entry of entries) {
+                const fullPath = path.join(dirPath, entry.name);
+                if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
+                    htmlFiles.push(...this.findHtmlFiles(fullPath, basePath, maxDepth));
+                } else if (entry.isFile() && (entry.name.endsWith('.html') || entry.name.endsWith('.htm'))) {
+                    // Return relative path from workspace root
+                    const relativePath = path.relative(basePath, fullPath);
+                    htmlFiles.push(relativePath);
+                }
+            }
+        } catch (e) {
+            console.error(`Error reading directory ${dirPath}:`, e);
+        }
+
+        return htmlFiles;
+    }
 
     detectProjectType(workspacePath: string): ProjectConfig {
         const packageJsonPath = path.join(workspacePath, 'package.json');
@@ -88,7 +118,11 @@ class PreviewServerManager {
         }
 
         // Check for static HTML - use built-in server
-        if (fs.existsSync(path.join(workspacePath, 'index.html'))) {
+        // Find all HTML files in workspace
+        const htmlFiles = this.findHtmlFiles(workspacePath);
+        const hasIndexHtml = fs.existsSync(path.join(workspacePath, 'index.html'));
+
+        if (hasIndexHtml || htmlFiles.length > 0) {
             return {
                 type: 'static',
                 command: '',
@@ -96,6 +130,7 @@ class PreviewServerManager {
                 readyPattern: /^$/,
                 defaultPort: 3000,
                 useBuiltIn: true,
+                htmlFiles,
             };
         }
 
@@ -189,8 +224,9 @@ class PreviewServerManager {
     /**
      * Built-in static file server using Node.js http module
      * No external dependencies required
+     * @param entryFile Optional entry file path (relative to workspace) to use instead of index.html
      */
-    private startBuiltInStaticServer(workspaceId: string, workspacePath: string, port: number): Promise<PreviewServerInfo> {
+    private startBuiltInStaticServer(workspaceId: string, workspacePath: string, port: number, entryFile?: string): Promise<PreviewServerInfo> {
         const info: PreviewServerInfo = {
             workspaceId,
             workspacePath,
@@ -266,7 +302,7 @@ class PreviewServerManager {
                     }
 
                     if (urlPath === '/') {
-                        urlPath = '/index.html';
+                        urlPath = entryFile ? `/${entryFile}` : '/index.html';
                     }
 
                     // Security: prevent directory traversal
@@ -284,8 +320,9 @@ class PreviewServerManager {
 
                     fs.stat(filePath, (err, stats) => {
                         if (err || !stats.isFile()) {
-                            // Try index.html for SPA support
-                            const indexPath = path.join(workspacePath, 'index.html');
+                            // Try entry file or index.html for SPA support
+                            const fallbackFile = entryFile || 'index.html';
+                            const indexPath = path.join(workspacePath, fallbackFile);
                             fs.readFile(indexPath, 'utf-8', (indexErr, data) => {
                                 if (indexErr) {
                                     res.writeHead(404, { 'Content-Type': 'text/plain' });
@@ -350,12 +387,13 @@ class PreviewServerManager {
                 console.log(`[Preview ${workspaceId}] Server listening on:`, address);
                 console.log(`[Preview ${workspaceId}] Serving files from: ${workspacePath}`);
 
-                // Verify index.html exists
-                const indexPath = path.join(workspacePath, 'index.html');
+                // Verify entry file exists
+                const targetFile = entryFile || 'index.html';
+                const indexPath = path.join(workspacePath, targetFile);
                 if (fs.existsSync(indexPath)) {
-                    console.log(`[Preview ${workspaceId}] index.html found at: ${indexPath}`);
+                    console.log(`[Preview ${workspaceId}] ${targetFile} found at: ${indexPath}`);
                 } else {
-                    console.warn(`[Preview ${workspaceId}] Warning: index.html not found at: ${indexPath}`);
+                    console.warn(`[Preview ${workspaceId}] Warning: ${targetFile} not found at: ${indexPath}`);
                 }
 
                 info.status = 'running';
@@ -467,7 +505,14 @@ class PreviewServerManager {
         }
     }
 
-    async startServer(workspaceId: string, workspacePath: string): Promise<PreviewServerInfo> {
+    /**
+     * Get available HTML files for a workspace
+     */
+    getHtmlFiles(workspacePath: string): string[] {
+        return this.findHtmlFiles(workspacePath);
+    }
+
+    async startServer(workspaceId: string, workspacePath: string, entryFile?: string): Promise<PreviewServerInfo> {
         // Stop existing server if any
         if (this.servers.has(workspaceId)) {
             await this.stopServer(workspaceId);
@@ -495,7 +540,7 @@ class PreviewServerManager {
 
         // Use built-in server for static files
         if (config.useBuiltIn) {
-            return this.startBuiltInStaticServer(workspaceId, workspacePath, port);
+            return this.startBuiltInStaticServer(workspaceId, workspacePath, port, entryFile);
         }
 
         const fullArgs = [...config.args, String(port)];
