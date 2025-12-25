@@ -260,12 +260,12 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             minWidth: ARTIFACT_PANEL_DEFAULTS.minWidth,
                         }}
                     >
-                        {/* Header with tabs - add left padding when sidebar is wide to avoid traffic lights */}
+                        {/* Header with tabs - add left padding when sidebar is wide to avoid traffic lights and toolbar buttons */}
                         <div
                             className="flex items-center justify-between border-b border-border px-3 h-10 flex-shrink-0"
                             style={{
-                                // Add left padding when sidebar extends into traffic lights area (80px from left)
-                                paddingLeft: Math.max(12, 80 - (window.innerWidth - width)),
+                                // Add left padding when sidebar extends into toolbar area (170px from left: traffic lights + buttons)
+                                paddingLeft: Math.max(12, 170 - (window.innerWidth - width)),
                             }}
                         >
                             <div className="flex items-center gap-0.5">
