@@ -33,6 +33,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [selectedFileContent, setSelectedFileContent] = useState<string | null>(null);
     const [selectedFileLanguage, setSelectedFileLanguage] = useState<string | null>(null);
     const [isLoadingFileContent, setIsLoadingFileContent] = useState(false);
+    // Track current file request to handle race conditions
+    const currentFileRequestRef = useRef<string | null>(null);
 
     // Streaming files state (files being written by Write tool)
     const [streamingFiles, setStreamingFiles] = useState<StreamingFile[]>([]);
@@ -130,19 +132,32 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         async (filePath: string) => {
             if (!workspaceId) return;
 
+            // Track this request to handle race conditions
+            const requestId = filePath;
+            currentFileRequestRef.current = requestId;
+
             setSelectedFilePath(filePath);
             setIsLoadingFileContent(true);
+            // Clear previous content immediately to avoid showing stale data
+            setSelectedFileContent(null);
+            setSelectedFileLanguage(null);
 
             try {
                 const data = await workspaceApiClient.getWorkspaceFileContent(workspaceId, filePath);
-                setSelectedFileContent(data.content);
-                setSelectedFileLanguage(data.language);
+                // Only update if this is still the current request (not superseded by another selection)
+                if (currentFileRequestRef.current === requestId) {
+                    setSelectedFileContent(data.content);
+                    setSelectedFileLanguage(data.language);
+                    setIsLoadingFileContent(false);
+                }
             } catch (error) {
                 console.error('Failed to load file content:', error);
-                setSelectedFileContent(null);
-                setSelectedFileLanguage(null);
-            } finally {
-                setIsLoadingFileContent(false);
+                // Only update if this is still the current request
+                if (currentFileRequestRef.current === requestId) {
+                    setSelectedFileContent(null);
+                    setSelectedFileLanguage(null);
+                    setIsLoadingFileContent(false);
+                }
             }
         },
         [workspaceId]
