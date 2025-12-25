@@ -268,8 +268,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             style={{
                                 // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
                                 // When left sidebar is expanded, toolbar buttons move right with it
-                                // Toolbar area: traffic lights (~70px) + buttons (~70px) = ~140px
-                                paddingLeft: sidebarCollapsed ? Math.max(12, 150 - (window.innerWidth - width)) : 12,
+                                // Toolbar area: traffic lights (~74px) + 3 buttons (~90px) = ~164px, add some margin = 175px
+                                paddingLeft: sidebarCollapsed ? Math.max(12, 175 - (window.innerWidth - width)) : 12,
                             }}
                         >
                             <div className="flex items-center gap-0.5">
