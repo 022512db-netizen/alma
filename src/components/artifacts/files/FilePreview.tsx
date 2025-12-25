@@ -317,7 +317,7 @@ const ShikiHighlighter = memo(
                                     transform: `translateY(${virtualItem.start}px)`,
                                 }}
                             >
-                                <span className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-2 text-right text-muted-foreground/50 bg-muted select-none">
+                                <span className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-2 text-right text-muted-foreground/50 bg-background select-none">
                                     {lineIndex + 1}
                                 </span>
                                 <span className="flex-1 pl-2 pr-4">
