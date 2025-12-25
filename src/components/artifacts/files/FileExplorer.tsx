@@ -32,7 +32,7 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
     // Get file icon based on extension
     const getFileIcon = () => {
         if (isDirectory) {
-            return isExpanded ? <FolderOpen className="size-4 text-yellow-500" /> : <Folder className="size-4 text-yellow-500" />;
+            return isExpanded ? <FolderOpen className="size-4 text-muted-foreground" /> : <Folder className="size-4 text-muted-foreground" />;
         }
         if (isStreaming) {
             return <Loader2 className="size-4 text-primary animate-spin" />;
