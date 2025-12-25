@@ -72,8 +72,8 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
                 e.preventDefault();
                 lastTouchDistance.current = getTouchDistance(e.touches);
                 lastTouchCenter.current = getTouchCenter(e.touches);
-            } else if (e.touches.length === 1 && scale > 1) {
-                // Single touch drag when zoomed in
+            } else if (e.touches.length === 1) {
+                // Single touch drag
                 dragStart.current = {
                     x: e.touches[0].clientX,
                     y: e.touches[0].clientY,
@@ -83,7 +83,7 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
                 setIsDragging(true);
             }
         },
-        [scale, position]
+        [position]
     );
 
     const handleTouchMove = useCallback(
@@ -115,21 +115,19 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
         setIsDragging(false);
     }, []);
 
-    // Mouse drag for panning when zoomed
+    // Mouse drag for panning
     const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
-            if (scale > 1) {
-                e.preventDefault();
-                dragStart.current = {
-                    x: e.clientX,
-                    y: e.clientY,
-                    posX: position.x,
-                    posY: position.y,
-                };
-                setIsDragging(true);
-            }
+            e.preventDefault();
+            dragStart.current = {
+                x: e.clientX,
+                y: e.clientY,
+                posX: position.x,
+                posY: position.y,
+            };
+            setIsDragging(true);
         },
-        [scale, position]
+        [position]
     );
 
     const handleMouseMove = useCallback(
@@ -240,7 +238,7 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
                 onMouseLeave={handleMouseUp}
-                style={{ cursor: scale > 1 ? (isDragging ? 'grabbing' : 'grab') : 'default' }}
+                style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
             >
                 <div
                     ref={contentRef}
