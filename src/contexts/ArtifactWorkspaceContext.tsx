@@ -69,7 +69,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     }, []);
 
     const setWidth = useCallback((newWidth: number) => {
-        const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, newWidth));
+        const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, newWidth);
         widthRef.current = constrainedWidth;
         lastWidthChangeTime.current = Date.now(); // Mark time of local change
         setWidthState(constrainedWidth);

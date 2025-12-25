@@ -68,20 +68,27 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         [setIsResizing]
     );
 
+    // Minimum thread width to preserve when resizing
+    const MIN_THREAD_WIDTH = 300;
+
     useEffect(() => {
         if (!isResizing) return;
 
-        // Track if we're dragging from max width (to allow shrinking past threshold)
-        const startedAtMax = width === ARTIFACT_PANEL_DEFAULTS.maxWidth;
+        // Calculate max width (leave space for thread)
+        const getMaxWidth = () => window.innerWidth - MIN_THREAD_WIDTH;
+
+        // Track if we started at max width (to allow shrinking past threshold)
+        const startedAtMax = width >= getMaxWidth() - 10; // 10px tolerance
 
         const handleMouseMove = (e: MouseEvent) => {
-            let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, window.innerWidth - e.clientX));
+            const maxWidth = getMaxWidth();
+            let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(maxWidth, window.innerWidth - e.clientX));
 
             // Auto-maximize when sidebar:thread ratio >= 2:1 (sidebar takes 2/3 of window)
             // Only snap when expanding, not when shrinking from max width
             const snapThreshold = (2 / 3) * window.innerWidth;
             if (!startedAtMax && newWidth >= snapThreshold) {
-                newWidth = ARTIFACT_PANEL_DEFAULTS.maxWidth;
+                newWidth = maxWidth;
             }
 
             pendingWidthRef.current = newWidth;
@@ -214,7 +221,6 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 style={{
                     width: isOpen ? width : 0,
                     minWidth: isOpen ? ARTIFACT_PANEL_DEFAULTS.minWidth : 0,
-                    maxWidth: ARTIFACT_PANEL_DEFAULTS.maxWidth,
                     opacity: isOpen ? 1 : 0,
                     transitionDuration: isResizing ? '0ms' : `${ANIMATION_DURATION}ms`,
                 }}

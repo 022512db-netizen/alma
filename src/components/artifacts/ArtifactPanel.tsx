@@ -60,7 +60,7 @@ export function ArtifactPanel() {
             const { startX, startWidth } = resizeRef.current;
             const deltaX = startX - e.clientX;
             const newWidth = startWidth + deltaX;
-            const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, newWidth));
+            const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, newWidth);
             setWidth(constrainedWidth);
         };
 
