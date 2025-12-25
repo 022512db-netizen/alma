@@ -5750,6 +5750,36 @@ ${memoryList}`;
                     }
                 }
 
+                // Extract discovered tools from previous ToolSearch results in messages
+                // This allows tools discovered via ToolSearch to be available in subsequent turns
+                const discoveredToolIds = new Set<string>();
+                for (const msg of messages) {
+                    if (msg.parts) {
+                        for (const part of msg.parts) {
+                            if (
+                                part.type === 'tool-ToolSearch' &&
+                                (part as { state?: string }).state === 'output-available' &&
+                                (part as { output?: { tools?: Array<{ id: string }> } }).output?.tools
+                            ) {
+                                const toolSearchOutput = (part as { output: { tools: Array<{ id: string }> } }).output;
+                                for (const tool of toolSearchOutput.tools) {
+                                    discoveredToolIds.add(tool.id);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Merge discovered tools into effectiveToolKeys
+                if (discoveredToolIds.size > 0) {
+                    for (const toolId of discoveredToolIds) {
+                        if (!effectiveToolKeys.includes(toolId)) {
+                            effectiveToolKeys.push(toolId);
+                        }
+                    }
+                    console.log('[ToolSearch] Merged discovered tools into effectiveToolKeys:', Array.from(discoveredToolIds));
+                }
+
                 // For ACP providers, use provider.tools (provider-defined tools)
                 // For other providers, resolve tools from effectiveToolKeys
                 let selectedTools: Record<string, any> | undefined;
