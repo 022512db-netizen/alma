@@ -264,16 +264,20 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         }}
                     >
                         {/* Header with tabs - add left padding when sidebar is wide to avoid traffic lights and toolbar buttons */}
+                        {/* WebkitAppRegion: drag allows dragging the window from this area */}
                         <div
                             className="flex items-center justify-between border-b border-border px-3 h-12 flex-shrink-0"
-                            style={{
-                                // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
-                                // When left sidebar is expanded, toolbar buttons move right with it
-                                // Toolbar area: traffic lights (~74px) + 3 buttons (~90px) = ~164px, add some margin = 175px
-                                paddingLeft: sidebarCollapsed ? Math.max(12, 175 - (window.innerWidth - width)) : 12,
-                            }}
+                            style={
+                                {
+                                    // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
+                                    // When left sidebar is expanded, toolbar buttons move right with it
+                                    // Toolbar area: traffic lights (~74px) + 3 buttons (~90px) = ~164px, add some margin = 175px
+                                    paddingLeft: sidebarCollapsed ? Math.max(12, 175 - (window.innerWidth - width)) : 12,
+                                    WebkitAppRegion: 'drag',
+                                } as React.CSSProperties
+                            }
                         >
-                            <div className="flex items-center gap-0.5">
+                            <div className="flex items-center gap-0.5" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                                 {tabs.map(tab => {
                                     const Icon = tab.icon;
                                     const isActive = activeTab === tab.id;
@@ -294,6 +298,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             </div>
                             <button
                                 className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                                 onClick={() => setIsOpen(false)}
                             >
                                 <X className="size-4" />
