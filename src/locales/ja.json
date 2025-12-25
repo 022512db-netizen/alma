@@ -309,7 +309,8 @@
         "commands": "コマンド",
         "commandsAndPrompts": "コマンド＆プロンプト",
         "workspaceFiles": "ワークスペースファイル",
-        "noFilesFound": "ファイルが見つかりません"
+        "noFilesFound": "ファイルが見つかりません",
+        "typeToFilter": "入力してファイルを絞り込む..."
     },
     "reasoning": {
         "thinking": "考え中...",

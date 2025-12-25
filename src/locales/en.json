@@ -309,7 +309,8 @@
         "commands": "Commands",
         "commandsAndPrompts": "Commands & Prompts",
         "workspaceFiles": "Workspace Files",
-        "noFilesFound": "No files found"
+        "noFilesFound": "No files found",
+        "typeToFilter": "Type to filter more files..."
     },
     "reasoning": {
         "thinking": "Thinking...",
