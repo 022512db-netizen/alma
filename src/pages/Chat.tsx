@@ -337,6 +337,8 @@ export function Chat({
     const handleModelChange = useCallback(
         (value: string) => {
             setSelectedModel?.(value);
+            // Clear any previous generation error when model changes
+            setGenerationError(null);
         },
         [setSelectedModel]
     );
