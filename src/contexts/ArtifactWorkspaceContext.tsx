@@ -95,19 +95,35 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     );
 
     // Fetch file tree
-    const refreshFileTree = useCallback(async () => {
-        if (!workspaceId) return;
+    // targetWorkspaceId parameter allows explicit workspace specification to avoid race conditions
+    const refreshFileTree = useCallback(
+        async (targetWorkspaceId?: string) => {
+            const wsId = targetWorkspaceId ?? workspaceId;
+            if (!wsId) return;
 
-        setIsLoadingFiles(true);
-        try {
-            const data = await workspaceApiClient.getWorkspaceFiles(workspaceId);
-            setFileTree(data.files);
-        } catch (error) {
-            console.error('Failed to fetch file tree:', error);
-        } finally {
-            setIsLoadingFiles(false);
-        }
-    }, [workspaceId]);
+            // Verify this is still the current workspace to prevent stale updates
+            if (globalInitializedWorkspaceId !== wsId) {
+                console.log('[ArtifactWorkspace] refreshFileTree skipped - workspace changed:', wsId, '!==', globalInitializedWorkspaceId);
+                return;
+            }
+
+            setIsLoadingFiles(true);
+            try {
+                const data = await workspaceApiClient.getWorkspaceFiles(wsId);
+                // Double-check workspace hasn't changed during async operation
+                if (globalInitializedWorkspaceId !== wsId) {
+                    console.log('[ArtifactWorkspace] refreshFileTree result discarded - workspace changed');
+                    return;
+                }
+                setFileTree(data.files);
+            } catch (error) {
+                console.error('Failed to fetch file tree:', error);
+            } finally {
+                setIsLoadingFiles(false);
+            }
+        },
+        [workspaceId]
+    );
 
     // Select file and load content
     const selectFile = useCallback(
@@ -346,12 +362,19 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
                 ws.onmessage = event => {
                     const data = JSON.parse(event.data);
-                    console.log('[ArtifactWorkspace] WebSocket message:', data.type);
+                    console.log('[ArtifactWorkspace] WebSocket message:', data.type, 'for workspace:', newWorkspaceId);
+
+                    // Verify this message is for the current workspace
+                    if (globalInitializedWorkspaceId !== newWorkspaceId) {
+                        console.log('[ArtifactWorkspace] WebSocket message discarded - workspace changed');
+                        return;
+                    }
+
                     if (data.type === 'file_tree_sync') {
                         setFileTree(data.files);
                     } else if (data.type === 'file_change') {
                         // Refresh file tree on any change
-                        refreshFileTree();
+                        refreshFileTree(newWorkspaceId);
                     } else if (data.type === 'error') {
                         console.error('[ArtifactWorkspace] WebSocket server error:', data.error);
                     }
@@ -375,7 +398,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 // Fetch initial file tree via HTTP as a backup
                 // (WebSocket should send file_tree_sync, but this ensures we have data)
                 setTimeout(() => {
-                    refreshFileTree();
+                    // Verify workspace hasn't changed before fetching
+                    if (globalInitializedWorkspaceId === newWorkspaceId) {
+                        refreshFileTree(newWorkspaceId);
+                    }
                 }, 500);
             }
 

@@ -33,7 +33,7 @@ export interface ArtifactWorkspaceContextValue {
     isLoadingFiles: boolean;
     selectedFilePath: string | null;
     selectFile: (path: string) => void;
-    refreshFileTree: () => Promise<void>;
+    refreshFileTree: (targetWorkspaceId?: string) => Promise<void>;
 
     // File content
     selectedFileContent: string | null;
