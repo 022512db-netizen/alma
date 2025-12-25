@@ -1075,8 +1075,8 @@ export function Chat({
     // Throttled to reduce re-renders during rapid streaming updates
     const lastAutoSelectedFileRef = useRef<string | null>(null);
     const lastStreamingUpdateRef = useRef<{ [toolCallId: string]: { contentLength: number; time: number } }>({});
-    const STREAMING_UPDATE_THROTTLE_MS = 200; // Throttle updates to max 5 per second for better performance
-    const STREAMING_UPDATE_MIN_CHARS = 200; // Only update if content changed by at least this many chars
+    const STREAMING_UPDATE_THROTTLE_MS = 50; // Throttle updates to max 20 per second for smooth streaming
+    const STREAMING_UPDATE_MIN_CHARS = 30; // Update frequently for real-time feel
 
     useEffect(() => {
         // Enable streaming file detection for any thread with a workspace (artifact or regular)
