@@ -74,14 +74,18 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         // Track if we started at full width (to allow shrinking past threshold)
         const startedAtMax = width >= window.innerWidth - 10; // 10px tolerance
 
+        let isSnapping = false;
+
         const handleMouseMove = (e: MouseEvent) => {
             // Allow resizing to any width, only enforce minimum
             let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, window.innerWidth - e.clientX);
 
-            // Auto-maximize when sidebar takes 3/4 of window, snap to full width
+            // Auto-maximize when sidebar takes 4/5 of window, snap to full width
             // Only snap when expanding, not when shrinking from max width
-            const snapThreshold = (3 / 4) * window.innerWidth;
-            if (!startedAtMax && newWidth >= snapThreshold) {
+            const snapThreshold = (4 / 5) * window.innerWidth;
+            const shouldSnap = !startedAtMax && newWidth >= snapThreshold;
+
+            if (shouldSnap) {
                 newWidth = window.innerWidth;
             }
 
@@ -89,11 +93,23 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
 
             // Update DOM directly for smooth dragging, skip React state
             if (containerRef.current) {
+                // Add smooth transition when snapping, remove when normal dragging
+                if (shouldSnap && !isSnapping) {
+                    isSnapping = true;
+                    containerRef.current.style.transition = 'width 200ms ease-out';
+                } else if (!shouldSnap && isSnapping) {
+                    isSnapping = false;
+                    containerRef.current.style.transition = 'none';
+                }
                 containerRef.current.style.width = `${newWidth}px`;
             }
         };
 
         const handleMouseUp = () => {
+            // Reset transition style
+            if (containerRef.current) {
+                containerRef.current.style.transition = '';
+            }
             // Sync final width to React state
             if (pendingWidthRef.current !== null) {
                 setWidth(pendingWidthRef.current);
