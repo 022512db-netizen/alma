@@ -181,9 +181,6 @@ export function Chat({
         updateStreamingFile,
         removeStreamingFile,
         clearStreamingFiles,
-        selectFile,
-        setIsOpen,
-        setActiveTab,
         isArtifactModeEnabled,
         isOpen: isArtifactSidebarOpen,
         workspaceId,
@@ -1078,6 +1075,12 @@ export function Chat({
     const STREAMING_UPDATE_THROTTLE_MS = 50; // Throttle updates to max 20 per second for smooth streaming
     const STREAMING_UPDATE_MIN_CHARS = 30; // Update frequently for real-time feel
 
+    // Reset streaming file tracking when thread changes to prevent stale auto-selection
+    useEffect(() => {
+        lastAutoSelectedFileRef.current = null;
+        lastStreamingUpdateRef.current = {};
+    }, [currentThread?.id]);
+
     useEffect(() => {
         // Enable streaming file detection for any thread with a workspace (artifact or regular)
         if (!workspaceId) {
@@ -1120,12 +1123,10 @@ export function Chat({
             const state = toolPart.state;
 
             if (state === 'input-streaming' || state === 'input-available') {
-                // Auto-select this file if it's new (only once per file) - do this immediately
+                // Track the file being written but don't auto-open sidebar
+                // User should manually open the sidebar via the floating capsule
                 if (lastAutoSelectedFileRef.current !== filePath) {
                     lastAutoSelectedFileRef.current = filePath;
-                    selectFile(filePath);
-                    setIsOpen(true);
-                    setActiveTab('files');
                 }
 
                 // Throttle content updates during streaming to reduce re-renders
@@ -1158,17 +1159,7 @@ export function Chat({
             lastAutoSelectedFileRef.current = null;
             lastStreamingUpdateRef.current = {};
         }
-    }, [
-        currentThread?.messages,
-        workspaceId,
-        localIsLoading,
-        updateStreamingFile,
-        removeStreamingFile,
-        clearStreamingFiles,
-        selectFile,
-        setIsOpen,
-        setActiveTab,
-    ]);
+    }, [currentThread?.messages, workspaceId, localIsLoading, updateStreamingFile, removeStreamingFile, clearStreamingFiles]);
 
     const scrollToBottom = useCallback(() => {
         const container = messagesContainerRef.current;
