@@ -159,6 +159,7 @@ export const EditToolDiff = ({
     // Store highlighted tokens for each line
     const highlightedLinesRef = useRef<HighlightedLine[]>([]);
     const lastThemeRef = useRef<string>(effectiveTheme);
+    const lastCodeRef = useRef<string>('');
     const [, forceUpdate] = useState(0);
 
     const rowVirtualizer = useVirtualizer({
@@ -242,11 +243,13 @@ export const EditToolDiff = ({
                     tokens,
                 };
             });
-            // Only update if length or theme changed to avoid infinite loop
+            // Update if length, theme, or content changed to support streaming updates
             const themeChanged = lastThemeRef.current !== effectiveTheme;
-            if (highlightedLinesRef.current.length !== newHighlightedLines.length || themeChanged) {
+            const contentChanged = lastCodeRef.current !== code;
+            if (highlightedLinesRef.current.length !== newHighlightedLines.length || themeChanged || contentChanged) {
                 highlightedLinesRef.current = newHighlightedLines;
                 lastThemeRef.current = effectiveTheme;
+                lastCodeRef.current = code;
                 forceUpdate(n => n + 1);
             }
             // Return null as we'll render using virtualizer
