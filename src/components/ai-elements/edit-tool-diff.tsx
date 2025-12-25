@@ -119,6 +119,8 @@ export const EditToolDiff = ({
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
+    // Enable word wrap for markdown/text files where line breaks aren't semantically important
+    const shouldWrap = language === 'markdown' || language === 'text';
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const userHasScrolledRef = useRef(false);
 
@@ -257,6 +259,40 @@ export const EditToolDiff = ({
         };
     };
 
+    // Non-virtualized rendering for markdown/text files that support word wrap
+    const renderWrappedLines = () => {
+        if (highlightedLinesRef.current.length === 0) return null;
+
+        return (
+            <div>
+                {highlightedLinesRef.current.map((highlightedLine, index) => {
+                    const { diffLine, tokens } = highlightedLine;
+
+                    return (
+                        <div key={index} style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex min-w-full">
+                            <span className="sticky left-0 z-10 flex-shrink-0 bg-muted">
+                                <span
+                                    className={cn('select-none min-w-[3.5rem] block text-right pr-2', getLineNumberColor(diffLine.type))}
+                                    style={{ backgroundColor: getLineBackground(diffLine.type) }}
+                                >
+                                    {diffLine.lineNumber}
+                                    <span className="ml-1">{diffLine.prefix}</span>
+                                </span>
+                            </span>
+                            <span className="flex-1 whitespace-pre-wrap break-words">
+                                {tokens.map((token, j) => (
+                                    <span key={j} style={token.style}>
+                                        {token.content}
+                                    </span>
+                                ))}
+                            </span>
+                        </div>
+                    );
+                })}
+            </div>
+        );
+    };
+
     const renderVirtualizedLines = () => {
         if (highlightedLinesRef.current.length === 0) return null;
 
@@ -324,9 +360,9 @@ export const EditToolDiff = ({
                     {code}
                 </SyntaxHighlighter>
             </div>
-            {/* Virtualized scrollable container */}
+            {/* Scrollable container - virtualized for code, non-virtualized for markdown/text */}
             <div ref={scrollContainerRef} className="overflow-auto font-mono text-xs leading-[18px]" style={{ maxHeight: `${maxHeight}px` }}>
-                {renderVirtualizedLines()}
+                {shouldWrap ? renderWrappedLines() : renderVirtualizedLines()}
             </div>
         </div>
     );
