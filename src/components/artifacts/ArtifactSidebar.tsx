@@ -71,16 +71,16 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     useEffect(() => {
         if (!isResizing) return;
 
+        // Track if we're dragging from max width (to allow shrinking past threshold)
+        const startedAtMax = width === ARTIFACT_PANEL_DEFAULTS.maxWidth;
+
         const handleMouseMove = (e: MouseEvent) => {
             let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(ARTIFACT_PANEL_DEFAULTS.maxWidth, window.innerWidth - e.clientX));
 
             // Auto-maximize when sidebar:thread ratio >= 2:1 (sidebar takes 2/3 of window)
-            // This means: sidebarWidth >= 2 * threadWidth
-            // => sidebarWidth >= 2 * (windowWidth - sidebarWidth)
-            // => 3 * sidebarWidth >= 2 * windowWidth
-            // => sidebarWidth >= (2/3) * windowWidth
+            // Only snap when expanding, not when shrinking from max width
             const snapThreshold = (2 / 3) * window.innerWidth;
-            if (newWidth >= snapThreshold) {
+            if (!startedAtMax && newWidth >= snapThreshold) {
                 newWidth = ARTIFACT_PANEL_DEFAULTS.maxWidth;
             }
 
@@ -115,7 +115,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 cancelAnimationFrame(rafRef.current);
             }
         };
-    }, [isResizing, setIsResizing, setWidth]);
+    }, [isResizing, setIsResizing, setWidth, width]);
 
     // Handle explorer panel resize
     const handleExplorerResizeStart = useCallback(
