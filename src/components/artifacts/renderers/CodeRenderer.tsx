@@ -12,7 +12,7 @@ interface CodeRendererProps {
 
 export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendererProps) {
     const language = getDisplayLanguage(artifact);
-    const { theme } = useTheme();
+    const { effectiveTheme } = useTheme();
     const scrollRef = useRef<HTMLDivElement>(null);
     const prevContentLengthRef = useRef<number>(0);
 
@@ -31,7 +31,7 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
         }
     }, [artifact.content]);
 
-    const isDark = theme === 'dark';
+    const isDark = effectiveTheme === 'dark';
 
     // During streaming, render plain text to avoid syntax highlighter flickering
     // SyntaxHighlighter re-parses and re-renders the entire content on each update,

@@ -9,7 +9,7 @@ interface ReactRendererProps {
 
 export function ReactRenderer({ artifact }: ReactRendererProps) {
     const iframeRef = useRef<HTMLIFrameElement>(null);
-    const { theme } = useTheme();
+    const { effectiveTheme } = useTheme();
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -27,7 +27,7 @@ export function ReactRenderer({ artifact }: ReactRendererProps) {
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
     <style>
         :root {
-            color-scheme: ${theme === 'dark' ? 'dark' : 'light'};
+            color-scheme: ${effectiveTheme === 'dark' ? 'dark' : 'light'};
         }
         * {
             box-sizing: border-box;
@@ -36,8 +36,8 @@ export function ReactRenderer({ artifact }: ReactRendererProps) {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
             margin: 0;
             padding: 16px;
-            background: ${theme === 'dark' ? '#1a1a1a' : '#ffffff'};
-            color: ${theme === 'dark' ? '#e5e5e5' : '#1a1a1a'};
+            background: ${effectiveTheme === 'dark' ? '#1a1a1a' : '#ffffff'};
+            color: ${effectiveTheme === 'dark' ? '#e5e5e5' : '#1a1a1a'};
         }
         .error-boundary {
             color: #ef4444;
@@ -78,7 +78,7 @@ export function ReactRenderer({ artifact }: ReactRendererProps) {
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to render React component');
         }
-    }, [artifact.content, theme]);
+    }, [artifact.content, effectiveTheme]);
 
     if (error) {
         return (

@@ -61,7 +61,7 @@ const TERMINAL_THEMES = {
 
 export const TerminalContainer = memo(function TerminalContainer() {
     const { terminalSessionId, createTerminal, killTerminal, workspaceId } = useArtifactWorkspaceContext();
-    const { theme } = useTheme();
+    const { effectiveTheme } = useTheme();
     const { settings } = useSettings();
     const terminalRef = useRef<HTMLDivElement>(null);
     const xtermRef = useRef<XTerm | null>(null);
@@ -70,7 +70,7 @@ export const TerminalContainer = memo(function TerminalContainer() {
     const [isConnected, setIsConnected] = useState(false);
     const [isConnecting, setIsConnecting] = useState(false);
 
-    const isDark = theme === 'dark';
+    const isDark = effectiveTheme === 'dark';
     const terminalFontFamily = settings?.terminal?.fontFamily || 'Menlo, Monaco, "Courier New", monospace';
     const terminalFontSize = settings?.terminal?.fontSize || 13;
 

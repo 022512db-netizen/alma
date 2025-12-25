@@ -50,7 +50,7 @@ function getLanguageFromPath(filePath: string): string {
 
 export const FilePreview = memo(function FilePreview() {
     const { selectedFilePath, selectedFileContent, selectedFileLanguage, isLoadingFileContent, streamingFiles, workspacePath } = useArtifactWorkspaceContext();
-    const { theme } = useTheme();
+    const { effectiveTheme } = useTheme();
 
     // Check if the selected file is a streaming file
     const streamingFile = useMemo(() => {
@@ -95,7 +95,7 @@ export const FilePreview = memo(function FilePreview() {
         );
     }
 
-    const isDark = theme === 'dark';
+    const isDark = effectiveTheme === 'dark';
 
     return (
         <div className="h-full flex flex-col">

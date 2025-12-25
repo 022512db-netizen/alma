@@ -16,7 +16,7 @@ const ZOOM_STEP = 0.25;
 export function MermaidRenderer({ artifact }: MermaidRendererProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
-    const { theme } = useTheme();
+    const { effectiveTheme } = useTheme();
     const [error, setError] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [svg, setSvg] = useState<string>('');
@@ -165,7 +165,7 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
                 // Initialize mermaid with theme
                 mermaid.initialize({
                     startOnLoad: false,
-                    theme: theme === 'dark' ? 'dark' : 'default',
+                    theme: effectiveTheme === 'dark' ? 'dark' : 'default',
                     securityLevel: 'loose',
                     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
                 });
@@ -193,7 +193,7 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
         return () => {
             cancelled = true;
         };
-    }, [artifact.content, theme]);
+    }, [artifact.content, effectiveTheme]);
 
     if (isLoading) {
         return (

@@ -19,8 +19,8 @@ type ExecutionState = 'idle' | 'checking' | 'running' | 'completed' | 'error';
 
 export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptRendererProps) {
     const language = getDisplayLanguage(artifact);
-    const { theme } = useTheme();
-    const isDark = theme === 'dark';
+    const { effectiveTheme } = useTheme();
+    const isDark = effectiveTheme === 'dark';
 
     const [bunStatus, setBunStatus] = useState<BunRuntimeStatus | null>(null);
     const [executionState, setExecutionState] = useState<ExecutionState>('idle');
