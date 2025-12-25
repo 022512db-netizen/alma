@@ -307,7 +307,9 @@
             "disabled": "隐身模式已关闭 - 点击禁用记忆功能"
         },
         "commands": "命令",
-        "commandsAndPrompts": "命令和提示词"
+        "commandsAndPrompts": "命令和提示词",
+        "workspaceFiles": "工作区文件",
+        "noFilesFound": "没有找到文件"
     },
     "reasoning": {
         "thinking": "思考中...",

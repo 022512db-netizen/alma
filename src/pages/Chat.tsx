@@ -50,6 +50,7 @@ import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffect
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
 import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
+import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
 import { useACPCommands } from '@/hooks';
 
 const extractResponseBodyError = (responseBodyJson: string): string | null => {
@@ -187,6 +188,7 @@ export function Chat({
         isArtifactModeEnabled,
         isOpen: isArtifactSidebarOpen,
         workspaceId,
+        fileTree,
     } = useArtifactWorkspaceContext();
 
     // Show floating artifact bar offset when artifact mode is enabled but sidebar is closed
@@ -277,6 +279,10 @@ export function Chat({
     const { prompts } = usePrompts();
     // Ref to store pending prompt content for immediate submission (bypasses async state update)
     const pendingPromptContentRef = useRef<string | null>(null);
+
+    // Workspace files picker state
+    const [filesPickerOpen, setFilesPickerOpen] = useState(false);
+    const [filesSearchValue, setFilesSearchValue] = useState('');
 
     // Christmas easter egg
     const { enableChristmasForThread, setCurrentThread } = useChristmas();
@@ -547,8 +553,19 @@ export function Chat({
                 setPromptsPickerOpen(false);
                 setPromptsSearchValue('');
             }
+
+            // Detect "@" trigger for workspace files picker
+            // Only trigger when "@" is at start or after whitespace, and there's a workspace with files
+            const atMatch = value.match(/(?:^|\s)@(\S*)$/);
+            if (atMatch && workspaceId && fileTree.length > 0) {
+                setFilesSearchValue(atMatch[1] || '');
+                setFilesPickerOpen(true);
+            } else {
+                setFilesPickerOpen(false);
+                setFilesSearchValue('');
+            }
         },
-        [threadId, saveThreadState, prompts.length]
+        [threadId, saveThreadState, prompts.length, workspaceId, fileTree.length]
     );
 
     // Stable callback for textarea onChange to avoid unnecessary re-renders
@@ -611,6 +628,26 @@ export function Chat({
             }
         },
         [input]
+    );
+
+    // Handle file selection from workspace files picker
+    const handleWorkspaceFileSelect = useCallback(
+        (filePath: string) => {
+            // Remove the "@" trigger text and insert file reference
+            const baseInput = input.replace(/(?:^|\s)@\S*$/, '').trim();
+            const fileRef = `@${filePath}`;
+            const finalContent = baseInput ? `${baseInput} ${fileRef} ` : `${fileRef} `;
+
+            setInput(finalContent);
+            setFilesPickerOpen(false);
+            setFilesSearchValue('');
+
+            // Save to thread state
+            if (threadId) {
+                saveThreadState(threadId, { input: finalContent });
+            }
+        },
+        [input, threadId, saveThreadState]
     );
 
     const handleBranchRequest = useCallback(
@@ -1908,6 +1945,14 @@ export function Chat({
                             onSelect={handlePromptSelect}
                             searchValue={promptsSearchValue}
                             acpCommands={acpCommands}
+                        />
+                        {/* Workspace Files Picker */}
+                        <WorkspaceFilesPicker
+                            open={filesPickerOpen}
+                            onOpenChange={setFilesPickerOpen}
+                            onSelect={handleWorkspaceFileSelect}
+                            searchValue={filesSearchValue}
+                            files={fileTree}
                         />
                     </PromptInput>
                 </div>

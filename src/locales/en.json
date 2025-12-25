@@ -307,7 +307,9 @@
             "disabled": "Incognito mode is OFF - Click to disable memory features"
         },
         "commands": "Commands",
-        "commandsAndPrompts": "Commands & Prompts"
+        "commandsAndPrompts": "Commands & Prompts",
+        "workspaceFiles": "Workspace Files",
+        "noFilesFound": "No files found"
     },
     "reasoning": {
         "thinking": "Thinking...",
