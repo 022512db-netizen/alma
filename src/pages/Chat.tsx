@@ -181,6 +181,9 @@ export function Chat({
         updateStreamingFile,
         removeStreamingFile,
         clearStreamingFiles,
+        selectFile,
+        setIsOpen,
+        setActiveTab,
         isArtifactModeEnabled,
         isOpen: isArtifactSidebarOpen,
         workspaceId,
@@ -1123,10 +1126,13 @@ export function Chat({
             const state = toolPart.state;
 
             if (state === 'input-streaming' || state === 'input-available') {
-                // Track the file being written but don't auto-open sidebar
-                // User should manually open the sidebar via the floating capsule
-                if (lastAutoSelectedFileRef.current !== filePath) {
+                // Auto-select this file and open sidebar during active generation
+                // Only triggers when localIsLoading is true to prevent opening on thread switch
+                if (lastAutoSelectedFileRef.current !== filePath && localIsLoading) {
                     lastAutoSelectedFileRef.current = filePath;
+                    selectFile(filePath);
+                    setIsOpen(true);
+                    setActiveTab('files');
                 }
 
                 // Throttle content updates during streaming to reduce re-renders
@@ -1159,7 +1165,17 @@ export function Chat({
             lastAutoSelectedFileRef.current = null;
             lastStreamingUpdateRef.current = {};
         }
-    }, [currentThread?.messages, workspaceId, localIsLoading, updateStreamingFile, removeStreamingFile, clearStreamingFiles]);
+    }, [
+        currentThread?.messages,
+        workspaceId,
+        localIsLoading,
+        updateStreamingFile,
+        removeStreamingFile,
+        clearStreamingFiles,
+        selectFile,
+        setIsOpen,
+        setActiveTab,
+    ]);
 
     const scrollToBottom = useCallback(() => {
         const container = messagesContainerRef.current;
