@@ -18,11 +18,29 @@ import { acpSessionManager } from './acp-session-manager';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Startup timing helper
+const startupTime = Date.now();
+function logStartup(msg: string) {
+    const elapsed = Date.now() - startupTime;
+    console.log(`[Startup +${elapsed}ms] ${msg}`);
+}
+
 // Initialize Sentry as early as possible
 initSentry();
+logStartup('Post-Sentry initialization');
 
-// Fix PATH for GUI apps on macOS (to include /opt/homebrew/bin, etc.)
-fixPath();
+// Fix PATH for GUI apps on macOS - deferred to not block startup
+// (can take 9+ seconds with slow shell configs like nvm/rbenv)
+let pathFixed = false;
+function ensurePathFixed() {
+    if (pathFixed) return;
+    pathFixed = true;
+    const pathFixStart = Date.now();
+    fixPath();
+    console.log(`[Startup] PATH fixed in ${Date.now() - pathFixStart}ms`);
+}
+
+logStartup('Waiting for app.whenReady()...');
 
 // Use createRequire for CommonJS modules that need require()
 const _require = createRequire(import.meta.url);
@@ -1473,7 +1491,10 @@ ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
 });
 
 app.whenReady().then(async () => {
+    logStartup('app.whenReady() triggered');
+
     // Set up permission handler for media access (microphone, camera)
+    logStartup('Setting up permission handler...');
     session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
         const allowedPermissions = ['media', 'microphone', 'audio'];
         if (allowedPermissions.includes(permission)) {
@@ -1482,12 +1503,15 @@ app.whenReady().then(async () => {
             callback(false);
         }
     });
+    logStartup('Permission handler set');
 
     // Start API server
+    logStartup('Creating APIServer...');
     apiServer = new APIServer();
+    logStartup('APIServer created, starting...');
     try {
         const port = await apiServer.start();
-        console.log(`API server started on port ${port}`);
+        logStartup(`API server started on port ${port}`);
 
         // Store server info for renderer process
         process.env.API_SERVER_PORT = port.toString();
@@ -1503,6 +1527,15 @@ app.whenReady().then(async () => {
     }
 
     createWindow();
+    logStartup('Window created');
+
+    // Fix PATH after window is shown (deferred to not block UI)
+    // This is needed for Bash tool to find executables in /opt/homebrew/bin, etc.
+    setImmediate(() => {
+        logStartup('Starting PATH fix...');
+        ensurePathFixed();
+        logStartup('PATH fix completed');
+    });
 
     // Register default quick chat shortcut
     const defaultShortcut = getDefaultQuickChatShortcut();

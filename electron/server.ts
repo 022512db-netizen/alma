@@ -7197,13 +7197,26 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
     }
 
     async start(): Promise<number> {
+        const serverStartTime = performance.now();
+        const logServer = (msg: string) => {
+            const elapsed = Math.round(performance.now() - serverStartTime);
+            console.log(`[APIServer +${elapsed}ms] ${msg}`);
+        };
+
+        logServer('start() called');
+
         // Initialize database first
+        logServer('Initializing database...');
         await databaseService.initialize();
+        logServer('Database initialized');
 
         // Initialize default workspace after database is ready
+        logServer('Initializing default workspace...');
         this.initializeDefaultWorkspace();
+        logServer('Default workspace initialized');
 
         // Initialize model capabilities cache and MCP client in background (don't block app startup)
+        logServer('Starting background initializations...');
         initializeCapabilitiesCache().catch(error => {
             console.error('[Capabilities] Background initialization failed:', error);
         });
@@ -7221,9 +7234,12 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         skillsManager.loadSkills().catch(error => {
             console.error('[Skills] Background initialization failed:', error);
         });
+        logServer('Background tasks scheduled');
 
         // Find an available port before starting
+        logServer('Finding available port...');
         this.port = await this.findAvailablePort(this.port);
+        logServer(`Found port: ${this.port}`);
 
         return new Promise((resolve, reject) => {
             this.server = createServer(this.app);
