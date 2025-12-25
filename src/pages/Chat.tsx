@@ -186,6 +186,7 @@ export function Chat({
         setActiveTab,
         isArtifactModeEnabled,
         isOpen: isArtifactSidebarOpen,
+        workspaceId,
     } = useArtifactWorkspaceContext();
 
     // Show floating artifact bar offset when artifact mode is enabled but sidebar is closed
@@ -1078,7 +1079,8 @@ export function Chat({
     const STREAMING_UPDATE_MIN_CHARS = 200; // Only update if content changed by at least this many chars
 
     useEffect(() => {
-        if (!isArtifactModeEnabled || !currentThread?.enableArtifacts) {
+        // Enable streaming file detection for any thread with a workspace (artifact or regular)
+        if (!workspaceId) {
             return;
         }
 
@@ -1158,8 +1160,7 @@ export function Chat({
         }
     }, [
         currentThread?.messages,
-        currentThread?.enableArtifacts,
-        isArtifactModeEnabled,
+        workspaceId,
         localIsLoading,
         updateStreamingFile,
         removeStreamingFile,
