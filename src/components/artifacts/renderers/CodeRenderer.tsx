@@ -1,92 +1,191 @@
-import { memo, useEffect, useRef } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { memo, useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { codeToHtml } from 'shiki';
 import type { Artifact } from '@/types/artifact';
 import { getDisplayLanguage } from '@/lib/artifactParser';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { useTheme } from '@/hooks';
 
 interface CodeRendererProps {
     artifact: Artifact;
 }
 
+// Parse Shiki HTML output to extract individual line HTML
+function parseShikiLines(html: string): string[] {
+    // Extract the content inside <code>...</code>
+    const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+    if (!codeMatch) return [];
+
+    const codeContent = codeMatch[1];
+
+    // Find all line span start positions
+    const lineStartRegex = /<span class="line"[^>]*>/g;
+    let match;
+    const starts: number[] = [];
+
+    while ((match = lineStartRegex.exec(codeContent)) !== null) {
+        starts.push(match.index);
+    }
+
+    // Extract each line by slicing between start positions
+    const lines: string[] = [];
+    for (let i = 0; i < starts.length; i++) {
+        const start = starts[i];
+        const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
+        let line = codeContent.slice(start, end).trim();
+        // Ensure the line ends with </span> (trim any trailing whitespace/newlines)
+        if (!line.endsWith('</span>')) {
+            const lastSpanClose = line.lastIndexOf('</span>');
+            if (lastSpanClose !== -1) {
+                line = line.slice(0, lastSpanClose + 7);
+            }
+        }
+        lines.push(line);
+    }
+
+    return lines;
+}
+
+const HIGHLIGHT_THROTTLE_MS = 300;
+
 export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendererProps) {
     const language = getDisplayLanguage(artifact);
     const { effectiveTheme } = useTheme();
-    const scrollRef = useRef<HTMLDivElement>(null);
+    const scrollContainerRef = useRef<HTMLDivElement>(null);
     const prevContentLengthRef = useRef<number>(0);
+    const userHasScrolledRef = useRef(false);
+    const lastHighlightTimeRef = useRef(0);
+    const pendingHighlightRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    // Auto-scroll to bottom when content grows (streaming)
+    const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
+    const [highlightedContent, setHighlightedContent] = useState<string>('');
+
+    const isDark = effectiveTheme === 'dark';
+    const rawLines = useMemo(() => artifact.content.split('\n'), [artifact.content]);
+
+    const isHighlightValid = artifact.isStreaming
+        ? highlightedContent.length > 0 && artifact.content.startsWith(highlightedContent.slice(0, Math.min(100, highlightedContent.length)))
+        : highlightedContent === artifact.content;
+
+    const runHighlight = useCallback(
+        (contentToHighlight: string) => {
+            codeToHtml(contentToHighlight, {
+                lang: language,
+                theme: isDark ? 'one-dark-pro' : 'one-light',
+            })
+                .then(result => {
+                    const parsedLines = parseShikiLines(result);
+                    setHighlightedLines(parsedLines);
+                    setHighlightedContent(contentToHighlight);
+                })
+                .catch(() => {
+                    const plainLines = contentToHighlight
+                        .split('\n')
+                        .map(line => `<span class="line">${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`);
+                    setHighlightedLines(plainLines);
+                    setHighlightedContent(contentToHighlight);
+                });
+        },
+        [language, isDark]
+    );
+
+    // Run syntax highlighting
     useEffect(() => {
+        if (!artifact.content) {
+            setHighlightedLines([]);
+            return;
+        }
+
+        if (artifact.isStreaming) {
+            const now = Date.now();
+            const timeSinceLastHighlight = now - lastHighlightTimeRef.current;
+
+            if (timeSinceLastHighlight >= HIGHLIGHT_THROTTLE_MS) {
+                lastHighlightTimeRef.current = now;
+                runHighlight(artifact.content);
+            } else {
+                if (pendingHighlightRef.current) {
+                    clearTimeout(pendingHighlightRef.current);
+                }
+                pendingHighlightRef.current = setTimeout(() => {
+                    lastHighlightTimeRef.current = Date.now();
+                    runHighlight(artifact.content);
+                    pendingHighlightRef.current = null;
+                }, HIGHLIGHT_THROTTLE_MS - timeSinceLastHighlight);
+            }
+        } else {
+            runHighlight(artifact.content);
+        }
+
+        return () => {
+            if (pendingHighlightRef.current) {
+                clearTimeout(pendingHighlightRef.current);
+            }
+        };
+    }, [artifact.content, artifact.isStreaming, runHighlight]);
+
+    // Detect if user has manually scrolled away from bottom
+    useEffect(() => {
+        const scrollContainer = scrollContainerRef.current;
+        if (!scrollContainer) return;
+
+        const handleScroll = () => {
+            const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
+            const isAtBottom = scrollHeight - scrollTop - clientHeight < 20;
+            userHasScrolledRef.current = !isAtBottom;
+        };
+
+        scrollContainer.addEventListener('scroll', handleScroll);
+        return () => scrollContainer.removeEventListener('scroll', handleScroll);
+    }, []);
+
+    // Auto-scroll to bottom during streaming
+    useEffect(() => {
+        if (!artifact.isStreaming || userHasScrolledRef.current || !scrollContainerRef.current) return;
+
         const currentLength = artifact.content.length;
         const isGrowing = currentLength > prevContentLengthRef.current;
         prevContentLengthRef.current = currentLength;
 
-        // Only auto-scroll if content is growing (streaming)
-        if (scrollRef.current && isGrowing) {
-            const viewport = scrollRef.current.querySelector('[data-radix-scroll-area-viewport]');
-            if (viewport) {
-                viewport.scrollTop = viewport.scrollHeight;
-            }
+        if (isGrowing) {
+            requestAnimationFrame(() => {
+                if (scrollContainerRef.current) {
+                    scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+                }
+            });
         }
-    }, [artifact.content]);
+    }, [artifact.isStreaming, artifact.content]);
 
-    const isDark = effectiveTheme === 'dark';
-
-    // During streaming, render plain text to avoid syntax highlighter flickering
-    // SyntaxHighlighter re-parses and re-renders the entire content on each update,
-    // which causes visible flickering between highlighted and unhighlighted states
-    if (artifact.isStreaming) {
-        return (
-            <ScrollArea className="h-full" ref={scrollRef}>
-                <pre
-                    className="font-mono text-sm overflow-hidden"
-                    style={{
-                        margin: 0,
-                        padding: '1rem',
-                        fontSize: '0.8125rem',
-                        background: 'transparent',
-                        whiteSpace: 'pre-wrap',
-                        wordWrap: 'break-word',
-                        overflowWrap: 'break-word',
-                        color: isDark ? '#abb2bf' : '#383a42',
-                    }}
-                >
-                    {artifact.content}
-                </pre>
-            </ScrollArea>
-        );
+    if (rawLines.length === 0) {
+        return null;
     }
 
     return (
-        <ScrollArea className="h-full" ref={scrollRef}>
-            <SyntaxHighlighter
-                className="overflow-hidden"
-                codeTagProps={{
-                    className: 'font-mono text-sm',
-                }}
-                customStyle={{
-                    margin: 0,
-                    padding: '1rem',
-                    fontSize: '0.8125rem',
-                    background: 'transparent',
-                    whiteSpace: 'pre-wrap',
-                    wordWrap: 'break-word',
-                    overflowWrap: 'break-word',
-                }}
-                language={language}
-                showLineNumbers={true}
-                lineNumberStyle={{
-                    color: 'hsl(var(--muted-foreground))',
-                    paddingRight: '1rem',
-                    minWidth: '2.5rem',
-                    whiteSpace: 'nowrap',
-                    opacity: 0.5,
-                }}
-                style={isDark ? oneDark : oneLight}
-            >
-                {artifact.content}
-            </SyntaxHighlighter>
+        <ScrollArea className="h-full" ref={scrollContainerRef}>
+            <div className="w-max min-w-full">
+                {rawLines.map((rawLine, lineIndex) => {
+                    const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
+                    const isLastLine = lineIndex === rawLines.length - 1;
+
+                    return (
+                        <div key={lineIndex} className="flex font-mono text-[0.8125rem] leading-[1.5] whitespace-pre">
+                            <span className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-3 text-right text-muted-foreground/50 bg-background select-none">
+                                {lineIndex + 1}
+                            </span>
+                            <span className="flex-1 pr-4">
+                                {hasHighlight ? (
+                                    <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
+                                ) : (
+                                    <span style={{ color: isDark ? '#abb2bf' : '#383a42' }}>{rawLine}</span>
+                                )}
+                                {artifact.isStreaming && isLastLine && (
+                                    <span className="inline-block w-2 h-4 bg-primary animate-pulse rounded-sm ml-0.5 align-middle" />
+                                )}
+                            </span>
+                        </div>
+                    );
+                })}
+            </div>
+            <ScrollBar orientation="horizontal" />
         </ScrollArea>
     );
 });
