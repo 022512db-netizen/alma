@@ -185,14 +185,14 @@ export function Chat({
         selectFile,
         setIsOpen,
         setActiveTab,
-        isArtifactModeEnabled,
         isOpen: isArtifactSidebarOpen,
         workspaceId,
         fileTree,
     } = useArtifactWorkspaceContext();
 
-    // Show floating artifact bar offset when artifact mode is enabled but sidebar is closed
-    const showFloatingArtifactBar = isArtifactModeEnabled && !isArtifactSidebarOpen;
+    // Show floating artifact bar offset when workspace has files and sidebar is closed
+    // This matches the condition in ArtifactSidebar.tsx that shows the floating icons
+    const showFloatingArtifactBar = workspaceId && fileTree.length > 0 && !isArtifactSidebarOpen;
 
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();
