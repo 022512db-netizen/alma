@@ -1,10 +1,9 @@
-import { memo, useState, useCallback, useRef, useEffect } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { codeToHtml } from 'shiki';
 import type { Artifact } from '@/types/artifact';
 import type { BunRuntimeStatus, BunExecutionResult } from '@/types/bun';
 import { getDisplayLanguage } from '@/lib/artifactParser';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks';
 import { bunApiClient } from '@/services/bunApiClient';
@@ -17,6 +16,37 @@ interface ScriptRendererProps {
 
 type ExecutionState = 'idle' | 'checking' | 'running' | 'completed' | 'error';
 
+// Parse Shiki HTML output to extract individual line HTML
+function parseShikiLines(html: string): string[] {
+    const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+    if (!codeMatch) return [];
+
+    const codeContent = codeMatch[1];
+    const lineStartRegex = /<span class="line"[^>]*>/g;
+    let match;
+    const starts: number[] = [];
+
+    while ((match = lineStartRegex.exec(codeContent)) !== null) {
+        starts.push(match.index);
+    }
+
+    const lines: string[] = [];
+    for (let i = 0; i < starts.length; i++) {
+        const start = starts[i];
+        const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
+        let line = codeContent.slice(start, end).trim();
+        if (!line.endsWith('</span>')) {
+            const lastSpanClose = line.lastIndexOf('</span>');
+            if (lastSpanClose !== -1) {
+                line = line.slice(0, lastSpanClose + 7);
+            }
+        }
+        lines.push(line);
+    }
+
+    return lines;
+}
+
 export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptRendererProps) {
     const language = getDisplayLanguage(artifact);
     const { effectiveTheme } = useTheme();
@@ -27,14 +57,38 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
     const [output, setOutput] = useState<string>('');
     const [result, setResult] = useState<BunExecutionResult | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
 
     const outputRef = useRef<HTMLDivElement>(null);
     const executionIdRef = useRef<string | null>(null);
+
+    const rawLines = useMemo(() => artifact.content.split('\n'), [artifact.content]);
 
     // Check Bun status on mount
     useEffect(() => {
         bunApiClient.getStatus().then(setBunStatus).catch(console.error);
     }, []);
+
+    // Run syntax highlighting
+    useEffect(() => {
+        if (!artifact.content) {
+            setHighlightedLines([]);
+            return;
+        }
+
+        codeToHtml(artifact.content, {
+            lang: language,
+            theme: isDark ? 'one-dark-pro' : 'one-light',
+        })
+            .then(result => {
+                const parsedLines = parseShikiLines(result);
+                setHighlightedLines(parsedLines);
+            })
+            .catch(() => {
+                const plainLines = artifact.content.split('\n').map(line => `<span class="line">${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`);
+                setHighlightedLines(plainLines);
+            });
+    }, [artifact.content, language, isDark]);
 
     // Auto-scroll output
     useEffect(() => {
@@ -129,6 +183,8 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
         }
     };
 
+    const isHighlightValid = highlightedLines.length === rawLines.length;
+
     return (
         <div className="flex flex-col h-full">
             {/* Toolbar */}
@@ -165,33 +221,27 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
             {/* Code Section */}
             <div className="flex-1 min-h-0 overflow-hidden">
                 <ScrollArea className="h-full">
-                    <SyntaxHighlighter
-                        className="overflow-hidden"
-                        codeTagProps={{
-                            className: 'font-mono text-sm',
-                        }}
-                        customStyle={{
-                            margin: 0,
-                            padding: '1rem',
-                            fontSize: '0.8125rem',
-                            background: 'transparent',
-                            whiteSpace: 'pre-wrap',
-                            wordWrap: 'break-word',
-                            overflowWrap: 'break-word',
-                        }}
-                        language={language}
-                        showLineNumbers={true}
-                        lineNumberStyle={{
-                            color: 'hsl(var(--muted-foreground))',
-                            paddingRight: '1rem',
-                            minWidth: '2.5rem',
-                            whiteSpace: 'nowrap',
-                            opacity: 0.5,
-                        }}
-                        style={isDark ? oneDark : oneLight}
-                    >
-                        {artifact.content}
-                    </SyntaxHighlighter>
+                    <div className="w-max min-w-full">
+                        {rawLines.map((rawLine, lineIndex) => {
+                            const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
+
+                            return (
+                                <div key={lineIndex} className="flex font-mono text-[0.8125rem] leading-[1.5] whitespace-pre">
+                                    <span className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-3 text-right text-muted-foreground/50 bg-background select-none">
+                                        {lineIndex + 1}
+                                    </span>
+                                    <span className="flex-1 pr-4">
+                                        {hasHighlight ? (
+                                            <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
+                                        ) : (
+                                            <span style={{ color: isDark ? '#abb2bf' : '#383a42' }}>{rawLine}</span>
+                                        )}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    <ScrollBar orientation="horizontal" />
                 </ScrollArea>
             </div>
 

@@ -5,9 +5,9 @@ import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, ReactNode } from 'react';
-import { createContext, useContext, useState } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import { codeToHtml } from 'shiki';
+import { useTheme } from '@/hooks';
 
 type CodeBlockContextType = {
     code: string;
@@ -24,69 +24,91 @@ export type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
     children?: ReactNode;
 };
 
-export const CodeBlock = ({ code, language, showLineNumbers = false, className, children, ...props }: CodeBlockProps) => (
-    <CodeBlockContext.Provider value={{ code }}>
-        <div className={cn('relative w-full overflow-hidden rounded-md border bg-background text-foreground', className)} {...props}>
-            <div className="relative">
-                <SyntaxHighlighter
-                    className="overflow-hidden dark:hidden"
-                    codeTagProps={{
-                        className: 'font-mono text-sm',
-                    }}
-                    customStyle={{
-                        margin: 0,
-                        padding: '1rem',
-                        fontSize: '0.875rem',
-                        background: 'hsl(var(--background))',
-                        color: 'hsl(var(--foreground))',
-                        whiteSpace: 'pre-wrap',
-                        wordWrap: 'break-word',
-                        overflowWrap: 'break-word',
-                    }}
-                    language={language}
-                    lineNumberStyle={{
-                        color: 'hsl(var(--muted-foreground))',
-                        paddingRight: '1rem',
-                        minWidth: '2.5rem',
-                        whiteSpace: 'nowrap',
-                    }}
-                    showLineNumbers={showLineNumbers}
-                    style={oneLight}
-                >
-                    {code}
-                </SyntaxHighlighter>
-                <SyntaxHighlighter
-                    className="hidden overflow-hidden dark:block"
-                    codeTagProps={{
-                        className: 'font-mono text-sm',
-                    }}
-                    customStyle={{
-                        margin: 0,
-                        padding: '1rem',
-                        fontSize: '0.875rem',
-                        background: 'hsl(var(--background))',
-                        color: 'hsl(var(--foreground))',
-                        whiteSpace: 'pre-wrap',
-                        wordWrap: 'break-word',
-                        overflowWrap: 'break-word',
-                    }}
-                    language={language}
-                    lineNumberStyle={{
-                        color: 'hsl(var(--muted-foreground))',
-                        paddingRight: '1rem',
-                        minWidth: '2.5rem',
-                        whiteSpace: 'nowrap',
-                    }}
-                    showLineNumbers={showLineNumbers}
-                    style={oneDark}
-                >
-                    {code}
-                </SyntaxHighlighter>
-                {children && <div className="absolute top-2 right-2 flex items-center gap-2">{children}</div>}
+export const CodeBlock = ({ code, language, showLineNumbers = false, className, children, ...props }: CodeBlockProps) => {
+    const { effectiveTheme } = useTheme();
+    const isDark = effectiveTheme === 'dark';
+    const [highlightedHtml, setHighlightedHtml] = useState<string>('');
+
+    const lines = useMemo(() => code.split('\n'), [code]);
+
+    useEffect(() => {
+        codeToHtml(code, {
+            lang: language,
+            theme: isDark ? 'one-dark-pro' : 'one-light',
+        })
+            .then(html => {
+                setHighlightedHtml(html);
+            })
+            .catch(() => {
+                setHighlightedHtml('');
+            });
+    }, [code, language, isDark]);
+
+    // Parse the highlighted HTML to extract line content
+    const highlightedLines = useMemo(() => {
+        if (!highlightedHtml) return [];
+
+        const codeMatch = highlightedHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+        if (!codeMatch) return [];
+
+        const codeContent = codeMatch[1];
+        const lineStartRegex = /<span class="line"[^>]*>/g;
+        let match;
+        const starts: number[] = [];
+
+        while ((match = lineStartRegex.exec(codeContent)) !== null) {
+            starts.push(match.index);
+        }
+
+        const result: string[] = [];
+        for (let i = 0; i < starts.length; i++) {
+            const start = starts[i];
+            const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
+            let line = codeContent.slice(start, end).trim();
+            if (!line.endsWith('</span>')) {
+                const lastSpanClose = line.lastIndexOf('</span>');
+                if (lastSpanClose !== -1) {
+                    line = line.slice(0, lastSpanClose + 7);
+                }
+            }
+            result.push(line);
+        }
+
+        return result;
+    }, [highlightedHtml]);
+
+    return (
+        <CodeBlockContext.Provider value={{ code }}>
+            <div className={cn('relative w-full overflow-hidden rounded-md border bg-background text-foreground', className)} {...props}>
+                <div className="relative overflow-auto">
+                    <div className="p-4 w-max min-w-full">
+                        {lines.map((rawLine, lineIndex) => {
+                            const hasHighlight = lineIndex < highlightedLines.length;
+
+                            return (
+                                <div key={lineIndex} className="flex font-mono text-sm leading-[1.5] whitespace-pre">
+                                    {showLineNumbers && (
+                                        <span className="sticky left-0 z-10 flex-shrink-0 min-w-[2.5rem] pr-4 text-right text-muted-foreground select-none bg-background">
+                                            {lineIndex + 1}
+                                        </span>
+                                    )}
+                                    <span className="flex-1">
+                                        {hasHighlight ? (
+                                            <span dangerouslySetInnerHTML={{ __html: highlightedLines[lineIndex] || '' }} />
+                                        ) : (
+                                            <span>{rawLine}</span>
+                                        )}
+                                    </span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    {children && <div className="absolute top-2 right-2 flex items-center gap-2">{children}</div>}
+                </div>
             </div>
-        </div>
-    </CodeBlockContext.Provider>
-);
+        </CodeBlockContext.Provider>
+    );
+};
 
 export type CodeBlockCopyButtonProps = ComponentProps<typeof Button> & {
     onCopy?: () => void;

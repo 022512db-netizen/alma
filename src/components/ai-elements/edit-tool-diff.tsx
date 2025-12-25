@@ -3,26 +3,10 @@
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/hooks/useTheme';
 import { diffLines as computeDiffLines, type Change } from 'diff';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentProps, CSSProperties } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import type { ComponentProps } from 'react';
+import { codeToHtml } from 'shiki';
 import { useVirtualizer } from '@tanstack/react-virtual';
-
-// Types for syntax highlighter renderer (defined locally since not exported from @types)
-interface RendererNode {
-    type: 'element' | 'text';
-    value?: string | number;
-    tagName?: string;
-    properties?: { className: string[]; [key: string]: unknown };
-    children?: RendererNode[];
-}
-
-interface RendererProps {
-    rows: RendererNode[];
-    stylesheet: Record<string, CSSProperties>;
-    useInlineStyles: boolean;
-}
 
 export type EditToolDiffProps = ComponentProps<'div'> & {
     oldString: string;
@@ -32,7 +16,7 @@ export type EditToolDiffProps = ComponentProps<'div'> & {
     maxVisibleLines?: number;
 };
 
-// Map file extensions to Prism language identifiers
+// Map file extensions to language identifiers
 const getLanguageFromPath = (filePath: string): string => {
     const ext = filePath.split('.').pop()?.toLowerCase();
     const languageMap: Record<string, string> = {
@@ -99,12 +83,38 @@ interface DiffLine {
     lineNumber: number;
 }
 
-interface HighlightedLine {
-    diffLine: DiffLine;
-    tokens: Array<{ style: CSSProperties; content: string }>;
+// Parse Shiki HTML output to extract individual line HTML
+function parseShikiLines(html: string): string[] {
+    const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+    if (!codeMatch) return [];
+
+    const codeContent = codeMatch[1];
+    const lineStartRegex = /<span class="line"[^>]*>/g;
+    let match;
+    const starts: number[] = [];
+
+    while ((match = lineStartRegex.exec(codeContent)) !== null) {
+        starts.push(match.index);
+    }
+
+    const lines: string[] = [];
+    for (let i = 0; i < starts.length; i++) {
+        const start = starts[i];
+        const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
+        let line = codeContent.slice(start, end).trim();
+        if (!line.endsWith('</span>')) {
+            const lastSpanClose = line.lastIndexOf('</span>');
+            if (lastSpanClose !== -1) {
+                line = line.slice(0, lastSpanClose + 7);
+            }
+        }
+        lines.push(line);
+    }
+
+    return lines;
 }
 
-const LINE_HEIGHT = 18; // Approximate line height in pixels
+const LINE_HEIGHT = 18;
 const DEFAULT_MAX_VISIBLE_LINES = 20;
 
 export const EditToolDiff = ({
@@ -119,10 +129,12 @@ export const EditToolDiff = ({
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
-    // Enable word wrap for markdown/text files where line breaks aren't semantically important
     const shouldWrap = language === 'markdown' || language === 'text';
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const userHasScrolledRef = useRef(false);
+
+    const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
+    const [highlightedContent, setHighlightedContent] = useState<string>('');
 
     const { lines, code, maxLineLength } = useMemo(() => {
         const diffResult = computeDiffLines(oldString, newString);
@@ -153,16 +165,51 @@ export const EditToolDiff = ({
         });
 
         const codeStr = resultLines.map(l => l.content).join('\n');
-        // Calculate max line length for width estimation (approx 7.2px per char in text-xs monospace)
         const maxLineLength = Math.max(...resultLines.map(l => l.content.length), 0);
         return { lines: resultLines, code: codeStr, maxLineLength };
     }, [oldString, newString, startLine]);
 
-    // Store highlighted tokens for each line
-    const highlightedLinesRef = useRef<HighlightedLine[]>([]);
-    const lastThemeRef = useRef<string>(effectiveTheme);
-    const lastCodeRef = useRef<string>('');
-    const [, forceUpdate] = useState(0);
+    const runHighlight = useCallback(
+        (contentToHighlight: string) => {
+            codeToHtml(contentToHighlight, {
+                lang: language,
+                theme: isDark ? 'one-dark-pro' : 'one-light',
+            })
+                .then(result => {
+                    const parsedLines = parseShikiLines(result);
+                    setHighlightedLines(parsedLines);
+                    setHighlightedContent(contentToHighlight);
+                })
+                .catch(() => {
+                    const plainLines = contentToHighlight
+                        .split('\n')
+                        .map(line => `<span class="line">${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`);
+                    setHighlightedLines(plainLines);
+                    setHighlightedContent(contentToHighlight);
+                });
+        },
+        [language, isDark]
+    );
+
+    // Run syntax highlighting when code or theme changes
+    useEffect(() => {
+        if (!code) {
+            setHighlightedLines([]);
+            return;
+        }
+
+        // Only re-highlight if content or theme changed
+        if (highlightedContent !== code) {
+            runHighlight(code);
+        }
+    }, [code, highlightedContent, runHighlight]);
+
+    // Re-highlight when theme changes
+    useEffect(() => {
+        if (code) {
+            runHighlight(code);
+        }
+    }, [isDark]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const rowVirtualizer = useVirtualizer({
         count: lines.length,
@@ -178,9 +225,7 @@ export const EditToolDiff = ({
 
         const handleScroll = () => {
             const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
-            const isAtBottom = scrollHeight - scrollTop - clientHeight < 20; // 20px threshold
-            // If user scrolls away from bottom, stop auto-scrolling
-            // If user scrolls back to bottom, resume auto-scrolling
+            const isAtBottom = scrollHeight - scrollTop - clientHeight < 20;
             userHasScrolledRef.current = !isAtBottom;
         };
 
@@ -193,7 +238,6 @@ export const EditToolDiff = ({
         if (userHasScrolledRef.current || !scrollContainerRef.current || lines.length === 0) return;
 
         const scrollContainer = scrollContainerRef.current;
-        // Use requestAnimationFrame to ensure DOM is ready
         requestAnimationFrame(() => {
             scrollContainer.scrollTop = scrollContainer.scrollHeight;
         });
@@ -212,61 +256,15 @@ export const EditToolDiff = ({
     };
 
     const maxHeight = maxVisibleLines * LINE_HEIGHT;
+    const isHighlightValid = highlightedLines.length === lines.length;
 
-    // Helper to extract text content from a renderer node
-    const extractNodeContent = (node: RendererNode): string => {
-        if (node.type === 'text') {
-            return String(node.value ?? '');
-        }
-        return node.children?.map(extractNodeContent).join('') || '';
-    };
-
-    // Custom renderer to capture highlighted tokens
-    const captureTokens = () => {
-        return ({ rows, stylesheet, useInlineStyles }: RendererProps) => {
-            // Store highlighted lines
-            const newHighlightedLines = rows.map((row: RendererNode, i: number) => {
-                const tokens: Array<{ style: CSSProperties; content: string }> = [];
-                row.children?.forEach((token: RendererNode) => {
-                    if (token.type === 'text') {
-                        tokens.push({ style: {}, content: String(token.value ?? '') });
-                    } else {
-                        const tokenStyle: CSSProperties = useInlineStyles
-                            ? (token.properties?.className
-                                  ?.map((c: string) => stylesheet[c])
-                                  .reduce((acc: CSSProperties, s: CSSProperties) => ({ ...acc, ...s }), {}) ?? {})
-                            : {};
-                        const content = extractNodeContent(token);
-                        tokens.push({ style: tokenStyle, content });
-                    }
-                });
-                return {
-                    diffLine: lines[i],
-                    tokens,
-                };
-            });
-            // Update if length, theme, or content changed to support streaming updates
-            const themeChanged = lastThemeRef.current !== effectiveTheme;
-            const contentChanged = lastCodeRef.current !== code;
-            if (highlightedLinesRef.current.length !== newHighlightedLines.length || themeChanged || contentChanged) {
-                highlightedLinesRef.current = newHighlightedLines;
-                lastThemeRef.current = effectiveTheme;
-                lastCodeRef.current = code;
-                forceUpdate(n => n + 1);
-            }
-            // Return null as we'll render using virtualizer
-            return null;
-        };
-    };
-
-    // Non-virtualized rendering for markdown/text files that support word wrap
     const renderWrappedLines = () => {
-        if (highlightedLinesRef.current.length === 0) return null;
+        if (lines.length === 0) return null;
 
         return (
             <div>
-                {highlightedLinesRef.current.map((highlightedLine, index) => {
-                    const { diffLine, tokens } = highlightedLine;
+                {lines.map((diffLine, index) => {
+                    const hasHighlight = isHighlightValid && index < highlightedLines.length;
 
                     return (
                         <div key={index} style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex min-w-full">
@@ -280,11 +278,7 @@ export const EditToolDiff = ({
                                 </span>
                             </span>
                             <span className="flex-1 whitespace-pre-wrap break-words">
-                                {tokens.map((token, j) => (
-                                    <span key={j} style={token.style}>
-                                        {token.content}
-                                    </span>
-                                ))}
+                                {hasHighlight ? <span dangerouslySetInnerHTML={{ __html: highlightedLines[index] || '' }} /> : <span>{diffLine.content}</span>}
                             </span>
                         </div>
                     );
@@ -294,9 +288,8 @@ export const EditToolDiff = ({
     };
 
     const renderVirtualizedLines = () => {
-        if (highlightedLinesRef.current.length === 0) return null;
+        if (lines.length === 0) return null;
 
-        // Estimate content width: line numbers (~56px) + content (chars * ~7.2px for text-xs monospace) + buffer
         const estimatedContentWidth = 56 + maxLineLength * 7.2 + 10;
 
         return (
@@ -308,10 +301,10 @@ export const EditToolDiff = ({
                 }}
             >
                 {rowVirtualizer.getVirtualItems().map(virtualItem => {
-                    const highlightedLine = highlightedLinesRef.current[virtualItem.index];
-                    if (!highlightedLine) return null;
+                    const diffLine = lines[virtualItem.index];
+                    if (!diffLine) return null;
 
-                    const { diffLine, tokens } = highlightedLine;
+                    const hasHighlight = isHighlightValid && virtualItem.index < highlightedLines.length;
 
                     return (
                         <div
@@ -336,11 +329,11 @@ export const EditToolDiff = ({
                                     </span>
                                 </span>
                                 <span className="flex-1 whitespace-pre">
-                                    {tokens.map((token, j) => (
-                                        <span key={j} style={token.style}>
-                                            {token.content}
-                                        </span>
-                                    ))}
+                                    {hasHighlight ? (
+                                        <span dangerouslySetInnerHTML={{ __html: highlightedLines[virtualItem.index] || '' }} />
+                                    ) : (
+                                        <span>{diffLine.content}</span>
+                                    )}
                                 </span>
                             </div>
                         </div>
@@ -353,14 +346,6 @@ export const EditToolDiff = ({
     return (
         <div className={cn('rounded-md border border-border/60 bg-muted/40 overflow-hidden', className)} {...props}>
             {filePath && <div className="px-3 py-1.5 bg-muted/60 border-b border-border/60 text-xs text-muted-foreground font-mono truncate">{filePath}</div>}
-            {/* Hidden syntax highlighter to capture tokens */}
-            <div className="hidden">
-                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                <SyntaxHighlighter language={language} style={isDark ? oneDark : oneLight} renderer={captureTokens() as any}>
-                    {code}
-                </SyntaxHighlighter>
-            </div>
-            {/* Scrollable container - virtualized for code, non-virtualized for markdown/text */}
             <div ref={scrollContainerRef} className="overflow-auto font-mono text-xs leading-[18px]" style={{ maxHeight: `${maxHeight}px` }}>
                 {shouldWrap ? renderWrappedLines() : renderVirtualizedLines()}
             </div>
