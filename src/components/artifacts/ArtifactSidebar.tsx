@@ -2,6 +2,7 @@ import { memo, useCallback, useRef, useEffect, useState } from 'react';
 import { X, FolderTree, Terminal, Globe, GripVertical } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { FileExplorer } from './files/FileExplorer';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
@@ -25,6 +26,7 @@ const EXPLORER_DEFAULT_WIDTH = 200;
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, fileTree, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
+    const { collapsed: sidebarCollapsed } = useSidebarContext();
 
     const resizeRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -264,8 +266,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         <div
                             className="flex items-center justify-between border-b border-border px-3 h-10 flex-shrink-0"
                             style={{
-                                // Add left padding when sidebar extends into toolbar area (170px from left: traffic lights + buttons)
-                                paddingLeft: Math.max(12, 170 - (window.innerWidth - width)),
+                                // Add left padding when sidebar extends into toolbar area (only when left sidebar is collapsed)
+                                // When left sidebar is expanded, toolbar buttons move right with it
+                                paddingLeft: sidebarCollapsed ? Math.max(12, 170 - (window.innerWidth - width)) : 12,
                             }}
                         >
                             <div className="flex items-center gap-0.5">
