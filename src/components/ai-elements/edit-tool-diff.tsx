@@ -116,6 +116,7 @@ function parseShikiLines(html: string): string[] {
 
 const LINE_HEIGHT = 18;
 const DEFAULT_MAX_VISIBLE_LINES = 20;
+const HIGHLIGHT_THROTTLE_MS = 300;
 
 export const EditToolDiff = ({
     className,
@@ -132,6 +133,8 @@ export const EditToolDiff = ({
     const shouldWrap = language === 'markdown' || language === 'text';
     const scrollContainerRef = useRef<HTMLDivElement>(null);
     const userHasScrolledRef = useRef(false);
+    const lastHighlightTimeRef = useRef(0);
+    const pendingHighlightRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
     const [highlightedContent, setHighlightedContent] = useState<string>('');
@@ -191,22 +194,47 @@ export const EditToolDiff = ({
         [language, isDark]
     );
 
-    // Run syntax highlighting when code or theme changes
+    // Run syntax highlighting with throttling for streaming
     useEffect(() => {
         if (!code) {
             setHighlightedLines([]);
             return;
         }
 
-        // Only re-highlight if content or theme changed
-        if (highlightedContent !== code) {
-            runHighlight(code);
+        // Skip if content hasn't changed
+        if (highlightedContent === code) {
+            return;
         }
+
+        const now = Date.now();
+        const timeSinceLastHighlight = now - lastHighlightTimeRef.current;
+
+        if (timeSinceLastHighlight >= HIGHLIGHT_THROTTLE_MS) {
+            lastHighlightTimeRef.current = now;
+            runHighlight(code);
+        } else {
+            // Schedule a highlight for later
+            if (pendingHighlightRef.current) {
+                clearTimeout(pendingHighlightRef.current);
+            }
+            pendingHighlightRef.current = setTimeout(() => {
+                lastHighlightTimeRef.current = Date.now();
+                runHighlight(code);
+                pendingHighlightRef.current = null;
+            }, HIGHLIGHT_THROTTLE_MS - timeSinceLastHighlight);
+        }
+
+        return () => {
+            if (pendingHighlightRef.current) {
+                clearTimeout(pendingHighlightRef.current);
+            }
+        };
     }, [code, highlightedContent, runHighlight]);
 
     // Re-highlight when theme changes
     useEffect(() => {
         if (code) {
+            lastHighlightTimeRef.current = Date.now();
             runHighlight(code);
         }
     }, [isDark]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -256,7 +284,10 @@ export const EditToolDiff = ({
     };
 
     const maxHeight = maxVisibleLines * LINE_HEIGHT;
-    const isHighlightValid = highlightedLines.length === lines.length;
+    // Check if highlighted content is a valid prefix of current code (for streaming)
+    // or exactly matches (for static content)
+    const isHighlightValid =
+        highlightedLines.length > 0 && (highlightedContent === code || code.startsWith(highlightedContent.slice(0, Math.min(100, highlightedContent.length))));
 
     const renderWrappedLines = () => {
         if (lines.length === 0) return null;
