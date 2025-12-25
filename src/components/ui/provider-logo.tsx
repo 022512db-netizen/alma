@@ -2,6 +2,7 @@ import { cn } from '@/lib/utils';
 import { Blocks, Terminal } from 'lucide-react';
 import OpenAIMono from '@lobehub/icons/es/OpenAI/components/Mono';
 import AnthropicMono from '@lobehub/icons/es/Anthropic/components/Mono';
+import ClaudeMono from '@lobehub/icons/es/Claude/components/Mono';
 import GeminiMono from '@lobehub/icons/es/Gemini/components/Mono';
 import AiHubMixMono from '@lobehub/icons/es/AiHubMix/components/Mono';
 import OpenRouterMono from '@lobehub/icons/es/OpenRouter/components/Mono';
@@ -45,7 +46,7 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
         case 'acp':
             return <Terminal className={iconClassName} />;
         case 'claude-subscription':
-            return <AnthropicMono className={iconClassName} />;
+            return <ClaudeMono className={iconClassName} />;
         case 'custom':
         default:
             return <Blocks className={iconClassName} />;
