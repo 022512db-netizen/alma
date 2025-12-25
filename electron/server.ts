@@ -2603,6 +2603,10 @@ export class APIServer {
                     apiKey: provider.apiKey,
                     baseURL: provider.baseURL || undefined,
                     fetch: networkFetch,
+                    // Enable fine-grained tool streaming for real-time tool input updates
+                    headers: {
+                        'anthropic-beta': 'interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+                    },
                 });
                 model = anthropic(modelId);
                 break;

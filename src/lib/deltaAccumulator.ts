@@ -78,7 +78,21 @@ class DeltaAccumulatorClass {
         // This is critical: we modify acc.message in place, so we need to clone parts
         // and update acc.message.message.parts to point to the new array
         if (hasChanges) {
-            const clonedParts = (acc.message.message.parts || []).map(part => ({ ...part }));
+            // Deep clone parts to ensure nested objects (like tool input) are also cloned
+            const deepClonePart = (part: UIPart): UIPart => {
+                const cloned = { ...part } as Record<string, unknown>;
+                // Deep clone input object for tool parts
+                if ('input' in part && part.input && typeof part.input === 'object') {
+                    cloned.input = { ...part.input };
+                }
+                // Deep clone output object for tool parts
+                if ('output' in part && part.output && typeof part.output === 'object') {
+                    cloned.output = Array.isArray(part.output) ? [...part.output] : { ...part.output };
+                }
+                return cloned as UIPart;
+            };
+
+            const clonedParts = (acc.message.message.parts || []).map(deepClonePart);
             // Update accumulator's parts to the cloned array so next delta doesn't affect returned message
             acc.message = {
                 ...acc.message,
@@ -92,7 +106,7 @@ class DeltaAccumulatorClass {
                 ...acc.message,
                 message: {
                     ...acc.message.message,
-                    parts: clonedParts.map(part => ({ ...part })),
+                    parts: clonedParts.map(deepClonePart),
                 },
             };
         }
