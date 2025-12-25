@@ -40,15 +40,13 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
         return (
             <ScrollArea className="h-full" ref={scrollRef}>
                 <pre
-                    className="font-mono text-sm overflow-hidden"
+                    className="font-mono text-sm"
                     style={{
                         margin: 0,
                         padding: '1rem',
                         fontSize: '0.8125rem',
                         background: 'transparent',
-                        whiteSpace: 'pre-wrap',
-                        wordWrap: 'break-word',
-                        overflowWrap: 'break-word',
+                        whiteSpace: 'pre',
                         color: isDark ? '#abb2bf' : '#383a42',
                     }}
                 >
@@ -61,7 +59,6 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
     return (
         <ScrollArea className="h-full" ref={scrollRef}>
             <SyntaxHighlighter
-                className="overflow-hidden"
                 codeTagProps={{
                     className: 'font-mono text-sm',
                 }}
@@ -70,9 +67,7 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
                     padding: '1rem',
                     fontSize: '0.8125rem',
                     background: 'transparent',
-                    whiteSpace: 'pre-wrap',
-                    wordWrap: 'break-word',
-                    overflowWrap: 'break-word',
+                    whiteSpace: 'pre',
                 }}
                 language={language}
                 showLineNumbers={true}
