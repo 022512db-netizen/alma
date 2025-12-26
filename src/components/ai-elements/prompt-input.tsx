@@ -222,6 +222,13 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
         const lastCaretPositionRef = useRef<{ left: number; top: number } | null>(null);
         const caretUpdateRafRef = useRef<number | null>(null);
 
+        // For input prediction to reduce perceived lag
+        const lastInputTimeRef = useRef<number>(0);
+        const lastTextLengthRef = useRef<number>(0);
+        const lastTextValueRef = useRef<string>('');
+        const charWidthCacheRef = useRef<number | null>(null);
+        const isPredictingRef = useRef<boolean>(false);
+
         // Resize state
         const [height, setHeight] = useState<number | null>(null);
         const [isAnimatingReset, setIsAnimatingReset] = useState(false);
@@ -346,6 +353,57 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             internalRef.current = node;
         }, []);
 
+        // Measure average character width for prediction
+        const measureCharWidth = useCallback(() => {
+            const textarea = internalRef.current;
+            if (!textarea || charWidthCacheRef.current !== null) {
+                return charWidthCacheRef.current ?? 8; // default fallback
+            }
+
+            const style = window.getComputedStyle(textarea);
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+                ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                // Measure a common character set average
+                const testString = 'abcdefghijklmnopqrstuvwxyz0123456789';
+                const width = ctx.measureText(testString).width / testString.length;
+                charWidthCacheRef.current = width;
+                return width;
+            }
+            return 8;
+        }, []);
+
+        // Predict caret movement based on input direction and speed
+        const predictCaretMove = useCallback(
+            (direction: 'forward' | 'backward', charCount: number = 1) => {
+                const caret = caretRef.current;
+                const lastPos = lastCaretPositionRef.current;
+                if (!caret || !lastPos) return;
+
+                const charWidth = measureCharWidth();
+                const delta = direction === 'forward' ? charWidth * charCount : -charWidth * charCount;
+                const predictedLeft = lastPos.left + delta;
+
+                // Apply predicted position immediately without animation
+                isPredictingRef.current = true;
+                // Temporarily disable transition for instant movement
+                caret.style.transition = 'none';
+                caret.style.left = `${predictedLeft}px`;
+                // Re-enable transition after a brief moment (for correction animation)
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        if (caret) {
+                            caret.style.transition = '';
+                        }
+                    });
+                });
+                // Update last position for trail effect
+                lastCaretPositionRef.current = { left: predictedLeft, top: lastPos.top };
+            },
+            [measureCharWidth]
+        );
+
         const createTrailElement = useCallback((fromLeft: number, toLeft: number, top: number) => {
             const wrapper = wrapperRef.current;
             if (!wrapper) return;
@@ -431,10 +489,18 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             const left = textareaRect.left - wrapperRect.left + (markerRect.left - mirrorRect.left) - 1;
             const top = textareaRect.top - wrapperRect.top + (markerRect.top - mirrorRect.top) - textarea.scrollTop;
 
-            // Create trail effect if caret moved horizontally on same line
             const lastPos = lastCaretPositionRef.current;
-            if (lastPos && lastPos.top === top && lastPos.left !== left) {
-                createTrailElement(lastPos.left, left, top);
+
+            // If we were predicting, check if line changed (prediction invalid)
+            // Only create trail if not predicting or if prediction was on same line
+            if (isPredictingRef.current) {
+                // Prediction mode: skip trail for smooth correction, just update position
+                isPredictingRef.current = false;
+            } else {
+                // Normal mode: create trail effect if caret moved horizontally on same line
+                if (lastPos && lastPos.top === top && lastPos.left !== left) {
+                    createTrailElement(lastPos.left, left, top);
+                }
             }
 
             // Update last position
@@ -469,6 +535,15 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 updateCaretPosition();
             }
         }, [isFocused, updateCaretPosition, props.value]);
+
+        // Sync text refs when value changes externally (e.g., clearing input)
+        useEffect(() => {
+            const value = props.value;
+            if (typeof value === 'string') {
+                lastTextLengthRef.current = value.length;
+                lastTextValueRef.current = value;
+            }
+        }, [props.value]);
 
         // Helper to convert key event to key string (matching keybinding format)
         const eventToKeyString = useCallback((e: React.KeyboardEvent): string => {
@@ -582,6 +657,33 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     name="message"
                     onChange={e => {
                         onChange?.(e);
+
+                        // Predictive caret movement for fast typing
+                        const now = performance.now();
+                        const timeSinceLastInput = now - lastInputTimeRef.current;
+                        const currentValue = e.target.value;
+                        const currentLength = currentValue.length;
+                        const lengthDelta = currentLength - lastTextLengthRef.current;
+
+                        // Fast typing threshold: < 120ms between inputs
+                        const isFastTyping = timeSinceLastInput < 120 && timeSinceLastInput > 0;
+
+                        // Check if newline was added (don't predict for line changes)
+                        const lastValue = lastTextValueRef.current;
+                        const hasNewline =
+                            lengthDelta > 0 &&
+                            (currentValue.slice(lastValue.length).includes('\n') || currentValue.split('\n').length !== lastValue.split('\n').length);
+
+                        if (isFastTyping && lengthDelta !== 0 && lastCaretPositionRef.current && !hasNewline) {
+                            // Predict caret movement based on text length change
+                            const direction = lengthDelta > 0 ? 'forward' : 'backward';
+                            predictCaretMove(direction, Math.abs(lengthDelta));
+                        }
+
+                        lastInputTimeRef.current = now;
+                        lastTextLengthRef.current = currentLength;
+                        lastTextValueRef.current = currentValue;
+
                         scheduleCaretUpdate();
                     }}
                     onKeyDown={handleKeyDown}
