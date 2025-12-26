@@ -35,7 +35,6 @@ interface MCPConfig {
 // Server instance with official SDK client
 interface MCPServerInstance {
     name: string;
-    serverId?: string; // Database ID for OAuth token storage
     config: MCPServerConfig;
     client: Client;
     transport: Transport;
@@ -149,8 +148,8 @@ class MCPClientManager extends EventEmitter {
         await this.initialize();
     }
 
-    private async startServer(name: string, config: MCPServerConfig, serverId?: string): Promise<void> {
-        console.log(`[MCP] Starting server: ${name}${serverId ? ` (id: ${serverId})` : ''}`);
+    private async startServer(name: string, config: MCPServerConfig): Promise<void> {
+        console.log(`[MCP] Starting server: ${name}`);
 
         // Connection timeout: 30 seconds for remote servers (OAuth can be slow), 60 seconds for stdio
         const isRemote = isMCPRemoteConfig(config);
@@ -162,7 +161,7 @@ class MCPClientManager extends EventEmitter {
             if (isMCPStdioConfig(config)) {
                 transport = await this.createStdioTransport(name, config);
             } else if (isRemote) {
-                transport = await this.createRemoteTransport(name, config, serverId);
+                transport = await this.createRemoteTransport(name, config);
             } else {
                 console.error(`[MCP:${name}] Unknown config type`);
                 return;
@@ -175,7 +174,6 @@ class MCPClientManager extends EventEmitter {
 
             const instance: MCPServerInstance = {
                 name,
-                serverId,
                 config,
                 client,
                 transport,
@@ -267,13 +265,12 @@ class MCPClientManager extends EventEmitter {
         return transport;
     }
 
-    private async createRemoteTransport(name: string, config: MCPRemoteConfigData, serverId?: string): Promise<Transport> {
+    private async createRemoteTransport(name: string, config: MCPRemoteConfigData): Promise<Transport> {
         const url = new URL(config.url);
 
         // Get OAuth provider for this server (will be used if server requires OAuth)
-        // Use serverId if available, otherwise use the URL as a fallback identifier
-        const oauthServerId = serverId || `url:${config.url}`;
-        const authProvider = mcpOAuthManager.getProviderForServer(oauthServerId, config.url);
+        // Use the server name as the OAuth identifier (tokens are stored by server name)
+        const authProvider = mcpOAuthManager.getProviderForServer(name, config.url);
 
         // Try Streamable HTTP first (new protocol), fall back to SSE
         try {
