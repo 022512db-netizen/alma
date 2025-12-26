@@ -11,6 +11,39 @@ interface ParsedArtifact extends Omit<Artifact, 'messageId'> {
 }
 
 /**
+ * Simple LRU cache for artifact parsing results
+ * Avoids expensive re-parsing when content hasn't changed
+ */
+const PARSE_CACHE_MAX_SIZE = 50;
+const parseCache = new Map<string, { artifacts: Artifact[]; cleanText: string }>();
+
+function getCacheKey(text: string, messageId: string, streaming: boolean): string {
+    // Use text length + first/last chars + hash-like substring for quick key
+    // This is faster than hashing the entire text
+    const textKey = `${text.length}:${text.slice(0, 50)}:${text.slice(-50)}`;
+    return `${messageId}:${streaming}:${textKey}`;
+}
+
+function getFromCache(key: string): { artifacts: Artifact[]; cleanText: string } | undefined {
+    const result = parseCache.get(key);
+    if (result) {
+        // Move to end (most recently used)
+        parseCache.delete(key);
+        parseCache.set(key, result);
+    }
+    return result;
+}
+
+function setInCache(key: string, value: { artifacts: Artifact[]; cleanText: string }): void {
+    // Evict oldest if at capacity
+    if (parseCache.size >= PARSE_CACHE_MAX_SIZE) {
+        const firstKey = parseCache.keys().next().value;
+        if (firstKey) parseCache.delete(firstKey);
+    }
+    parseCache.set(key, value);
+}
+
+/**
  * Generate a stable artifact ID based on messageId and index
  * This ensures the same artifact gets the same ID during streaming updates
  */
@@ -396,6 +429,15 @@ export const ARTIFACT_PLACEHOLDER_REGEX = /<!--artifact:([a-zA-Z0-9-]+)-->/g;
  * @param streaming - If true, also detect incomplete artifacts that are still being generated
  */
 export function parseArtifactsWithCleanText(text: string, messageId: string, streaming = false): { artifacts: Artifact[]; cleanText: string } {
+    // Check cache first to avoid expensive re-parsing
+    const cacheKey = getCacheKey(text, messageId, streaming);
+    const cached = getFromCache(cacheKey);
+    if (cached) {
+        return cached;
+    }
+
+    const start = performance.now();
+
     // Parse XML-style artifacts first
     const xmlArtifacts = parseXmlArtifacts(text, streaming);
 
@@ -454,7 +496,17 @@ export function parseArtifactsWithCleanText(text: string, messageId: string, str
         messageId,
     }));
 
-    return { artifacts, cleanText };
+    const result = { artifacts, cleanText };
+
+    const duration = performance.now() - start;
+    if (duration > 10) {
+        console.warn(`[ArtifactParser] Parse took ${duration.toFixed(0)}ms for ${text.length} chars, found ${artifacts.length} artifacts`);
+    }
+
+    // Cache the result for future calls with same content
+    setInCache(cacheKey, result);
+
+    return result;
 }
 
 /**

@@ -1,8 +1,8 @@
 import { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { codeToHtml } from 'shiki';
 import type { Artifact } from '@/types/artifact';
 import type { BunRuntimeStatus, BunExecutionResult } from '@/types/bun';
 import { getDisplayLanguage } from '@/lib/artifactParser';
+import { highlightCode } from '@/lib/shikiHighlighter';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/hooks';
@@ -76,10 +76,7 @@ export const ScriptRenderer = memo(function ScriptRenderer({ artifact }: ScriptR
             return;
         }
 
-        codeToHtml(artifact.content, {
-            lang: language,
-            theme: isDark ? 'one-dark-pro' : 'one-light',
-        })
+        highlightCode(artifact.content, language, isDark)
             .then(result => {
                 const parsedLines = parseShikiLines(result);
                 setHighlightedLines(parsedLines);

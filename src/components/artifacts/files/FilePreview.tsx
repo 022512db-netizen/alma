@@ -1,6 +1,6 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback } from 'react';
 import { Loader2, FileCode, PenLine } from 'lucide-react';
-import { codeToHtml } from 'shiki';
+import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { cn } from '@/lib/utils';
@@ -187,10 +187,7 @@ const ShikiHighlighter = memo(
         // Function to run syntax highlighting
         const runHighlight = useCallback(
             (contentToHighlight: string) => {
-                codeToHtml(contentToHighlight, {
-                    lang: language,
-                    theme: isDark ? 'one-dark-pro' : 'one-light',
-                })
+                highlightCode(contentToHighlight, language, isDark)
                     .then(result => {
                         const parsedLines = parseShikiLines(result);
                         setHighlightedLines(parsedLines);

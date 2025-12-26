@@ -934,6 +934,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     // NOTE: When enableArtifacts is true, we use the new workspace-based artifact system
     // where the AI creates real files using tools, so we skip inline artifact parsing
     const { artifacts, cleanedTextParts } = useMemo(() => {
+        const start = performance.now();
         if (enableArtifacts || message.message.role !== 'assistant') {
             return { artifacts: [], cleanedTextParts: null };
         }
@@ -944,6 +945,10 @@ const ChatMessageContent = memo(function ChatMessageContent({
         }
         // Use streaming mode when the message is being streamed to detect incomplete artifacts
         const { artifacts: parsed, cleanText } = parseArtifactsWithCleanText(fullText, message.id, isStreaming);
+        const duration = performance.now() - start;
+        if (duration > 5) {
+            console.warn(`[ChatMessageCard] Artifact parsing took ${duration.toFixed(0)}ms for ${message.id} (${fullText.length} chars)`);
+        }
         // If we found artifacts, create cleaned text parts
         if (parsed.length > 0 && cleanText !== fullText) {
             return {
@@ -1305,6 +1310,9 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     onPermissionDecision,
     isDeleting = false,
 }: ChatMessageProps) {
+    const renderStart = performance.now();
+    console.log(`[ChatMessageCard] Render start for message ${message.id}`);
+
     // Determine if this message is currently streaming
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
     const messageIndex = currentThread.messages.findIndex(m => m.id === message.id);
@@ -1919,6 +1927,11 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 </div>
             </div>
         );
+    }
+
+    const renderDuration = performance.now() - renderStart;
+    if (renderDuration > 10) {
+        console.warn(`[ChatMessageCard] Render took ${renderDuration.toFixed(0)}ms for message ${message.id}`);
     }
 
     return (

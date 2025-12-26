@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { codeToHtml } from 'shiki';
 import type { Artifact } from '@/types/artifact';
 import { getDisplayLanguage } from '@/lib/artifactParser';
+import { highlightCode } from '@/lib/shikiHighlighter';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { useTheme } from '@/hooks';
 
@@ -48,6 +48,7 @@ function parseShikiLines(html: string): string[] {
 const HIGHLIGHT_THROTTLE_MS = 300;
 
 export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendererProps) {
+    const renderStart = performance.now();
     const language = getDisplayLanguage(artifact);
     const { effectiveTheme } = useTheme();
     const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -68,10 +69,7 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
 
     const runHighlight = useCallback(
         (contentToHighlight: string) => {
-            codeToHtml(contentToHighlight, {
-                lang: language,
-                theme: isDark ? 'one-dark-pro' : 'one-light',
-            })
+            highlightCode(contentToHighlight, language, isDark)
                 .then(result => {
                     const parsedLines = parseShikiLines(result);
                     setHighlightedLines(parsedLines);
@@ -96,6 +94,7 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
         }
 
         if (artifact.isStreaming) {
+            // Throttle highlighting during streaming
             const now = Date.now();
             const timeSinceLastHighlight = now - lastHighlightTimeRef.current;
 
@@ -113,6 +112,7 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
                 }, HIGHLIGHT_THROTTLE_MS - timeSinceLastHighlight);
             }
         } else {
+            // For non-streaming, queue handles idle scheduling
             runHighlight(artifact.content);
         }
 
@@ -157,6 +157,11 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
 
     if (rawLines.length === 0) {
         return null;
+    }
+
+    const renderDuration = performance.now() - renderStart;
+    if (renderDuration > 10 || rawLines.length > 100) {
+        console.warn(`[CodeRenderer] Render: ${renderDuration.toFixed(0)}ms, ${rawLines.length} lines, ${artifact.content.length} chars`);
     }
 
     return (

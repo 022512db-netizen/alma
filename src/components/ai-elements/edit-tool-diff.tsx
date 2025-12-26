@@ -2,10 +2,10 @@
 
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/hooks/useTheme';
+import { highlightCode } from '@/lib/shikiHighlighter';
 import { diffLines as computeDiffLines, type Change } from 'diff';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import type { ComponentProps } from 'react';
-import { codeToHtml } from 'shiki';
 import { useVirtualizer } from '@tanstack/react-virtual';
 
 export type EditToolDiffProps = ComponentProps<'div'> & {
@@ -174,10 +174,7 @@ export const EditToolDiff = ({
 
     const runHighlight = useCallback(
         (contentToHighlight: string) => {
-            codeToHtml(contentToHighlight, {
-                lang: language,
-                theme: isDark ? 'one-dark-pro' : 'one-light',
-            })
+            highlightCode(contentToHighlight, language, isDark)
                 .then(result => {
                     const parsedLines = parseShikiLines(result);
                     setHighlightedLines(parsedLines);

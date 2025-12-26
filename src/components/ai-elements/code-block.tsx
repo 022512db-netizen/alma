@@ -3,10 +3,10 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
+import { highlightCode } from '@/lib/shikiHighlighter';
 import { CheckIcon, CopyIcon } from 'lucide-react';
 import type { ComponentProps, HTMLAttributes, ReactNode } from 'react';
 import { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { codeToHtml } from 'shiki';
 import { useTheme } from '@/hooks';
 
 type CodeBlockContextType = {
@@ -32,10 +32,8 @@ export const CodeBlock = ({ code, language, showLineNumbers = false, className, 
     const lines = useMemo(() => code.split('\n'), [code]);
 
     useEffect(() => {
-        codeToHtml(code, {
-            lang: language,
-            theme: isDark ? 'one-dark-pro' : 'one-light',
-        })
+        // Queue handles idle scheduling to prevent UI blocking
+        highlightCode(code, language, isDark)
             .then(html => {
                 setHighlightedHtml(html);
             })
