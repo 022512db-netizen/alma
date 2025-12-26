@@ -14,7 +14,27 @@ export function useMCPServers() {
     const createMCPServer = useCallback(
         async (input: CreateMCPServerInput) => {
             const newServer = await mcpApiClient.createMCPServer(input);
+            // Optimistically add the new server with 'connecting' status
             mutate(current => (current ? [...current, newServer] : [newServer]), false);
+
+            // Poll to get the actual connection status
+            // The background refresh() takes time to connect (up to 30s for remote servers)
+            const pollForStatus = async (attempts: number) => {
+                if (attempts <= 0) return;
+
+                await new Promise(resolve => setTimeout(resolve, 2000));
+                const servers = await mutate();
+                const server = servers?.find(s => s.name === newServer.name);
+
+                // Keep polling if still connecting
+                if (server?.status === 'connecting') {
+                    pollForStatus(attempts - 1);
+                }
+            };
+
+            // Start polling (max 20 attempts = 40 seconds)
+            pollForStatus(20);
+
             return newServer;
         },
         [mutate]
