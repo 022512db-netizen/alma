@@ -8436,52 +8436,151 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
     }
 
     private renderOAuthCallbackPage(success: boolean, message: string): string {
+        const successIcon = `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+        </svg>`;
+        const errorIcon = `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="15" y1="9" x2="9" y2="15"></line>
+            <line x1="9" y1="9" x2="15" y2="15"></line>
+        </svg>`;
+
         return `
 <!DOCTYPE html>
 <html>
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Alma - OAuth ${success ? 'Success' : 'Error'}</title>
     <style>
+        :root {
+            --background: #ffffff;
+            --foreground: #1a1a1a;
+            --card: #ffffff;
+            --card-border: #e2e8f0;
+            --primary: #7299a0;
+            --muted: #64748b;
+            --success: #5ba692;
+            --error: #dc6b6b;
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --background: #282c34;
+                --foreground: #dcdfe4;
+                --card: #21252b;
+                --card-border: #3e4451;
+                --primary: #61afef;
+                --muted: #8b92a4;
+                --success: #98c379;
+                --error: #e06c75;
+            }
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'SF Pro Display', Roboto, 'Helvetica Neue', sans-serif;
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
-            margin: 0;
-            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-            color: #fff;
+            min-height: 100vh;
+            background: var(--background);
+            color: var(--foreground);
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
         }
+
         .container {
             text-align: center;
-            padding: 40px;
-            background: rgba(255, 255, 255, 0.1);
+            padding: 48px 56px;
+            background: var(--card);
+            border: 1px solid var(--card-border);
             border-radius: 16px;
-            backdrop-filter: blur(10px);
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+            max-width: 400px;
+            animation: fadeIn 0.4s ease-out;
         }
+
+        @media (prefers-color-scheme: dark) {
+            .container {
+                box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
+            }
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
         .icon {
-            font-size: 64px;
-            margin-bottom: 20px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            margin-bottom: 24px;
+            color: ${success ? 'var(--success)' : 'var(--error)'};
+            background: ${success ? 'rgba(91, 166, 146, 0.1)' : 'rgba(224, 108, 117, 0.1)'};
         }
+
+        @media (prefers-color-scheme: dark) {
+            .icon {
+                background: ${success ? 'rgba(152, 195, 121, 0.12)' : 'rgba(224, 108, 117, 0.12)'};
+            }
+        }
+
         h1 {
-            margin: 0 0 10px 0;
-            font-size: 24px;
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            letter-spacing: -0.01em;
+            color: var(--foreground);
         }
+
         p {
-            margin: 0;
-            opacity: 0.8;
+            font-size: 14px;
+            color: var(--muted);
+            line-height: 1.5;
+        }
+
+        .brand {
+            margin-top: 32px;
+            padding-top: 24px;
+            border-top: 1px solid var(--card-border);
+        }
+
+        .brand-name {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--muted);
+            letter-spacing: 0.02em;
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <div class="icon">${success ? '✅' : '❌'}</div>
+        <div class="icon">${success ? successIcon : errorIcon}</div>
         <h1>${success ? 'Authorization Successful' : 'Authorization Failed'}</h1>
         <p>${message}</p>
+        <div class="brand">
+            <span class="brand-name">Alma</span>
+        </div>
     </div>
     <script>
-        // Try to close the window after a short delay
-        setTimeout(() => window.close(), 2000);
+        setTimeout(() => window.close(), 2500);
     </script>
 </body>
 </html>`;
