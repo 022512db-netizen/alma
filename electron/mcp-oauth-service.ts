@@ -360,6 +360,8 @@ class MCPOAuthManager {
 
             if (result === 'AUTHORIZED') {
                 // Already authorized or token refreshed
+                // Automatically reconnect the MCP server to use the new token
+                await this.reconnectMCPServer(serverId);
                 // Notify the renderer process
                 if (this.mainWindow && !this.mainWindow.isDestroyed()) {
                     this.mainWindow.webContents.send('mcp-oauth-callback', serverId, {
@@ -403,6 +405,8 @@ class MCPOAuthManager {
 
                 if (tokenResult === 'AUTHORIZED') {
                     // Successfully exchanged code for tokens
+                    // Automatically reconnect the MCP server to use the new token
+                    await this.reconnectMCPServer(serverId);
                     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
                         this.mainWindow.webContents.send('mcp-oauth-callback', serverId, {
                             success: true,
@@ -502,6 +506,34 @@ class MCPOAuthManager {
     hasOAuthConfig(serverId: string): boolean {
         const tokenData = db.getMCPOAuthTokenByServerId(serverId);
         return !!tokenData;
+    }
+
+    /**
+     * Reconnect an MCP server after OAuth authorization
+     * Looks up the server by ID and reconnects it using the mcpClientManager
+     * Uses lazy import to avoid circular dependency with mcp-client.ts
+     */
+    private async reconnectMCPServer(serverId: string): Promise<void> {
+        try {
+            const server = db.getMCPServerById(serverId);
+            if (!server) {
+                console.warn(`[MCP OAuth] Cannot reconnect: server ${serverId} not found in database`);
+                return;
+            }
+
+            console.log(`[MCP OAuth] Reconnecting MCP server "${server.name}" after OAuth authorization`);
+            // Lazy import to avoid circular dependency
+            const { mcpClientManager } = await import('./mcp-client');
+            const result = await mcpClientManager.reconnectServer(server.name);
+
+            if (result.success) {
+                console.log(`[MCP OAuth] Successfully reconnected MCP server "${server.name}"`);
+            } else {
+                console.warn(`[MCP OAuth] Failed to reconnect MCP server "${server.name}": ${result.error}`);
+            }
+        } catch (error) {
+            console.error(`[MCP OAuth] Error reconnecting MCP server ${serverId}:`, error);
+        }
     }
 
     /**
