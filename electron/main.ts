@@ -11,6 +11,7 @@ import { initSentry } from './observability';
 import { installPlaywrightBrowsersIfNeeded, getInstallStatus, onInstallStatusChange, type PlaywrightInstallStatus } from './playwright-installer';
 import { copilotService } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
+import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
 
@@ -276,6 +277,9 @@ function createWindow() {
             saveWindowState(win);
         }
     });
+
+    // Set main window reference for MCP OAuth manager
+    mcpOAuthManager.setMainWindow(win);
 }
 
 // Quit when all windows are closed, except on macOS. There, it's common
@@ -1302,6 +1306,20 @@ ipcMain.handle('claude-subscription-get-models', async () => {
     return claudeSubscriptionService.getAvailableModels();
 });
 
+// MCP OAuth IPC handlers
+ipcMain.handle('mcp-oauth-get-status', async (_, serverId: string) => {
+    return mcpOAuthManager.getOAuthStatus(serverId);
+});
+
+ipcMain.handle('mcp-oauth-revoke', async (_, serverId: string) => {
+    mcpOAuthManager.revokeOAuth(serverId);
+    return { success: true };
+});
+
+ipcMain.handle('mcp-oauth-start', async (_, serverId: string, serverUrl: string) => {
+    return mcpOAuthManager.startOAuth(serverId, serverUrl);
+});
+
 // Microphone permission IPC handlers
 ipcMain.handle('get-microphone-status', async () => {
     if (process.platform === 'darwin') {
@@ -1515,6 +1533,9 @@ app.whenReady().then(async () => {
 
         // Store server info for renderer process
         process.env.API_SERVER_PORT = port.toString();
+
+        // Set OAuth redirect port to match actual server port
+        setOAuthServerPort(port);
     } catch (error) {
         console.error('Failed to start API server:', error);
     }

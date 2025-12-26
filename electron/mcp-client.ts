@@ -12,6 +12,7 @@ import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Tool as MCPToolType } from '@modelcontextprotocol/sdk/types.js';
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
+import { mcpOAuthManager } from './mcp-oauth-service';
 
 // MCP Protocol Types (for compatibility)
 interface MCPTool {
@@ -34,6 +35,7 @@ interface MCPConfig {
 // Server instance with official SDK client
 interface MCPServerInstance {
     name: string;
+    serverId?: string; // Database ID for OAuth token storage
     config: MCPServerConfig;
     client: Client;
     transport: Transport;
@@ -131,9 +133,9 @@ class MCPClientManager extends EventEmitter {
         const config = this.readConfig();
         console.log('[MCP] Initializing with config:', Object.keys(config.mcpServers));
 
-        for (const [serverName, serverConfig] of Object.entries(config.mcpServers)) {
-            await this.startServer(serverName, serverConfig);
-        }
+        // Start all servers in parallel to avoid blocking on slow servers (e.g., OAuth servers)
+        const serverEntries = Object.entries(config.mcpServers);
+        await Promise.allSettled(serverEntries.map(([serverName, serverConfig]) => this.startServer(serverName, serverConfig)));
 
         this.initialized = true;
         console.log('[MCP] Initialization complete');
@@ -147,16 +149,20 @@ class MCPClientManager extends EventEmitter {
         await this.initialize();
     }
 
-    private async startServer(name: string, config: MCPServerConfig): Promise<void> {
-        console.log(`[MCP] Starting server: ${name}`);
+    private async startServer(name: string, config: MCPServerConfig, serverId?: string): Promise<void> {
+        console.log(`[MCP] Starting server: ${name}${serverId ? ` (id: ${serverId})` : ''}`);
+
+        // Connection timeout: 30 seconds for remote servers (OAuth can be slow), 60 seconds for stdio
+        const isRemote = isMCPRemoteConfig(config);
+        const CONNECTION_TIMEOUT = isRemote ? 30000 : 60000;
 
         try {
             let transport: Transport;
 
             if (isMCPStdioConfig(config)) {
                 transport = await this.createStdioTransport(name, config);
-            } else if (isMCPRemoteConfig(config)) {
-                transport = await this.createRemoteTransport(name, config);
+            } else if (isRemote) {
+                transport = await this.createRemoteTransport(name, config, serverId);
             } else {
                 console.error(`[MCP:${name}] Unknown config type`);
                 return;
@@ -169,6 +175,7 @@ class MCPClientManager extends EventEmitter {
 
             const instance: MCPServerInstance = {
                 name,
+                serverId,
                 config,
                 client,
                 transport,
@@ -178,12 +185,24 @@ class MCPClientManager extends EventEmitter {
 
             this.servers.set(name, instance);
 
-            // Connect and initialize
-            await client.connect(transport);
+            // Connect and initialize with timeout
+            const connectWithTimeout = async () => {
+                const timeoutPromise = new Promise<never>((_, reject) =>
+                    setTimeout(() => reject(new Error(`Connection timeout after ${CONNECTION_TIMEOUT / 1000}s`)), CONNECTION_TIMEOUT)
+                );
+                await Promise.race([client.connect(transport), timeoutPromise]);
+            };
+
+            await connectWithTimeout();
             console.log(`[MCP:${name}] Connected`);
 
-            // Discover tools
-            const { tools } = await client.listTools();
+            // Discover tools (with a shorter timeout)
+            const listToolsWithTimeout = async () => {
+                const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('listTools timeout after 15s')), 15000));
+                return Promise.race([client.listTools(), timeoutPromise]);
+            };
+
+            const { tools } = await listToolsWithTimeout();
             instance.tools = tools.map((t: MCPToolType) => ({
                 name: t.name,
                 description: t.description,
@@ -248,8 +267,13 @@ class MCPClientManager extends EventEmitter {
         return transport;
     }
 
-    private async createRemoteTransport(name: string, config: MCPRemoteConfigData): Promise<Transport> {
+    private async createRemoteTransport(name: string, config: MCPRemoteConfigData, serverId?: string): Promise<Transport> {
         const url = new URL(config.url);
+
+        // Get OAuth provider for this server (will be used if server requires OAuth)
+        // Use serverId if available, otherwise use the URL as a fallback identifier
+        const oauthServerId = serverId || `url:${config.url}`;
+        const authProvider = mcpOAuthManager.getProviderForServer(oauthServerId, config.url);
 
         // Try Streamable HTTP first (new protocol), fall back to SSE
         try {
@@ -258,6 +282,7 @@ class MCPClientManager extends EventEmitter {
                 requestInit: {
                     headers: config.headers,
                 },
+                authProvider, // SDK will automatically handle OAuth if server returns 401
             });
             return transport;
         } catch (error) {
@@ -267,6 +292,7 @@ class MCPClientManager extends EventEmitter {
                 requestInit: {
                     headers: config.headers,
                 },
+                authProvider, // SDK will automatically handle OAuth if server returns 401
             });
             return transport;
         }

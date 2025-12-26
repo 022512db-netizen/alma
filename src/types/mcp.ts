@@ -153,3 +153,12 @@ export interface MCPMarketplaceResponse {
     servers: MCPRegistryServer[];
     lastUpdated: string;
 }
+
+// MCP OAuth status
+export interface MCPOAuthStatus {
+    isAuthorized: boolean;
+    needsReauth: boolean;
+    expiresAt?: number;
+    scope?: string;
+    error?: string;
+}

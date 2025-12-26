@@ -414,6 +414,54 @@ export const mcpServers = sqliteTable('mcp_servers', {
 export type MCPServer = InferSelectModel<typeof mcpServers>;
 export type NewMCPServer = InferInsertModel<typeof mcpServers>;
 
+// MCP OAuth token storage - one token set per server
+export const mcpOAuthTokens = sqliteTable('mcp_oauth_tokens', {
+    id: text('id').primaryKey(),
+    serverId: text('server_id')
+        .notNull()
+        .references(() => mcpServers.id, { onDelete: 'cascade' }),
+    // OAuth metadata discovered from the server
+    authorizationServerUrl: text('authorization_server_url'),
+    resourceUrl: text('resource_url'),
+    // Client registration (may be dynamic)
+    clientId: text('client_id'),
+    clientSecret: text('client_secret'), // Encrypted via safeStorage
+    clientIdIssuedAt: integer('client_id_issued_at'),
+    clientSecretExpiresAt: integer('client_secret_expires_at'),
+    // Tokens (encrypted via safeStorage)
+    accessToken: text('access_token'),
+    refreshToken: text('refresh_token'),
+    tokenType: text('token_type'),
+    expiresAt: integer('expires_at'), // Unix timestamp in seconds
+    scope: text('scope'),
+    // PKCE state (for pending authorizations)
+    codeVerifier: text('code_verifier'),
+    // Status tracking
+    lastRefreshAt: text('last_refresh_at'),
+    lastErrorAt: text('last_error_at'),
+    lastError: text('last_error'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type MCPOAuthToken = InferSelectModel<typeof mcpOAuthTokens>;
+export type NewMCPOAuthToken = InferInsertModel<typeof mcpOAuthTokens>;
+
+// MCP OAuth relations
+export const mcpOAuthTokensRelations = relations(mcpOAuthTokens, ({ one }) => ({
+    server: one(mcpServers, {
+        fields: [mcpOAuthTokens.serverId],
+        references: [mcpServers.id],
+    }),
+}));
+
+export const mcpServersRelations = relations(mcpServers, ({ one }) => ({
+    oauthToken: one(mcpOAuthTokens, {
+        fields: [mcpServers.id],
+        references: [mcpOAuthTokens.serverId],
+    }),
+}));
+
 // Skills - stores user preferences for Claude Skills
 export const skills = sqliteTable('skills', {
     id: text('id').primaryKey(), // Hash of skill path

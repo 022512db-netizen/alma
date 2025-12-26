@@ -257,6 +257,28 @@ contextBridge.exposeInMainWorld('claudeSubscription', {
     getModels: () => ipcRenderer.invoke('claude-subscription-get-models') as Promise<ClaudeSubscriptionModel[]>,
 });
 
+// MCP OAuth types
+export interface MCPOAuthStatus {
+    isAuthorized: boolean;
+    needsReauth: boolean;
+    expiresAt?: number;
+    scope?: string;
+    error?: string;
+}
+
+// Expose MCP OAuth API
+contextBridge.exposeInMainWorld('mcpOAuth', {
+    getStatus: (serverId: string) => ipcRenderer.invoke('mcp-oauth-get-status', serverId) as Promise<MCPOAuthStatus>,
+    startAuth: (serverId: string, serverUrl: string) =>
+        ipcRenderer.invoke('mcp-oauth-start', serverId, serverUrl) as Promise<{ success: boolean; error?: string }>,
+    revoke: (serverId: string) => ipcRenderer.invoke('mcp-oauth-revoke', serverId) as Promise<{ success: boolean }>,
+    onAuthCallback: (callback: (serverId: string, result: { success: boolean; error?: string }) => void) => {
+        const handler = (_: unknown, serverId: string, result: { success: boolean; error?: string }) => callback(serverId, result);
+        ipcRenderer.on('mcp-oauth-callback', handler);
+        return () => ipcRenderer.removeListener('mcp-oauth-callback', handler);
+    },
+});
+
 // Whisper speech-to-text types
 export interface WhisperStatus {
     initialized: boolean;

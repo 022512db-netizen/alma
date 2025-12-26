@@ -76,6 +76,14 @@ interface WhisperTranscribeResult {
     error?: string;
 }
 
+interface MCPOAuthStatus {
+    isAuthorized: boolean;
+    needsReauth: boolean;
+    expiresAt?: number;
+    scope?: string;
+    error?: string;
+}
+
 interface Window {
     promptAppRunner?: {
         open: (promptApp: unknown) => Promise<string>;
@@ -134,5 +142,11 @@ interface Window {
     webSearch?: {
         openDebugWindow: () => Promise<string>;
         openXiaohongshuDebugWindow: () => Promise<string>;
+    };
+    mcpOAuth?: {
+        getStatus: (serverId: string) => Promise<MCPOAuthStatus>;
+        startAuth: (serverId: string, serverUrl: string) => Promise<{ success: boolean; error?: string }>;
+        revoke: (serverId: string) => Promise<{ success: boolean }>;
+        onAuthCallback: (callback: (serverId: string, result: { success: boolean; error?: string }) => void) => () => void;
     };
 }

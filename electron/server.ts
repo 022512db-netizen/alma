@@ -72,6 +72,7 @@ import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
+import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -1117,6 +1118,13 @@ export class APIServer {
         this.app.get('/api/mcp-client/tools', this.getMCPClientTools.bind(this));
         this.app.post('/api/mcp-client/refresh', this.refreshMCPClient.bind(this));
         this.app.post('/api/mcp-client/reconnect/:name', this.reconnectMCPServer.bind(this));
+
+        // MCP OAuth callback route (not under /api since it's a redirect target)
+        this.app.get('/mcp/oauth/callback', this.handleMCPOAuthCallback.bind(this));
+
+        // MCP OAuth status routes
+        this.app.get('/api/mcp-servers/:id/oauth/status', this.getMCPOAuthStatus.bind(this));
+        this.app.delete('/api/mcp-servers/:id/oauth', this.revokeMCPOAuth.bind(this));
 
         // Skills routes
         this.app.get('/api/skills', this.getSkills.bind(this));
@@ -7830,18 +7838,18 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             // Save config
             mcpClientManager.saveConfig(mcpConfig);
 
-            // Refresh MCP client to start the new server
-            await mcpClientManager.refresh();
+            // Refresh MCP client in the background (don't block the response)
+            mcpClientManager.refresh().catch(err => {
+                console.error('[MCP] Background refresh failed after adding server:', err);
+            });
 
-            const clientStatus = mcpClientManager.getStatus();
-            const status = clientStatus.find(s => s.name === name);
-
+            // Return immediately with "connecting" status
             res.status(201).json({
                 id: name,
                 name,
                 config: serverConfig,
                 enabled: true,
-                status: status?.initialized ? 'connected' : 'disconnected',
+                status: 'connecting',
                 installedAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
             });
@@ -7897,18 +7905,18 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             // Save config
             mcpClientManager.saveConfig(mcpConfig);
 
-            // Refresh MCP client
-            await mcpClientManager.refresh();
+            // Refresh MCP client in the background (don't block the response)
+            mcpClientManager.refresh().catch(err => {
+                console.error('[MCP] Background refresh failed after updating server:', err);
+            });
 
-            const clientStatus = mcpClientManager.getStatus();
-            const status = clientStatus.find(s => s.name === finalName);
-
+            // Return immediately with "connecting" status
             res.json({
                 id: finalName,
                 name: finalName,
                 config: mcpConfig.mcpServers[finalName],
                 enabled: true,
-                status: status?.initialized ? 'connected' : 'disconnected',
+                status: 'connecting',
                 installedAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
             });
@@ -7934,10 +7942,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
             // Save config
             mcpClientManager.saveConfig(mcpConfig);
 
-            // Refresh MCP client to stop the server
-            await mcpClientManager.refresh();
-
+            // Return immediately, then refresh in the background
             res.status(204).send();
+
+            // Refresh MCP client in the background (don't block the response)
+            mcpClientManager.refresh().catch(err => {
+                console.error('[MCP] Background refresh failed after deleting server:', err);
+            });
         } catch (error) {
             console.error('Error deleting MCP server:', error);
             res.status(500).json({ error: 'Failed to delete MCP server' });
@@ -8390,6 +8401,111 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         } catch (error) {
             console.error('Error reconnecting MCP server:', error);
             res.status(500).json({ error: 'Failed to reconnect MCP server' });
+        }
+    }
+
+    // MCP OAuth API methods
+    private async handleMCPOAuthCallback(req: express.Request, res: express.Response) {
+        try {
+            const { code, error, state } = req.query;
+
+            console.log('[MCP OAuth] Callback received:', { code: !!code, error, state });
+
+            if (!state || typeof state !== 'string') {
+                res.status(400).send(this.renderOAuthCallbackPage(false, 'Missing state parameter'));
+                return;
+            }
+
+            // Delegate to OAuth manager
+            const handled = mcpOAuthManager.handleOAuthCallback(state, typeof code === 'string' ? code : null, typeof error === 'string' ? error : null);
+
+            if (!handled) {
+                res.status(400).send(this.renderOAuthCallbackPage(false, 'Unknown authorization request'));
+                return;
+            }
+
+            if (error) {
+                res.send(this.renderOAuthCallbackPage(false, `Authorization failed: ${error}`));
+            } else {
+                res.send(this.renderOAuthCallbackPage(true, 'Authorization successful! You can close this window.'));
+            }
+        } catch (err) {
+            console.error('[MCP OAuth] Callback error:', err);
+            res.status(500).send(this.renderOAuthCallbackPage(false, 'Internal server error'));
+        }
+    }
+
+    private renderOAuthCallbackPage(success: boolean, message: string): string {
+        return `
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Alma - OAuth ${success ? 'Success' : 'Error'}</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #fff;
+        }
+        .container {
+            text-align: center;
+            padding: 40px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 16px;
+            backdrop-filter: blur(10px);
+        }
+        .icon {
+            font-size: 64px;
+            margin-bottom: 20px;
+        }
+        h1 {
+            margin: 0 0 10px 0;
+            font-size: 24px;
+        }
+        p {
+            margin: 0;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="icon">${success ? '✅' : '❌'}</div>
+        <h1>${success ? 'Authorization Successful' : 'Authorization Failed'}</h1>
+        <p>${message}</p>
+    </div>
+    <script>
+        // Try to close the window after a short delay
+        setTimeout(() => window.close(), 2000);
+    </script>
+</body>
+</html>`;
+    }
+
+    private async getMCPOAuthStatus(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const status = mcpOAuthManager.getOAuthStatus(id);
+            res.json(status);
+        } catch (error) {
+            console.error('[MCP OAuth] Error getting status:', error);
+            res.status(500).json({ error: 'Failed to get OAuth status' });
+        }
+    }
+
+    private async revokeMCPOAuth(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            mcpOAuthManager.revokeOAuth(id);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('[MCP OAuth] Error revoking OAuth:', error);
+            res.status(500).json({ error: 'Failed to revoke OAuth' });
         }
     }
 

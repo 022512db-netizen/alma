@@ -15,6 +15,7 @@ export { useAnalytics, AnalyticsEvents } from './useAnalytics';
 export { useMCPServers, useMCPServer } from './useMCPServers';
 export { useMCPMarketplace } from './useMCPMarketplace';
 export { useMCPClientTools, useMCPClientStatus } from './useMCPClientTools';
+export { useMCPOAuth } from './useMCPOAuth';
 export { usePrompts } from './usePrompts';
 export { useSkills, useSkill, useSkillsPath } from './useSkills';
 export { useACPCommands } from './useACPCommands';

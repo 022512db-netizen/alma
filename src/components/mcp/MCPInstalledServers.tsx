@@ -19,6 +19,7 @@ import type { MCPInstalledServer } from '@/types/mcp';
 import { isStdioConfig, isRemoteConfig } from '@/types/mcp';
 import { MCPServerEditDialog } from './MCPServerEditDialog';
 import { MCPAddServerDialog } from './MCPAddServerDialog';
+import { MCPOAuthBadge } from './MCPOAuthBadge';
 
 export function MCPInstalledServers() {
     const { t } = useI18n();
@@ -116,6 +117,9 @@ export function MCPInstalledServers() {
                                             <CardTitle className="text-base flex items-center gap-2">
                                                 {server.name}
                                                 {getStatusBadge(server)}
+                                                {isRemoteConfig(server.config) && (
+                                                    <MCPOAuthBadge serverId={server.id} serverName={server.name} serverUrl={server.config.url} />
+                                                )}
                                             </CardTitle>
                                             {server.description && <CardDescription className="text-xs">{server.description}</CardDescription>}
                                         </div>
@@ -189,7 +193,11 @@ export function MCPInstalledServers() {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={isDeleting}>{t('common.cancel')}</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleDelete} disabled={isDeleting} className="bg-red-500 hover:bg-red-600">
+                        <AlertDialogAction
+                            onClick={handleDelete}
+                            disabled={isDeleting}
+                            className="bg-destructive/90 hover:bg-destructive text-destructive-foreground"
+                        >
                             {isDeleting ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Trash2 size={16} className="mr-2" />}
                             {t('common.delete')}
                         </AlertDialogAction>

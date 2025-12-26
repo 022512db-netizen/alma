@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import { useMCPServers, useI18n } from '@/hooks';
-import { Loader2, Plus, Server, Terminal, Settings2, AlertCircle, ClipboardPaste, Globe } from 'lucide-react';
+import { Loader2, Plus, Server, Terminal, Settings2, AlertCircle, ClipboardPaste, Globe, Shield, CheckCircle } from 'lucide-react';
 import type { MCPServerConfig } from '@/types/mcp';
 
 type TransportType = 'stdio' | 'remote';
@@ -29,9 +30,15 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
     // Remote fields
     const [url, setUrl] = useState('');
     const [headers, setHeaders] = useState('');
+    const [requiresOAuth, setRequiresOAuth] = useState(false);
+    const [oauthCompleted, setOauthCompleted] = useState(false);
+    const [isAuthorizing, setIsAuthorizing] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [clipboardError, setClipboardError] = useState<string | null>(null);
+
+    // Generate a temporary server ID for OAuth (based on URL)
+    const tempServerId = url.trim() ? `pending:${url.trim()}` : '';
 
     const resetForm = () => {
         setTransportType('stdio');
@@ -42,9 +49,57 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
         setEnv('');
         setUrl('');
         setHeaders('');
+        setRequiresOAuth(false);
+        setOauthCompleted(false);
+        setIsAuthorizing(false);
         setError(null);
         setClipboardError(null);
     };
+
+    // Reset OAuth state when URL changes or OAuth is disabled
+    useEffect(() => {
+        setOauthCompleted(false);
+        setIsAuthorizing(false);
+    }, [url, requiresOAuth]);
+
+    // Listen for OAuth callback
+    useEffect(() => {
+        if (!tempServerId || !window.mcpOAuth) return;
+
+        const unsubscribe = window.mcpOAuth.onAuthCallback((callbackServerId, result) => {
+            if (callbackServerId === tempServerId) {
+                setIsAuthorizing(false);
+                if (result.success) {
+                    setOauthCompleted(true);
+                    setError(null);
+                } else {
+                    setError(result.error ?? t('settings.mcp.oauth.error'));
+                }
+            }
+        });
+
+        return unsubscribe;
+    }, [tempServerId, t]);
+
+    // Handle OAuth authorization
+    const handleAuthorize = useCallback(async () => {
+        if (!url.trim() || !window.mcpOAuth) return;
+
+        setIsAuthorizing(true);
+        setError(null);
+
+        try {
+            const result = await window.mcpOAuth.startAuth(tempServerId, url.trim());
+            if (!result.success) {
+                setError(result.error ?? t('settings.mcp.oauth.error'));
+                setIsAuthorizing(false);
+            }
+            // If success, wait for callback to set oauthCompleted
+        } catch (err) {
+            setError(err instanceof Error ? err.message : t('settings.mcp.oauth.error'));
+            setIsAuthorizing(false);
+        }
+    }, [url, tempServerId, t]);
 
     const handleFromClipboard = async () => {
         try {
@@ -144,6 +199,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
 
         try {
             let config: MCPServerConfig;
+            const serverUrl = url.trim();
 
             if (transportType === 'stdio') {
                 // Parse environment variables
@@ -179,13 +235,14 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                 }
 
                 config = {
-                    url: url.trim(),
+                    url: serverUrl,
                     headers: Object.keys(headersObj).length > 0 ? headersObj : undefined,
                 };
             }
 
+            const serverName = name.trim();
             await createMCPServer({
-                name: name.trim(),
+                name: serverName,
                 description: description.trim() || undefined,
                 config,
                 enabled: true,
@@ -200,7 +257,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
         }
     };
 
-    const isValid = name.trim() && (transportType === 'stdio' ? command.trim() : url.trim());
+    const isValid = name.trim() && (transportType === 'stdio' ? command.trim() : url.trim() && (!requiresOAuth || oauthCompleted));
 
     const handleOpenChange = (open: boolean) => {
         if (!open) {
@@ -378,6 +435,60 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                                             className="font-mono text-xs min-h-[72px] resize-none"
                                         />
                                         <p className="text-[11px] text-muted-foreground">{t('settings.mcp.headersHint')}</p>
+                                    </div>
+
+                                    {/* OAuth Toggle */}
+                                    <div className="space-y-2">
+                                        <div className="flex items-center justify-between p-2.5 rounded-lg bg-muted/50 border">
+                                            <div className="flex items-start gap-2">
+                                                <Shield size={14} className="text-primary mt-0.5 shrink-0" />
+                                                <div className="text-[11px]">
+                                                    <span className="font-medium text-foreground">{t('settings.mcp.oauth.requiresOAuth')}</span>
+                                                    <br />
+                                                    <span className="text-muted-foreground">{t('settings.mcp.oauth.requiresOAuthHint')}</span>
+                                                </div>
+                                            </div>
+                                            <Switch checked={requiresOAuth} onCheckedChange={setRequiresOAuth} />
+                                        </div>
+
+                                        {/* OAuth Authorize Button - shown when OAuth is required */}
+                                        {requiresOAuth && (
+                                            <div className="flex items-center justify-between p-2.5 rounded-lg border bg-background">
+                                                {oauthCompleted ? (
+                                                    <div className="flex items-center gap-2 text-emerald-600">
+                                                        <CheckCircle size={14} />
+                                                        <span className="text-xs font-medium">{t('settings.mcp.oauth.authorized')}</span>
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-xs text-muted-foreground">{t('settings.mcp.oauth.notAuthorizedYet')}</span>
+                                                )}
+                                                <Button
+                                                    type="button"
+                                                    variant={oauthCompleted ? 'outline' : 'default'}
+                                                    size="sm"
+                                                    className="h-7 text-xs"
+                                                    onClick={handleAuthorize}
+                                                    disabled={!url.trim() || isAuthorizing}
+                                                >
+                                                    {isAuthorizing ? (
+                                                        <>
+                                                            <Loader2 size={12} className="mr-1.5 animate-spin" />
+                                                            {t('settings.mcp.oauth.authorizing')}
+                                                        </>
+                                                    ) : oauthCompleted ? (
+                                                        <>
+                                                            <Shield size={12} className="mr-1.5" />
+                                                            {t('settings.mcp.oauth.reauthorize')}
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Shield size={12} className="mr-1.5" />
+                                                            {t('settings.mcp.oauth.authorize')}
+                                                        </>
+                                                    )}
+                                                </Button>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             </div>

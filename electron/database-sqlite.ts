@@ -53,6 +53,9 @@ import {
     skills,
     type SkillDBRecord,
     type NewSkillDBRecord,
+    mcpOAuthTokens,
+    type MCPOAuthToken,
+    type NewMCPOAuthToken,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -324,6 +327,32 @@ export class DatabaseService {
             )
         `;
 
+        // MCP OAuth tokens table for storing OAuth credentials per MCP server
+        // Note: No foreign key constraint because servers can come from config file (not just database)
+        const createMCPOAuthTokensTable = `
+            CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
+                id TEXT PRIMARY KEY,
+                server_id TEXT NOT NULL,
+                authorization_server_url TEXT,
+                resource_url TEXT,
+                client_id TEXT,
+                client_secret TEXT,
+                client_id_issued_at INTEGER,
+                client_secret_expires_at INTEGER,
+                access_token TEXT,
+                refresh_token TEXT,
+                token_type TEXT,
+                expires_at INTEGER,
+                scope TEXT,
+                code_verifier TEXT,
+                last_refresh_at TEXT,
+                last_error_at TEXT,
+                last_error TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Migrations tracking table
         const createMigrationsTable = `
             CREATE TABLE IF NOT EXISTS migrations (
@@ -360,6 +389,7 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_prompts_name ON prompts(name)',
             'CREATE INDEX IF NOT EXISTS idx_skills_enabled ON skills(enabled)',
             'CREATE INDEX IF NOT EXISTS idx_skills_path ON skills(path)',
+            'CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_server_id ON mcp_oauth_tokens(server_id)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -375,6 +405,7 @@ export class DatabaseService {
         this.sqlite.exec(createWorkspacesTable);
         this.sqlite.exec(createPromptsTable);
         this.sqlite.exec(createSkillsTable);
+        this.sqlite.exec(createMCPOAuthTokensTable);
         this.sqlite.exec(createMigrationsTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
@@ -564,6 +595,10 @@ export class DatabaseService {
 
         // Migration: Add available_models column and migrate data from provider_models_cache
         this.migrateProviderAvailableModels();
+
+        // Migration: Remove foreign key constraint from mcp_oauth_tokens table
+        // Servers can come from config file (not just database), so we can't enforce referential integrity
+        this.migrateMCPOAuthTokensRemoveForeignKey();
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {
@@ -867,6 +902,99 @@ export class DatabaseService {
             console.log('Provider available_models migration completed');
         } catch (err) {
             console.error('Error during provider available_models migration:', err);
+        }
+    }
+
+    /**
+     * Migration: Remove foreign key constraint from mcp_oauth_tokens table.
+     * Servers can come from config file (not just database), so we can't enforce referential integrity.
+     */
+    private migrateMCPOAuthTokensRemoveForeignKey(): void {
+        if (!this.sqlite) return;
+
+        const MIGRATION_NAME = 'mcp_oauth_tokens_remove_fk_v1';
+
+        // Skip if migration has already been run
+        if (this.hasMigrationRun(MIGRATION_NAME)) {
+            return;
+        }
+
+        try {
+            // Check if the table exists
+            const tableExists = this.sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='mcp_oauth_tokens'").get();
+
+            if (!tableExists) {
+                // Table doesn't exist yet - it will be created without FK by initializeDatabase
+                this.markMigrationComplete(MIGRATION_NAME);
+                return;
+            }
+
+            // Check if the table has a foreign key constraint
+            const tableInfo = this.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='mcp_oauth_tokens'").get() as
+                | { sql: string }
+                | undefined;
+
+            if (!tableInfo || !tableInfo.sql.includes('REFERENCES')) {
+                // No foreign key constraint exists
+                this.markMigrationComplete(MIGRATION_NAME);
+                return;
+            }
+
+            console.log('Migrating mcp_oauth_tokens table to remove foreign key constraint...');
+
+            this.sqlite.exec('BEGIN TRANSACTION');
+
+            try {
+                // 1. Create new table without FK constraint
+                this.sqlite.exec(`
+                    CREATE TABLE mcp_oauth_tokens_new (
+                        id TEXT PRIMARY KEY,
+                        server_id TEXT NOT NULL,
+                        authorization_server_url TEXT,
+                        resource_url TEXT,
+                        client_id TEXT,
+                        client_secret TEXT,
+                        client_id_issued_at INTEGER,
+                        client_secret_expires_at INTEGER,
+                        access_token TEXT,
+                        refresh_token TEXT,
+                        token_type TEXT,
+                        expires_at INTEGER,
+                        scope TEXT,
+                        code_verifier TEXT,
+                        last_refresh_at TEXT,
+                        last_error_at TEXT,
+                        last_error TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                `);
+
+                // 2. Copy data from old table
+                this.sqlite.exec(`
+                    INSERT INTO mcp_oauth_tokens_new
+                    SELECT * FROM mcp_oauth_tokens
+                `);
+
+                // 3. Drop old table
+                this.sqlite.exec('DROP TABLE mcp_oauth_tokens');
+
+                // 4. Rename new table
+                this.sqlite.exec('ALTER TABLE mcp_oauth_tokens_new RENAME TO mcp_oauth_tokens');
+
+                // 5. Recreate index
+                this.sqlite.exec('CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_server_id ON mcp_oauth_tokens(server_id)');
+
+                this.sqlite.exec('COMMIT');
+
+                this.markMigrationComplete(MIGRATION_NAME);
+                console.log('Successfully removed foreign key constraint from mcp_oauth_tokens table');
+            } catch (e) {
+                this.sqlite.exec('ROLLBACK');
+                throw e;
+            }
+        } catch (e) {
+            console.error('Error during mcp_oauth_tokens foreign key migration:', e);
         }
     }
 
@@ -2639,6 +2767,73 @@ export class DatabaseService {
         }
 
         const result = this.db.delete(mcpServers).where(eq(mcpServers.id, id)).run();
+        return result.changes > 0;
+    }
+
+    // MCP OAuth Token CRUD operations
+    getMCPOAuthTokenByServerId(serverId: string): MCPOAuthToken | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(mcpOAuthTokens).where(eq(mcpOAuthTokens.serverId, serverId)).get();
+    }
+
+    saveMCPOAuthToken(serverId: string, data: Partial<Omit<MCPOAuthToken, 'id' | 'serverId' | 'createdAt' | 'updatedAt'>>): MCPOAuthToken {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const existing = this.getMCPOAuthTokenByServerId(serverId);
+
+        if (existing) {
+            // Update existing token
+            return this.db
+                .update(mcpOAuthTokens)
+                .set({
+                    ...data,
+                    updatedAt: now,
+                })
+                .where(eq(mcpOAuthTokens.serverId, serverId))
+                .returning()
+                .get();
+        } else {
+            // Create new token
+            const id = this.generateId();
+            const newToken: NewMCPOAuthToken = {
+                id,
+                serverId,
+                ...data,
+                createdAt: now,
+                updatedAt: now,
+            };
+            return this.db.insert(mcpOAuthTokens).values(newToken).returning().get();
+        }
+    }
+
+    updateMCPOAuthToken(serverId: string, updates: Partial<Omit<MCPOAuthToken, 'id' | 'serverId' | 'createdAt'>>): MCPOAuthToken | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        return this.db
+            .update(mcpOAuthTokens)
+            .set({
+                ...updates,
+                updatedAt: now,
+            })
+            .where(eq(mcpOAuthTokens.serverId, serverId))
+            .returning()
+            .get();
+    }
+
+    deleteMCPOAuthToken(serverId: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(mcpOAuthTokens).where(eq(mcpOAuthTokens.serverId, serverId)).run();
         return result.changes > 0;
     }
 
