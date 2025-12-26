@@ -90,11 +90,14 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
 
         try {
             const result = await window.mcpOAuth.startAuth(tempServerId, url.trim());
-            if (!result.success) {
+            // Handle the result directly instead of only relying on IPC callback
+            setIsAuthorizing(false);
+            if (result.success) {
+                setOauthCompleted(true);
+                setError(null);
+            } else {
                 setError(result.error ?? t('settings.mcp.oauth.error'));
-                setIsAuthorizing(false);
             }
-            // If success, wait for callback to set oauthCompleted
         } catch (err) {
             setError(err instanceof Error ? err.message : t('settings.mcp.oauth.error'));
             setIsAuthorizing(false);
