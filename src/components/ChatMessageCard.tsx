@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatThreadWithMessages } from '@/services';
+import isEqual from 'fast-deep-equal';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
@@ -2266,4 +2267,39 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             {memoryDetailPortal}
         </div>
     );
-});
+}, chatMessageCardPropsAreEqual);
+
+// Helper function to compare Map objects correctly
+// fast-deep-equal doesn't handle Map comparison properly
+function mapsAreEqual<K, V>(map1?: Map<K, V>, map2?: Map<K, V>): boolean {
+    if (map1 === map2) return true; // Same reference or both undefined
+    if (!map1 || !map2) return map1 === map2; // One is undefined
+    if (map1.size !== map2.size) return false;
+
+    for (const [key, value] of map1) {
+        if (!map2.has(key) || map2.get(key) !== value) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Custom comparison function for ChatMessageCard memo
+// This properly handles Map objects (pendingPermissionRequests) which fast-deep-equal doesn't compare correctly
+function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
+    // Filter out function props (they should be stable via useCallback)
+    const filterNonFunctions = (obj: Record<string, unknown>) => Object.fromEntries(Object.entries(obj).filter(([, v]) => typeof v !== 'function'));
+
+    const prevFiltered = filterNonFunctions(prevProps as unknown as Record<string, unknown>);
+    const nextFiltered = filterNonFunctions(nextProps as unknown as Record<string, unknown>);
+
+    // Extract Map props for special handling
+    const { pendingPermissionRequests: prevMap, ...prevRest } = prevFiltered;
+    const { pendingPermissionRequests: nextMap, ...nextRest } = nextFiltered;
+
+    // Compare non-Map props using fast-deep-equal
+    if (!isEqual(prevRest, nextRest)) return false;
+
+    // Specially compare Map props
+    return mapsAreEqual(prevMap as Map<string, unknown> | undefined, nextMap as Map<string, unknown> | undefined);
+}
