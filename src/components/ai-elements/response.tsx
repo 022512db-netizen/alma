@@ -7,6 +7,34 @@ import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
 import remarkMath from 'remark-math';
 
+// Maximum code size for syntax highlighting (chars)
+// Larger code blocks will be rendered as plain text to prevent UI freeze
+const MAX_CODE_SIZE_FOR_HIGHLIGHT = 5000;
+
+/**
+ * Preprocess markdown to remove language tags from large code blocks.
+ * This prevents Streamdown from triggering Shiki highlighting for large code,
+ * which can freeze the UI for 40+ seconds.
+ */
+function preprocessMarkdownForLargeCodeBlocks(markdown: string): string {
+    if (!markdown || typeof markdown !== 'string') return markdown;
+
+    // Match code blocks: ```language\n...content...\n```
+    // We need to find large code blocks and remove their language tag
+    const codeBlockRegex = /```(\w+)?\n([\s\S]*?)```/g;
+
+    return markdown.replace(codeBlockRegex, (match, language, content) => {
+        // If no language or content is small enough, keep as-is
+        if (!language || content.length <= MAX_CODE_SIZE_FOR_HIGHLIGHT) {
+            return match;
+        }
+
+        // Large code block - remove language to skip Shiki highlighting
+        console.log(`[Response] Skipping syntax highlight for large code block (${content.length} chars, lang: ${language})`);
+        return '```\n' + content + '```';
+    });
+}
+
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
 };
@@ -45,9 +73,17 @@ const ExternalLink = ({ href, className, children, ...props }: React.AnchorHTMLA
 };
 
 export const Response = memo(
-    ({ className, isStreaming = false, components, ...props }: ResponseProps) => {
+    ({ className, isStreaming = false, components, children, ...props }: ResponseProps) => {
         const containerRef = useRef<HTMLDivElement>(null);
-        const previousContentRef = useRef(props.children);
+        const previousContentRef = useRef(children);
+
+        // Preprocess markdown to skip syntax highlighting for large code blocks
+        const processedChildren = useMemo(() => {
+            if (typeof children === 'string') {
+                return preprocessMarkdownForLargeCodeBlocks(children);
+            }
+            return children;
+        }, [children]);
         const charCounterRef = useRef(0);
         const lastCursorPosRef = useRef<{ left: number; top: number } | null>(null);
         const { settings } = useSettings();
@@ -159,7 +195,7 @@ export const Response = memo(
 
         // Track content changes and create comet trail
         useEffect(() => {
-            const currentContent = typeof props.children === 'string' ? props.children : '';
+            const currentContent = typeof children === 'string' ? children : '';
             const previousContent = typeof previousContentRef.current === 'string' ? previousContentRef.current : '';
             const contentChanged = currentContent !== previousContent;
             const contentIncreased = currentContent.length > previousContent.length;
@@ -201,13 +237,13 @@ export const Response = memo(
             }
 
             // Reset counter when streaming stops
-            if (!isStreaming && previousContentRef.current !== props.children) {
+            if (!isStreaming && previousContentRef.current !== children) {
                 charCounterRef.current = 0;
                 lastCursorPosRef.current = null;
             }
 
-            previousContentRef.current = props.children;
-        }, [isStreaming, props.children, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
+            previousContentRef.current = children;
+        }, [isStreaming, children, settings?.chat.soundEffects, getCursorPosition, createTrailElement]);
 
         // Reset counter on unmount
         useEffect(() => {
@@ -258,7 +294,9 @@ export const Response = memo(
                     components={mergedComponents}
                     remarkPlugins={remarkPlugins}
                     {...props}
-                />
+                >
+                    {processedChildren}
+                </Streamdown>
             </div>
         );
     },
