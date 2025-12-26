@@ -453,7 +453,14 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 collapsed && 'opacity-0 pointer-events-none',
                 className
             )}
-            style={sidebarStyle}
+            style={{
+                ...sidebarStyle,
+                // Force GPU layer to prevent flicker during main content scroll
+                // The backdrop-blur effect can cause repaints when other areas scroll
+                transform: 'translateZ(0)',
+                willChange: 'transform',
+                backfaceVisibility: 'hidden',
+            }}
         >
             <div className="h-12 flex items-center bg-transparent relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}></div>
 

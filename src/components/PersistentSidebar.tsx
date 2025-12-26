@@ -15,6 +15,10 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
             style={{
                 width: collapsed ? 0 : width,
                 transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
+                // Force GPU layer to prevent flicker during main content scroll
+                transform: 'translateZ(0)',
+                willChange: 'transform',
+                backfaceVisibility: 'hidden',
             }}
         >
             <Sidebar
