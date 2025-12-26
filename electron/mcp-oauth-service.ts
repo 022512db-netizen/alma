@@ -454,11 +454,8 @@ class MCPOAuthManager {
             provider.clearPendingState();
 
             // Use the SDK's auth function to orchestrate the OAuth flow
-            // Pass empty scope to prevent SDK from requesting all scopes_supported
-            // (some servers return offline_access in scopes_supported but reject it when requested)
             const result = await auth(provider, {
                 serverUrl: serverUrl,
-                scope: '',
             });
 
             console.log(`[MCP OAuth] Auth result for ${serverId}:`, result);
@@ -694,10 +691,8 @@ class MCPOAuthManager {
 
             // Use SDK's auth function to attempt token refresh
             // The SDK will automatically use the refresh token if available
-            // Pass empty scope to prevent SDK from requesting all scopes_supported
             const result = await auth(provider, {
                 serverUrl: serverUrl,
-                scope: '',
             });
 
             if (result === 'AUTHORIZED') {
