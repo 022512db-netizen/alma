@@ -13,7 +13,7 @@ import { createAihubmix } from '@aihubmix/ai-sdk-provider';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
-import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { createACPProvider, acpTools } from '@mcpc-tech/acp-ai-provider';
 import {
     streamText,
     generateText,
@@ -5629,9 +5629,8 @@ ${memoryList}`;
                 }
 
                 // === AUTO TOOL SELECTION: If auto mode, analyze the message to select tools ===
-                // Skip auto tool selection for ACP providers - they manage their own tools via MCP
                 let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
-                if (provider.type !== 'acp' && opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
+                if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
                     // Get user message text for analysis
                     const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
                     const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
@@ -5794,13 +5793,38 @@ ${memoryList}`;
                     console.log('[ToolSearch] Merged discovered tools into effectiveToolKeys:', Array.from(discoveredToolIds));
                 }
 
-                // For ACP providers, use provider.tools (provider-defined tools)
+                // For ACP providers, use acpTools() for MCP tools (it handles merging internally)
                 // For other providers, resolve tools from effectiveToolKeys
                 let selectedTools: Record<string, any> | undefined;
                 if (provider.type === 'acp') {
-                    // Get ACP provider's tools from session
                     const acpSession = acpSessionManager.getSession(threadId, provider.id);
-                    selectedTools = acpSession?.provider.tools;
+
+                    // Extract MCP tool keys from effectiveToolKeys (format: serverName__toolName)
+                    const mcpToolKeys = effectiveToolKeys.filter(key => key.includes('__'));
+
+                    if (mcpToolKeys.length > 0) {
+                        // Get MCP tools from mcpClientManager
+                        const mcpToolSet = mcpClientManager.getMCPToolSet();
+                        const selectedMcpTools: Record<string, any> = {};
+
+                        for (const key of mcpToolKeys) {
+                            if (mcpToolSet[key]) {
+                                selectedMcpTools[key] = mcpToolSet[key];
+                            }
+                        }
+
+                        if (Object.keys(selectedMcpTools).length > 0) {
+                            // Wrap MCP tools with acpTools() - it handles merging with provider tools internally
+                            selectedTools = acpTools(selectedMcpTools);
+                            console.log('[ACP] Using acpTools() for MCP tools:', Object.keys(selectedMcpTools));
+                        } else {
+                            // No valid MCP tools found, use ACP provider's built-in tools
+                            selectedTools = acpSession?.provider.tools;
+                        }
+                    } else {
+                        // No MCP tools selected, use ACP provider's built-in tools
+                        selectedTools = acpSession?.provider.tools;
+                    }
                 } else {
                     selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
                 }
