@@ -2837,6 +2837,42 @@ export class DatabaseService {
         return result.changes > 0;
     }
 
+    /**
+     * Migrate OAuth tokens from one serverId to another
+     * Used when creating a server to migrate tokens from pending:URL to actual server ID
+     */
+    migrateMCPOAuthToken(fromServerId: string, toServerId: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.getMCPOAuthTokenByServerId(fromServerId);
+        if (!existing) {
+            return false;
+        }
+
+        // Check if target already has tokens
+        const targetExists = this.getMCPOAuthTokenByServerId(toServerId);
+        if (targetExists) {
+            // Delete the old one since target already has tokens
+            this.deleteMCPOAuthToken(fromServerId);
+            return false;
+        }
+
+        // Update the serverId
+        const now = new Date().toISOString();
+        const result = this.db
+            .update(mcpOAuthTokens)
+            .set({
+                serverId: toServerId,
+                updatedAt: now,
+            })
+            .where(eq(mcpOAuthTokens.serverId, fromServerId))
+            .run();
+
+        return result.changes > 0;
+    }
+
     // Workspace CRUD operations
     getAllWorkspaces(options?: { includeHiddenTemporary?: boolean }): Workspace[] {
         if (!this.db) {

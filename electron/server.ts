@@ -7832,6 +7832,13 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     url: serverConfig.url,
                     headers: serverConfig.headers,
                 };
+
+                // Migrate OAuth tokens from pending:URL to server name
+                const pendingServerId = `pending:${serverConfig.url}`;
+                const migrated = databaseService.migrateMCPOAuthToken(pendingServerId, name);
+                if (migrated) {
+                    console.log(`[MCP] Migrated OAuth tokens from ${pendingServerId} to ${name}`);
+                }
             }
             mcpConfig.mcpServers[name] = newConfig;
 
