@@ -277,6 +277,12 @@ contextBridge.exposeInMainWorld('mcpOAuth', {
         ipcRenderer.on('mcp-oauth-callback', handler);
         return () => ipcRenderer.removeListener('mcp-oauth-callback', handler);
     },
+    // Listen for servers that need re-authorization (token expired or refresh failed)
+    onNeedsReauth: (callback: (serverId: string, serverName: string) => void) => {
+        const handler = (_: unknown, serverId: string, serverName: string) => callback(serverId, serverName);
+        ipcRenderer.on('mcp-oauth-needs-reauth', handler);
+        return () => ipcRenderer.removeListener('mcp-oauth-needs-reauth', handler);
+    },
 });
 
 // Whisper speech-to-text types

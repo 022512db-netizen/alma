@@ -2778,6 +2778,13 @@ export class DatabaseService {
         return this.db.select().from(mcpOAuthTokens).where(eq(mcpOAuthTokens.serverId, serverId)).get();
     }
 
+    getAllMCPOAuthTokens(): MCPOAuthToken[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(mcpOAuthTokens).all();
+    }
+
     saveMCPOAuthToken(serverId: string, data: Partial<Omit<MCPOAuthToken, 'id' | 'serverId' | 'createdAt' | 'updatedAt'>>): MCPOAuthToken {
         if (!this.db) {
             throw new Error('Database not initialized');

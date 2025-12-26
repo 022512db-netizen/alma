@@ -276,7 +276,9 @@ class MCPClientManager extends EventEmitter {
         // This prevents connection failures due to stale tokens after app restart
         const refreshResult = await mcpOAuthManager.refreshTokenIfNeeded(name, config.url);
         if (refreshResult === 'needs_reauth') {
-            console.log(`[MCP:${name}] OAuth token needs re-authorization, will prompt user when connection fails`);
+            console.log(`[MCP:${name}] OAuth token needs re-authorization, notifying UI`);
+            // Notify the renderer so UI can show a re-auth prompt to the user
+            mcpOAuthManager.notifyNeedsReauth(name, name);
         }
 
         // Try Streamable HTTP first (new protocol), fall back to SSE

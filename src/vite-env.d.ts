@@ -148,5 +148,6 @@ interface Window {
         startAuth: (serverId: string, serverUrl: string) => Promise<{ success: boolean; error?: string }>;
         revoke: (serverId: string) => Promise<{ success: boolean }>;
         onAuthCallback: (callback: (serverId: string, result: { success: boolean; error?: string }) => void) => () => void;
+        onNeedsReauth: (callback: (serverId: string, serverName: string) => void) => () => void;
     };
 }

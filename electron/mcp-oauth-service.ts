@@ -16,6 +16,7 @@ import { shell, safeStorage, BrowserWindow } from 'electron';
 import crypto from 'crypto';
 import { auth, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientMetadata, OAuthTokens, OAuthClientInformationMixed } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { InvalidGrantError, InvalidClientError, ServerError, OAuthError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { databaseService as db } from './database-sqlite';
 
 // Constants
@@ -125,6 +126,9 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
             token_endpoint_auth_method: 'none', // Public client
             grant_types: ['authorization_code', 'refresh_token'],
             response_types: ['code'],
+            // Request offline_access scope to ensure we get a refresh_token
+            // This is required by OIDC spec for refresh tokens
+            scope: 'offline_access',
         } as OAuthClientMetadata;
     }
 
@@ -267,6 +271,9 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
     }
 }
 
+// Background refresh interval: 5 minutes
+const BACKGROUND_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
 /**
  * MCP OAuth Manager - orchestrates OAuth for all MCP servers
  */
@@ -274,12 +281,108 @@ class MCPOAuthManager {
     private providers: Map<string, MCPServerOAuthProvider> = new Map();
     private pendingCallbacks: Map<string, PendingCallback> = new Map();
     private mainWindow: BrowserWindow | null = null;
+    private refreshInterval: NodeJS.Timeout | null = null;
 
     /**
      * Set the main window reference for IPC communication
      */
     setMainWindow(win: BrowserWindow | null): void {
         this.mainWindow = win;
+    }
+
+    /**
+     * Start periodic background token refresh
+     * This checks all OAuth tokens every 5 minutes and refreshes any that are expiring soon
+     */
+    startPeriodicRefresh(): void {
+        if (this.refreshInterval) {
+            console.log('[MCP OAuth] Periodic refresh already running');
+            return;
+        }
+
+        console.log('[MCP OAuth] Starting periodic token refresh');
+        this.refreshInterval = setInterval(() => {
+            this.refreshAllTokens().catch(error => {
+                console.error('[MCP OAuth] Error in periodic token refresh:', error);
+            });
+        }, BACKGROUND_REFRESH_INTERVAL_MS);
+
+        // Also run an immediate check
+        this.refreshAllTokens().catch(error => {
+            console.error('[MCP OAuth] Error in initial token refresh:', error);
+        });
+    }
+
+    /**
+     * Stop periodic background token refresh
+     */
+    stopPeriodicRefresh(): void {
+        if (this.refreshInterval) {
+            console.log('[MCP OAuth] Stopping periodic token refresh');
+            clearInterval(this.refreshInterval);
+            this.refreshInterval = null;
+        }
+    }
+
+    /**
+     * Refresh all OAuth tokens that are expiring soon
+     * This iterates through all stored tokens and refreshes any that are within 10 minutes of expiring
+     */
+    async refreshAllTokens(): Promise<void> {
+        const allTokens = db.getAllMCPOAuthTokens();
+        const now = Math.floor(Date.now() / 1000);
+
+        for (const tokenData of allTokens) {
+            // Skip tokens without access token or expiration
+            if (!tokenData.accessToken || !tokenData.expiresAt) {
+                continue;
+            }
+
+            // Check if token is expiring within 10 minutes
+            const timeUntilExpiry = tokenData.expiresAt - now;
+            if (timeUntilExpiry > 600) {
+                // Token is still valid for more than 10 minutes, skip
+                continue;
+            }
+
+            // Token is expiring soon, try to refresh
+            console.log(`[MCP OAuth] Token for ${tokenData.serverId} expires in ${timeUntilExpiry}s, attempting refresh...`);
+
+            // We need the server URL to refresh, get it from the MCP server config
+            const server = db.getMCPServerById(tokenData.serverId);
+            if (!server) {
+                console.warn(`[MCP OAuth] Cannot refresh token: server ${tokenData.serverId} not found`);
+                continue;
+            }
+
+            // Get the URL from the server config
+            let serverUrl: string | undefined;
+            if (server.config && 'url' in server.config) {
+                serverUrl = server.config.url;
+            }
+
+            if (!serverUrl) {
+                console.warn(`[MCP OAuth] No URL found for server ${tokenData.serverId}`);
+                continue;
+            }
+
+            const result = await this.refreshTokenIfNeeded(tokenData.serverId, serverUrl);
+            if (result === 'needs_reauth') {
+                // Notify UI that this server needs re-authorization
+                this.notifyNeedsReauth(tokenData.serverId, server.name);
+            }
+        }
+    }
+
+    /**
+     * Notify renderer that a server needs re-authorization
+     * This is called when token refresh fails or token is expired without refresh token
+     */
+    notifyNeedsReauth(serverId: string, serverName: string): void {
+        console.log(`[MCP OAuth] Notifying renderer that ${serverName} (${serverId}) needs re-authorization`);
+        if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+            this.mainWindow.webContents.send('mcp-oauth-needs-reauth', serverId, serverName);
+        }
     }
 
     /**
@@ -605,9 +708,36 @@ class MCPOAuthManager {
             }
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            // Only log, don't record error - failed refresh is expected when refresh token is invalid
-            console.log(`[MCP OAuth:${serverId}] Token refresh failed: ${errorMessage}`);
-            return 'needs_reauth';
+
+            // Categorize errors for better handling
+            if (error instanceof InvalidGrantError) {
+                // Refresh token is invalid or expired - user must re-authorize
+                console.log(`[MCP OAuth:${serverId}] Refresh token invalid/expired: ${errorMessage}`);
+                this.recordError(serverId, 'Refresh token expired. Please re-authorize.');
+                return 'needs_reauth';
+            } else if (error instanceof InvalidClientError) {
+                // Client credentials are invalid - may need to re-register
+                console.log(`[MCP OAuth:${serverId}] Client credentials invalid: ${errorMessage}`);
+                this.recordError(serverId, 'Client credentials invalid. Please re-authorize.');
+                return 'needs_reauth';
+            } else if (error instanceof ServerError) {
+                // Server-side error - may be temporary, don't record as permanent error
+                console.log(`[MCP OAuth:${serverId}] Server error during refresh (may be temporary): ${errorMessage}`);
+                // Don't return needs_reauth for server errors - they may be temporary
+                // The token might still work, let the actual request determine if re-auth is needed
+                return 'valid';
+            } else if (error instanceof OAuthError) {
+                // Other OAuth errors - need user attention
+                console.log(`[MCP OAuth:${serverId}] OAuth error: ${errorMessage}`);
+                this.recordError(serverId, errorMessage);
+                return 'needs_reauth';
+            } else {
+                // Network errors or other transient issues - don't mark as needs_reauth
+                // These may be temporary connectivity issues
+                console.log(`[MCP OAuth:${serverId}] Transient error during refresh: ${errorMessage}`);
+                // Don't record error for transient issues
+                return 'valid';
+            }
         }
     }
 }

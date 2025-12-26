@@ -280,6 +280,9 @@ function createWindow() {
 
     // Set main window reference for MCP OAuth manager
     mcpOAuthManager.setMainWindow(win);
+
+    // Start periodic OAuth token refresh to prevent token expiration
+    mcpOAuthManager.startPeriodicRefresh();
 }
 
 // Quit when all windows are closed, except on macOS. There, it's common
@@ -1585,6 +1588,9 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
     // Unregister all global shortcuts
     globalShortcut.unregisterAll();
+
+    // Stop periodic OAuth token refresh
+    mcpOAuthManager.stopPeriodicRefresh();
 
     // Clean up all ACP sessions
     acpSessionManager.cleanupAllSessions().catch(error => {
