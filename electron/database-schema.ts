@@ -180,7 +180,21 @@ export const providers = sqliteTable('providers', {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     type: text('type', {
-        enum: ['openai', 'anthropic', 'google', 'aihubmix', 'openrouter', 'deepseek', 'copilot', 'azure', 'moonshot', 'custom', 'acp', 'claude-subscription'],
+        enum: [
+            'openai',
+            'anthropic',
+            'google',
+            'aihubmix',
+            'openrouter',
+            'deepseek',
+            'copilot',
+            'azure',
+            'moonshot',
+            'custom',
+            'acp',
+            'claude-subscription',
+            'zai-coding-plan',
+        ],
     }).notNull(),
     models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(), // Enabled models
     availableModels: text('available_models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull().default([]), // All available models (fetched + manual)

@@ -12,6 +12,15 @@ import AzureAIMono from '@lobehub/icons/es/AzureAI/components/Mono';
 import MoonshotMono from '@lobehub/icons/es/Moonshot/components/Mono';
 import type { ProviderConfig } from '@/services';
 
+// Z.AI Coding Plan custom icon (based on opencode's icon)
+function ZAICodingPlanIcon({ className }: { className?: string }) {
+    return (
+        <svg className={className} fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12.105 2L9.927 4.953H.653L2.83 2h9.276zM23.254 19.048L21.078 22h-9.242l2.174-2.952h9.244zM24 2L9.264 22H0L14.736 2H24z" />
+        </svg>
+    );
+}
+
 type ProviderType = ProviderConfig['type'];
 
 interface ProviderLogoProps {
@@ -47,6 +56,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <Terminal className={iconClassName} />;
         case 'claude-subscription':
             return <ClaudeMono className={iconClassName} />;
+        case 'zai-coding-plan':
+            return <ZAICodingPlanIcon className={iconClassName} />;
         case 'custom':
         default:
             return <Blocks className={iconClassName} />;

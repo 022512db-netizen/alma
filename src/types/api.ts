@@ -15,7 +15,19 @@ export interface ModelCapabilities {
 export interface ModelWithProvider {
     providerId: string;
     providerName: string;
-    providerType: 'openai' | 'anthropic' | 'google' | 'aihubmix' | 'openrouter' | 'deepseek' | 'copilot' | 'azure' | 'moonshot' | 'custom' | 'acp';
+    providerType:
+        | 'openai'
+        | 'anthropic'
+        | 'google'
+        | 'aihubmix'
+        | 'openrouter'
+        | 'deepseek'
+        | 'copilot'
+        | 'azure'
+        | 'moonshot'
+        | 'custom'
+        | 'acp'
+        | 'zai-coding-plan';
     id: string;
     name: string;
     capabilities?: ModelCapabilities;
@@ -52,7 +64,8 @@ export interface ProviderConfig {
         | 'moonshot'
         | 'custom'
         | 'acp'
-        | 'claude-subscription';
+        | 'claude-subscription'
+        | 'zai-coding-plan';
     apiKey: string;
     baseURL?: string | null;
     apiVersion?: string | null; // API version for Azure OpenAI

@@ -175,6 +175,18 @@ export async function getAIModel(provider: Provider, modelId: string) {
             });
             return anthropic(modelId);
         }
+        case 'zai-coding-plan': {
+            // Z.AI Coding Plan uses OpenAI-compatible API
+            // Coding Plan uses dedicated coding endpoint: https://api.z.ai/api/coding/paas/v4
+            const zaiBaseURL = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
+            const zai = createOpenAICompatible({
+                name: 'zai-coding-plan',
+                apiKey: provider.apiKey,
+                baseURL: zaiBaseURL,
+                fetch: networkFetch,
+            });
+            return zai(modelId);
+        }
         case 'custom': {
             const openai = createOpenAICompatible({
                 name: provider.name,

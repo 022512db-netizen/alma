@@ -2067,6 +2067,44 @@ export class APIServer {
                     }
                     break;
                 }
+                case 'zai-coding-plan': {
+                    try {
+                        // Coding Plan uses dedicated coding endpoint: https://api.z.ai/api/coding/paas/v4
+                        const baseURL = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
+                        const response = await networkFetch(`${baseURL}/models`, {
+                            headers: {
+                                Authorization: `Bearer ${provider.apiKey}`,
+                                'Content-Type': 'application/json',
+                            },
+                        });
+
+                        if (response.ok) {
+                            const data = await response.json();
+                            const modelIds = data.data?.map((model: { id: string }) => model.id) || [];
+                            modelsWithCapabilities = await Promise.all(
+                                modelIds.map(async (id: string) => ({
+                                    id,
+                                    name: id,
+                                    capabilities: await getModelCapabilitiesForApi(id, 'zhipuai'),
+                                }))
+                            );
+                        } else {
+                            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                        }
+                    } catch (error) {
+                        console.error('Error fetching Z.AI Coding Plan models:', error);
+                        // Fallback to known GLM models if API call fails
+                        const fallbackModels = ['glm-4.7', 'glm-4.6', 'glm-4.5'];
+                        modelsWithCapabilities = await Promise.all(
+                            fallbackModels.map(async id => ({
+                                id,
+                                name: id.toUpperCase().replace('-', ' '),
+                                capabilities: await getModelCapabilitiesForApi(id, 'zhipuai'),
+                            }))
+                        );
+                    }
+                    break;
+                }
                 case 'copilot': {
                     // GitHub Copilot - dynamically fetch models from API
                     const copilotModels = await copilotService.getModels();
@@ -2808,6 +2846,20 @@ export class APIServer {
                 });
                 // Use responses API or chat completions API based on provider setting
                 model = provider.isResponseAPI ? azure.responses(modelId) : azure(modelId);
+                break;
+            }
+            case 'zai-coding-plan': {
+                // Z.AI Coding Plan uses OpenAI-compatible API
+                // Coding Plan uses dedicated coding endpoint: https://api.z.ai/api/coding/paas/v4
+                const zaiBaseURL = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
+                console.log(`[Z.AI Coding Plan] Using baseURL: ${zaiBaseURL}, model: ${modelId}`);
+                const zai = createOpenAICompatible({
+                    name: 'zai-coding-plan',
+                    apiKey: provider.apiKey,
+                    baseURL: zaiBaseURL,
+                    fetch: networkFetch,
+                });
+                model = zai(modelId);
                 break;
             }
             case 'custom': {

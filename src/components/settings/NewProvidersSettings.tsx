@@ -209,6 +209,14 @@ const PREDEFINED_PROVIDERS = [
         models: [],
     },
     {
+        id: 'zai-coding-plan',
+        name: 'Z.AI Coding Plan',
+        type: 'zai-coding-plan' as const,
+        description: 'Z.AI (Zhipu) GLM models subscription plan - powered by GLM-4.7',
+        baseURL: 'https://api.z.ai/api/coding/paas/v4',
+        models: ['glm-4.7', 'glm-4.6', 'glm-4.5'],
+    },
+    {
         id: 'openrouter',
         name: 'OpenRouter',
         type: 'openrouter' as const,
@@ -293,6 +301,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
     aihubmix: { url: 'https://aihubmix.com/?aff=pb1N', label: 'AiHubMix' },
     openrouter: { url: 'https://openrouter.ai/keys', label: 'OpenRouter Keys' },
     azure: { url: 'https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI', label: 'Azure OpenAI Portal' },
+    'zai-coding-plan': { url: 'https://z.ai/manage-apikey/apikey-list', label: 'Z.AI API Keys' },
 };
 
 // Virtualized models list component for better performance
@@ -1120,7 +1129,8 @@ export function NewProvidersSettings() {
             | 'moonshot'
             | 'custom'
             | 'acp'
-            | 'claude-subscription';
+            | 'claude-subscription'
+            | 'zai-coding-plan';
         baseURL: string;
         // ACP-specific optional fields
         acpCommand?: string;
@@ -1965,6 +1975,20 @@ export function NewProvidersSettings() {
                                                             <p className="text-xs text-gray-500 mt-1">
                                                                 {t('providers.moonshot.regionHint') ||
                                                                     'Select China for mainland China users, International for users outside China'}
+                                                            </p>
+                                                        </div>
+                                                    )}
+
+                                                    {predefinedProvider.type === 'zai-coding-plan' && (
+                                                        <div>
+                                                            <label className="block text-sm font-medium mb-2">Base URL</label>
+                                                            <DebouncedInput
+                                                                value={provider.baseURL || ''}
+                                                                onChange={value => handleBaseURLChange(provider.id, value)}
+                                                                placeholder="https://api.z.ai/api/coding/paas/v4"
+                                                            />
+                                                            <p className="text-xs text-gray-500 mt-1">
+                                                                Z.AI Coding Plan endpoint (default: https://api.z.ai/api/coding/paas/v4)
                                                             </p>
                                                         </div>
                                                     )}
