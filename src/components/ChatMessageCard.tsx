@@ -2271,7 +2271,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
 
 // Helper function to compare Map objects correctly
 // fast-deep-equal doesn't handle Map comparison properly
-function mapsAreEqual<K, V>(map1?: Map<K, V>, map2?: Map<K, V>): boolean {
+function mapsAreEqual(map1?: Map<unknown, unknown>, map2?: Map<unknown, unknown>): boolean {
     if (map1 === map2) return true; // Same reference or both undefined
     if (!map1 || !map2) return map1 === map2; // One is undefined
     if (map1.size !== map2.size) return false;
@@ -2284,22 +2284,43 @@ function mapsAreEqual<K, V>(map1?: Map<K, V>, map2?: Map<K, V>): boolean {
     return true;
 }
 
+// Deep equal that properly handles Map objects (unlike fast-deep-equal)
+function deepEqualWithMaps(a: unknown, b: unknown): boolean {
+    // Handle Map specially
+    if (a instanceof Map && b instanceof Map) {
+        return mapsAreEqual(a, b);
+    }
+    if (a instanceof Map || b instanceof Map) {
+        return false; // One is Map, other is not
+    }
+
+    // For non-Map values, use fast-deep-equal
+    return isEqual(a, b);
+}
+
 // Custom comparison function for ChatMessageCard memo
-// This properly handles Map objects (pendingPermissionRequests) which fast-deep-equal doesn't compare correctly
+// This properly handles Map objects which fast-deep-equal doesn't compare correctly
 function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
-    // Filter out function props (they should be stable via useCallback)
-    const filterNonFunctions = (obj: Record<string, unknown>) => Object.fromEntries(Object.entries(obj).filter(([, v]) => typeof v !== 'function'));
+    const prevObj = prevProps as unknown as Record<string, unknown>;
+    const nextObj = nextProps as unknown as Record<string, unknown>;
 
-    const prevFiltered = filterNonFunctions(prevProps as unknown as Record<string, unknown>);
-    const nextFiltered = filterNonFunctions(nextProps as unknown as Record<string, unknown>);
+    // Get all unique keys from both objects
+    const allKeys = new Set([...Object.keys(prevObj), ...Object.keys(nextObj)]);
 
-    // Extract Map props for special handling
-    const { pendingPermissionRequests: prevMap, ...prevRest } = prevFiltered;
-    const { pendingPermissionRequests: nextMap, ...nextRest } = nextFiltered;
+    for (const key of allKeys) {
+        const prevValue = prevObj[key];
+        const nextValue = nextObj[key];
 
-    // Compare non-Map props using fast-deep-equal
-    if (!isEqual(prevRest, nextRest)) return false;
+        // Skip function props (they should be stable via useCallback)
+        if (typeof prevValue === 'function' || typeof nextValue === 'function') {
+            continue;
+        }
 
-    // Specially compare Map props
-    return mapsAreEqual(prevMap as Map<string, unknown> | undefined, nextMap as Map<string, unknown> | undefined);
+        // Use our custom comparison that handles Maps
+        if (!deepEqualWithMaps(prevValue, nextValue)) {
+            return false;
+        }
+    }
+
+    return true;
 }
