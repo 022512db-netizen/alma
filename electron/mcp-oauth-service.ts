@@ -503,6 +503,75 @@ class MCPOAuthManager {
         const tokenData = db.getMCPOAuthTokenByServerId(serverId);
         return !!tokenData;
     }
+
+    /**
+     * Try to refresh OAuth token for a server if it's expired or expiring soon
+     * This is called during MCP server initialization to proactively refresh tokens
+     * before attempting to connect.
+     *
+     * Returns:
+     * - 'refreshed': Token was successfully refreshed
+     * - 'valid': Token is still valid, no refresh needed
+     * - 'no_token': No token exists for this server
+     * - 'needs_reauth': Token refresh failed, user needs to re-authorize
+     */
+    async refreshTokenIfNeeded(serverId: string, serverUrl: string): Promise<'refreshed' | 'valid' | 'no_token' | 'needs_reauth'> {
+        const tokenData = db.getMCPOAuthTokenByServerId(serverId);
+
+        // No token exists
+        if (!tokenData?.accessToken) {
+            console.log(`[MCP OAuth:${serverId}] No token found, authorization required`);
+            return 'no_token';
+        }
+
+        const now = Math.floor(Date.now() / 1000);
+        const expiresAt = tokenData.expiresAt;
+
+        // Token is still valid and not expiring soon (more than 5 minutes left)
+        if (expiresAt && expiresAt - now > 300) {
+            console.log(`[MCP OAuth:${serverId}] Token valid, expires in ${expiresAt - now}s`);
+            return 'valid';
+        }
+
+        // Token is expired or expiring soon, try to refresh
+        console.log(`[MCP OAuth:${serverId}] Token expired or expiring soon, attempting refresh...`);
+
+        // Check if we have a refresh token
+        if (!tokenData.refreshToken) {
+            console.log(`[MCP OAuth:${serverId}] No refresh token available, re-authorization required`);
+            return 'needs_reauth';
+        }
+
+        const provider = this.getProviderForServer(serverId, serverUrl);
+
+        try {
+            // Keep interactive mode disabled - we don't want to open browser on startup
+            provider.setInteractiveMode(false);
+
+            // Use SDK's auth function to attempt token refresh
+            // The SDK will automatically use the refresh token if available
+            const result = await auth(provider, {
+                serverUrl: serverUrl,
+            });
+
+            if (result === 'AUTHORIZED') {
+                console.log(`[MCP OAuth:${serverId}] Token refreshed successfully`);
+                this.clearError(serverId);
+                return 'refreshed';
+            } else {
+                // REDIRECT means we need user interaction
+                console.log(`[MCP OAuth:${serverId}] Token refresh requires re-authorization`);
+                return 'needs_reauth';
+            }
+        } catch (error) {
+            const errorMessage = error instanceof Error ? error.message : String(error);
+            console.error(`[MCP OAuth:${serverId}] Token refresh failed:`, errorMessage);
+
+            // Record the error but don't block - the server will request auth when needed
+            this.recordError(serverId, `Token refresh failed: ${errorMessage}`);
+            return 'needs_reauth';
+        }
+    }
 }
 
 // Export singleton instance

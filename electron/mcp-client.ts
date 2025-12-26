@@ -272,6 +272,13 @@ class MCPClientManager extends EventEmitter {
         // Use the server name as the OAuth identifier (tokens are stored by server name)
         const authProvider = mcpOAuthManager.getProviderForServer(name, config.url);
 
+        // Proactively refresh OAuth token if it's expired or expiring soon
+        // This prevents connection failures due to stale tokens after app restart
+        const refreshResult = await mcpOAuthManager.refreshTokenIfNeeded(name, config.url);
+        if (refreshResult === 'needs_reauth') {
+            console.log(`[MCP:${name}] OAuth token needs re-authorization, will prompt user when connection fails`);
+        }
+
         // Try Streamable HTTP first (new protocol), fall back to SSE
         try {
             console.log(`[MCP:${name}] Trying Streamable HTTP transport...`);
