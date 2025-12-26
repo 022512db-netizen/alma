@@ -9,7 +9,6 @@ import type { MessageDeltaPayload } from '@/types/streaming';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
-import { cn } from '@/lib/utils';
 import { ArtifactPanel } from '@/components/artifacts';
 import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
@@ -21,8 +20,6 @@ const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> =
     const thread = await chatThreadManager.getThread(id);
     return thread ?? null;
 };
-
-const THREAD_TRANSITION_DURATION = 150;
 
 interface ChatLayoutProps {
     children: React.ReactNode;
@@ -46,13 +43,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const [workspaceName, setWorkspaceName] = useState<string | null>(null);
     const [workspacePath, setWorkspacePath] = useState<string | null>(null);
 
-    // Thread transition animation state
-    const [contentOpacity, setContentOpacity] = useState(1);
-    const [isTransitioning, setIsTransitioning] = useState(false);
-
     // Track previous threadId to only cleanup on actual thread changes
     const prevThreadIdRef = useRef<string | undefined>(threadId);
-    const pendingThreadIdRef = useRef<string | undefined>(undefined);
 
     // Track the current active path to filter streaming events during version switches
     // This is updated synchronously when thread_updated arrives to avoid race conditions
@@ -315,31 +307,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         }
     }, [swrThread, applyPendingDeletions]);
 
-    // Handle thread transition with fade animation
+    // Track thread changes (animation disabled - handled by Chat component's threadContentReady state)
     useEffect(() => {
-        // If threadId changed and we have a previous thread, animate the transition
-        if (threadId !== prevThreadIdRef.current && prevThreadIdRef.current !== undefined) {
-            // Start fade out
-            setIsTransitioning(true);
-            setContentOpacity(0);
-            pendingThreadIdRef.current = threadId;
-
-            // After fade out completes, fade in (SWR handles the data fetching)
-            const timer = setTimeout(() => {
-                // Small delay to ensure content is rendered before fading in
-                requestAnimationFrame(() => {
-                    setContentOpacity(1);
-                    setTimeout(() => {
-                        setIsTransitioning(false);
-                    }, THREAD_TRANSITION_DURATION);
-                });
-            }, THREAD_TRANSITION_DURATION);
-
-            prevThreadIdRef.current = threadId;
-            return () => clearTimeout(timer);
-        } else {
-            prevThreadIdRef.current = threadId;
-        }
+        prevThreadIdRef.current = threadId;
     }, [threadId]);
 
     useEffect(() => {
@@ -659,13 +629,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     return (
         <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
-            <div
-                className={cn('h-full transition-opacity ease-out', isTransitioning && 'pointer-events-none')}
-                style={{
-                    opacity: contentOpacity,
-                    transitionDuration: `${THREAD_TRANSITION_DURATION}ms`,
-                }}
-            >
+            <div className="h-full" key={threadId}>
                 {React.isValidElement(children)
                     ? React.cloneElement(children, {
                           currentThread,

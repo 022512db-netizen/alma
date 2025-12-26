@@ -235,11 +235,14 @@ export function Chat({
     }, [retryingMessageId, currentThread?.messages]);
 
     // Memoize visible messages (filtered by retry state) for virtualization
+    // Also return empty array when thread ID doesn't match URL to prevent showing stale messages during switch
     const visibleMessages = useMemo(() => {
+        // Don't render messages from stale thread data during switch (prevents flicker)
+        if (currentThread?.id !== threadId) return [];
         if (!currentThread?.messages) return [];
         if (retryingMessageIndex === -1) return currentThread.messages;
         return currentThread.messages.slice(0, retryingMessageIndex);
-    }, [currentThread?.messages, retryingMessageIndex]);
+    }, [currentThread?.id, currentThread?.messages, retryingMessageIndex, threadId]);
 
     const [inputHeight, setInputHeight] = useState(0);
     const [toolAnalysisStage, setToolAnalysisStage] = useState<ToolAnalysisStage | null>(null);
@@ -264,14 +267,21 @@ export function Chat({
     const followBottomRef = useRef(followBottom);
     followBottomRef.current = followBottom;
 
+    // Thread content visibility state - used to hide content during thread switch to prevent flicker
+    // Initialize as false so content is hidden until scroll completes
+    const [threadContentReady, setThreadContentReady] = useState(false);
+
     // Debug: log when thread changes
     useEffect(() => {
-        console.log('[Chat] Thread changed:', {
-            threadId: currentThread?.id,
+        console.log('[Chat] Thread state:', {
+            urlThreadId: threadId,
+            currentThreadId: currentThread?.id,
             messageCount: currentThread?.messages?.length,
             visibleMessagesCount: visibleMessages.length,
+            threadContentReady,
+            messagesVisible,
         });
-    }, [currentThread?.id, currentThread?.messages?.length, visibleMessages.length]);
+    }, [threadId, currentThread?.id, currentThread?.messages?.length, visibleMessages.length, threadContentReady, messagesVisible]);
 
     // Prompts picker state
     const [promptsPickerOpen, setPromptsPickerOpen] = useState(false);
@@ -343,29 +353,46 @@ export function Chat({
         [setSelectedModel]
     );
 
-    // Track the previous thread id to detect thread switches
-    const prevThreadIdForScrollRef = useRef<string | undefined>(undefined);
-    const shouldScrollOnMessagesLoadRef = useRef(false);
+    // Track whether initial scroll has been done (component remounts on thread switch due to key={threadId})
+    const hasScrolledRef = useRef(false);
 
-    // When switching threads, mark that we need to scroll when messages load
+    // When messages are loaded for the current thread, scroll to bottom and show content
     useEffect(() => {
-        if (currentThread?.id !== prevThreadIdForScrollRef.current) {
-            prevThreadIdForScrollRef.current = currentThread?.id;
-            shouldScrollOnMessagesLoadRef.current = true;
-            setFollowBottom(true);
-        }
-    }, [currentThread?.id]);
+        console.log('[Chat] Scroll check:', {
+            hasScrolled: hasScrolledRef.current,
+            urlThreadId: threadId,
+            currentThreadId: currentThread?.id,
+            messagesReady: !!currentThread?.messages,
+            messageCount: currentThread?.messages?.length,
+            threadContentReady,
+        });
 
-    // When messages are loaded and we need to scroll, do it
-    useEffect(() => {
-        if (shouldScrollOnMessagesLoadRef.current && currentThread?.messages && currentThread.messages.length > 0) {
-            shouldScrollOnMessagesLoadRef.current = false;
-            // Use requestAnimationFrame to ensure DOM is updated
-            requestAnimationFrame(() => {
-                messagesEndRef.current?.scrollIntoView({ behavior: 'instant' });
-            });
+        // Only proceed if we haven't scrolled yet and currentThread matches the URL threadId
+        if (!hasScrolledRef.current && currentThread?.id === threadId && currentThread?.messages) {
+            console.log('[Chat] Executing scroll and show');
+            hasScrolledRef.current = true;
+
+            if (currentThread.messages.length > 0) {
+                // Use requestAnimationFrame to ensure DOM is updated, then scroll
+                requestAnimationFrame(() => {
+                    // Use scrollTop for more reliable synchronous scrolling
+                    const container = messagesContainerRef.current;
+                    if (container) {
+                        container.scrollTop = container.scrollHeight;
+                    }
+                    // Wait a bit longer to ensure scroll is painted before showing
+                    setTimeout(() => {
+                        console.log('[Chat] Setting threadContentReady = true');
+                        setThreadContentReady(true);
+                    }, 100);
+                });
+            } else {
+                // Empty thread - just show content immediately
+                console.log('[Chat] Empty thread, setting threadContentReady = true');
+                setThreadContentReady(true);
+            }
         }
-    }, [currentThread?.messages]);
+    }, [threadId, currentThread?.id, currentThread?.messages, threadContentReady]);
 
     // Christmas easter egg detection - check for marker in assistant messages
     useEffect(() => {
@@ -1634,13 +1661,10 @@ export function Chat({
         <div className="flex flex-col h-full px-3 pb-3 pt-0 min-w-0 relative">
             <div
                 ref={messagesContainerRef}
-                className={cn(
-                    'flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-opacity ease-out transition-[margin] duration-300',
-                    showFloatingArtifactBar && 'mr-14'
-                )}
+                className={cn('flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-[margin] duration-300', showFloatingArtifactBar && 'mr-14')}
                 style={{
-                    opacity: messagesVisible ? 1 : 0,
-                    transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
+                    opacity: messagesVisible && threadContentReady ? 1 : 0,
+                    transition: threadContentReady ? 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
                     overflowAnchor: 'none', // Disable scroll anchoring to prevent flickering when TypingIndicator is removed
                 }}
             >
