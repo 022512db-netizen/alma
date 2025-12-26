@@ -527,18 +527,25 @@ class MCPOAuthManager {
         const now = Math.floor(Date.now() / 1000);
         const expiresAt = tokenData.expiresAt;
 
+        // If no expiration time is set, assume token doesn't expire (some providers don't return expires_in)
+        if (!expiresAt) {
+            console.log(`[MCP OAuth:${serverId}] Token has no expiration, assuming valid`);
+            return 'valid';
+        }
+
         // Token is still valid and not expiring soon (more than 5 minutes left)
-        if (expiresAt && expiresAt - now > 300) {
+        if (expiresAt - now > 300) {
             console.log(`[MCP OAuth:${serverId}] Token valid, expires in ${expiresAt - now}s`);
             return 'valid';
         }
 
         // Token is expired or expiring soon, try to refresh
-        console.log(`[MCP OAuth:${serverId}] Token expired or expiring soon, attempting refresh...`);
+        console.log(`[MCP OAuth:${serverId}] Token expired or expiring soon (${expiresAt - now}s left), attempting refresh...`);
 
         // Check if we have a refresh token
         if (!tokenData.refreshToken) {
             console.log(`[MCP OAuth:${serverId}] No refresh token available, re-authorization required`);
+            // Don't record error here - let the SDK handle it when connection fails
             return 'needs_reauth';
         }
 
@@ -559,16 +566,15 @@ class MCPOAuthManager {
                 this.clearError(serverId);
                 return 'refreshed';
             } else {
-                // REDIRECT means we need user interaction
-                console.log(`[MCP OAuth:${serverId}] Token refresh requires re-authorization`);
+                // REDIRECT means we need user interaction - this is expected for expired refresh tokens
+                console.log(`[MCP OAuth:${serverId}] Token refresh requires re-authorization (refresh token may be expired)`);
+                // Don't record error - this is a normal situation, user will be prompted to re-auth
                 return 'needs_reauth';
             }
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            console.error(`[MCP OAuth:${serverId}] Token refresh failed:`, errorMessage);
-
-            // Record the error but don't block - the server will request auth when needed
-            this.recordError(serverId, `Token refresh failed: ${errorMessage}`);
+            // Only log, don't record error - failed refresh is expected when refresh token is invalid
+            console.log(`[MCP OAuth:${serverId}] Token refresh failed: ${errorMessage}`);
             return 'needs_reauth';
         }
     }

@@ -2856,34 +2856,37 @@ export class DatabaseService {
         const now = new Date().toISOString();
 
         if (target) {
-            // Target exists - merge tokens from source if source has better data
-            // Priority: use source's access/refresh tokens if they exist
+            // Target exists - merge tokens from source
+            // Priority: ALWAYS use source's tokens if they exist (source is the fresh auth result)
             const updates: Partial<MCPOAuthToken> = {
                 updatedAt: now,
             };
 
-            // Copy tokens from source if they exist and target doesn't have them
-            if (source.accessToken && !target.accessToken) {
+            // Always copy tokens from source if they exist (source has fresh auth data)
+            if (source.accessToken) {
                 updates.accessToken = source.accessToken;
             }
-            if (source.refreshToken && !target.refreshToken) {
+            if (source.refreshToken) {
                 updates.refreshToken = source.refreshToken;
             }
-            if (source.tokenType && !target.tokenType) {
+            if (source.tokenType) {
                 updates.tokenType = source.tokenType;
             }
-            if (source.expiresAt && !target.expiresAt) {
+            if (source.expiresAt) {
                 updates.expiresAt = source.expiresAt;
             }
-            if (source.scope && !target.scope) {
+            if (source.scope) {
                 updates.scope = source.scope;
             }
-            if (source.clientId && !target.clientId) {
+            if (source.clientId) {
                 updates.clientId = source.clientId;
             }
-            if (source.clientSecret && !target.clientSecret) {
+            if (source.clientSecret) {
                 updates.clientSecret = source.clientSecret;
             }
+            // Clear any previous error since we have fresh tokens
+            updates.lastError = null;
+            updates.lastErrorAt = null;
 
             // Update target with merged data
             this.db.update(mcpOAuthTokens).set(updates).where(eq(mcpOAuthTokens.serverId, toServerId)).run();
