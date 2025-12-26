@@ -126,9 +126,8 @@ export class MCPServerOAuthProvider implements OAuthClientProvider {
             token_endpoint_auth_method: 'none', // Public client
             grant_types: ['authorization_code', 'refresh_token'],
             response_types: ['code'],
-            // Request offline_access scope to ensure we get a refresh_token
-            // This is required by OIDC spec for refresh tokens
-            scope: 'offline_access',
+            // Note: We don't request offline_access scope here because not all OAuth servers support it.
+            // The SDK will request scopes from the server's protected resource metadata if available.
         } as OAuthClientMetadata;
     }
 
