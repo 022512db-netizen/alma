@@ -39,9 +39,6 @@
     ],
     "overrides": {
       "node-abi": "^4.24.0"
-    },
-    "patchedDependencies": {
-      "@mcpc-tech/acp-ai-provider": "patches/@mcpc-tech__acp-ai-provider.patch"
     }
   },
   "dependencies": {
@@ -58,7 +55,7 @@
     "@fugood/whisper.node": "^1.0.11",
     "@iarna/toml": "^2.2.5",
     "@lobehub/icons": "^2.45.0",
-    "@mcpc-tech/acp-ai-provider": "^0.1.47",
+    "@mcpc-tech/acp-ai-provider": "^0.2.2",
     "@modelcontextprotocol/sdk": "^1.24.3",
     "@mozilla/readability": "^0.6.0",
     "@openrouter/ai-sdk-provider": "^1.5.4",

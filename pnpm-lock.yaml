@@ -7,11 +7,6 @@ settings:
 overrides:
   node-abi: ^4.24.0
 
-patchedDependencies:
-  '@mcpc-tech/acp-ai-provider':
-    hash: ee14562f7fcf49580d7ffdb6712204906731dad9c1fa64af5db3771e6742eda6
-    path: patches/@mcpc-tech__acp-ai-provider.patch
-
 importers:
 
   .:
@@ -56,8 +51,8 @@ importers:
         specifier: ^2.45.0
         version: 2.45.0(@babel/core@7.28.3)(@types/mdast@4.0.4)(@types/react-dom@18.3.7(@types/react@18.3.23))(@types/react@18.3.23)(antd@5.29.1(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(framer-motion@12.23.26(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(micromark-util-types@2.0.2)(micromark@4.0.2)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@mcpc-tech/acp-ai-provider':
-        specifier: ^0.1.47
-        version: 0.1.47(patch_hash=ee14562f7fcf49580d7ffdb6712204906731dad9c1fa64af5db3771e6742eda6)
+        specifier: ^0.2.2
+        version: 0.2.2
       '@modelcontextprotocol/sdk':
         specifier: ^1.24.3
         version: 1.24.3(zod@4.0.17)
@@ -464,12 +459,6 @@ packages:
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
-  '@ai-sdk/gateway@2.0.22':
-    resolution: {integrity: sha512-6fHjDfCbjfj4vyMExuLei7ir2///E5sNwNZaobdJsJIxJjDSsjzSLGO/aUI7p9eOnB8XctDrDSF5ilwDGpi6eg==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
   '@ai-sdk/gateway@3.0.2':
     resolution: {integrity: sha512-giJEg9ob45htbu3iautK+2kvplY2JnTj7ir4wZzYSQWvqGatWfBBfDuNCU5wSJt9BCGjymM5ZS9ziD42JGCZBw==}
     engines: {node: '>=18'}
@@ -502,12 +491,6 @@ packages:
 
   '@ai-sdk/openai@3.0.1':
     resolution: {integrity: sha512-P+qxz2diOrh8OrpqLRg+E+XIFVIKM3z2kFjABcCJGHjGbXBK88AJqmuKAi87qLTvTe/xn1fhZBjklZg9bTyigw==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
-
-  '@ai-sdk/provider-utils@3.0.19':
-    resolution: {integrity: sha512-W41Wc9/jbUVXVwCN/7bWa4IKe8MtxO3EyA0Hfhx6grnmiYlCvpI8neSYWFE0zScXJkgA/YK3BRybzgyiXuu6JA==}
     engines: {node: '>=18'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -1582,8 +1565,8 @@ packages:
     resolution: {integrity: sha512-9QOtNffcOF/c1seMCDnjckb3R9WHcG34tky+FHpNKKCW0wc/scYLwMtO+ptyGUfMW0/b/n4qRiALlaFHc9Oj7Q==}
     engines: {node: '>= 10.0.0'}
 
-  '@mcpc-tech/acp-ai-provider@0.1.47':
-    resolution: {integrity: sha512-v0TnaoZ6D94jdfYsAU1w4NlSCL9sJeS7KkpaSNTUzI3KzXD9NU6zXL+ktwhwKgk7Mpk3Q/8F7t0SCW0TZjfHog==}
+  '@mcpc-tech/acp-ai-provider@0.2.2':
+    resolution: {integrity: sha512-QKEh/YQAJbC2hZ2hCzHMm5+ZKHYPy+Aq7nqwuu2ZbXnOk4ZqUIrIsYHTx+pNT1Pwg+UVXKClOQege3dDtrTG3w==}
 
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
@@ -3346,12 +3329,6 @@ packages:
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-
-  ai@5.0.115:
-    resolution: {integrity: sha512-aVuHx0orGxXvhyL7oXUyW8TnWQE6Al8f3Bl6VZjz0WHMV+WaACHPkSyvQ3wje2QCUGzdl5DBF5d+OaXyghPQyg==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      zod: ^3.25.76 || ^4.1.8
 
   ai@6.0.3:
     resolution: {integrity: sha512-OOo+/C+sEyscoLnbY3w42vjQDICioVNyS+F+ogwq6O5RJL/vgWGuiLzFwuP7oHTeni/MkmX8tIge48GTdaV7QQ==}
@@ -8022,10 +7999,10 @@ snapshots:
       '@ai-sdk/provider-utils': 4.0.1(zod@4.0.17)
       zod: 4.0.17
 
-  '@ai-sdk/gateway@2.0.22(zod@3.25.76)':
+  '@ai-sdk/gateway@3.0.2(zod@3.25.76)':
     dependencies:
-      '@ai-sdk/provider': 2.0.0
-      '@ai-sdk/provider-utils': 3.0.19(zod@3.25.76)
+      '@ai-sdk/provider': 3.0.0
+      '@ai-sdk/provider-utils': 4.0.1(zod@3.25.76)
       '@vercel/oidc': 3.0.5
       zod: 3.25.76
 
@@ -8066,13 +8043,6 @@ snapshots:
       '@ai-sdk/provider-utils': 4.0.1(zod@4.0.17)
       zod: 4.0.17
 
-  '@ai-sdk/provider-utils@3.0.19(zod@3.25.76)':
-    dependencies:
-      '@ai-sdk/provider': 2.0.0
-      '@standard-schema/spec': 1.1.0
-      eventsource-parser: 3.0.6
-      zod: 3.25.76
-
   '@ai-sdk/provider-utils@3.0.7(zod@4.0.17)':
     dependencies:
       '@ai-sdk/provider': 2.0.0
@@ -8086,6 +8056,13 @@ snapshots:
       '@standard-schema/spec': 1.0.0
       eventsource-parser: 3.0.6
       zod: 4.0.17
+
+  '@ai-sdk/provider-utils@4.0.1(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 3.0.0
+      '@standard-schema/spec': 1.1.0
+      eventsource-parser: 3.0.6
+      zod: 3.25.76
 
   '@ai-sdk/provider-utils@4.0.1(zod@4.0.17)':
     dependencies:
@@ -9221,11 +9198,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mcpc-tech/acp-ai-provider@0.1.47(patch_hash=ee14562f7fcf49580d7ffdb6712204906731dad9c1fa64af5db3771e6742eda6)':
+  '@mcpc-tech/acp-ai-provider@0.2.2':
     dependencies:
       '@agentclientprotocol/sdk': 0.4.9
-      '@ai-sdk/provider': 2.0.0
-      ai: 5.0.115(zod@3.25.76)
+      '@ai-sdk/provider': 3.0.0
+      ai: 6.0.3(zod@3.25.76)
       zod: 3.25.76
 
   '@mdx-js/mdx@3.1.1':
@@ -11210,11 +11187,11 @@ snapshots:
       screenfull: 5.2.0
       tslib: 2.8.1
 
-  ai@5.0.115(zod@3.25.76):
+  ai@6.0.3(zod@3.25.76):
     dependencies:
-      '@ai-sdk/gateway': 2.0.22(zod@3.25.76)
-      '@ai-sdk/provider': 2.0.0
-      '@ai-sdk/provider-utils': 3.0.19(zod@3.25.76)
+      '@ai-sdk/gateway': 3.0.2(zod@3.25.76)
+      '@ai-sdk/provider': 3.0.0
+      '@ai-sdk/provider-utils': 4.0.1(zod@3.25.76)
       '@opentelemetry/api': 1.9.0
       zod: 3.25.76
 
