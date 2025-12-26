@@ -2840,27 +2840,60 @@ export class DatabaseService {
     /**
      * Migrate OAuth tokens from one serverId to another
      * Used when creating a server to migrate tokens from pending:URL to actual server ID
+     * If target already has a partial record, merge the tokens from source
      */
     migrateMCPOAuthToken(fromServerId: string, toServerId: string): boolean {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
 
-        const existing = this.getMCPOAuthTokenByServerId(fromServerId);
-        if (!existing) {
+        const source = this.getMCPOAuthTokenByServerId(fromServerId);
+        if (!source) {
             return false;
         }
 
-        // Check if target already has tokens
-        const targetExists = this.getMCPOAuthTokenByServerId(toServerId);
-        if (targetExists) {
-            // Delete the old one since target already has tokens
-            this.deleteMCPOAuthToken(fromServerId);
-            return false;
-        }
-
-        // Update the serverId
+        const target = this.getMCPOAuthTokenByServerId(toServerId);
         const now = new Date().toISOString();
+
+        if (target) {
+            // Target exists - merge tokens from source if source has better data
+            // Priority: use source's access/refresh tokens if they exist
+            const updates: Partial<MCPOAuthToken> = {
+                updatedAt: now,
+            };
+
+            // Copy tokens from source if they exist and target doesn't have them
+            if (source.accessToken && !target.accessToken) {
+                updates.accessToken = source.accessToken;
+            }
+            if (source.refreshToken && !target.refreshToken) {
+                updates.refreshToken = source.refreshToken;
+            }
+            if (source.tokenType && !target.tokenType) {
+                updates.tokenType = source.tokenType;
+            }
+            if (source.expiresAt && !target.expiresAt) {
+                updates.expiresAt = source.expiresAt;
+            }
+            if (source.scope && !target.scope) {
+                updates.scope = source.scope;
+            }
+            if (source.clientId && !target.clientId) {
+                updates.clientId = source.clientId;
+            }
+            if (source.clientSecret && !target.clientSecret) {
+                updates.clientSecret = source.clientSecret;
+            }
+
+            // Update target with merged data
+            this.db.update(mcpOAuthTokens).set(updates).where(eq(mcpOAuthTokens.serverId, toServerId)).run();
+
+            // Delete source after merging
+            this.deleteMCPOAuthToken(fromServerId);
+            return true;
+        }
+
+        // No target - just update the serverId
         const result = this.db
             .update(mcpOAuthTokens)
             .set({
