@@ -7,37 +7,10 @@ import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
 import remarkMath from 'remark-math';
 import { CitationPopover } from './citation-popover';
+import { AsyncCode } from './async-code-block';
 import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
-
-// Maximum code size for syntax highlighting (chars)
-// Larger code blocks will be rendered as plain text to prevent UI freeze
-const MAX_CODE_SIZE_FOR_HIGHLIGHT = 5000;
-
-/**
- * Preprocess markdown to remove language tags from large code blocks.
- * This prevents Streamdown from triggering Shiki highlighting for large code,
- * which can freeze the UI for 40+ seconds.
- */
-function preprocessMarkdownForLargeCodeBlocks(markdown: string): string {
-    if (!markdown || typeof markdown !== 'string') return markdown;
-
-    // Match code blocks: ```language\n...content...\n```
-    // We need to find large code blocks and remove their language tag
-    const codeBlockRegex = /```(\w+)?\n([\s\S]*?)```/g;
-
-    return markdown.replace(codeBlockRegex, (match, language, content) => {
-        // If no language or content is small enough, keep as-is
-        if (!language || content.length <= MAX_CODE_SIZE_FOR_HIGHLIGHT) {
-            return match;
-        }
-
-        // Large code block - remove language to skip Shiki highlighting
-        console.log(`[ResponseWithCitations] Skipping syntax highlight for large code block (${content.length} chars, lang: ${language})`);
-        return '```\n' + content + '```';
-    });
-}
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -200,14 +173,6 @@ export const ResponseWithCitations = memo(
         const lastCursorPosRef = useRef<{ left: number; top: number } | null>(null);
         const { settings } = useSettings();
         const [citationElements, setCitationElements] = useState<Array<{ index: number; source: WebSearchResultItem; container: HTMLElement }>>([]);
-
-        // Preprocess markdown to skip syntax highlighting for large code blocks
-        const processedChildren = useMemo(() => {
-            if (typeof children === 'string') {
-                return preprocessMarkdownForLargeCodeBlocks(children);
-            }
-            return children;
-        }, [children]);
 
         // Create citation map from search results
         const citationMap = useMemo(() => createCitationMap(searchResults), [searchResults]);
@@ -408,10 +373,11 @@ export const ResponseWithCitations = memo(
             };
         }, []);
 
-        // Merge custom components
+        // Merge custom components with AsyncCode for async highlighting
         const mergedComponents = useMemo(
             () => ({
                 a: ExternalLink,
+                code: AsyncCode,
                 ...components,
             }),
             [components]
@@ -451,7 +417,7 @@ export const ResponseWithCitations = memo(
                     remarkPlugins={remarkPlugins}
                     {...props}
                 >
-                    {processedChildren}
+                    {children}
                 </Streamdown>
                 {citationElements.map(({ index, source, container }, i) => (
                     <CitationPortal key={`citation-${index}-${i}`} index={index} source={source} container={container} />

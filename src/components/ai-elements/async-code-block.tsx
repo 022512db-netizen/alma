@@ -1,0 +1,122 @@
+'use client';
+
+import { cn } from '@/lib/utils';
+import { memo, useState, useEffect, useMemo, type ReactNode, isValidElement } from 'react';
+import { highlightCode } from '@/lib/shikiHighlighter';
+import { useTheme } from '@/hooks';
+
+// Pattern to extract language from className
+const LANGUAGE_PATTERN = /language-([^\s]+)/;
+
+interface CodeProps {
+    node?: {
+        position?: {
+            start: { line: number };
+            end: { line: number };
+        };
+    };
+    className?: string;
+    children?: ReactNode;
+}
+
+interface AsyncCodeBlockProps {
+    code: string;
+    language: string;
+    className?: string;
+}
+
+/**
+ * Async code block component that uses our queue-based highlighter
+ * instead of Streamdown's synchronous Shiki which blocks the main thread
+ */
+const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className }: AsyncCodeBlockProps) {
+    const { effectiveTheme } = useTheme();
+    const isDark = effectiveTheme === 'dark';
+    const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
+
+    useEffect(() => {
+        let cancelled = false;
+
+        highlightCode(code, language, isDark)
+            .then(html => {
+                if (!cancelled) {
+                    setHighlightedHtml(html);
+                }
+            })
+            .catch(() => {
+                // On error, keep showing plain text
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [code, language, isDark]);
+
+    const plainTextStyle = useMemo(
+        () => ({
+            color: isDark ? '#abb2bf' : '#383a42',
+            backgroundColor: isDark ? '#282c34' : '#fafafa',
+        }),
+        [isDark]
+    );
+
+    return (
+        <div className={cn('my-4 w-full overflow-hidden rounded-xl border border-border', className)} data-language={language} data-streamdown="code-block">
+            <div
+                className="flex items-center justify-between bg-muted/80 p-3 text-muted-foreground text-xs"
+                data-language={language}
+                data-streamdown="code-block-header"
+            >
+                <span className="ml-1 font-mono lowercase">{language}</span>
+            </div>
+            {highlightedHtml ? (
+                <div
+                    className="p-4 text-sm overflow-x-auto [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0 [&_code]:!bg-transparent"
+                    data-streamdown="code-block-body"
+                    dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+                />
+            ) : (
+                <pre className="p-4 text-sm overflow-x-auto" style={plainTextStyle} data-streamdown="code-block-body">
+                    <code>{code}</code>
+                </pre>
+            )}
+        </div>
+    );
+});
+
+/**
+ * Custom code component for Streamdown that handles both inline code and code blocks
+ * Uses async highlighting for code blocks to prevent UI blocking
+ */
+export const AsyncCode = memo(function AsyncCode({ node, className, children, ...props }: CodeProps) {
+    // Check if this is inline code (single line)
+    const isInline = node?.position?.start.line === node?.position?.end.line;
+
+    if (isInline) {
+        return (
+            <code className={cn('rounded bg-muted px-1.5 py-0.5 font-mono text-sm', className)} data-streamdown="inline-code" {...props}>
+                {children}
+            </code>
+        );
+    }
+
+    // Extract language from className
+    const langMatch = className?.match(LANGUAGE_PATTERN);
+    const language = langMatch?.[1] ?? '';
+
+    // Extract code content from children
+    let code = '';
+    if (
+        isValidElement(children) &&
+        children.props &&
+        typeof children.props === 'object' &&
+        'children' in children.props &&
+        typeof children.props.children === 'string'
+    ) {
+        code = children.props.children;
+    } else if (typeof children === 'string') {
+        code = children;
+    }
+
+    return <AsyncCodeBlock code={code} language={language} className={className} />;
+});

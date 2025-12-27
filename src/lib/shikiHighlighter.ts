@@ -53,10 +53,6 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 // This allows the page to render first when many tasks come in at once
 const DEBOUNCE_DELAY_MS = 500;
 
-// Skip highlighting for code blocks larger than this to prevent UI freeze
-// 518ms for 10353 chars is too slow - limit to ~3000 chars for ~150ms max
-const MAX_CODE_SIZE_FOR_HIGHLIGHT = 5000;
-
 // Process queue one task at a time with idle callbacks
 async function processQueue(): Promise<void> {
     if (isProcessing || highlightQueue.length === 0) return;
@@ -66,18 +62,6 @@ async function processQueue(): Promise<void> {
     while (highlightQueue.length > 0) {
         const task = highlightQueue.shift();
         if (!task) continue;
-
-        // Skip highlighting for very large code blocks to prevent UI freeze
-        if (task.code.length > MAX_CODE_SIZE_FOR_HIGHLIGHT) {
-            console.log(`[Shiki] Skipping highlight for large code (${task.code.length} chars > ${MAX_CODE_SIZE_FOR_HIGHLIGHT})`);
-            const escapedCode = task.code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const lines = escapedCode
-                .split('\n')
-                .map(line => `<span class="line">${line}</span>`)
-                .join('\n');
-            task.resolve(`<pre class="shiki"><code>${lines}</code></pre>`);
-            continue;
-        }
 
         try {
             const start = performance.now();
