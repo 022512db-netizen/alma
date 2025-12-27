@@ -441,10 +441,26 @@ class MCPOAuthManager {
      * Start OAuth authorization flow for a server
      * This actively triggers the OAuth flow (opens browser for authorization)
      */
-    async startOAuth(serverId: string, serverUrl: string): Promise<{ success: boolean; error?: string }> {
-        console.log(`[MCP OAuth] Starting OAuth for server ${serverId} at ${serverUrl}`);
+    async startOAuth(serverId: string, serverUrl: string, retryAfterClientClear = false): Promise<{ success: boolean; error?: string }> {
+        console.log(`[MCP OAuth] Starting OAuth for server ${serverId} at ${serverUrl}${retryAfterClientClear ? ' (retry after client clear)' : ''}`);
 
         const provider = this.getProviderForServer(serverId, serverUrl);
+
+        // Check if we need to re-authorize (token expired or needs reauth)
+        // If so, clear client information to force re-registration with current redirect_uri
+        // This fixes redirect_uri mismatch errors when server port changes
+        if (!retryAfterClientClear) {
+            const status = this.getOAuthStatus(serverId);
+            // Only clear client info if there's an existing error that mentions redirect_uri
+            // or if the error mentions "invalid_client" (stale client registration)
+            const hasRedirectUriError = status.error?.includes('redirect_uri') || status.error?.includes('invalid_client');
+            if (hasRedirectUriError) {
+                console.log(`[MCP OAuth] Clearing client info for ${serverId} due to previous error: ${status.error}`);
+                await provider.invalidateCredentials('client');
+                // Also clear the recorded error so we don't keep triggering this
+                this.clearError(serverId);
+            }
+        }
 
         try {
             // Enable interactive mode so redirectToAuthorization will open the browser
@@ -488,6 +504,16 @@ class MCPOAuthManager {
                 const callbackResult = await callbackPromise;
 
                 if (callbackResult.error) {
+                    // Check if this is a redirect_uri mismatch error
+                    // This happens when the client was registered with a different redirect_uri
+                    if (callbackResult.error.includes('invalid_redirect_uri') && !retryAfterClientClear) {
+                        console.log(`[MCP OAuth] redirect_uri mismatch detected for ${serverId}, clearing client info and retrying...`);
+                        // Clear client information (but keep tokens if any) and retry
+                        await provider.invalidateCredentials('client');
+                        provider.clearPendingState();
+                        // Retry with fresh client registration
+                        return this.startOAuth(serverId, serverUrl, true);
+                    }
                     throw new Error(callbackResult.error);
                 }
 
@@ -524,6 +550,17 @@ class MCPOAuthManager {
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
             console.error(`[MCP OAuth] Error starting OAuth for ${serverId}:`, error);
+
+            // Check if this is a redirect_uri mismatch error and we haven't retried yet
+            if (errorMessage.includes('invalid_redirect_uri') && !retryAfterClientClear) {
+                console.log(`[MCP OAuth] redirect_uri mismatch detected for ${serverId}, clearing client info and retrying...`);
+                // Clear client information and retry
+                await provider.invalidateCredentials('client');
+                provider.clearPendingState();
+                // Disable interactive mode before retry (it will be re-enabled in the retry)
+                provider.setInteractiveMode(false);
+                return this.startOAuth(serverId, serverUrl, true);
+            }
 
             // Record the error
             this.recordError(serverId, errorMessage);
