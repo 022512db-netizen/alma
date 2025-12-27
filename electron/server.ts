@@ -220,8 +220,16 @@ async function* processACPFullStream(
             error?: string;
             partIndex: number;
             providerExecuted?: boolean;
+            originalPartId?: string; // Original part.id for matching subsequent events
         }
     >();
+
+    // Track used toolCallIds to detect duplicates
+    const usedToolCallIds = new Set<string>();
+    // Map from original part.id to the toolCallId we actually used (for duplicate handling)
+    const partIdToToolCallId = new Map<string, string>();
+    // Counter for generating unique suffixes
+    let duplicateCounter = 0;
 
     // Helper to flush current text to parts
     const flushCurrentText = () => {
@@ -296,6 +304,23 @@ async function* processACPFullStream(
             role: 'assistant',
             parts: messageParts,
         } as UIMessage;
+    };
+
+    // Helper to find a tool by id (either part.id or toolCallId), handling duplicate id cases
+    // When duplicate ids are detected, we store tools with unique toolCallIds.
+    // This function tries:
+    // 1. Direct lookup in toolCalls Map (works for unique ids or already-mapped ids)
+    // 2. Lookup via partIdToToolCallId mapping (for original duplicate ids)
+    const findToolById = (id: string) => {
+        // First try direct lookup
+        let tool = toolCalls.get(id);
+        if (tool) return tool;
+        // If not found, try using the mapped toolCallId (for duplicate handling)
+        const mappedId = partIdToToolCallId.get(id);
+        if (mappedId) {
+            tool = toolCalls.get(mappedId);
+        }
+        return tool;
     };
 
     try {
@@ -374,31 +399,46 @@ async function* processACPFullStream(
                     // Flush current text before tool - this ensures text before tool is finalized
                     flushCurrentText();
 
+                    // Generate unique toolCallId to avoid duplicate id errors from Anthropic API
+                    // Some providers (e.g., ACP) may return multiple tool_use blocks with the same id
+                    let toolCallId = part.id;
+                    if (usedToolCallIds.has(part.id)) {
+                        // Duplicate detected! Generate unique id by appending counter
+                        duplicateCounter++;
+                        toolCallId = `${part.id}_dup_${duplicateCounter}`;
+                        console.warn(`[processACPFullStream] Duplicate tool_use id detected: ${part.id}, using ${toolCallId} instead`);
+                    }
+                    usedToolCallIds.add(toolCallId);
+                    // Record the mapping from original part.id to the toolCallId we're using
+                    // This allows subsequent events to find the correct tool
+                    partIdToToolCallId.set(part.id, toolCallId);
+
                     const toolPartIndex = parts.length;
                     parts.push({
                         type: `tool-${part.toolName}`,
-                        toolCallId: part.id,
+                        toolCallId: toolCallId,
                         toolName: part.toolName,
                         input: {},
                         state: 'input-streaming',
                         ...(part.providerExecuted !== undefined ? { providerExecuted: part.providerExecuted } : {}),
                     } as unknown as UIPart);
 
-                    toolCalls.set(part.id, {
+                    toolCalls.set(toolCallId, {
                         type: `tool-${part.toolName}`,
-                        toolCallId: part.id,
+                        toolCallId: toolCallId,
                         toolName: part.toolName,
                         args: {},
                         state: 'input-streaming',
                         partIndex: toolPartIndex,
                         providerExecuted: part.providerExecuted,
+                        originalPartId: part.id,
                     });
                     yield buildUIMessage();
                     break;
                 }
 
                 case 'tool-input-delta': {
-                    const tool = toolCalls.get(part.id);
+                    const tool = findToolById(part.id);
                     if (tool) {
                         tool.state = 'input-streaming';
                         // Parse delta as JSON and merge with existing args
@@ -418,7 +458,7 @@ async function* processACPFullStream(
                 }
 
                 case 'tool-input-end': {
-                    const tool = toolCalls.get(part.id);
+                    const tool = findToolById(part.id);
                     if (tool) {
                         tool.state = 'input-available';
                         if (parts[tool.partIndex]) {
@@ -430,7 +470,7 @@ async function* processACPFullStream(
                 }
 
                 case 'tool-call': {
-                    const tool = toolCalls.get(part.toolCallId);
+                    const tool = findToolById(part.toolCallId);
                     if (tool) {
                         // AI SDK uses 'input' for tool arguments
                         const toolInput = (part as any).input ?? (part as any).args ?? {};
@@ -446,7 +486,7 @@ async function* processACPFullStream(
                 }
 
                 case 'tool-result': {
-                    const tool = toolCalls.get(part.toolCallId);
+                    const tool = findToolById(part.toolCallId);
                     if (tool) {
                         // AI SDK uses 'output' for tool results
                         const toolOutput = (part as any).output ?? (part as any).result;
@@ -462,7 +502,7 @@ async function* processACPFullStream(
                 }
 
                 case 'tool-error': {
-                    const tool = toolCalls.get(part.toolCallId);
+                    const tool = findToolById(part.toolCallId);
                     if (tool) {
                         const errorText = typeof part.error === 'string' ? part.error : String(part.error);
                         tool.error = errorText;
