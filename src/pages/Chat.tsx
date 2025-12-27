@@ -1190,6 +1190,10 @@ export function Chat({
             const content = typeof input.content === 'string' ? input.content : '';
             const state = toolPart.state;
 
+            // Skip if content is empty - file_path may still be incomplete during streaming
+            // (JSON fields stream in order: file_path first, then content)
+            if (!content) continue;
+
             if (state === 'input-streaming' || state === 'input-available') {
                 // Auto-select this file and open sidebar during active generation
                 // Only triggers when localIsLoading is true to prevent opening on thread switch

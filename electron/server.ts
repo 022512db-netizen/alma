@@ -6570,14 +6570,16 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             }
 
                             // Create empty file when Write tool's file_path is complete
-                            // When 'content' field starts appearing, file_path is guaranteed to be complete
+                            // When 'content' field has actual content, file_path is guaranteed to be complete
                             // (JSON fields stream in order: file_path first, then content)
+                            // We check content.length > 0 because during streaming, the parser may return
+                            // an empty string for content while file_path is still being streamed
                             const writeInput = (part as { input?: { file_path?: string; content?: string } }).input;
                             if (
                                 part.type === 'tool-Write' &&
                                 workspacePath &&
                                 writeInput?.file_path &&
-                                writeInput.content !== undefined // content started streaming = file_path is complete
+                                writeInput.content // content has actual value = file_path is complete
                             ) {
                                 const filePath = writeInput.file_path;
                                 if (!touchedFilesThisGeneration.has(filePath)) {
