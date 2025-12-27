@@ -157,8 +157,17 @@ const withTimeout = <T>(promiseLike: PromiseLike<T>, timeoutMs: number): Promise
  * The AI SDK's convertToModelMessages doesn't support 'input-streaming' or 'input-available' states.
  * These states occur when tool input is incomplete or ready but the tool hasn't executed yet.
  * This function converts such tool parts to 'output-error' state to indicate interrupted execution.
+ *
+ * Additionally, this function ensures all toolCallIds are unique across the entire conversation.
+ * Some providers may return duplicate tool_use ids (e.g., when Claude returns multiple parallel
+ * tool calls with the same id), which causes Anthropic API to reject the request with
+ * "tool_use ids must be unique" error.
  */
 const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
+    // Track used toolCallIds across all messages to detect duplicates
+    const usedToolCallIds = new Set<string>();
+    let duplicateCounter = 0;
+
     return messages.map(message => {
         if (!message.parts || message.role !== 'assistant') {
             return message;
@@ -169,15 +178,30 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
             if (isToolUIPart(part)) {
                 const toolPart = part as any;
                 const state = toolPart.state;
+                let modifiedPart = toolPart;
+
+                // Ensure unique toolCallId
+                if (toolPart.toolCallId) {
+                    if (usedToolCallIds.has(toolPart.toolCallId)) {
+                        // Duplicate detected! Generate unique id
+                        duplicateCounter++;
+                        const uniqueId = `${toolPart.toolCallId}_dup_${duplicateCounter}`;
+                        console.warn(`[normalizeMessagesForConversion] Duplicate toolCallId detected: ${toolPart.toolCallId}, using ${uniqueId} instead`);
+                        modifiedPart = { ...toolPart, toolCallId: uniqueId };
+                    }
+                    usedToolCallIds.add(modifiedPart.toolCallId);
+                }
 
                 // Convert incomplete tool states to output-error
                 if (state === 'input-streaming' || state === 'input-available') {
                     return {
-                        ...toolPart,
+                        ...modifiedPart,
                         state: 'output-error',
                         errorText: 'Tool execution was interrupted',
                     };
                 }
+
+                return modifiedPart;
             }
             return part;
         });
