@@ -214,7 +214,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
         }
     }, [terminalFontFamily, terminalFontSize]);
 
-    // Refit terminal when visibility changes
+    // Refit terminal and focus when visibility changes
     useEffect(() => {
         if (isVisible && fitAddonRef.current && xtermRef.current) {
             // Small delay to ensure container dimensions are settled
@@ -230,6 +230,8 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                         })
                     );
                 }
+                // Focus terminal for immediate keyboard input
+                xtermRef.current?.focus();
             }, 50);
             return () => clearTimeout(timer);
         }
