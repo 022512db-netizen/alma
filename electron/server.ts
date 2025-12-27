@@ -1530,6 +1530,8 @@ export class APIServer {
                     model: aiModel,
                     messages: [{ role: 'user', content: 'Hi' }],
                     maxOutputTokens: 16, // Some providers require minimum 16
+                    // Claude Subscription requires Claude Code system prompt for OAuth credentials
+                    system: provider.type === 'claude-subscription' ? "You are Claude Code, Anthropic's official CLI for Claude." : undefined,
                 });
 
                 console.log(`[TestProvider] ${provider.type} - Success, response: ${result.text?.substring(0, 50)}...`);
