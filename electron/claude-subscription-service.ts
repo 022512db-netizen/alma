@@ -25,6 +25,8 @@ const CONFIG = {
     TOKEN_FILE_NAME: '.claude_subscription_token',
     // Anthropic beta headers for OAuth access
     ANTHROPIC_BETA_HEADERS: 'oauth-2025-04-20,claude-code-20250219,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14',
+    // User-Agent to match OpenCode's Bun runtime (required for Anthropic OAuth endpoints)
+    USER_AGENT: 'ai-sdk/anthropic/2.0.50 ai-sdk/provider-utils/3.0.18 runtime/bun/1.3.5',
 };
 
 export interface ClaudeOAuthTokens {
@@ -178,10 +180,12 @@ class ClaudeSubscriptionService {
         console.log('[ClaudeSubscription] Exchanging code for tokens...');
 
         // Token exchange uses JSON body (as per opencode implementation)
+        // User-Agent is critical - Anthropic validates this and rejects non-matching requests
         const response = await net.fetch(CONFIG.API_URLS.TOKEN, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'User-Agent': CONFIG.USER_AGENT,
             },
             body: JSON.stringify({
                 code: code,
@@ -234,10 +238,12 @@ class ClaudeSubscriptionService {
         console.log('[ClaudeSubscription] Refreshing tokens...');
 
         // Token refresh uses JSON body (as per opencode implementation)
+        // User-Agent is critical - Anthropic validates this and rejects non-matching requests
         const response = await net.fetch(CONFIG.API_URLS.TOKEN, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'User-Agent': CONFIG.USER_AGENT,
             },
             body: JSON.stringify({
                 grant_type: 'refresh_token',
