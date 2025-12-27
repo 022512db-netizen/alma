@@ -218,38 +218,49 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
             return message;
         }
 
-        const normalizedParts = message.parts.map(part => {
-            // Check if this is a tool part that needs normalization
-            if (isToolUIPart(part)) {
-                const toolPart = part as any;
-                const state = toolPart.state;
-                let modifiedPart = toolPart;
+        const normalizedParts = message.parts
+            .map(part => {
+                // Check if this is a tool part that needs normalization
+                if (isToolUIPart(part)) {
+                    const toolPart = part as any;
+                    const state = toolPart.state;
+                    let modifiedPart = toolPart;
 
-                // Ensure unique toolCallId
-                if (toolPart.toolCallId) {
-                    if (usedToolCallIds.has(toolPart.toolCallId)) {
-                        // Duplicate detected! Generate unique id
-                        duplicateCounter++;
-                        const uniqueId = `${toolPart.toolCallId}_dup_${duplicateCounter}`;
-                        console.warn(`[normalizeMessagesForConversion] Duplicate toolCallId detected: ${toolPart.toolCallId}, using ${uniqueId} instead`);
-                        modifiedPart = { ...toolPart, toolCallId: uniqueId };
+                    // Ensure unique toolCallId
+                    if (toolPart.toolCallId) {
+                        if (usedToolCallIds.has(toolPart.toolCallId)) {
+                            // Duplicate detected! Generate unique id
+                            duplicateCounter++;
+                            const uniqueId = `${toolPart.toolCallId}_dup_${duplicateCounter}`;
+                            console.warn(`[normalizeMessagesForConversion] Duplicate toolCallId detected: ${toolPart.toolCallId}, using ${uniqueId} instead`);
+                            modifiedPart = { ...toolPart, toolCallId: uniqueId };
+                        }
+                        usedToolCallIds.add(modifiedPart.toolCallId);
                     }
-                    usedToolCallIds.add(modifiedPart.toolCallId);
-                }
 
-                // Convert incomplete tool states to output-error
-                if (state === 'input-streaming' || state === 'input-available') {
-                    return {
-                        ...modifiedPart,
-                        state: 'output-error',
-                        errorText: 'Tool execution was interrupted',
-                    };
-                }
+                    // Convert incomplete tool states to output-error
+                    if (state === 'input-streaming' || state === 'input-available') {
+                        return {
+                            ...modifiedPart,
+                            state: 'output-error',
+                            errorText: 'Tool execution was interrupted',
+                        };
+                    }
 
-                return modifiedPart;
-            }
-            return part;
-        });
+                    return modifiedPart;
+                }
+                return part;
+            })
+            // Filter out empty text parts to avoid "text content blocks must be non-empty" error
+            // This can happen when assistant message only has tool_use without any text content
+            .filter(part => {
+                if (part.type === 'text') {
+                    const textPart = part as { text?: string };
+                    // Remove text parts that are empty or only whitespace
+                    return textPart.text && textPart.text.trim().length > 0;
+                }
+                return true;
+            });
 
         return {
             ...message,
