@@ -153,6 +153,51 @@ const withTimeout = <T>(promiseLike: PromiseLike<T>, timeoutMs: number): Promise
 };
 
 /**
+ * Debug helper: Check for duplicate toolCallIds in UIMessage(s) and log details.
+ * Returns true if duplicates are found.
+ */
+const debugCheckDuplicateToolCallIds = (context: string, messages: UIMessage | UIMessage[]): boolean => {
+    const messageArray = Array.isArray(messages) ? messages : [messages];
+    const allToolCallIds: { id: string; toolName: string; messageIndex: number }[] = [];
+
+    messageArray.forEach((msg, msgIndex) => {
+        if (msg.role === 'assistant' && msg.parts) {
+            for (const part of msg.parts) {
+                const toolPart = part as { toolCallId?: string; toolName?: string; type?: string };
+                if (toolPart.toolCallId && toolPart.type?.startsWith('tool-')) {
+                    allToolCallIds.push({
+                        id: toolPart.toolCallId,
+                        toolName: toolPart.toolName || toolPart.type,
+                        messageIndex: msgIndex,
+                    });
+                }
+            }
+        }
+    });
+
+    // Check for duplicates
+    const idCounts = new Map<string, typeof allToolCallIds>();
+    for (const item of allToolCallIds) {
+        const existing = idCounts.get(item.id) || [];
+        existing.push(item);
+        idCounts.set(item.id, existing);
+    }
+
+    const duplicates = Array.from(idCounts.entries()).filter(([, items]) => items.length > 1);
+    if (duplicates.length > 0) {
+        console.error(`[DEBUG:${context}] ⚠️ DUPLICATE toolCallIds detected!`);
+        for (const [id, items] of duplicates) {
+            console.error(`  - id="${id}" appears ${items.length} times:`);
+            for (const item of items) {
+                console.error(`    - messageIndex=${item.messageIndex}, toolName=${item.toolName}`);
+            }
+        }
+        return true;
+    }
+    return false;
+};
+
+/**
  * Normalizes UIMessage tool parts for conversion to model messages.
  * The AI SDK's convertToModelMessages doesn't support 'input-streaming' or 'input-available' states.
  * These states occur when tool input is incomplete or ready but the tool hasn't executed yet.
@@ -5683,6 +5728,9 @@ ${memoryList}`;
         const messages: UIMessage[] = dbMessages.map(m => m.message);
         console.log('Messages count from DB:', messages.length);
 
+        // DEBUG: Check for duplicate toolCallIds in messages loaded from database
+        debugCheckDuplicateToolCallIds('DB_READ', messages);
+
         const abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
 
@@ -6552,6 +6600,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
 
                     if (isStreamingUpdate) {
+                        // DEBUG: Check for duplicate toolCallIds before storing (only logs if duplicates found)
+                        debugCheckDuplicateToolCallIds('STREAM_UPDATE_BEFORE_STORE', uiMessage);
+
                         // STREAMING UPDATE: Write to DB first, then send delta
                         databaseService.addMessage(threadId, uiMessage, insertOptions);
 
@@ -6586,6 +6637,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             }
                         }
                     } else {
+                        // DEBUG: Check for duplicate toolCallIds before first store (only logs if duplicates found)
+                        debugCheckDuplicateToolCallIds('FIRST_MESSAGE_BEFORE_STORE', uiMessage);
+
                         // FIRST MESSAGE: Need to insert to DB first to get proper structure
                         const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
                         let m = message;
