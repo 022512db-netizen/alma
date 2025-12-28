@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ProviderLogo, type ProviderType } from '@/components/ui/provider-logo';
 import { useProviders, useI18n, useToolModel } from '@/hooks';
-import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, FlaskConical, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
+import { AlertCircle, Settings, ChevronDown, Check, Loader2, Search, FlaskConical, CheckCircle2, XCircle, AlertTriangle, X } from 'lucide-react';
 import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities, ToolModelTestResult } from '@/services';
 
@@ -26,6 +26,7 @@ interface ModelOption {
 
 // Flat list item type for virtualization
 type ListItem =
+    | { type: 'use-default' }
     | { type: 'header'; providerName: string; providerType: ProviderType }
     | { type: 'model'; model: ModelOption; isSelected: boolean; isAutoDetected: boolean };
 
@@ -148,6 +149,12 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
         // Flatten to list items
         const items: ListItem[] = [];
+
+        // Add "use default" option at the top when user has explicitly selected a model
+        if (value && !searchLower) {
+            items.push({ type: 'use-default' });
+        }
+
         for (const [providerName, group] of sortedGroups) {
             items.push({ type: 'header', providerName, providerType: group.providerType });
             for (const model of group.models) {
@@ -163,9 +170,9 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
         return items;
     }, [allModels, search, selectedModel?.providerName, effectiveValue, autoDetectedModel, value]);
 
-    // Get only model items for keyboard navigation
-    const modelIndices = useMemo(() => {
-        return flatItems.map((item, index) => (item.type === 'model' ? index : -1)).filter(i => i !== -1);
+    // Get selectable items for keyboard navigation (models and use-default)
+    const selectableIndices = useMemo(() => {
+        return flatItems.map((item, index) => (item.type === 'model' || item.type === 'use-default' ? index : -1)).filter(i => i !== -1);
     }, [flatItems]);
 
     const virtualizer = useVirtualizer({
@@ -194,18 +201,18 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
     // Scroll highlighted item into view
     useEffect(() => {
-        if (modelIndices.length > 0 && highlightedIndex < modelIndices.length) {
-            virtualizer.scrollToIndex(modelIndices[highlightedIndex], { align: 'auto' });
+        if (selectableIndices.length > 0 && highlightedIndex < selectableIndices.length) {
+            virtualizer.scrollToIndex(selectableIndices[highlightedIndex], { align: 'auto' });
         }
-    }, [highlightedIndex, modelIndices, virtualizer]);
+    }, [highlightedIndex, selectableIndices, virtualizer]);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
-        if (modelIndices.length === 0) return;
+        if (selectableIndices.length === 0) return;
 
         switch (e.key) {
             case 'ArrowDown':
                 e.preventDefault();
-                setHighlightedIndex(prev => Math.min(prev + 1, modelIndices.length - 1));
+                setHighlightedIndex(prev => Math.min(prev + 1, selectableIndices.length - 1));
                 break;
             case 'ArrowUp':
                 e.preventDefault();
@@ -213,10 +220,13 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                 break;
             case 'Enter':
                 e.preventDefault();
-                if (highlightedIndex < modelIndices.length) {
-                    const item = flatItems[modelIndices[highlightedIndex]];
+                if (highlightedIndex < selectableIndices.length) {
+                    const item = flatItems[selectableIndices[highlightedIndex]];
                     if (item.type === 'model') {
                         onChange(item.model.value);
+                        setIsOpen(false);
+                    } else if (item.type === 'use-default') {
+                        onChange(undefined);
                         setIsOpen(false);
                     }
                 }
@@ -355,7 +365,38 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                 >
                                     {virtualizer.getVirtualItems().map(virtualRow => {
                                         const item = flatItems[virtualRow.index];
-                                        const isHighlighted = modelIndices[highlightedIndex] === virtualRow.index;
+                                        const isHighlighted = selectableIndices[highlightedIndex] === virtualRow.index;
+
+                                        if (item.type === 'use-default') {
+                                            return (
+                                                <div
+                                                    key="use-default"
+                                                    style={{
+                                                        position: 'absolute',
+                                                        top: 0,
+                                                        left: 0,
+                                                        width: '100%',
+                                                        height: `${virtualRow.size}px`,
+                                                        transform: `translateY(${virtualRow.start}px)`,
+                                                    }}
+                                                    className={cn(
+                                                        'flex items-center gap-2 px-2 py-1.5 text-sm rounded-sm cursor-pointer select-none border-b border-border/40 mb-1',
+                                                        isHighlighted && 'bg-primary/15 dark:bg-primary/25'
+                                                    )}
+                                                    onClick={() => {
+                                                        onChange(undefined);
+                                                        setIsOpen(false);
+                                                    }}
+                                                    onMouseEnter={() => {
+                                                        const idx = selectableIndices.indexOf(virtualRow.index);
+                                                        if (idx !== -1) setHighlightedIndex(idx);
+                                                    }}
+                                                >
+                                                    <X className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                                    <span className="text-muted-foreground">{t('settings.toolModel.useDefault')}</span>
+                                                </div>
+                                            );
+                                        }
 
                                         if (item.type === 'header') {
                                             return (
@@ -400,7 +441,7 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                     setIsOpen(false);
                                                 }}
                                                 onMouseEnter={() => {
-                                                    const idx = modelIndices.indexOf(virtualRow.index);
+                                                    const idx = selectableIndices.indexOf(virtualRow.index);
                                                     if (idx !== -1) setHighlightedIndex(idx);
                                                 }}
                                             >
