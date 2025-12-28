@@ -1,0 +1,660 @@
+import { spawn } from 'child_process';
+
+// Types
+export type GitFileStatus = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'untracked' | 'ignored' | 'conflicted';
+
+export interface GitFileChange {
+    path: string;
+    status: GitFileStatus;
+    staged: boolean;
+    originalPath?: string; // For renames
+}
+
+export interface GitStatus {
+    isGitRepo: boolean;
+    branch: string | null;
+    upstream: string | null;
+    ahead: number;
+    behind: number;
+    staged: GitFileChange[];
+    unstaged: GitFileChange[];
+    conflicted: GitFileChange[];
+}
+
+export interface GitCommit {
+    hash: string;
+    shortHash: string;
+    message: string;
+    author: string;
+    authorEmail: string;
+    date: string;
+    parentHashes: string[];
+}
+
+export interface GitBranch {
+    name: string;
+    current: boolean;
+    remote: boolean;
+    upstream?: string;
+}
+
+export interface GitStash {
+    index: number;
+    message: string;
+    date: string;
+}
+
+export interface GitRemote {
+    name: string;
+    fetchUrl: string;
+    pushUrl: string;
+}
+
+export interface GitDiff {
+    path: string;
+    hunks: GitDiffHunk[];
+    isBinary: boolean;
+    additions: number;
+    deletions: number;
+}
+
+export interface GitDiffHunk {
+    oldStart: number;
+    oldLines: number;
+    newStart: number;
+    newLines: number;
+    content: string;
+}
+
+// Helper to run git commands
+async function runGit(cwd: string, args: string[]): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const gitProcess = spawn('git', args, {
+            cwd,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        });
+
+        let stdout = '';
+        let stderr = '';
+
+        gitProcess.stdout.on('data', data => {
+            stdout += data.toString();
+        });
+
+        gitProcess.stderr.on('data', data => {
+            stderr += data.toString();
+        });
+
+        gitProcess.on('close', code => {
+            if (code === 0) {
+                resolve(stdout);
+            } else {
+                reject(new Error(stderr || `Git command failed with code ${code}`));
+            }
+        });
+
+        gitProcess.on('error', err => {
+            reject(err);
+        });
+    });
+}
+
+// Check if directory is a git repository
+export async function isGitRepo(workspacePath: string): Promise<boolean> {
+    try {
+        await runGit(workspacePath, ['rev-parse', '--git-dir']);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+// Initialize a new git repository
+export async function initRepo(workspacePath: string): Promise<void> {
+    await runGit(workspacePath, ['init']);
+}
+
+// Parse porcelain v2 status output
+function parseStatusLine(line: string): { staged: GitFileChange | null; unstaged: GitFileChange | null } {
+    if (!line || line.startsWith('#')) {
+        return { staged: null, unstaged: null };
+    }
+
+    // Ordinary changed entries: 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>
+    // Renamed/copied entries: 2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path><tab><origPath>
+    // Unmerged entries: u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
+    // Untracked entries: ? <path>
+    // Ignored entries: ! <path>
+
+    const parts = line.split(' ');
+    const type = parts[0];
+
+    if (type === '?') {
+        // Untracked file
+        const filePath = line.substring(2);
+        return {
+            staged: null,
+            unstaged: { path: filePath, status: 'untracked', staged: false },
+        };
+    }
+
+    if (type === '!') {
+        // Ignored file
+        const filePath = line.substring(2);
+        return {
+            staged: null,
+            unstaged: { path: filePath, status: 'ignored', staged: false },
+        };
+    }
+
+    if (type === 'u') {
+        // Unmerged (conflict)
+        const filePath = parts[parts.length - 1];
+        return {
+            staged: null,
+            unstaged: { path: filePath, status: 'conflicted', staged: false },
+        };
+    }
+
+    if (type === '1') {
+        // Ordinary changed entry
+        const xy = parts[1];
+        const filePath = parts[parts.length - 1];
+        const stagedStatus = xy[0];
+        const unstagedStatus = xy[1];
+
+        let staged: GitFileChange | null = null;
+        let unstaged: GitFileChange | null = null;
+
+        if (stagedStatus !== '.') {
+            staged = {
+                path: filePath,
+                status: parseStatusChar(stagedStatus),
+                staged: true,
+            };
+        }
+
+        if (unstagedStatus !== '.') {
+            unstaged = {
+                path: filePath,
+                status: parseStatusChar(unstagedStatus),
+                staged: false,
+            };
+        }
+
+        return { staged, unstaged };
+    }
+
+    if (type === '2') {
+        // Renamed/copied entry
+        const xy = parts[1];
+        const scoreField = parts[8]; // X<score>
+        const restOfLine = line.substring(line.indexOf(scoreField) + scoreField.length + 1);
+        const [newPath, origPath] = restOfLine.split('\t');
+
+        const stagedStatus = xy[0];
+        const unstagedStatus = xy[1];
+        const isRename = scoreField.startsWith('R');
+        const isCopy = scoreField.startsWith('C');
+
+        let staged: GitFileChange | null = null;
+        let unstaged: GitFileChange | null = null;
+
+        if (stagedStatus !== '.') {
+            staged = {
+                path: newPath,
+                status: isRename ? 'renamed' : isCopy ? 'copied' : parseStatusChar(stagedStatus),
+                staged: true,
+                originalPath: origPath,
+            };
+        }
+
+        if (unstagedStatus !== '.') {
+            unstaged = {
+                path: newPath,
+                status: parseStatusChar(unstagedStatus),
+                staged: false,
+            };
+        }
+
+        return { staged, unstaged };
+    }
+
+    return { staged: null, unstaged: null };
+}
+
+function parseStatusChar(char: string): GitFileStatus {
+    switch (char) {
+        case 'M':
+            return 'modified';
+        case 'A':
+            return 'added';
+        case 'D':
+            return 'deleted';
+        case 'R':
+            return 'renamed';
+        case 'C':
+            return 'copied';
+        case 'U':
+            return 'conflicted';
+        default:
+            return 'modified';
+    }
+}
+
+// Get git status
+export async function getStatus(workspacePath: string): Promise<GitStatus> {
+    const isRepo = await isGitRepo(workspacePath);
+    if (!isRepo) {
+        return {
+            isGitRepo: false,
+            branch: null,
+            upstream: null,
+            ahead: 0,
+            behind: 0,
+            staged: [],
+            unstaged: [],
+            conflicted: [],
+        };
+    }
+
+    try {
+        const output = await runGit(workspacePath, ['status', '--porcelain=v2', '--branch', '-u']);
+        const lines = output.split('\n').filter(line => line.length > 0);
+
+        let branch: string | null = null;
+        let upstream: string | null = null;
+        let ahead = 0;
+        let behind = 0;
+        const staged: GitFileChange[] = [];
+        const unstaged: GitFileChange[] = [];
+        const conflicted: GitFileChange[] = [];
+
+        for (const line of lines) {
+            if (line.startsWith('# branch.head ')) {
+                branch = line.substring('# branch.head '.length);
+                if (branch === '(detached)') {
+                    branch = 'HEAD (detached)';
+                }
+            } else if (line.startsWith('# branch.upstream ')) {
+                upstream = line.substring('# branch.upstream '.length);
+            } else if (line.startsWith('# branch.ab ')) {
+                const match = line.match(/# branch\.ab \+(\d+) -(\d+)/);
+                if (match) {
+                    ahead = parseInt(match[1], 10);
+                    behind = parseInt(match[2], 10);
+                }
+            } else {
+                const { staged: s, unstaged: u } = parseStatusLine(line);
+                if (s) {
+                    if (s.status === 'conflicted') {
+                        conflicted.push(s);
+                    } else {
+                        staged.push(s);
+                    }
+                }
+                if (u) {
+                    if (u.status === 'conflicted') {
+                        conflicted.push(u);
+                    } else {
+                        unstaged.push(u);
+                    }
+                }
+            }
+        }
+
+        return {
+            isGitRepo: true,
+            branch,
+            upstream,
+            ahead,
+            behind,
+            staged,
+            unstaged,
+            conflicted,
+        };
+    } catch (error) {
+        console.error('Error getting git status:', error);
+        return {
+            isGitRepo: true,
+            branch: null,
+            upstream: null,
+            ahead: 0,
+            behind: 0,
+            staged: [],
+            unstaged: [],
+            conflicted: [],
+        };
+    }
+}
+
+// Stage files
+export async function stageFiles(workspacePath: string, paths: string[]): Promise<void> {
+    if (paths.length === 0) return;
+    await runGit(workspacePath, ['add', '--', ...paths]);
+}
+
+// Stage all files
+export async function stageAll(workspacePath: string): Promise<void> {
+    await runGit(workspacePath, ['add', '-A']);
+}
+
+// Unstage files
+export async function unstageFiles(workspacePath: string, paths: string[]): Promise<void> {
+    if (paths.length === 0) return;
+    await runGit(workspacePath, ['reset', 'HEAD', '--', ...paths]);
+}
+
+// Unstage all files
+export async function unstageAll(workspacePath: string): Promise<void> {
+    await runGit(workspacePath, ['reset', 'HEAD']);
+}
+
+// Discard changes in working directory
+export async function discardChanges(workspacePath: string, paths: string[]): Promise<void> {
+    if (paths.length === 0) return;
+    await runGit(workspacePath, ['checkout', '--', ...paths]);
+}
+
+// Discard all changes
+export async function discardAll(workspacePath: string): Promise<void> {
+    await runGit(workspacePath, ['checkout', '--', '.']);
+}
+
+// Commit changes
+export async function commit(workspacePath: string, message: string): Promise<GitCommit> {
+    await runGit(workspacePath, ['commit', '-m', message]);
+
+    // Get the commit info
+    const log = await getLog(workspacePath, 1);
+    return log[0];
+}
+
+// Get commit log
+export async function getLog(workspacePath: string, limit: number = 50, skip: number = 0): Promise<GitCommit[]> {
+    const format = '%H%x00%h%x00%s%x00%an%x00%ae%x00%aI%x00%P';
+    const output = await runGit(workspacePath, ['log', `--format=${format}`, `-${limit}`, `--skip=${skip}`]);
+
+    const lines = output.split('\n').filter(line => line.length > 0);
+    const commits: GitCommit[] = [];
+
+    for (const line of lines) {
+        const [hash, shortHash, message, author, authorEmail, date, parents] = line.split('\x00');
+        commits.push({
+            hash,
+            shortHash,
+            message,
+            author,
+            authorEmail,
+            date,
+            parentHashes: parents ? parents.split(' ') : [],
+        });
+    }
+
+    return commits;
+}
+
+// Get diff
+export async function getDiff(workspacePath: string, filePath?: string, staged: boolean = false): Promise<string> {
+    const args = ['diff'];
+    if (staged) {
+        args.push('--cached');
+    }
+    if (filePath) {
+        args.push('--', filePath);
+    }
+    return runGit(workspacePath, args);
+}
+
+// Get branches
+export async function getBranches(workspacePath: string): Promise<GitBranch[]> {
+    const output = await runGit(workspacePath, ['branch', '-a', '--format=%(HEAD)%(refname:short)%00%(upstream:short)%00%(refname:rstrip=-3)']);
+    const lines = output.split('\n').filter(line => line.length > 0);
+    const branches: GitBranch[] = [];
+
+    for (const line of lines) {
+        const [nameWithHead, upstream, remoteInfo] = line.split('\x00');
+        const current = nameWithHead.startsWith('*');
+        const name = current ? nameWithHead.substring(1) : nameWithHead;
+        const isRemote = remoteInfo === 'refs/remotes';
+
+        branches.push({
+            name,
+            current,
+            remote: isRemote,
+            upstream: upstream || undefined,
+        });
+    }
+
+    return branches;
+}
+
+// Checkout branch
+export async function checkout(workspacePath: string, branch: string): Promise<void> {
+    await runGit(workspacePath, ['checkout', branch]);
+}
+
+// Create and optionally checkout a new branch
+export async function createBranch(workspacePath: string, name: string, checkoutAfter: boolean = true): Promise<void> {
+    if (checkoutAfter) {
+        await runGit(workspacePath, ['checkout', '-b', name]);
+    } else {
+        await runGit(workspacePath, ['branch', name]);
+    }
+}
+
+// Delete a branch
+export async function deleteBranch(workspacePath: string, name: string, force: boolean = false): Promise<void> {
+    await runGit(workspacePath, ['branch', force ? '-D' : '-d', name]);
+}
+
+// Get remotes
+export async function getRemotes(workspacePath: string): Promise<GitRemote[]> {
+    const output = await runGit(workspacePath, ['remote', '-v']);
+    const lines = output.split('\n').filter(line => line.length > 0);
+    const remoteMap = new Map<string, GitRemote>();
+
+    for (const line of lines) {
+        const match = line.match(/^(\S+)\s+(\S+)\s+\((fetch|push)\)$/);
+        if (match) {
+            const [, name, url, type] = match;
+            if (!remoteMap.has(name)) {
+                remoteMap.set(name, { name, fetchUrl: '', pushUrl: '' });
+            }
+            const remote = remoteMap.get(name)!;
+            if (type === 'fetch') {
+                remote.fetchUrl = url;
+            } else {
+                remote.pushUrl = url;
+            }
+        }
+    }
+
+    return Array.from(remoteMap.values());
+}
+
+// Push to remote
+export async function push(workspacePath: string, remote?: string, branch?: string, setUpstream: boolean = false): Promise<void> {
+    const args = ['push'];
+    if (setUpstream) {
+        args.push('-u');
+    }
+    if (remote) {
+        args.push(remote);
+    }
+    if (branch) {
+        args.push(branch);
+    }
+    await runGit(workspacePath, args);
+}
+
+// Pull from remote
+export async function pull(workspacePath: string, remote?: string, branch?: string): Promise<void> {
+    const args = ['pull'];
+    if (remote) {
+        args.push(remote);
+    }
+    if (branch) {
+        args.push(branch);
+    }
+    await runGit(workspacePath, args);
+}
+
+// Fetch from remote
+export async function fetch(workspacePath: string, remote?: string, prune: boolean = false): Promise<void> {
+    const args = ['fetch'];
+    if (prune) {
+        args.push('--prune');
+    }
+    if (remote) {
+        args.push(remote);
+    } else {
+        args.push('--all');
+    }
+    await runGit(workspacePath, args);
+}
+
+// Get stash list
+export async function getStashes(workspacePath: string): Promise<GitStash[]> {
+    try {
+        const output = await runGit(workspacePath, ['stash', 'list', '--format=%gd%x00%s%x00%aI']);
+        const lines = output.split('\n').filter(line => line.length > 0);
+        const stashes: GitStash[] = [];
+
+        for (const line of lines) {
+            const [ref, message, date] = line.split('\x00');
+            const indexMatch = ref.match(/stash@\{(\d+)\}/);
+            if (indexMatch) {
+                stashes.push({
+                    index: parseInt(indexMatch[1], 10),
+                    message,
+                    date,
+                });
+            }
+        }
+
+        return stashes;
+    } catch {
+        return [];
+    }
+}
+
+// Push to stash
+export async function stashPush(workspacePath: string, message?: string): Promise<void> {
+    const args = ['stash', 'push'];
+    if (message) {
+        args.push('-m', message);
+    }
+    await runGit(workspacePath, args);
+}
+
+// Pop from stash
+export async function stashPop(workspacePath: string, index?: number): Promise<void> {
+    const args = ['stash', 'pop'];
+    if (index !== undefined) {
+        args.push(`stash@{${index}}`);
+    }
+    await runGit(workspacePath, args);
+}
+
+// Apply stash (without removing)
+export async function stashApply(workspacePath: string, index?: number): Promise<void> {
+    const args = ['stash', 'apply'];
+    if (index !== undefined) {
+        args.push(`stash@{${index}}`);
+    }
+    await runGit(workspacePath, args);
+}
+
+// Drop stash entry
+export async function stashDrop(workspacePath: string, index?: number): Promise<void> {
+    const args = ['stash', 'drop'];
+    if (index !== undefined) {
+        args.push(`stash@{${index}}`);
+    }
+    await runGit(workspacePath, args);
+}
+
+// Clear all stashes
+export async function stashClear(workspacePath: string): Promise<void> {
+    await runGit(workspacePath, ['stash', 'clear']);
+}
+
+// Get current HEAD commit hash
+export async function getHead(workspacePath: string): Promise<string | null> {
+    try {
+        const output = await runGit(workspacePath, ['rev-parse', 'HEAD']);
+        return output.trim();
+    } catch {
+        return null;
+    }
+}
+
+// Check if there are any staged changes
+export async function hasStagedChanges(workspacePath: string): Promise<boolean> {
+    try {
+        await runGit(workspacePath, ['diff', '--cached', '--quiet']);
+        return false;
+    } catch {
+        return true;
+    }
+}
+
+// Check if working directory is clean
+export async function isClean(workspacePath: string): Promise<boolean> {
+    const status = await getStatus(workspacePath);
+    return status.staged.length === 0 && status.unstaged.length === 0 && status.conflicted.length === 0;
+}
+
+export interface GitCommitDetail {
+    hash: string;
+    shortHash: string;
+    message: string;
+    body: string; // Full commit body (multi-line message)
+    author: string;
+    authorEmail: string;
+    date: string;
+    parentHashes: string[];
+    diff: string;
+    stats: {
+        filesChanged: number;
+        additions: number;
+        deletions: number;
+    };
+}
+
+// Get detailed commit information including diff
+export async function getCommitDetail(workspacePath: string, hash: string): Promise<GitCommitDetail> {
+    // Get commit metadata
+    const format = '%H%x00%h%x00%s%x00%b%x00%an%x00%ae%x00%aI%x00%P';
+    const commitOutput = await runGit(workspacePath, ['log', '-1', `--format=${format}`, hash]);
+    const [fullHash, shortHash, subject, body, author, authorEmail, date, parents] = commitOutput.split('\x00');
+
+    // Get diff for this commit
+    const diffArgs = ['diff-tree', '-p', '--stat', hash];
+    const diffOutput = await runGit(workspacePath, diffArgs);
+
+    // Parse stats from the diff output
+    const statsMatch = diffOutput.match(/(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/);
+    const stats = {
+        filesChanged: statsMatch ? parseInt(statsMatch[1], 10) : 0,
+        additions: statsMatch && statsMatch[2] ? parseInt(statsMatch[2], 10) : 0,
+        deletions: statsMatch && statsMatch[3] ? parseInt(statsMatch[3], 10) : 0,
+    };
+
+    // Get just the diff without stats
+    const patchOutput = await runGit(workspacePath, ['diff-tree', '-p', hash]);
+
+    return {
+        hash: fullHash.trim(),
+        shortHash: shortHash.trim(),
+        message: subject.trim(),
+        body: body.trim(),
+        author: author.trim(),
+        authorEmail: authorEmail.trim(),
+        date: date.trim(),
+        parentHashes: parents ? parents.trim().split(' ') : [],
+        diff: patchOutput,
+        stats,
+    };
+}

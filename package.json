@@ -70,6 +70,7 @@
     "chokidar": "^5.0.0",
     "chromium-bidi": "^11.0.1",
     "cors": "^2.8.5",
+    "date-fns": "^4.1.0",
     "diff": "^8.0.2",
     "drizzle-orm": "^0.44.4",
     "electron-liquid-glass": "^1.1.1",

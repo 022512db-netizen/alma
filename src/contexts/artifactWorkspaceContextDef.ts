@@ -2,7 +2,7 @@ import { createContext } from 'react';
 import type { FileTreeNode, PreviewServerInfo } from '@/services/workspaceApiClient';
 
 export type { FileTreeNode, PreviewServerInfo };
-export type ArtifactSidebarTab = 'files' | 'terminal' | 'preview';
+export type ArtifactSidebarTab = 'files' | 'commit' | 'terminal' | 'preview';
 
 // Represents a file being written by the Write tool during streaming
 export interface StreamingFile {

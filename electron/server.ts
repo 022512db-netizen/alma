@@ -81,6 +81,7 @@ import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type Fi
 import { terminalManager } from './terminalManager';
 import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
+import * as gitService from './gitService';
 import { acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, calculateContextUsagePercent, estimateTotalContextTokens } from './token-counter';
@@ -1287,6 +1288,33 @@ export class APIServer {
         this.app.get('/api/workspaces/:id/preview/status', this.getPreviewServerStatus.bind(this));
         this.app.get('/api/workspaces/:id/preview/detect', this.detectProjectType.bind(this));
         this.app.get('/api/workspaces/:id/preview/html-files', this.getPreviewHtmlFiles.bind(this));
+
+        // Git routes - must come before /api/workspaces/:id
+        this.app.get('/api/workspaces/:id/git/status', this.getGitStatus.bind(this));
+        this.app.get('/api/workspaces/:id/git/is-repo', this.checkIsGitRepo.bind(this));
+        this.app.post('/api/workspaces/:id/git/init', this.initGitRepo.bind(this));
+        this.app.post('/api/workspaces/:id/git/stage', this.stageFiles.bind(this));
+        this.app.post('/api/workspaces/:id/git/unstage', this.unstageFiles.bind(this));
+        this.app.post('/api/workspaces/:id/git/stage-all', this.stageAllFiles.bind(this));
+        this.app.post('/api/workspaces/:id/git/unstage-all', this.unstageAllFiles.bind(this));
+        this.app.post('/api/workspaces/:id/git/discard', this.discardChanges.bind(this));
+        this.app.get('/api/workspaces/:id/git/diff', this.getGitDiff.bind(this));
+        this.app.post('/api/workspaces/:id/git/commit', this.createGitCommit.bind(this));
+        this.app.get('/api/workspaces/:id/git/log', this.getGitLog.bind(this));
+        this.app.get('/api/workspaces/:id/git/commit/:hash', this.getGitCommitDetail.bind(this));
+        this.app.get('/api/workspaces/:id/git/branches', this.getGitBranches.bind(this));
+        this.app.post('/api/workspaces/:id/git/checkout', this.checkoutGitBranch.bind(this));
+        this.app.post('/api/workspaces/:id/git/create-branch', this.createGitBranch.bind(this));
+        this.app.delete('/api/workspaces/:id/git/branch', this.deleteGitBranch.bind(this));
+        this.app.get('/api/workspaces/:id/git/remotes', this.getGitRemotes.bind(this));
+        this.app.post('/api/workspaces/:id/git/push', this.gitPush.bind(this));
+        this.app.post('/api/workspaces/:id/git/pull', this.gitPull.bind(this));
+        this.app.post('/api/workspaces/:id/git/fetch', this.gitFetch.bind(this));
+        this.app.get('/api/workspaces/:id/git/stash', this.getGitStashes.bind(this));
+        this.app.post('/api/workspaces/:id/git/stash/push', this.gitStashPush.bind(this));
+        this.app.post('/api/workspaces/:id/git/stash/pop', this.gitStashPop.bind(this));
+        this.app.post('/api/workspaces/:id/git/stash/apply', this.gitStashApply.bind(this));
+        this.app.post('/api/workspaces/:id/git/stash/drop', this.gitStashDrop.bind(this));
 
         // Generic workspace CRUD routes - must come after specific routes
         this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
@@ -8542,6 +8570,492 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         } catch (error) {
             console.error('Error detecting project type:', error);
             res.status(500).json({ error: 'Failed to detect project type' });
+        }
+    }
+
+    // Git operations
+    private async getGitStatus(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const status = await gitService.getStatus(workspace.path);
+            res.json(status);
+        } catch (error) {
+            console.error('Error getting git status:', error);
+            res.status(500).json({ error: 'Failed to get git status' });
+        }
+    }
+
+    private async checkIsGitRepo(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const isRepo = await gitService.isGitRepo(workspace.path);
+            res.json({ isGitRepo: isRepo });
+        } catch (error) {
+            console.error('Error checking git repo:', error);
+            res.status(500).json({ error: 'Failed to check git repo' });
+        }
+    }
+
+    private async initGitRepo(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.initRepo(workspace.path);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error initializing git repo:', error);
+            res.status(500).json({ error: 'Failed to initialize git repo' });
+        }
+    }
+
+    private async stageFiles(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { paths } = req.body;
+
+            if (!paths || !Array.isArray(paths)) {
+                return res.status(400).json({ error: 'paths array is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.stageFiles(workspace.path, paths);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error staging files:', error);
+            res.status(500).json({ error: 'Failed to stage files' });
+        }
+    }
+
+    private async unstageFiles(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { paths } = req.body;
+
+            if (!paths || !Array.isArray(paths)) {
+                return res.status(400).json({ error: 'paths array is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.unstageFiles(workspace.path, paths);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error unstaging files:', error);
+            res.status(500).json({ error: 'Failed to unstage files' });
+        }
+    }
+
+    private async stageAllFiles(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.stageAll(workspace.path);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error staging all files:', error);
+            res.status(500).json({ error: 'Failed to stage all files' });
+        }
+    }
+
+    private async unstageAllFiles(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.unstageAll(workspace.path);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error unstaging all files:', error);
+            res.status(500).json({ error: 'Failed to unstage all files' });
+        }
+    }
+
+    private async discardChanges(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { paths } = req.body;
+
+            if (!paths || !Array.isArray(paths)) {
+                return res.status(400).json({ error: 'paths array is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.discardChanges(workspace.path, paths);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error discarding changes:', error);
+            res.status(500).json({ error: 'Failed to discard changes' });
+        }
+    }
+
+    private async getGitDiff(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { path: filePath, staged } = req.query;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const diff = await gitService.getDiff(workspace.path, filePath as string | undefined, staged === 'true');
+            res.json({ diff });
+        } catch (error) {
+            console.error('Error getting git diff:', error);
+            res.status(500).json({ error: 'Failed to get git diff' });
+        }
+    }
+
+    private async createGitCommit(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { message } = req.body;
+
+            if (!message || typeof message !== 'string') {
+                return res.status(400).json({ error: 'Commit message is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const commit = await gitService.commit(workspace.path, message);
+            res.json(commit);
+        } catch (error: any) {
+            console.error('Error creating git commit:', error);
+            res.status(500).json({ error: error.message || 'Failed to create commit' });
+        }
+    }
+
+    private async getGitLog(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { limit = '50', skip = '0' } = req.query;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const commits = await gitService.getLog(workspace.path, parseInt(limit as string, 10), parseInt(skip as string, 10));
+            res.json({ commits });
+        } catch (error) {
+            console.error('Error getting git log:', error);
+            res.status(500).json({ error: 'Failed to get git log' });
+        }
+    }
+
+    private async getGitCommitDetail(req: express.Request, res: express.Response) {
+        try {
+            const { id, hash } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const detail = await gitService.getCommitDetail(workspace.path, hash);
+            res.json(detail);
+        } catch (error) {
+            console.error('Error getting commit detail:', error);
+            res.status(500).json({ error: 'Failed to get commit detail' });
+        }
+    }
+
+    private async getGitBranches(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const branches = await gitService.getBranches(workspace.path);
+            res.json({ branches });
+        } catch (error) {
+            console.error('Error getting git branches:', error);
+            res.status(500).json({ error: 'Failed to get git branches' });
+        }
+    }
+
+    private async checkoutGitBranch(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { branch } = req.body;
+
+            if (!branch || typeof branch !== 'string') {
+                return res.status(400).json({ error: 'Branch name is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.checkout(workspace.path, branch);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error checking out branch:', error);
+            res.status(500).json({ error: error.message || 'Failed to checkout branch' });
+        }
+    }
+
+    private async createGitBranch(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { name, checkout = true } = req.body;
+
+            if (!name || typeof name !== 'string') {
+                return res.status(400).json({ error: 'Branch name is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.createBranch(workspace.path, name, checkout);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error creating branch:', error);
+            res.status(500).json({ error: error.message || 'Failed to create branch' });
+        }
+    }
+
+    private async deleteGitBranch(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { name, force = false } = req.body;
+
+            if (!name || typeof name !== 'string') {
+                return res.status(400).json({ error: 'Branch name is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.deleteBranch(workspace.path, name, force);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error deleting branch:', error);
+            res.status(500).json({ error: error.message || 'Failed to delete branch' });
+        }
+    }
+
+    private async getGitRemotes(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const remotes = await gitService.getRemotes(workspace.path);
+            res.json({ remotes });
+        } catch (error) {
+            console.error('Error getting git remotes:', error);
+            res.status(500).json({ error: 'Failed to get git remotes' });
+        }
+    }
+
+    private async gitPush(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { remote, branch, setUpstream = false } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.push(workspace.path, remote, branch, setUpstream);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error pushing:', error);
+            res.status(500).json({ error: error.message || 'Failed to push' });
+        }
+    }
+
+    private async gitPull(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { remote, branch } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.pull(workspace.path, remote, branch);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error pulling:', error);
+            res.status(500).json({ error: error.message || 'Failed to pull' });
+        }
+    }
+
+    private async gitFetch(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { remote, prune = false } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.fetch(workspace.path, remote, prune);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error fetching:', error);
+            res.status(500).json({ error: error.message || 'Failed to fetch' });
+        }
+    }
+
+    private async getGitStashes(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const stashes = await gitService.getStashes(workspace.path);
+            res.json({ stashes });
+        } catch (error) {
+            console.error('Error getting stashes:', error);
+            res.status(500).json({ error: 'Failed to get stashes' });
+        }
+    }
+
+    private async gitStashPush(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { message } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.stashPush(workspace.path, message);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error pushing to stash:', error);
+            res.status(500).json({ error: error.message || 'Failed to push to stash' });
+        }
+    }
+
+    private async gitStashPop(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { index } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.stashPop(workspace.path, index);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error popping stash:', error);
+            res.status(500).json({ error: error.message || 'Failed to pop stash' });
+        }
+    }
+
+    private async gitStashApply(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { index } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.stashApply(workspace.path, index);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error applying stash:', error);
+            res.status(500).json({ error: error.message || 'Failed to apply stash' });
+        }
+    }
+
+    private async gitStashDrop(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { index } = req.body;
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            await gitService.stashDrop(workspace.path, index);
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error dropping stash:', error);
+            res.status(500).json({ error: error.message || 'Failed to drop stash' });
         }
     }
 

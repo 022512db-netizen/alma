@@ -1,4 +1,5 @@
 import type { APIServerInfo } from '@/types';
+import type { GitStatus, GitCommit, GitCommitDetail, GitBranch, GitStash, GitRemote } from '@/types/git';
 
 export interface Workspace {
     id: string;
@@ -162,6 +163,160 @@ class WorkspaceAPIClient {
             return 'ws://localhost:23001';
         }
         return this.baseURL.replace('http://', 'ws://').replace('https://', 'wss://');
+    }
+
+    // Git operations
+    async getGitStatus(workspaceId: string): Promise<GitStatus> {
+        return this.request(`/api/workspaces/${workspaceId}/git/status`);
+    }
+
+    async isGitRepo(workspaceId: string): Promise<{ isGitRepo: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/is-repo`);
+    }
+
+    async initGitRepo(workspaceId: string): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/init`, {
+            method: 'POST',
+        });
+    }
+
+    async stageFiles(workspaceId: string, paths: string[]): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/stage`, {
+            method: 'POST',
+            body: JSON.stringify({ paths }),
+        });
+    }
+
+    async unstageFiles(workspaceId: string, paths: string[]): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/unstage`, {
+            method: 'POST',
+            body: JSON.stringify({ paths }),
+        });
+    }
+
+    async stageAllFiles(workspaceId: string): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/stage-all`, {
+            method: 'POST',
+        });
+    }
+
+    async unstageAllFiles(workspaceId: string): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/unstage-all`, {
+            method: 'POST',
+        });
+    }
+
+    async discardChanges(workspaceId: string, paths: string[]): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/discard`, {
+            method: 'POST',
+            body: JSON.stringify({ paths }),
+        });
+    }
+
+    async getGitDiff(workspaceId: string, path?: string, staged?: boolean): Promise<{ diff: string }> {
+        const params = new URLSearchParams();
+        if (path) params.set('path', path);
+        if (staged !== undefined) params.set('staged', String(staged));
+        const queryString = params.toString();
+        const endpoint = queryString ? `/api/workspaces/${workspaceId}/git/diff?${queryString}` : `/api/workspaces/${workspaceId}/git/diff`;
+        return this.request(endpoint);
+    }
+
+    async createCommit(workspaceId: string, message: string): Promise<GitCommit> {
+        return this.request(`/api/workspaces/${workspaceId}/git/commit`, {
+            method: 'POST',
+            body: JSON.stringify({ message }),
+        });
+    }
+
+    async getGitLog(workspaceId: string, limit: number = 50, skip: number = 0): Promise<{ commits: GitCommit[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/log?limit=${limit}&skip=${skip}`);
+    }
+
+    async getCommitDetail(workspaceId: string, hash: string): Promise<GitCommitDetail> {
+        return this.request(`/api/workspaces/${workspaceId}/git/commit/${hash}`);
+    }
+
+    async getGitBranches(workspaceId: string): Promise<{ branches: GitBranch[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/branches`);
+    }
+
+    async checkoutBranch(workspaceId: string, branch: string): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/checkout`, {
+            method: 'POST',
+            body: JSON.stringify({ branch }),
+        });
+    }
+
+    async createBranch(workspaceId: string, name: string, checkout: boolean = true): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/create-branch`, {
+            method: 'POST',
+            body: JSON.stringify({ name, checkout }),
+        });
+    }
+
+    async deleteBranch(workspaceId: string, name: string, force: boolean = false): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/branch`, {
+            method: 'DELETE',
+            body: JSON.stringify({ name, force }),
+        });
+    }
+
+    async getGitRemotes(workspaceId: string): Promise<{ remotes: GitRemote[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/remotes`);
+    }
+
+    async gitPush(workspaceId: string, remote?: string, branch?: string, setUpstream?: boolean): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/push`, {
+            method: 'POST',
+            body: JSON.stringify({ remote, branch, setUpstream }),
+        });
+    }
+
+    async gitPull(workspaceId: string, remote?: string, branch?: string): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/pull`, {
+            method: 'POST',
+            body: JSON.stringify({ remote, branch }),
+        });
+    }
+
+    async gitFetch(workspaceId: string, remote?: string, prune?: boolean): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/fetch`, {
+            method: 'POST',
+            body: JSON.stringify({ remote, prune }),
+        });
+    }
+
+    async getGitStashes(workspaceId: string): Promise<{ stashes: GitStash[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/stash`);
+    }
+
+    async gitStashPush(workspaceId: string, message?: string): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/stash/push`, {
+            method: 'POST',
+            body: JSON.stringify({ message }),
+        });
+    }
+
+    async gitStashPop(workspaceId: string, index?: number): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/stash/pop`, {
+            method: 'POST',
+            body: JSON.stringify({ index }),
+        });
+    }
+
+    async gitStashApply(workspaceId: string, index?: number): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/stash/apply`, {
+            method: 'POST',
+            body: JSON.stringify({ index }),
+        });
+    }
+
+    async gitStashDrop(workspaceId: string, index?: number): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/stash/drop`, {
+            method: 'POST',
+            body: JSON.stringify({ index }),
+        });
     }
 }
 

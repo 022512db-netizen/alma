@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef, useEffect, useState } from 'react';
-import { X, FolderTree, Terminal, Globe, GripVertical } from 'lucide-react';
+import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
@@ -7,10 +7,12 @@ import { FileExplorer } from './files/FileExplorer';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
+import { GitPanel } from './git/GitPanel';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 
 const tabs = [
     { id: 'files' as const, label: 'Files', icon: FolderTree },
+    { id: 'commit' as const, label: 'Commit', icon: GitCommitHorizontal },
     { id: 'terminal' as const, label: 'Terminal', icon: Terminal },
     { id: 'preview' as const, label: 'Preview', icon: Globe },
 ];
@@ -338,6 +340,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     </div>
                                 </div>
                             )}
+
+                            {activeTab === 'commit' && <GitPanel />}
 
                             {/* Terminal is always mounted to preserve state across tab switches */}
                             <div className={cn('h-full', activeTab !== 'terminal' && 'hidden')}>

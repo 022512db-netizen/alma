@@ -1,0 +1,146 @@
+import { memo, useCallback, useState } from 'react';
+import useSWR from 'swr';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { GitStatus } from '@/types/git';
+import { GitBranchSection } from './GitBranchSection';
+import { GitCommitSection } from './GitCommitSection';
+import { GitChangesSection } from './GitChangesSection';
+import { GitHistorySection } from './GitHistorySection';
+import { GitStashSection } from './GitStashSection';
+import { GitCommitDetail } from './GitCommitDetail';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Button } from '@/components/ui/button';
+import { GitBranch, RefreshCw, Loader2 } from 'lucide-react';
+
+export const GitPanel = memo(function GitPanel() {
+    const { workspaceId } = useArtifactWorkspaceContext();
+    const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
+    const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
+
+    // Fetch git status
+    const {
+        data: gitStatus,
+        error,
+        isLoading,
+        mutate: refreshStatus,
+    } = useSWR<GitStatus>(workspaceId ? ['git-status', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
+        revalidateOnFocus: false,
+        dedupingInterval: 2000,
+        refreshInterval: 0, // Manual refresh only
+    });
+
+    const handleRefresh = useCallback(async () => {
+        await refreshStatus();
+    }, [refreshStatus]);
+
+    const handleCommitSuccess = useCallback(async () => {
+        await refreshStatus();
+        // Trigger history refresh
+        setHistoryRefreshTrigger(prev => prev + 1);
+    }, [refreshStatus]);
+
+    const handleSelectCommit = useCallback((hash: string) => {
+        setSelectedCommitHash(hash);
+    }, []);
+
+    const handleCloseCommitDetail = useCallback(() => {
+        setSelectedCommitHash(null);
+    }, []);
+
+    // Initialize git repo
+    const handleInitRepo = useCallback(async () => {
+        if (!workspaceId) return;
+        try {
+            await workspaceApiClient.initGitRepo(workspaceId);
+            await refreshStatus();
+        } catch (err) {
+            console.error('Failed to initialize git repo:', err);
+        }
+    }, [workspaceId, refreshStatus]);
+
+    if (!workspaceId) {
+        return <div className="h-full flex items-center justify-center text-muted-foreground text-sm p-4">No workspace selected</div>;
+    }
+
+    if (isLoading) {
+        return (
+            <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
+                <Loader2 className="size-4 animate-spin mr-2" />
+                Loading git status...
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div className="h-full flex flex-col items-center justify-center text-muted-foreground text-sm p-4 gap-2">
+                <p>Failed to load git status</p>
+                <Button variant="outline" size="sm" onClick={handleRefresh}>
+                    <RefreshCw className="size-3.5 mr-1.5" />
+                    Retry
+                </Button>
+            </div>
+        );
+    }
+
+    // Not a git repo
+    if (gitStatus && !gitStatus.isGitRepo) {
+        return (
+            <div className="h-full flex flex-col items-center justify-center text-muted-foreground text-sm p-4 gap-3">
+                <GitBranch className="size-8 opacity-50" />
+                <p>Not a git repository</p>
+                <Button variant="outline" size="sm" onClick={handleInitRepo}>
+                    Initialize Repository
+                </Button>
+            </div>
+        );
+    }
+
+    // Show commit detail view
+    if (selectedCommitHash && workspaceId) {
+        return <GitCommitDetail workspaceId={workspaceId} hash={selectedCommitHash} onClose={handleCloseCommitDetail} />;
+    }
+
+    return (
+        <div className="h-full flex flex-col">
+            {/* Branch and remote controls header */}
+            <GitBranchSection
+                workspaceId={workspaceId}
+                branch={gitStatus?.branch ?? null}
+                upstream={gitStatus?.upstream ?? null}
+                ahead={gitStatus?.ahead ?? 0}
+                behind={gitStatus?.behind ?? 0}
+                onRefresh={handleRefresh}
+            />
+
+            {/* Scrollable content area */}
+            <ScrollArea className="flex-1">
+                <div className="p-3 space-y-4">
+                    {/* Commit section */}
+                    <GitCommitSection workspaceId={workspaceId} hasStaged={(gitStatus?.staged.length ?? 0) > 0} onCommit={handleCommitSuccess} />
+
+                    {/* Changes section */}
+                    <GitChangesSection
+                        workspaceId={workspaceId}
+                        staged={gitStatus?.staged ?? []}
+                        unstaged={gitStatus?.unstaged ?? []}
+                        conflicted={gitStatus?.conflicted ?? []}
+                        onRefresh={handleRefresh}
+                    />
+
+                    {/* Stash section */}
+                    <GitStashSection workspaceId={workspaceId} onRefresh={handleRefresh} />
+
+                    {/* History section */}
+                    <GitHistorySection
+                        workspaceId={workspaceId}
+                        refreshTrigger={historyRefreshTrigger}
+                        selectedCommitHash={selectedCommitHash}
+                        onSelectCommit={handleSelectCommit}
+                    />
+                </div>
+            </ScrollArea>
+        </div>
+    );
+});
