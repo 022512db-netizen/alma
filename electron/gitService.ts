@@ -630,8 +630,16 @@ export async function getCommitDetail(workspacePath: string, hash: string): Prom
     const commitOutput = await runGit(workspacePath, ['log', '-1', `--format=${format}`, hash]);
     const [fullHash, shortHash, subject, body, author, authorEmail, date, parents] = commitOutput.split('\x00');
 
+    // Check if this is the initial commit (no parents)
+    const isInitialCommit = !parents || parents.trim() === '';
+
     // Get diff for this commit
-    const diffArgs = ['diff-tree', '-p', '--stat', hash];
+    // Use --root flag for initial commits (no parent to diff against)
+    const diffArgs = ['diff-tree', '-p', '--stat'];
+    if (isInitialCommit) {
+        diffArgs.push('--root');
+    }
+    diffArgs.push(hash);
     const diffOutput = await runGit(workspacePath, diffArgs);
 
     // Parse stats from the diff output
@@ -643,7 +651,12 @@ export async function getCommitDetail(workspacePath: string, hash: string): Prom
     };
 
     // Get just the diff without stats
-    const patchOutput = await runGit(workspacePath, ['diff-tree', '-p', hash]);
+    const patchArgs = ['diff-tree', '-p'];
+    if (isInitialCommit) {
+        patchArgs.push('--root');
+    }
+    patchArgs.push(hash);
+    const patchOutput = await runGit(workspacePath, patchArgs);
 
     return {
         hash: fullHash.trim(),
@@ -653,7 +666,7 @@ export async function getCommitDetail(workspacePath: string, hash: string): Prom
         author: author.trim(),
         authorEmail: authorEmail.trim(),
         date: date.trim(),
-        parentHashes: parents ? parents.trim().split(' ') : [],
+        parentHashes: parents ? parents.trim().split(' ').filter(Boolean) : [],
         diff: patchOutput,
         stats,
     };
