@@ -6520,13 +6520,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // ACP agents handle tool calls internally, so AI SDK should not auto-continue
                 const isAcpProvider = provider.type === 'acp';
 
-                // Set maxTokens from model capabilities to ensure full output
+                // Set maxOutputTokens from model capabilities to ensure full output
                 // Claude 3.5+ requires explicit max_tokens for outputs > 4096 tokens
                 // Check both enabledModel (from provider.models) and availableModels for capabilities
                 const availableModel = provider.availableModels?.find(m => m.id === modelId);
-                const maxTokens = enabledModel.capabilities?.maxOutputTokens || availableModel?.capabilities?.maxOutputTokens;
+                const maxOutputTokens = enabledModel.capabilities?.maxOutputTokens || availableModel?.capabilities?.maxOutputTokens;
                 console.log(
-                    `[Chat] maxTokens=${maxTokens} for model ${modelId} (enabledModel: ${enabledModel.capabilities?.maxOutputTokens}, availableModel: ${availableModel?.capabilities?.maxOutputTokens})`
+                    `[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (enabledModel: ${enabledModel.capabilities?.maxOutputTokens}, availableModel: ${availableModel?.capabilities?.maxOutputTokens})`
                 );
 
                 const streamTextOptions = {
@@ -6535,8 +6535,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     messages: modelMessages,
                     abortSignal: abortController.signal,
                     tools: selectedTools,
-                    // Set maxTokens to ensure full output for Claude models
-                    ...(maxTokens ? { maxTokens } : {}),
+                    // Set maxOutputTokens to ensure full output for Claude models
+                    ...(maxOutputTokens ? { maxOutputTokens } : {}),
                     // ACP: maxSteps=1 to disable auto-continue (ACP handles tools internally)
                     // Others: use stepCountIs to limit autonomous tool steps
                     ...(isAcpProvider ? { maxSteps: 1 } : { stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS) }),
@@ -6547,7 +6547,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         capturedStreamError = error;
                     },
                 };
-                console.log(`[Chat] streamTextOptions.maxTokens=${'maxTokens' in streamTextOptions ? streamTextOptions.maxTokens : 'not set'}`);
+                console.log(
+                    `[Chat] streamTextOptions.maxOutputTokens=${'maxOutputTokens' in streamTextOptions ? streamTextOptions.maxOutputTokens : 'not set'}`
+                );
                 const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
                 const toolTimingTracker: ToolCallTimingTracker = {
