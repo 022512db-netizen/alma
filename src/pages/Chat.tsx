@@ -17,6 +17,7 @@ import type {
 import { useI18n, useSettings, usePrompts, useMCPServers, useMCPClientTools } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
+import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -258,6 +259,8 @@ export function Chat({
     const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
     // Context usage state
     const [contextUsage, setContextUsage] = useState<{ usagePercent: number; totalTokens: number; contextWindow: number } | null>(null);
+    // Todo list state
+    const [todos, setTodos] = useState<Array<{ content: string; activeForm?: string; status: 'pending' | 'in_progress' | 'completed'; updatedAt: string }>>([]);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -529,6 +532,9 @@ export function Chat({
 
                 // Restore queuedMessages from new thread's state
                 setQueuedMessages(state.queuedMessages ?? []);
+
+                // Clear todos when switching threads (todos are session-based)
+                setTodos([]);
             }
         } else {
             // Save queuedMessages to old thread before clearing
@@ -543,6 +549,7 @@ export function Chat({
             userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
             setQueuedMessages([]);
+            setTodos([]);
         }
     }, [threadId, getThreadState, saveThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating, getDefaultToolSelection]);
 
@@ -1150,6 +1157,14 @@ export function Chat({
                     totalTokens: usageData.totalTokens,
                     contextWindow: usageData.contextWindow,
                 });
+            } else if (message.type === 'todo_update') {
+                // Handle todo list update
+                const todoData = message.data as {
+                    threadId: string | null;
+                    todos: Array<{ content: string; activeForm?: string; status: 'pending' | 'in_progress' | 'completed'; updatedAt: string }>;
+                };
+                if (todoData.threadId !== threadId) return;
+                setTodos(todoData.todos);
             }
         });
 
@@ -1796,6 +1811,9 @@ export function Chat({
                         </button>
                     </div>
                 )}
+
+                {/* Todo list indicator */}
+                {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" />}
 
                 {/* Edit mode indicator */}
                 {editingTargetId && (

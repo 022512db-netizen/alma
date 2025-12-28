@@ -122,6 +122,9 @@
             "sendNow": "Send queued messages now",
             "files": "file(s)"
         },
+        "todo": {
+            "progress": "{{completed}} out of {{total}} tasks completed"
+        },
         "messageMenu": {
             "copy": "Copy",
             "copyAsMarkdown": "Copy as Markdown",

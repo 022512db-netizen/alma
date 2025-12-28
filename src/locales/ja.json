@@ -122,6 +122,9 @@
             "sendNow": "待機中のメッセージを今すぐ送信",
             "files": "ファイル"
         },
+        "todo": {
+            "progress": "{{completed}} / {{total}} タスク完了"
+        },
         "messageMenu": {
             "copy": "コピー",
             "copyAsMarkdown": "Markdown でコピー",

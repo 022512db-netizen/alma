@@ -52,6 +52,7 @@ import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './da
 import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
+import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
 import { runWithWorkspaceAsync } from './tools/utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
@@ -882,6 +883,7 @@ export class APIServer {
         this.setupMiddleware();
         this.setupRoutes();
         this.setupPermissionManager();
+        this.setupTodoManager();
     }
 
     /**
@@ -908,6 +910,16 @@ export class APIServer {
         // When a permission decision is made, broadcast the update
         toolPermissionManager.setOnDecisionCallback((request: ToolPermissionRequest) => {
             this.broadcastThreadSync('permission_decision', request);
+        });
+    }
+
+    /**
+     * Setup the todo manager callbacks to broadcast todo updates via WebSocket.
+     */
+    private setupTodoManager(): void {
+        setTodoChangeCallback((state: TodoState) => {
+            this.broadcastThreadSync('todo_update', state);
+            console.log(`[TodoWrite] Broadcasting todo update: ${state.todos.length} todos for thread ${state.threadId}`);
         });
     }
 
@@ -6117,6 +6129,57 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     }
                 }
 
+                // Add TodoWrite tool guidance if available
+                if (selectedTools && 'TodoWrite' in selectedTools) {
+                    const todoWriteGuidance = `
+TASK MANAGEMENT - You have access to the TodoWrite tool to help you manage and plan tasks. Use this tool VERY frequently to ensure that you are tracking your tasks and giving the user visibility into your progress.
+These tools are also EXTREMELY helpful for planning tasks, and for breaking down larger complex tasks into smaller steps. If you do not use this tool when planning, you may forget to do important tasks - and that is unacceptable.
+
+It is critical that you mark todos as completed as soon as you are done with a task. Do not batch up multiple tasks before marking them as completed.
+
+Examples:
+
+<example>
+user: Run the build and fix any type errors
+assistant: I'm going to use the TodoWrite tool to write the following items to the todo list:
+- Run the build
+- Fix any type errors
+
+I'm now going to run the build using Bash.
+
+Looks like I found 10 type errors. I'm going to use the TodoWrite tool to write 10 items to the todo list.
+
+marking the first todo as in_progress
+
+Let me start working on the first item...
+
+The first item has been fixed, let me mark the first todo as completed, and move on to the second item...
+..
+..
+</example>
+In the above example, the assistant completes all the tasks, including the 10 error fixes and running the build and fixing all errors.
+
+<example>
+user: Help me write a new feature that allows users to track their usage metrics and export them to various formats
+assistant: I'll help you implement a usage metrics tracking and export feature. Let me first use the TodoWrite tool to plan this task.
+Adding the following todos to the todo list:
+1. Research existing metrics tracking in the codebase
+2. Design the metrics collection system
+3. Implement core metrics tracking functionality
+4. Create export functionality for different formats
+
+Let me start by researching the existing codebase to understand what metrics we might already be tracking and how we can build on that.
+
+I'm going to search for any existing metrics or telemetry code in the project.
+
+I've found some existing telemetry code. Let me mark the first todo as in_progress and start designing our metrics tracking system based on what I've learned...
+
+[Assistant continues implementing the feature step by step, marking todos as in_progress and completed as they go]
+</example>`;
+                    systemPrompt = `${systemPrompt}\n${todoWriteGuidance}`;
+                    console.log('[TodoWrite] Injected task management guidance into system prompt');
+                }
+
                 // Keep messages as-is (no longer injecting system messages into the array)
                 let messagesWithMemory = messages;
                 console.log('System prompt:', systemPrompt);
@@ -6500,6 +6563,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     threadId,
                     messageId: messageStorageId,
                 });
+
+                // Set the current thread ID for todo management
+                setCurrentThreadId(threadId);
                 let prevIsReasoning = false;
                 let firstTokenTimestamp: number | null = null;
                 let lastStreamTimestamp: number | null = null;

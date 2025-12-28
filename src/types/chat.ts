@@ -123,7 +123,8 @@ export interface BroadcastMessage {
         | 'permission_decision'
         | 'context_compaction_started'
         | 'context_compacted'
-        | 'context_usage_update';
+        | 'context_usage_update'
+        | 'todo_update';
 
     data:
         | ChatThread
