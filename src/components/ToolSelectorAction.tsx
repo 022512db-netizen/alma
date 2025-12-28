@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, memo } from 'react';
+import { useCallback, useMemo, useState, useRef, useEffect, memo } from 'react';
 import {
     CheckSquareIcon,
     SquareMinusIcon,
@@ -41,7 +41,7 @@ import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -98,6 +98,8 @@ type ToolSelectorActionProps = {
     // MCP server selection (merged from MCPSelectorAction)
     selectedMCPServers: string[];
     onMCPServersChange: (serverIds: string[]) => void;
+    // Callback for hover card open/close state changes
+    onOpenChange?: (open: boolean) => void;
 };
 
 export const ToolSelectorAction = memo(function ToolSelectorAction({
@@ -106,11 +108,53 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
     disabled,
     selectedMCPServers,
     onMCPServersChange,
+    onOpenChange,
 }: ToolSelectorActionProps) {
     const { t } = useI18n();
     const [isCompactView, setIsCompactView] = useState(false);
     const [isRefreshingMCP, setIsRefreshingMCP] = useState(false);
     const [isMCPSectionOpen, setIsMCPSectionOpen] = useState(false);
+    const [isOpen, setIsOpen] = useState(false);
+    const closeTimeoutRef = useRef<number | null>(null);
+    const triggerRef = useRef<HTMLDivElement>(null);
+    const contentRef = useRef<HTMLDivElement>(null);
+
+    // Clear timeout on unmount
+    useEffect(() => {
+        return () => {
+            if (closeTimeoutRef.current) {
+                clearTimeout(closeTimeoutRef.current);
+            }
+        };
+    }, []);
+
+    // Handle open state changes and notify parent
+    const handleOpenChange = useCallback(
+        (open: boolean) => {
+            setIsOpen(open);
+            onOpenChange?.(open);
+        },
+        [onOpenChange]
+    );
+
+    // Handle mouse enter on trigger or content
+    const handleMouseEnter = useCallback(() => {
+        if (closeTimeoutRef.current) {
+            clearTimeout(closeTimeoutRef.current);
+            closeTimeoutRef.current = null;
+        }
+        handleOpenChange(true);
+    }, [handleOpenChange]);
+
+    // Handle mouse leave from trigger or content with delay
+    const handleMouseLeave = useCallback(() => {
+        if (closeTimeoutRef.current) {
+            clearTimeout(closeTimeoutRef.current);
+        }
+        closeTimeoutRef.current = window.setTimeout(() => {
+            handleOpenChange(false);
+        }, 150); // Small delay to allow moving between trigger and content
+    }, [handleOpenChange]);
     const { mcpTools: allMcpTools, mutate: mutateMCPTools } = useMCPClientTools();
     const { mcpServers, isLoading: isMCPLoading, mutate: mutateMCPServers } = useMCPServers();
     const { refresh: refreshMCPClient } = useMCPClientStatus();
@@ -295,9 +339,9 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
     );
 
     return (
-        <HoverCard openDelay={80} closeDelay={120}>
-            <HoverCardTrigger asChild>
-                <div>
+        <Popover open={isOpen} onOpenChange={handleOpenChange}>
+            <PopoverTrigger asChild>
+                <div ref={triggerRef} onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave}>
                     <Action
                         label={t('chat.tools.button')}
                         disabled={disabled}
@@ -321,8 +365,15 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                         )}
                     </Action>
                 </div>
-            </HoverCardTrigger>
-            <HoverCardContent className="w-80 p-0 overflow-hidden" sideOffset={10} align="start">
+            </PopoverTrigger>
+            <PopoverContent
+                ref={contentRef}
+                className="w-80 p-0 overflow-hidden"
+                sideOffset={10}
+                align="start"
+                onMouseEnter={handleMouseEnter}
+                onMouseLeave={handleMouseLeave}
+            >
                 <div className="border-b px-4 py-3">
                     <div className="flex items-center justify-between">
                         <p className="text-sm font-medium leading-tight text-foreground">{t('chat.tools.button')}</p>
@@ -791,7 +842,7 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
                         )}
                     </AnimatePresence>
                 </div>
-            </HoverCardContent>
-        </HoverCard>
+            </PopoverContent>
+        </Popover>
     );
 });

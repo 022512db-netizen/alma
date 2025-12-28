@@ -722,7 +722,7 @@ ipcMain.handle('quick-chat-window-hide', () => {
     return 'not_found';
 });
 
-ipcMain.handle('quick-chat-window-expand', (_, threadId?: string) => {
+ipcMain.handle('quick-chat-window-expand', (_, threadId?: string, options?: { selectedMCPServers?: string[]; selectedTools?: string[] | '__auto__' }) => {
     // Hide quick chat window first
     if (quickChatWin && !quickChatWin.isDestroyed()) {
         quickChatWin.hide();
@@ -740,9 +740,9 @@ ipcMain.handle('quick-chat-window-expand', (_, threadId?: string) => {
         win.show();
         win.focus();
 
-        // Navigate to the thread if provided
+        // Navigate to the thread if provided, with optional state
         if (threadId) {
-            win.webContents.send('navigate-to-thread', threadId);
+            win.webContents.send('navigate-to-thread', threadId, options);
         }
 
         return 'expanded';

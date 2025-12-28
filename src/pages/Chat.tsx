@@ -476,6 +476,13 @@ export function Chat({
             // This is important because currentThread updates asynchronously
             const isCurrentThreadSynced = currentThread?.id === threadId;
 
+            // Check for pending state from QuickChat expand
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const pendingState = (window as any).__pendingThreadState as
+                | { threadId: string; selectedMCPServers?: string[]; selectedTools?: string[] | '__auto__' }
+                | undefined;
+            const hasPendingState = pendingState && pendingState.threadId === threadId;
+
             // Load reasoningEffort from persisted thread data if available, otherwise use session state
             const persistedEffort = isCurrentThreadSynced ? (currentThread?.reasoningEffort as ReasoningEffort | undefined) : undefined;
             setReasoningEffort(persistedEffort ?? state.reasoningEffort ?? 'medium');
@@ -490,11 +497,36 @@ export function Chat({
                 const serverIsGenerating = isCurrentThreadSynced ? currentThread?.isGenerating : undefined;
                 setLocalIsLoading(serverIsGenerating ?? state.isLoading);
                 setAttachedFiles(state.attachedFiles);
-                // Use saved tools state if available, otherwise use default from settings
-                setSelectedTools(state.selectedTools ?? getDefaultToolSelection());
-                setSelectedMCPServers(state.selectedMCPServers ?? []);
-                // If thread has saved tools state, mark as user-modified to prevent auto-switch
-                userHasModifiedToolsRef.current = state.selectedTools !== undefined;
+
+                // Apply pending state from QuickChat if available, otherwise use saved/default
+                if (hasPendingState) {
+                    // Apply MCP servers from QuickChat
+                    if (pendingState.selectedMCPServers) {
+                        setSelectedMCPServers(pendingState.selectedMCPServers);
+                        saveThreadState(threadId, { selectedMCPServers: pendingState.selectedMCPServers });
+                    } else {
+                        setSelectedMCPServers(state.selectedMCPServers ?? []);
+                    }
+                    // Apply tools from QuickChat
+                    if (pendingState.selectedTools !== undefined) {
+                        setSelectedTools(pendingState.selectedTools);
+                        saveThreadState(threadId, { selectedTools: pendingState.selectedTools });
+                        userHasModifiedToolsRef.current = true;
+                    } else {
+                        setSelectedTools(state.selectedTools ?? getDefaultToolSelection());
+                        userHasModifiedToolsRef.current = state.selectedTools !== undefined;
+                    }
+                    // Clear pending state after applying
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    delete (window as any).__pendingThreadState;
+                } else {
+                    // Use saved tools state if available, otherwise use default from settings
+                    setSelectedTools(state.selectedTools ?? getDefaultToolSelection());
+                    setSelectedMCPServers(state.selectedMCPServers ?? []);
+                    // If thread has saved tools state, mark as user-modified to prevent auto-switch
+                    userHasModifiedToolsRef.current = state.selectedTools !== undefined;
+                }
+
                 // Restore queuedMessages from new thread's state
                 setQueuedMessages(state.queuedMessages ?? []);
             }

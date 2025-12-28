@@ -48,7 +48,7 @@ interface Window {
         toggle: () => Promise<string>;
         close: () => Promise<void>;
         hide: () => Promise<string>;
-        expand: (threadId?: string) => Promise<string>;
+        expand: (threadId?: string, options?: { selectedMCPServers?: string[]; selectedTools?: string[] | '__auto__' }) => Promise<string>;
         updateShortcut: (shortcut: string) => Promise<boolean>;
         initializeShortcut: (shortcut?: string) => Promise<boolean>;
         onFocusInput: (callback: () => void) => () => void;

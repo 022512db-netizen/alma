@@ -77,7 +77,8 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
     toggle: () => ipcRenderer.invoke('quick-chat-window-toggle'),
     close: () => ipcRenderer.invoke('quick-chat-window-close'),
     hide: () => ipcRenderer.invoke('quick-chat-window-hide'),
-    expand: (threadId?: string) => ipcRenderer.invoke('quick-chat-window-expand', threadId),
+    expand: (threadId?: string, options?: { selectedMCPServers?: string[]; selectedTools?: string[] | '__auto__' }) =>
+        ipcRenderer.invoke('quick-chat-window-expand', threadId, options),
     updateShortcut: (shortcut: string) => ipcRenderer.invoke('update-quick-chat-shortcut', shortcut),
     initializeShortcut: (shortcut?: string) => ipcRenderer.invoke('initialize-quick-chat-shortcut', shortcut),
     onFocusInput: (callback: () => void) => {

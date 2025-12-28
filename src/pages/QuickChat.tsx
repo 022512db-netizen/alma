@@ -83,6 +83,9 @@ export function QuickChat() {
     const [hasOverflow, setHasOverflow] = useState(false);
     // threshold was used previously; keep logic strict to 1px now
     const [isModelSelectOpen, setIsModelSelectOpen] = useState(false);
+    // Use ref to track popover state synchronously for blur handler (state updates are async)
+    const isModelSelectOpenRef = useRef(false);
+    const isToolSelectorOpenRef = useRef(false);
     const suppressBlurHideRef = useRef(false);
     const inputContainerRef = useRef<HTMLDivElement>(null);
     const [inputHeight, setInputHeight] = useState(0);
@@ -246,6 +249,17 @@ export function QuickChat() {
         },
         [recordModelUsage]
     );
+
+    // Wrapper to update both state and ref for model select popover
+    const handleModelSelectOpenChange = useCallback((open: boolean) => {
+        isModelSelectOpenRef.current = open;
+        setIsModelSelectOpen(open);
+    }, []);
+
+    // Callback for tool selector hover card open/close
+    const handleToolSelectorOpenChange = useCallback((open: boolean) => {
+        isToolSelectorOpenRef.current = open;
+    }, []);
 
     const handleSelectedToolsChange = useCallback((tools: ExtendedToolSelectionMode) => {
         if (tools === AUTO_TOOL_SELECTION) {
@@ -509,13 +523,15 @@ export function QuickChat() {
         if (!settings?.general?.quickChatHideOnBlur) return;
         const handleBlur = () => {
             if (suppressBlurHideRef.current) return;
-            if (isModelSelectOpen) return;
+            // Use refs for synchronous check (state updates are async and may not reflect latest value)
+            if (isModelSelectOpenRef.current) return;
+            if (isToolSelectorOpenRef.current) return;
             // Hide the quick chat window when it loses focus
             window.quickChatWindow?.hide().catch(() => void 0);
         };
         window.addEventListener('blur', handleBlur);
         return () => window.removeEventListener('blur', handleBlur);
-    }, [settings?.general?.quickChatHideOnBlur, isModelSelectOpen]);
+    }, [settings?.general?.quickChatHideOnBlur]);
 
     const handleFileSelect = (file: File, dataUrl?: string, mediaType?: string) => {
         const actualMediaType = mediaType || file.type || 'application/octet-stream';
@@ -529,7 +545,11 @@ export function QuickChat() {
     const handleExpand = async (threadId?: string) => {
         try {
             suppressBlurHideRef.current = true;
-            return await window.quickChatWindow?.expand(threadId);
+            // Pass MCP servers and tools selection to main window
+            return await window.quickChatWindow?.expand(threadId, {
+                selectedMCPServers,
+                selectedTools,
+            });
         } catch (error) {
             console.error('Failed to expand window:', error);
             return 'failed';
@@ -832,12 +852,13 @@ export function QuickChat() {
                                     onChange={handleSelectedToolsChange}
                                     selectedMCPServers={selectedMCPServers}
                                     onMCPServersChange={setSelectedMCPServers}
+                                    onOpenChange={handleToolSelectorOpenChange}
                                 />
                                 <PromptInputModelCombobox
                                     value={selectedModel}
                                     onValueChange={handleModelSelect}
                                     open={isModelSelectOpen}
-                                    onOpenChange={setIsModelSelectOpen}
+                                    onOpenChange={handleModelSelectOpenChange}
                                     models={modelOptions}
                                     placeholder="Select model..."
                                     emptyText="No models available"

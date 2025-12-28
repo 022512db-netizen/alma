@@ -51,9 +51,21 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
 
     // Listen for navigation events from quick chat
     useEffect(() => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const handleNavigateToThread = (_: any, navigateThreadId: string) => {
+        const handleNavigateToThread = (
+            _: unknown,
+            navigateThreadId: string,
+            options?: { selectedMCPServers?: string[]; selectedTools?: string[] | '__auto__' }
+        ) => {
             if (navigateThreadId) {
+                // Store pending state for Chat.tsx to pick up
+                if (options) {
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    (window as any).__pendingThreadState = {
+                        threadId: navigateThreadId,
+                        selectedMCPServers: options.selectedMCPServers,
+                        selectedTools: options.selectedTools,
+                    };
+                }
                 navigate(`/chat/${navigateThreadId}`);
             }
         };
