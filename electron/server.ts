@@ -1315,6 +1315,7 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/git/stash/pop', this.gitStashPop.bind(this));
         this.app.post('/api/workspaces/:id/git/stash/apply', this.gitStashApply.bind(this));
         this.app.post('/api/workspaces/:id/git/stash/drop', this.gitStashDrop.bind(this));
+        this.app.post('/api/workspaces/:id/git/generate-commit-message', this.generateCommitMessage.bind(this));
 
         // Generic workspace CRUD routes - must come after specific routes
         this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
@@ -9056,6 +9057,78 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         } catch (error: any) {
             console.error('Error dropping stash:', error);
             res.status(500).json({ error: error.message || 'Failed to drop stash' });
+        }
+    }
+
+    private async generateCommitMessage(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            // Get tool model for LLM
+            const toolModelResult = getEffectiveToolModel();
+            if (!toolModelResult.model) {
+                return res.status(400).json({ error: 'No tool model configured. Please configure a model in settings.' });
+            }
+
+            const parsedToolModel = parseModelString(toolModelResult.model);
+            if (!parsedToolModel) {
+                return res.status(400).json({ error: 'Invalid tool model format' });
+            }
+
+            const { providerId, modelId } = parsedToolModel;
+            const provider = databaseService.getProviderById(providerId);
+            if (!provider || !provider.enabled) {
+                return res.status(400).json({ error: 'Tool model provider not found or disabled' });
+            }
+
+            // Get staged diff
+            const diff = await gitService.getDiff(workspace.path, undefined, true);
+            if (!diff || diff.trim().length === 0) {
+                return res.status(400).json({ error: 'No staged changes to generate commit message for' });
+            }
+
+            // Limit diff size to avoid token limits
+            const maxDiffLength = 8000;
+            const truncatedDiff = diff.length > maxDiffLength ? diff.substring(0, maxDiffLength) + '\n\n... (diff truncated)' : diff;
+
+            const aiModel = await this.getAIModel(provider, modelId);
+
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'system',
+                        content: `You are a helpful assistant that generates concise git commit messages following the Conventional Commits specification.
+
+Format: <type>(<optional scope>): <description>
+
+Types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
+
+Rules:
+- Use imperative mood ("add" not "added")
+- Keep the first line under 72 characters
+- Be specific but concise
+- Do NOT include quotes around the message
+- Do NOT include any explanation, just output the commit message directly
+- If changes span multiple areas, focus on the most significant change`,
+                    },
+                    {
+                        role: 'user',
+                        content: `Generate a conventional commit message for these staged changes:\n\n${truncatedDiff}`,
+                    },
+                ],
+            });
+
+            const message = result.text.trim().replace(/^["']|["']$/g, '');
+            res.json({ message });
+        } catch (error: any) {
+            console.error('Error generating commit message:', error);
+            res.status(500).json({ error: error.message || 'Failed to generate commit message' });
         }
     }
 

@@ -2,7 +2,7 @@ import { memo, useCallback, useState, useRef } from 'react';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Wand2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface GitCommitSectionProps {
@@ -14,6 +14,7 @@ interface GitCommitSectionProps {
 export const GitCommitSection = memo(function GitCommitSection({ workspaceId, hasStaged, onCommit }: GitCommitSectionProps) {
     const [message, setMessage] = useState('');
     const [isCommitting, setIsCommitting] = useState(false);
+    const [isGenerating, setIsGenerating] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -34,6 +35,25 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
             setIsCommitting(false);
         }
     }, [workspaceId, message, hasStaged, onCommit]);
+
+    const handleGenerateMessage = useCallback(async () => {
+        if (!hasStaged || isGenerating) return;
+
+        setIsGenerating(true);
+        setError(null);
+
+        try {
+            const result = await workspaceApiClient.generateCommitMessage(workspaceId);
+            setMessage(result.message);
+            // Focus the textarea after generating
+            textareaRef.current?.focus();
+        } catch (err) {
+            console.error('Failed to generate commit message:', err);
+            setError(err instanceof Error ? err.message : 'Failed to generate commit message');
+        } finally {
+            setIsGenerating(false);
+        }
+    }, [workspaceId, hasStaged, isGenerating]);
 
     // Handle keyboard shortcut (Cmd+Enter or Ctrl+Enter)
     const handleKeyDown = useCallback(
@@ -57,9 +77,20 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
                     value={message}
                     onChange={e => setMessage(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    className={cn('min-h-[72px] resize-none text-sm', 'focus-visible:ring-1 focus-visible:ring-ring')}
-                    disabled={isCommitting}
+                    className={cn('min-h-[72px] resize-none text-sm pr-9', 'focus-visible:ring-1 focus-visible:ring-ring')}
+                    disabled={isCommitting || isGenerating}
                 />
+                {/* Magic wand button */}
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className="absolute top-1.5 right-1.5 h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                    onClick={handleGenerateMessage}
+                    disabled={!hasStaged || isGenerating || isCommitting}
+                    title="Generate commit message with AI"
+                >
+                    {isGenerating ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
+                </Button>
             </div>
 
             {error && <p className="text-xs text-destructive">{error}</p>}

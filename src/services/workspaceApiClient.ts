@@ -318,6 +318,12 @@ class WorkspaceAPIClient {
             body: JSON.stringify({ index }),
         });
     }
+
+    async generateCommitMessage(workspaceId: string): Promise<{ message: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/generate-commit-message`, {
+            method: 'POST',
+        });
+    }
 }
 
 export interface FileTreeNode {

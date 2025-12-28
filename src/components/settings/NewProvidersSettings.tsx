@@ -667,6 +667,8 @@ export function NewProvidersSettings() {
     const [modelOptionsError, setModelOptionsError] = useState<string | null>(null);
     // Model capabilities editing state
     const [editingCapabilities, setEditingCapabilities] = useState<ModelCapabilities>({});
+    // Auto-detected capabilities from models.dev (for showing defaults in UI)
+    const [autoDetectedCapabilities, setAutoDetectedCapabilities] = useState<ModelCapabilities>({});
 
     // Fetch models from provider API and store in database
     const fetchProviderModels = useCallback(async (providerId: string) => {
@@ -1055,6 +1057,17 @@ export function NewProvidersSettings() {
         setEditingModelOptions({ providerId, model });
         setModelOptionsJson(model.providerOptions ? JSON.stringify(model.providerOptions, null, 2) : '{\n  \n}');
         setModelOptionsError(null);
+
+        // Get auto-detected capabilities from availableModelsWithCapabilities
+        // This contains the merged capabilities from models.dev
+        const provider = providers.find(p => p.id === providerId);
+        const modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
+        const detectedCaps = modelWithCaps?.capabilities || {};
+
+        // Store auto-detected capabilities for UI display
+        setAutoDetectedCapabilities(detectedCaps);
+
+        // User's custom overrides (if any) - this is what they've explicitly set
         setEditingCapabilities(model.capabilities || {});
     };
 
@@ -3002,9 +3015,12 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <Eye className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Vision</span>
+                                        {editingCapabilities.vision === undefined && autoDetectedCapabilities.vision && (
+                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                        )}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.vision === true}
+                                        checked={editingCapabilities.vision ?? autoDetectedCapabilities.vision ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, vision: checked }))}
                                     />
                                 </div>
@@ -3012,9 +3028,12 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Image Output</span>
+                                        {editingCapabilities.imageOutput === undefined && autoDetectedCapabilities.imageOutput && (
+                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                        )}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.imageOutput === true}
+                                        checked={editingCapabilities.imageOutput ?? autoDetectedCapabilities.imageOutput ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, imageOutput: checked }))}
                                     />
                                 </div>
@@ -3022,9 +3041,12 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Tool Calling</span>
+                                        {editingCapabilities.functionCalling === undefined && autoDetectedCapabilities.functionCalling && (
+                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                        )}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.functionCalling === true}
+                                        checked={editingCapabilities.functionCalling ?? autoDetectedCapabilities.functionCalling ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, functionCalling: checked }))}
                                     />
                                 </div>
@@ -3032,9 +3054,12 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <Brain className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Reasoning</span>
+                                        {editingCapabilities.reasoning === undefined && autoDetectedCapabilities.reasoning && (
+                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                        )}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.reasoning === true}
+                                        checked={editingCapabilities.reasoning ?? autoDetectedCapabilities.reasoning ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, reasoning: checked }))}
                                     />
                                 </div>
@@ -3044,7 +3069,11 @@ export function NewProvidersSettings() {
                                     <label className="text-xs text-muted-foreground">Context Window</label>
                                     <Input
                                         type="number"
-                                        placeholder="e.g., 128000"
+                                        placeholder={
+                                            autoDetectedCapabilities.contextWindow
+                                                ? `Auto: ${autoDetectedCapabilities.contextWindow.toLocaleString()}`
+                                                : 'e.g., 128000'
+                                        }
                                         value={editingCapabilities.contextWindow || ''}
                                         onChange={e =>
                                             setEditingCapabilities(prev => ({
@@ -3059,7 +3088,11 @@ export function NewProvidersSettings() {
                                     <label className="text-xs text-muted-foreground">Max Output Tokens</label>
                                     <Input
                                         type="number"
-                                        placeholder="e.g., 4096"
+                                        placeholder={
+                                            autoDetectedCapabilities.maxOutputTokens
+                                                ? `Auto: ${autoDetectedCapabilities.maxOutputTokens.toLocaleString()}`
+                                                : 'e.g., 4096'
+                                        }
                                         value={editingCapabilities.maxOutputTokens || ''}
                                         onChange={e =>
                                             setEditingCapabilities(prev => ({
