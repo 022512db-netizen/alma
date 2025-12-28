@@ -401,12 +401,26 @@ export async function stageAll(workspacePath: string): Promise<void> {
 // Unstage files
 export async function unstageFiles(workspacePath: string, paths: string[]): Promise<void> {
     if (paths.length === 0) return;
-    await runGit(workspacePath, ['reset', 'HEAD', '--', ...paths]);
+    // Check if HEAD exists (repo has at least one commit)
+    const hasHead = await getHead(workspacePath);
+    if (hasHead) {
+        await runGit(workspacePath, ['reset', 'HEAD', '--', ...paths]);
+    } else {
+        // For repos with no commits, use rm --cached
+        await runGit(workspacePath, ['rm', '--cached', '--', ...paths]);
+    }
 }
 
 // Unstage all files
 export async function unstageAll(workspacePath: string): Promise<void> {
-    await runGit(workspacePath, ['reset', 'HEAD']);
+    // Check if HEAD exists (repo has at least one commit)
+    const hasHead = await getHead(workspacePath);
+    if (hasHead) {
+        await runGit(workspacePath, ['reset', 'HEAD']);
+    } else {
+        // For repos with no commits, use rm --cached
+        await runGit(workspacePath, ['rm', '--cached', '-r', '.']);
+    }
 }
 
 // Discard changes in working directory
