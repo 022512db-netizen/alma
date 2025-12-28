@@ -291,7 +291,11 @@ const ShikiHighlighter = memo(
         }
 
         return (
-            <div ref={scrollContainerRef} className="h-full overflow-auto">
+            <div
+                ref={scrollContainerRef}
+                className="h-full overflow-auto"
+                style={{ backgroundColor: 'color-mix(in srgb, var(--muted) 30%, var(--background))' }}
+            >
                 <div
                     style={{
                         height: `${rowVirtualizer.getTotalSize()}px`,
@@ -314,7 +318,10 @@ const ShikiHighlighter = memo(
                                     transform: `translateY(${virtualItem.start}px)`,
                                 }}
                             >
-                                <span className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-2 text-right text-muted-foreground/40 bg-zinc-100 dark:bg-zinc-800 select-none">
+                                <span
+                                    className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-2 text-right text-muted-foreground/40 select-none"
+                                    style={{ backgroundColor: 'color-mix(in srgb, var(--muted) 30%, var(--background))' }}
+                                >
                                     {lineIndex + 1}
                                 </span>
                                 <span className="flex-1 pl-2 pr-4">
