@@ -1,4 +1,4 @@
-import { memo, useMemo, useCallback, useRef } from 'react';
+import { memo, useMemo, useCallback, useRef, useState, useEffect } from 'react';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitCommitDetail as GitCommitDetailType } from '@/types/git';
@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { X, Loader2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
+import { highlightCode } from '@/lib/shikiHighlighter';
+import { useTheme } from '@/hooks/useTheme';
 
 interface GitCommitDetailProps {
     workspaceId: string;
@@ -28,6 +30,102 @@ interface DiffChunk {
 interface DiffLine {
     type: 'context' | 'addition' | 'deletion' | 'header';
     content: string;
+    highlightedHtml?: string;
+}
+
+// Map file extensions to language identifiers
+function getLanguageFromPath(filePath: string): string {
+    const ext = filePath.split('.').pop()?.toLowerCase();
+    const languageMap: Record<string, string> = {
+        js: 'javascript',
+        jsx: 'jsx',
+        ts: 'typescript',
+        tsx: 'tsx',
+        py: 'python',
+        rb: 'ruby',
+        go: 'go',
+        rs: 'rust',
+        java: 'java',
+        kt: 'kotlin',
+        swift: 'swift',
+        c: 'c',
+        cpp: 'cpp',
+        h: 'c',
+        hpp: 'cpp',
+        cs: 'csharp',
+        php: 'php',
+        html: 'html',
+        css: 'css',
+        scss: 'scss',
+        sass: 'sass',
+        less: 'less',
+        json: 'json',
+        yaml: 'yaml',
+        yml: 'yaml',
+        xml: 'xml',
+        md: 'markdown',
+        sql: 'sql',
+        sh: 'bash',
+        bash: 'bash',
+        zsh: 'bash',
+        ps1: 'powershell',
+        dockerfile: 'docker',
+        toml: 'toml',
+        ini: 'ini',
+        vim: 'vim',
+        lua: 'lua',
+        r: 'r',
+        scala: 'scala',
+        clj: 'clojure',
+        ex: 'elixir',
+        exs: 'elixir',
+        erl: 'erlang',
+        hs: 'haskell',
+        ml: 'ocaml',
+        fs: 'fsharp',
+        graphql: 'graphql',
+        gql: 'graphql',
+        vue: 'vue',
+        svelte: 'svelte',
+    };
+    return languageMap[ext || ''] || 'text';
+}
+
+// Parse Shiki HTML output to extract individual line HTML
+function parseShikiLines(html: string): string[] {
+    const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+    if (!codeMatch) return [];
+
+    const codeContent = codeMatch[1];
+    const lineStartRegex = /<span class="line"[^>]*>/g;
+    let match;
+    const starts: number[] = [];
+
+    while ((match = lineStartRegex.exec(codeContent)) !== null) {
+        starts.push(match.index);
+    }
+
+    const lines: string[] = [];
+    for (let i = 0; i < starts.length; i++) {
+        const start = starts[i];
+        const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
+        let line = codeContent.slice(start, end).trim();
+        if (!line.endsWith('</span>')) {
+            const lastSpanClose = line.lastIndexOf('</span>');
+            if (lastSpanClose !== -1) {
+                line = line.slice(0, lastSpanClose + 7);
+            }
+        }
+        // Extract inner content from the line span
+        const innerMatch = line.match(/<span class="line"[^>]*>([\s\S]*)<\/span>$/);
+        if (innerMatch) {
+            lines.push(innerMatch[1]);
+        } else {
+            lines.push(line);
+        }
+    }
+
+    return lines;
 }
 
 function parseDiff(diff: string): DiffFile[] {
@@ -116,6 +214,11 @@ function generateStatBar(additions: number, deletions: number, maxWidth: number 
 export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash, onClose }: GitCommitDetailProps) {
     const fileRefs = useRef<Map<string, HTMLDivElement>>(new Map());
     const scrollAreaRef = useRef<HTMLDivElement>(null);
+    const { effectiveTheme } = useTheme();
+    const isDark = effectiveTheme === 'dark';
+
+    // State for highlighted lines per file
+    const [highlightedFilesMap, setHighlightedFilesMap] = useState<Map<string, string[]>>(new Map());
 
     const { data, isLoading, error } = useSWR<GitCommitDetailType>(
         workspaceId && hash ? ['git-commit-detail', workspaceId, hash] : null,
@@ -140,6 +243,49 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
             { additions: 0, deletions: 0 }
         );
     }, [parsedDiff]);
+
+    // Highlight all files in the diff
+    useEffect(() => {
+        if (parsedDiff.length === 0) {
+            setHighlightedFilesMap(new Map());
+            return;
+        }
+
+        const highlightFiles = async () => {
+            const newMap = new Map<string, string[]>();
+
+            for (const file of parsedDiff) {
+                const language = getLanguageFromPath(file.path);
+                // Combine all lines from all chunks into a single code block
+                const allLines: string[] = [];
+                for (const chunk of file.chunks) {
+                    for (const line of chunk.lines) {
+                        allLines.push(line.content);
+                    }
+                }
+
+                if (allLines.length === 0) continue;
+
+                try {
+                    const code = allLines.join('\n');
+                    const html = await highlightCode(code, language, isDark);
+                    const highlightedLines = parseShikiLines(html);
+                    newMap.set(file.path, highlightedLines);
+                } catch (err) {
+                    console.error('Failed to highlight file:', file.path, err);
+                    // Use plain text as fallback
+                    newMap.set(
+                        file.path,
+                        allLines.map(line => line.replace(/</g, '&lt;').replace(/>/g, '&gt;'))
+                    );
+                }
+            }
+
+            setHighlightedFilesMap(newMap);
+        };
+
+        highlightFiles();
+    }, [parsedDiff, isDark]);
 
     const handleFileClick = useCallback((path: string) => {
         const element = fileRefs.current.get(path);
@@ -251,47 +397,65 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
 
                     {/* Diff sections */}
                     <div className="space-y-4">
-                        {parsedDiff.map((file, fileIndex) => (
-                            <div key={fileIndex} ref={el => setFileRef(file.path, el)} className="border rounded-md overflow-hidden">
-                                {/* File header */}
-                                <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b">
-                                    <span className="text-xs font-mono truncate">{file.path}</span>
-                                    <div className="flex items-center gap-2 text-xs">
-                                        <span className="text-green-500">+{file.additions}</span>
-                                        <span className="text-red-500">-{file.deletions}</span>
+                        {parsedDiff.map((file, fileIndex) => {
+                            const highlightedLines = highlightedFilesMap.get(file.path) || [];
+                            let globalLineIndex = 0;
+
+                            return (
+                                <div key={fileIndex} ref={el => setFileRef(file.path, el)} className="border rounded-md overflow-hidden">
+                                    {/* File header */}
+                                    <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b">
+                                        <span className="text-xs font-mono truncate">{file.path}</span>
+                                        <div className="flex items-center gap-2 text-xs">
+                                            <span className="text-green-500">+{file.additions}</span>
+                                            <span className="text-red-500">-{file.deletions}</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Chunks */}
+                                    <div className="text-xs font-mono overflow-x-auto">
+                                        {file.chunks.map((chunk, chunkIndex) => (
+                                            <div key={chunkIndex}>
+                                                {/* Chunk header */}
+                                                <div className="px-3 py-1 bg-blue-500/10 text-blue-400">{chunk.header}</div>
+
+                                                {/* Lines */}
+                                                {chunk.lines.map((line, lineIndex) => {
+                                                    const currentIndex = globalLineIndex++;
+                                                    const highlightedHtml = highlightedLines[currentIndex];
+
+                                                    return (
+                                                        <div
+                                                            key={lineIndex}
+                                                            className={`px-3 py-0.5 whitespace-pre ${
+                                                                line.type === 'addition' ? 'bg-green-500/10' : line.type === 'deletion' ? 'bg-red-500/10' : ''
+                                                            }`}
+                                                        >
+                                                            <span
+                                                                className={`select-none mr-2 ${
+                                                                    line.type === 'addition'
+                                                                        ? 'text-green-500'
+                                                                        : line.type === 'deletion'
+                                                                          ? 'text-red-500'
+                                                                          : 'text-muted-foreground/50'
+                                                                }`}
+                                                            >
+                                                                {line.type === 'addition' ? '+' : line.type === 'deletion' ? '-' : ' '}
+                                                            </span>
+                                                            {highlightedHtml ? (
+                                                                <span dangerouslySetInnerHTML={{ __html: highlightedHtml }} />
+                                                            ) : (
+                                                                <span className="text-muted-foreground">{line.content}</span>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
-
-                                {/* Chunks */}
-                                <div className="text-xs font-mono overflow-x-auto">
-                                    {file.chunks.map((chunk, chunkIndex) => (
-                                        <div key={chunkIndex}>
-                                            {/* Chunk header */}
-                                            <div className="px-3 py-1 bg-blue-500/10 text-blue-400">{chunk.header}</div>
-
-                                            {/* Lines */}
-                                            {chunk.lines.map((line, lineIndex) => (
-                                                <div
-                                                    key={lineIndex}
-                                                    className={`px-3 py-0.5 whitespace-pre ${
-                                                        line.type === 'addition'
-                                                            ? 'bg-green-500/10 text-green-400'
-                                                            : line.type === 'deletion'
-                                                              ? 'bg-red-500/10 text-red-400'
-                                                              : 'text-muted-foreground'
-                                                    }`}
-                                                >
-                                                    <span className="select-none mr-2 text-muted-foreground/50">
-                                                        {line.type === 'addition' ? '+' : line.type === 'deletion' ? '-' : ' '}
-                                                    </span>
-                                                    {line.content}
-                                                </div>
-                                            ))}
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
             </ScrollArea>
