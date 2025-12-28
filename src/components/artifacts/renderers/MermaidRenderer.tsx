@@ -151,6 +151,7 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
 
     useEffect(() => {
         let cancelled = false;
+        let tempContainer: HTMLDivElement | null = null;
 
         async function renderMermaid() {
             setIsLoading(true);
@@ -166,13 +167,23 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
                     theme: effectiveTheme === 'dark' ? 'dark' : 'default',
                     securityLevel: 'loose',
                     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+                    // Suppress default error rendering to body
+                    suppressErrorRendering: true,
                 });
 
                 // Generate unique ID for this render
                 const id = `mermaid-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-                // Render the diagram
-                const { svg: renderedSvg } = await mermaid.render(id, artifact.content);
+                // Create a temporary container for rendering to prevent mermaid from
+                // injecting error elements directly into the body
+                tempContainer = document.createElement('div');
+                tempContainer.style.position = 'absolute';
+                tempContainer.style.left = '-9999px';
+                tempContainer.style.top = '-9999px';
+                document.body.appendChild(tempContainer);
+
+                // Render the diagram with the container
+                const { svg: renderedSvg } = await mermaid.render(id, artifact.content, tempContainer);
 
                 if (!cancelled) {
                     setSvg(renderedSvg);
@@ -183,6 +194,20 @@ export function MermaidRenderer({ artifact }: MermaidRendererProps) {
                     setError(err instanceof Error ? err.message : 'Failed to render Mermaid diagram');
                     setIsLoading(false);
                 }
+            } finally {
+                // Clean up temporary container
+                if (tempContainer && tempContainer.parentNode) {
+                    tempContainer.parentNode.removeChild(tempContainer);
+                }
+                // Also clean up any stray mermaid error elements that might have been
+                // inserted into the body (mermaid sometimes does this on parse errors)
+                const strayElements = document.querySelectorAll('svg[id^="mermaid-"], div[id^="dmermaid-"], #d');
+                strayElements.forEach(el => {
+                    // Only remove if it's a direct child of body and appears to be a mermaid error
+                    if (el.parentNode === document.body) {
+                        el.parentNode.removeChild(el);
+                    }
+                });
             }
         }
 
