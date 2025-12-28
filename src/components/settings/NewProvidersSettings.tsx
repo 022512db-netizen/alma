@@ -42,6 +42,7 @@ import {
     ChevronRight,
     Server,
     Code2,
+    RotateCcw,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
@@ -3008,7 +3009,20 @@ export function NewProvidersSettings() {
 
                         {/* Model Capabilities Section */}
                         <div className="space-y-3">
-                            <label className="text-sm font-medium">Model Capabilities</label>
+                            <div className="flex items-center justify-between">
+                                <label className="text-sm font-medium">Model Capabilities</label>
+                                {Object.keys(editingCapabilities).length > 0 && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
+                                        onClick={() => setEditingCapabilities({})}
+                                    >
+                                        <RotateCcw className="h-3 w-3 mr-1" />
+                                        Reset to Default
+                                    </Button>
+                                )}
+                            </div>
                             <p className="text-xs text-muted-foreground">Override the auto-detected capabilities for this model</p>
                             <div className="grid grid-cols-2 gap-3">
                                 <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">

@@ -81,16 +81,15 @@ export const GitCommitSection = memo(function GitCommitSection({ workspaceId, ha
                     disabled={isCommitting || isGenerating}
                 />
                 {/* Magic wand button */}
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    className="absolute top-1.5 right-1.5 h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                <button
+                    type="button"
+                    className="absolute top-2 right-2 text-muted-foreground hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     onClick={handleGenerateMessage}
                     disabled={!hasStaged || isGenerating || isCommitting}
                     title="Generate commit message with AI"
                 >
-                    {isGenerating ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
-                </Button>
+                    {isGenerating ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
+                </button>
             </div>
 
             {error && <p className="text-xs text-destructive">{error}</p>}
