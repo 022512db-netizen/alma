@@ -94,7 +94,7 @@ export function MCPInstalledServers() {
                         {mcpServers.length === 0 ? t('settings.mcp.noServersInstalled') : t('settings.mcp.serversCount', { count: mcpServers.length })}
                     </p>
                 </div>
-                <Button size="sm" onClick={() => setIsAddDialogOpen(true)}>
+                <Button className="h-9" onClick={() => setIsAddDialogOpen(true)}>
                     <Plus size={16} className="mr-1" />
                     {t('settings.mcp.addServer')}
                 </Button>

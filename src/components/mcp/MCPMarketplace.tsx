@@ -6,9 +6,10 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, ExternalLink, CheckCircle, Download, Loader2, RefreshCw } from 'lucide-react';
+import { Search, ExternalLink, CheckCircle, Download, Loader2, RefreshCw, Plus } from 'lucide-react';
 import type { MCPRegistryServer } from '@/types/mcp';
 import { MCPInstallDialog } from './MCPInstallDialog';
+import { MCPAddServerDialog } from './MCPAddServerDialog';
 
 export function MCPMarketplace() {
     const { t } = useI18n();
@@ -18,6 +19,7 @@ export function MCPMarketplace() {
     const { mcpServers } = useMCPServers();
     const [selectedServer, setSelectedServer] = useState<MCPRegistryServer | null>(null);
     const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
+    const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
 
     // Check if server is installed by name (config file uses server name as key)
     const installedServerNames = new Set(mcpServers.map(s => s.name));
@@ -49,11 +51,11 @@ export function MCPMarketplace() {
                         placeholder={t('settings.mcp.searchPlaceholder')}
                         value={searchQuery}
                         onChange={e => setSearchQuery(e.target.value)}
-                        className="pl-9"
+                        className="h-9 pl-9"
                     />
                 </div>
                 <Select value={selectedCategory || 'all'} onValueChange={v => setSelectedCategory(v === 'all' ? null : v)}>
-                    <SelectTrigger className="w-[180px]">
+                    <SelectTrigger className="h-9 w-[180px]">
                         <SelectValue placeholder={t('settings.mcp.allCategories')} />
                     </SelectTrigger>
                     <SelectContent>
@@ -67,6 +69,10 @@ export function MCPMarketplace() {
                 </Select>
                 <Button variant="outline" className="h-9 w-9 p-0 active:scale-95" onClick={() => mutate()} disabled={isValidating}>
                     <RefreshCw size={16} className={isValidating ? 'animate-spin' : ''} />
+                </Button>
+                <Button className="h-9" onClick={() => setIsAddDialogOpen(true)}>
+                    <Plus size={16} className="mr-1" />
+                    {t('settings.mcp.addServer')}
                 </Button>
             </div>
 
@@ -153,6 +159,9 @@ export function MCPMarketplace() {
 
             {/* Install Dialog */}
             {selectedServer && <MCPInstallDialog server={selectedServer} open={isInstallDialogOpen} onOpenChange={setIsInstallDialogOpen} />}
+
+            {/* Add Server Dialog */}
+            <MCPAddServerDialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen} />
         </div>
     );
 }
