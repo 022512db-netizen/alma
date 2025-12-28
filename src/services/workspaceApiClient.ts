@@ -106,7 +106,12 @@ class WorkspaceAPIClient {
     }
 
     async getWorkspaceFileContent(workspaceId: string, filePath: string): Promise<{ content: string; language: string; path: string }> {
-        return this.request(`/api/workspaces/${workspaceId}/files/${encodeURIComponent(filePath)}`);
+        // Encode each path segment separately to preserve slashes for wildcard route matching
+        const encodedPath = filePath
+            .split('/')
+            .map(segment => encodeURIComponent(segment))
+            .join('/');
+        return this.request(`/api/workspaces/${workspaceId}/files/${encodedPath}`);
     }
 
     async touchFile(workspaceId: string, filePath: string): Promise<{ created: boolean }> {
