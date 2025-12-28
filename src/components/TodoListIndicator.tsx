@@ -22,9 +22,14 @@ export function TodoListIndicator({ todos, className }: TodoListIndicatorProps) 
     const { t } = useI18n();
     const [isExpanded, setIsExpanded] = useState(true);
 
-    const { completedCount, totalCount } = useMemo(() => {
+    const { completedCount, totalCount, currentTask } = useMemo(() => {
         const completed = todos.filter(todo => todo.status === 'completed').length;
-        return { completedCount: completed, totalCount: todos.length };
+        const inProgress = todos.find(todo => todo.status === 'in_progress');
+        return {
+            completedCount: completed,
+            totalCount: todos.length,
+            currentTask: inProgress,
+        };
     }, [todos]);
 
     if (todos.length === 0) {
@@ -51,10 +56,22 @@ export function TodoListIndicator({ todos, className }: TodoListIndicatorProps) 
                 className="flex w-full items-center justify-between px-4 py-3 hover:bg-muted/50 transition-colors"
                 onClick={() => setIsExpanded(!isExpanded)}
             >
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                    <ChevronUp className={cn('size-4 text-muted-foreground transition-transform duration-200', !isExpanded && 'rotate-180')} />
-                    <span>{t('chat.todo.progress', { completed: completedCount, total: totalCount })}</span>
-                </div>
+                {!isExpanded && currentTask ? (
+                    /* Collapsed with current task: show task name + progress */
+                    <div className="flex items-center gap-2.5 text-sm min-w-0">
+                        <Loader2 className="size-4 text-muted-foreground animate-spin shrink-0" />
+                        <span className="text-foreground truncate">{currentTask.activeForm || currentTask.content}</span>
+                        <span className="text-muted-foreground shrink-0">
+                            ({completedCount}/{totalCount})
+                        </span>
+                    </div>
+                ) : (
+                    /* Expanded or no current task: show full progress */
+                    <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                        <ChevronUp className={cn('size-4 text-muted-foreground transition-transform duration-200', !isExpanded && 'rotate-180')} />
+                        <span>{t('chat.todo.progress', { completed: completedCount, total: totalCount })}</span>
+                    </div>
+                )}
             </button>
 
             {/* Task list - collapsible */}

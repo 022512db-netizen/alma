@@ -30,7 +30,8 @@ const TOOL_DESCRIPTIONS = {
 
     // Planning & Delegation Tools
     Task: 'Launch sub-agents for complex multi-step tasks - useful for complex operations requiring multiple steps',
-    TodoWrite: 'Manage TODO lists - useful when user asks to track tasks or create lists',
+    TodoWrite:
+        'Track and manage task progress - MUST be selected for: (1) complex multi-step tasks requiring 3+ steps, (2) bug fixes or feature implementations involving multiple files, (3) user requests with multiple items (numbered lists, comma-separated tasks), (4) refactoring, optimization, or code changes across files, (5) build/test/fix cycles. Helps show progress to user and prevents missing steps.',
     EnterPlanMode: 'Switch to structured planning mode - useful for complex projects requiring planning',
     ExitPlanMode: 'Return from planning mode - used after planning is complete',
     Skill: 'Invoke saved skills or workflows - useful when user references predefined skills',
@@ -125,7 +126,7 @@ Guidelines:
 3. For code-related tasks, include Read, Edit, Write, Grep, Glob as appropriate
 4. IMPORTANT: For ANY web/internet-related tasks (research, current information, URLs, etc.), you MUST include BOTH WebSearch AND WebFetch together - never just one of them
 5. For command execution, include Bash
-6. For complex multi-step tasks, consider Task and TodoWrite
+6. IMPORTANT: Always include TodoWrite for: (a) tasks requiring 3+ steps, (b) bug fixes or feature implementations, (c) user requests with multiple items like "fix these issues: 1. ..., 2. ...", (d) refactoring or changes across multiple files, (e) any task involving build/test/fix cycles
 7. Be conservative - only include tools that are likely needed
 8. For questions about past conversations, user preferences, or stored knowledge, include Recall
 9. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them${MACOS_OSASCRIPT_GUIDELINES}
@@ -134,11 +135,15 @@ Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
 - User asks "Read my package.json": {"tools": ["Read"], "reasoning": "File reading required"}
 - User asks "Hello, how are you?": {"tools": [], "reasoning": "Simple conversation, no tools needed"}
-- User asks "Fix the bug in src/app.ts": {"tools": ["Read", "Edit", "Grep"], "reasoning": "Code reading and editing required"}
+- User asks "Fix the bug in src/app.ts": {"tools": ["Read", "Edit", "Grep", "TodoWrite"], "reasoning": "Bug fix requires reading, editing code, and tracking progress with TodoWrite"}
 - User asks "Summarize this article: https://example.com": {"tools": ["WebSearch", "WebFetch"], "reasoning": "URL provided - both WebSearch and WebFetch are required for web tasks"}
 - User asks "What did we discuss about the API design?": {"tools": ["Recall"], "reasoning": "User asking about past conversations requires memory retrieval"}
 - User asks "Do you remember my preferences for code style?": {"tools": ["Recall"], "reasoning": "User asking about stored preferences requires memory retrieval"}
-- User asks "What was the solution we came up with last time?": {"tools": ["Recall"], "reasoning": "User referencing past discussions requires memory retrieval"}${MACOS_OSASCRIPT_EXAMPLES}`;
+- User asks "What was the solution we came up with last time?": {"tools": ["Recall"], "reasoning": "User referencing past discussions requires memory retrieval"}
+- User asks "Add dark mode support to the app": {"tools": ["Read", "Edit", "Write", "Grep", "Glob", "TodoWrite"], "reasoning": "Feature implementation requires multiple steps - TodoWrite tracks progress"}
+- User asks "Run the tests and fix any failures": {"tools": ["Bash", "Read", "Edit", "TodoWrite"], "reasoning": "Test-fix cycle is multi-step - TodoWrite tracks each fix"}
+- User asks "Refactor the authentication module": {"tools": ["Read", "Edit", "Grep", "Glob", "TodoWrite"], "reasoning": "Refactoring involves multiple files and steps - TodoWrite tracks progress"}
+- User asks "Fix these issues: 1. typo in readme, 2. broken link, 3. update version": {"tools": ["Read", "Edit", "TodoWrite"], "reasoning": "Multiple items to fix - TodoWrite tracks each task"}${MACOS_OSASCRIPT_EXAMPLES}`;
 }
 
 export interface AnalyzeToolsOptions {

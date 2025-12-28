@@ -5931,7 +5931,7 @@ ${memoryList}`;
                 if (provider.type !== 'acp') {
                     // Auto-inject artifact tools when artifact mode is enabled
                     if (threadForArtifactTools?.enableArtifacts) {
-                        const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch'];
+                        const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch', 'TodoWrite'];
                         for (const tool of artifactTools) {
                             if (!effectiveToolKeys.includes(tool)) {
                                 effectiveToolKeys.push(tool);
