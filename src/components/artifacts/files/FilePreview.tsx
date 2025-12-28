@@ -290,12 +290,11 @@ const ShikiHighlighter = memo(
             return null;
         }
 
+        // Light mode uses more muted color to avoid stark white background
+        const bgColor = isDark ? 'color-mix(in srgb, var(--muted) 30%, var(--background))' : 'color-mix(in srgb, var(--muted) 80%, var(--background))';
+
         return (
-            <div
-                ref={scrollContainerRef}
-                className="h-full overflow-auto"
-                style={{ backgroundColor: 'color-mix(in srgb, var(--muted) 30%, var(--background))' }}
-            >
+            <div ref={scrollContainerRef} className="h-full overflow-auto" style={{ backgroundColor: bgColor }}>
                 <div
                     style={{
                         height: `${rowVirtualizer.getTotalSize()}px`,
@@ -320,7 +319,7 @@ const ShikiHighlighter = memo(
                             >
                                 <span
                                     className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-2 text-right text-muted-foreground/40 select-none"
-                                    style={{ backgroundColor: 'color-mix(in srgb, var(--muted) 30%, var(--background))' }}
+                                    style={{ backgroundColor: bgColor }}
                                 >
                                     {lineIndex + 1}
                                 </span>
