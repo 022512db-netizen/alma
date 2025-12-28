@@ -140,16 +140,22 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     </div>
                 </TooltipTrigger>
                 <TooltipContent side="top" className="max-w-[300px]">
-                    <p className="font-medium">{currentWorkspace.name}</p>
-                    <p className="text-xs text-muted-foreground truncate">{currentWorkspace.path}</p>
-                    {currentWorkspace.isTemporary && <p className="text-xs text-muted-foreground mt-1">({t('workspace.temporary')})</p>}
-                    {enableArtifacts && (
-                        <p className="text-xs text-primary mt-1 flex items-center gap-1">
-                            <Blocks className="size-3" />
-                            {t('workspace.artifacts.enabled')}
-                        </p>
+                    {enableArtifacts ? (
+                        <>
+                            <p className="text-sm text-primary flex items-center gap-1">
+                                <Blocks className="size-3.5" />
+                                {t('workspace.artifacts.enabled')}
+                            </p>
+                            <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
+                        </>
+                    ) : (
+                        <>
+                            <p className="font-medium">{currentWorkspace.name}</p>
+                            <p className="text-xs text-muted-foreground truncate">{currentWorkspace.path}</p>
+                            {currentWorkspace.isTemporary && <p className="text-xs text-muted-foreground mt-1">({t('workspace.temporary')})</p>}
+                            <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
+                        </>
                     )}
-                    <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
                 </TooltipContent>
             </Tooltip>
         );
