@@ -164,8 +164,11 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
         console.warn(`[CodeRenderer] Render: ${renderDuration.toFixed(0)}ms, ${rawLines.length} lines, ${artifact.content.length} chars`);
     }
 
+    // Use same background color as FilePreview for consistency
+    const bgColor = isDark ? 'color-mix(in srgb, var(--muted) 30%, var(--background))' : 'color-mix(in srgb, var(--muted) 80%, var(--background))';
+
     return (
-        <ScrollArea className="h-full" ref={scrollContainerRef}>
+        <ScrollArea className="h-full" ref={scrollContainerRef} style={{ backgroundColor: bgColor }}>
             <div className="w-max min-w-full">
                 {rawLines.map((rawLine, lineIndex) => {
                     const hasHighlight = isHighlightValid && lineIndex < highlightedLines.length;
@@ -173,7 +176,10 @@ export const CodeRenderer = memo(function CodeRenderer({ artifact }: CodeRendere
 
                     return (
                         <div key={lineIndex} className="flex font-mono text-[0.8125rem] leading-[1.5] whitespace-pre">
-                            <span className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-3 text-right text-muted-foreground/40 bg-zinc-100 dark:bg-zinc-800 select-none">
+                            <span
+                                className="sticky left-0 z-10 flex-shrink-0 min-w-[3rem] pr-4 pl-3 text-right text-muted-foreground/40 select-none"
+                                style={{ backgroundColor: bgColor }}
+                            >
                                 {lineIndex + 1}
                             </span>
                             <span className="flex-1 pr-4">

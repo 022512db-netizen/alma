@@ -483,6 +483,11 @@ export function parseArtifactsWithCleanText(text: string, messageId: string, str
     cleanText = cleanText.replace(/<artifact(\s|>)/gi, '&lt;artifact$1');
     cleanText = cleanText.replace(/<\/artifact>/gi, '&lt;/artifact&gt;');
 
+    // Remove horizontal rule separators (---) that appear before or after artifact placeholders
+    // AI often generates these separators around artifacts, which render as ugly <hr> elements
+    cleanText = cleanText.replace(/\n---\n+(<!--artifact:[a-zA-Z0-9-]+-->)/g, '\n$1');
+    cleanText = cleanText.replace(/(<!--artifact:[a-zA-Z0-9-]+-->)\n+---\n/g, '$1\n');
+
     // Clean up multiple consecutive newlines around placeholders
     cleanText = cleanText.replace(/\n{3,}/g, '\n\n').trim();
 
