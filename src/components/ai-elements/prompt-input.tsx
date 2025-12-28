@@ -440,16 +440,18 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             }
             caret.classList.remove('hidden');
 
-            // Create a mirror element to measure caret position
+            // Create a contenteditable mirror to leverage browser's native bidi handling
             const mirror = document.createElement('div');
             const style = window.getComputedStyle(textarea);
 
             // Use explicit line-height value to ensure consistency
             const lineHeight = style.lineHeight === 'normal' ? `${parseFloat(style.fontSize) * 1.2}px` : style.lineHeight;
 
+            mirror.contentEditable = 'true';
             mirror.style.cssText = `
                 position: absolute;
-                visibility: hidden;
+                left: -9999px;
+                top: 0;
                 white-space: pre-wrap;
                 word-wrap: break-word;
                 overflow-wrap: break-word;
@@ -464,30 +466,46 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 box-sizing: ${style.boxSizing};
             `;
 
-            const textBeforeCaret = textarea.value.substring(0, selectionStart);
-
-            // Use a text node for proper whitespace handling (preserves newlines in pre-wrap)
-            const textNode = document.createTextNode(textBeforeCaret);
-            mirror.appendChild(textNode);
-
-            // Add a span to mark caret position
-            const caretMarker = document.createElement('span');
-            caretMarker.textContent = '|';
-            mirror.appendChild(caretMarker);
+            // Set the full text content
+            const textContent = textarea.value;
+            mirror.textContent = textContent;
 
             document.body.appendChild(mirror);
 
-            const markerRect = caretMarker.getBoundingClientRect();
-            const mirrorRect = mirror.getBoundingClientRect();
+            // Create a range at the caret position and use Selection API
+            // This correctly handles bidi text because browser applies the same layout
+            const range = document.createRange();
+            const textNode = mirror.firstChild;
+
+            let left: number;
+            let top: number;
+
+            if (textNode && textNode.nodeType === Node.TEXT_NODE) {
+                // Set range at the caret position
+                const offset = Math.min(selectionStart, textNode.textContent?.length ?? 0);
+                range.setStart(textNode, offset);
+                range.setEnd(textNode, offset);
+
+                // Get the caret rect - this respects bidi text layout
+                const rangeRect = range.getBoundingClientRect();
+                const mirrorRect = mirror.getBoundingClientRect();
+
+                // Calculate position relative to wrapper
+                const wrapperRect = wrapper.getBoundingClientRect();
+                const textareaRect = textarea.getBoundingClientRect();
+
+                left = textareaRect.left - wrapperRect.left + (rangeRect.left - mirrorRect.left);
+                top = textareaRect.top - wrapperRect.top + (rangeRect.top - mirrorRect.top) - textarea.scrollTop;
+            } else {
+                // Empty text - position at start
+                const wrapperRect = wrapper.getBoundingClientRect();
+                const textareaRect = textarea.getBoundingClientRect();
+
+                left = textareaRect.left - wrapperRect.left + parseFloat(style.paddingLeft);
+                top = textareaRect.top - wrapperRect.top + parseFloat(style.paddingTop) - textarea.scrollTop;
+            }
 
             document.body.removeChild(mirror);
-
-            // Calculate position relative to wrapper, accounting for scroll
-            const wrapperRect = wrapper.getBoundingClientRect();
-            const textareaRect = textarea.getBoundingClientRect();
-
-            const left = textareaRect.left - wrapperRect.left + (markerRect.left - mirrorRect.left) - 1;
-            const top = textareaRect.top - wrapperRect.top + (markerRect.top - mirrorRect.top) - textarea.scrollTop;
 
             const lastPos = lastCaretPositionRef.current;
 
