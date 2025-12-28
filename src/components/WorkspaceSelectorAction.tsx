@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, memo } from 'react';
-import { FolderOpenIcon, PlusIcon, RefreshCwIcon, CheckIcon } from 'lucide-react';
+import { FolderOpenIcon, PlusIcon, RefreshCwIcon, CheckIcon, Blocks } from 'lucide-react';
 
 import { Action } from '@/components/ai-elements/actions';
 import { Button } from '@/components/ui/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useI18n } from '@/hooks';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,8 @@ type WorkspaceSelectorActionProps = {
     threadHasMessages: boolean;
     onWorkspaceChange: (workspaceId: string | null) => void;
     disabled?: boolean;
+    enableArtifacts?: boolean;
+    onArtifactsChange?: (value: boolean) => void;
 };
 
 export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
@@ -21,6 +24,8 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     threadHasMessages,
     onWorkspaceChange,
     disabled,
+    enableArtifacts = false,
+    onArtifactsChange,
 }: WorkspaceSelectorActionProps) {
     const { t } = useI18n();
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -127,7 +132,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                 <TooltipTrigger asChild>
                     <div>
                         <Action disabled label={t('workspace.locked')} className="bg-primary/10 text-primary opacity-70">
-                            <FolderOpenIcon className="size-4" />
+                            {enableArtifacts ? <Blocks className="size-4" /> : <FolderOpenIcon className="size-4" />}
                             <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
                                 {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
                             </span>
@@ -138,6 +143,12 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     <p className="font-medium">{currentWorkspace.name}</p>
                     <p className="text-xs text-muted-foreground truncate">{currentWorkspace.path}</p>
                     {currentWorkspace.isTemporary && <p className="text-xs text-muted-foreground mt-1">({t('workspace.temporary')})</p>}
+                    {enableArtifacts && (
+                        <p className="text-xs text-primary mt-1 flex items-center gap-1">
+                            <Blocks className="size-3" />
+                            {t('workspace.artifacts.enabled')}
+                        </p>
+                    )}
                     <p className="text-xs text-muted-foreground mt-1 pt-1 border-t">{t('workspace.cannotChange')}</p>
                 </TooltipContent>
             </Tooltip>
@@ -145,6 +156,8 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     }
 
     const hasWorkspace = !!currentWorkspaceId && !!currentWorkspace;
+
+    const isActive = hasWorkspace || enableArtifacts;
 
     // Show selector for threads without messages
     return (
@@ -154,9 +167,9 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                     <Action
                         label={t('workspace.selectWorkspace')}
                         disabled={disabled || isLoading}
-                        className={cn(hasWorkspace ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
+                        className={cn(isActive ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground')}
                     >
-                        <FolderOpenIcon className="size-4" />
+                        {enableArtifacts ? <Blocks className="size-4" /> : <FolderOpenIcon className="size-4" />}
                         {hasWorkspace && currentWorkspace && (
                             <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] font-semibold leading-none min-w-3 h-3 flex items-center justify-center font-serif">
                                 {isDefaultWorkspace ? <CheckIcon className="size-2" /> : currentWorkspace.name.charAt(0).toUpperCase()}
@@ -215,6 +228,24 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
                         {t('workspace.selectDirectory')}
                     </Button>
                 </div>
+
+                {/* Artifacts Mode Toggle */}
+                {onArtifactsChange && (
+                    <div className="border-t px-4 py-3">
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <Blocks className={cn('size-4', enableArtifacts ? 'text-primary' : 'text-muted-foreground')} />
+                                <div>
+                                    <p className={cn('text-sm font-medium leading-tight', enableArtifacts && 'text-primary')}>
+                                        {t('workspace.artifacts.title')}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground leading-snug">{t('workspace.artifacts.description')}</p>
+                                </div>
+                            </div>
+                            <Switch checked={enableArtifacts} onCheckedChange={onArtifactsChange} />
+                        </div>
+                    </div>
+                )}
             </HoverCardContent>
         </HoverCard>
     );

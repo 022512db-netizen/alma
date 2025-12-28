@@ -1241,6 +1241,11 @@
         "noWorkspaces": "暂无工作目录",
         "auto": "自动",
         "autoDescription": "自动创建临时目录",
-        "cannotChange": "发送消息后无法更改工作目录"
+        "cannotChange": "发送消息后无法更改工作目录",
+        "artifacts": {
+            "title": "Artifacts 模式",
+            "description": "使用专用目录存放 Artifact 文件",
+            "enabled": "已启用 Artifacts 模式"
+        }
     }
 }

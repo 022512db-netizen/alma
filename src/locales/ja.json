@@ -1236,6 +1236,11 @@
         "noWorkspaces": "ワークスペースがありません",
         "auto": "自動",
         "autoDescription": "一時ディレクトリを自動作成",
-        "cannotChange": "メッセージ送信後はワークスペースを変更できません"
+        "cannotChange": "メッセージ送信後はワークスペースを変更できません",
+        "artifacts": {
+            "title": "Artifactsモード",
+            "description": "Artifactファイル用の専用ディレクトリを使用",
+            "enabled": "Artifactsモードが有効"
+        }
     }
 }

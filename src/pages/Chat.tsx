@@ -39,7 +39,6 @@ import { ToolSelectorAction } from '@/components/ToolSelectorAction';
 import { SkillSelectorAction } from '@/components/SkillSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
-import { ArtifactsAction } from '@/components/ArtifactsAction';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
 import { WorkspaceSelectorAction } from '@/components/WorkspaceSelectorAction';
 import type { ExtendedToolSelectionMode, ToolKey } from '@/constants/tools';
@@ -1933,6 +1932,8 @@ export function Chat({
                                         threadHasMessages={(currentThread?.messages?.length ?? 0) > 0}
                                         onWorkspaceChange={handleWorkspaceChange}
                                         disabled={localIsLoading}
+                                        enableArtifacts={currentThread?.enableArtifacts ?? false}
+                                        onArtifactsChange={handleArtifactsChange}
                                     />
                                 )}
                                 {selectedModelSupportsTools && (
@@ -1953,7 +1954,6 @@ export function Chat({
                                 {selectedModelSupportsReasoning && (
                                     <ReasoningEffortAction value={reasoningEffort} onChange={handleReasoningEffortChange} disabled={localIsLoading} />
                                 )}
-                                <ArtifactsAction value={currentThread?.enableArtifacts ?? false} onChange={handleArtifactsChange} disabled={localIsLoading} />
                                 <PromptInputModelCombobox value={selectedModel} onValueChange={handleModelChange} models={modelOptions} />
                                 {contextUsage && (
                                     <Tooltip>

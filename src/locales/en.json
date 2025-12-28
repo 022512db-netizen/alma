@@ -1241,6 +1241,11 @@
         "noWorkspaces": "No workspaces yet",
         "auto": "Auto",
         "autoDescription": "Create temp directory automatically",
-        "cannotChange": "Workspace cannot be changed after sending messages"
+        "cannotChange": "Workspace cannot be changed after sending messages",
+        "artifacts": {
+            "title": "Artifacts Mode",
+            "description": "Use a dedicated directory for artifact files",
+            "enabled": "Artifacts mode enabled"
+        }
     }
 }
