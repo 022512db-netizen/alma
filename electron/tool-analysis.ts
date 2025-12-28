@@ -29,7 +29,7 @@ const TOOL_DESCRIPTIONS = {
     KillShell: 'Terminate running shell commands - useful when user wants to stop a process',
 
     // Planning & Delegation Tools
-    Task: 'Launch sub-agents for complex multi-step tasks - useful for complex operations requiring multiple steps',
+    Task: 'Launch specialized sub-agents for complex tasks. Use for: (1) exploring codebases - finding files by patterns, searching code for keywords, answering questions about codebase structure; (2) researching complex questions requiring multiple search/read operations; (3) planning implementation strategies. Available agents: general-purpose (multi-step research), Explore (fast codebase exploration), Plan (architecture design). Do NOT use for simple file reads or specific class lookups - use Read/Glob directly instead.',
     TodoWrite:
         'Track and manage task progress - MUST be selected for: (1) complex multi-step tasks requiring 3+ steps, (2) bug fixes or feature implementations involving multiple files, (3) user requests with multiple items (numbered lists, comma-separated tasks), (4) refactoring, optimization, or code changes across files, (5) build/test/fix cycles. Helps show progress to user and prevents missing steps.',
     EnterPlanMode: 'Switch to structured planning mode - useful for complex projects requiring planning',
@@ -143,7 +143,11 @@ Example responses:
 - User asks "Add dark mode support to the app": {"tools": ["Read", "Edit", "Write", "Grep", "Glob", "TodoWrite"], "reasoning": "Feature implementation requires multiple steps - TodoWrite tracks progress"}
 - User asks "Run the tests and fix any failures": {"tools": ["Bash", "Read", "Edit", "TodoWrite"], "reasoning": "Test-fix cycle is multi-step - TodoWrite tracks each fix"}
 - User asks "Refactor the authentication module": {"tools": ["Read", "Edit", "Grep", "Glob", "TodoWrite"], "reasoning": "Refactoring involves multiple files and steps - TodoWrite tracks progress"}
-- User asks "Fix these issues: 1. typo in readme, 2. broken link, 3. update version": {"tools": ["Read", "Edit", "TodoWrite"], "reasoning": "Multiple items to fix - TodoWrite tracks each task"}${MACOS_OSASCRIPT_EXAMPLES}`;
+- User asks "Fix these issues: 1. typo in readme, 2. broken link, 3. update version": {"tools": ["Read", "Edit", "TodoWrite"], "reasoning": "Multiple items to fix - TodoWrite tracks each task"}
+- User asks "What is the codebase structure?": {"tools": ["Task"], "reasoning": "Exploring codebase structure requires Task agent with Explore subagent"}
+- User asks "Where are errors from the client handled?": {"tools": ["Task"], "reasoning": "Finding error handling across codebase requires Task agent to search multiple locations"}
+- User asks "How does the authentication system work?": {"tools": ["Task"], "reasoning": "Understanding system architecture requires Task agent to explore and analyze codebase"}
+- User asks "Find all API endpoints in the project": {"tools": ["Task"], "reasoning": "Searching for patterns across codebase requires Task agent with Explore subagent"}${MACOS_OSASCRIPT_EXAMPLES}`;
 }
 
 export interface AnalyzeToolsOptions {
