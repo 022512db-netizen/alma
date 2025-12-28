@@ -1,10 +1,10 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useCallback, useRef } from 'react';
 import useSWR from 'swr';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { GitCommitDetail as GitCommitDetailType } from '@/types/git';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { X, Loader2, FileText, Plus, Minus } from 'lucide-react';
+import { X, Loader2 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 
 interface GitCommitDetailProps {
@@ -98,7 +98,25 @@ function parseDiff(diff: string): DiffFile[] {
     return files;
 }
 
+// Generate a visual bar for additions/deletions like git's output
+function generateStatBar(additions: number, deletions: number, maxWidth: number = 20): { bar: string; total: number } {
+    const total = additions + deletions;
+    if (total === 0) return { bar: '', total: 0 };
+
+    const scale = Math.min(1, maxWidth / total);
+    const addBars = Math.round(additions * scale) || (additions > 0 ? 1 : 0);
+    const delBars = Math.round(deletions * scale) || (deletions > 0 ? 1 : 0);
+
+    return {
+        bar: '+'.repeat(addBars) + '-'.repeat(delBars),
+        total,
+    };
+}
+
 export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash, onClose }: GitCommitDetailProps) {
+    const fileRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+    const scrollAreaRef = useRef<HTMLDivElement>(null);
+
     const { data, isLoading, error } = useSWR<GitCommitDetailType>(
         workspaceId && hash ? ['git-commit-detail', workspaceId, hash] : null,
         () => workspaceApiClient.getCommitDetail(workspaceId, hash),
@@ -112,6 +130,31 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
         if (!data?.diff) return [];
         return parseDiff(data.diff);
     }, [data?.diff]);
+
+    const totalStats = useMemo(() => {
+        return parsedDiff.reduce(
+            (acc, file) => ({
+                additions: acc.additions + file.additions,
+                deletions: acc.deletions + file.deletions,
+            }),
+            { additions: 0, deletions: 0 }
+        );
+    }, [parsedDiff]);
+
+    const handleFileClick = useCallback((path: string) => {
+        const element = fileRefs.current.get(path);
+        if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }, []);
+
+    const setFileRef = useCallback((path: string, element: HTMLDivElement | null) => {
+        if (element) {
+            fileRefs.current.set(path, element);
+        } else {
+            fileRefs.current.delete(path);
+        }
+    }, []);
 
     if (isLoading) {
         return (
@@ -148,7 +191,7 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
                 </Button>
             </div>
 
-            <ScrollArea className="flex-1">
+            <ScrollArea className="flex-1" ref={scrollAreaRef}>
                 <div className="p-3 space-y-4">
                     {/* Commit info */}
                     <div className="space-y-2">
@@ -156,30 +199,60 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
                         {data.body && <p className="text-sm text-muted-foreground whitespace-pre-wrap">{data.body}</p>}
                         <div className="flex items-center gap-4 text-xs text-muted-foreground">
                             <span>{data.author}</span>
-                            <span>{data.authorEmail}</span>
+                            <span className="text-muted-foreground/70">&lt;{data.authorEmail}&gt;</span>
                         </div>
                     </div>
 
-                    {/* Stats */}
-                    <div className="flex items-center gap-4 text-xs">
-                        <span className="flex items-center gap-1">
-                            <FileText className="size-3" />
-                            {data.stats.filesChanged} file{data.stats.filesChanged !== 1 ? 's' : ''} changed
-                        </span>
-                        <span className="flex items-center gap-1 text-green-500">
-                            <Plus className="size-3" />
-                            {data.stats.additions}
-                        </span>
-                        <span className="flex items-center gap-1 text-red-500">
-                            <Minus className="size-3" />
-                            {data.stats.deletions}
-                        </span>
-                    </div>
+                    {/* File list with stats */}
+                    {parsedDiff.length > 0 && (
+                        <div className="border rounded-md overflow-hidden bg-muted/30">
+                            <div className="text-xs font-mono">
+                                {parsedDiff.map((file, index) => {
+                                    const { bar, total } = generateStatBar(file.additions, file.deletions);
+                                    return (
+                                        <button
+                                            key={index}
+                                            className="w-full flex items-center gap-2 px-3 py-1 hover:bg-muted/50 text-left transition-colors"
+                                            onClick={() => handleFileClick(file.path)}
+                                        >
+                                            <span className="flex-1 truncate text-primary/90 hover:underline">{file.path}</span>
+                                            <span className="text-muted-foreground shrink-0">|</span>
+                                            <span className="w-8 text-right text-muted-foreground shrink-0">{total}</span>
+                                            <span className="shrink-0">
+                                                <span className="text-green-500">{bar.replace(/-/g, '')}</span>
+                                                <span className="text-red-500">{bar.replace(/\+/g, '')}</span>
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            {/* Summary line */}
+                            <div className="px-3 py-1.5 border-t text-xs text-muted-foreground">
+                                {parsedDiff.length} file{parsedDiff.length !== 1 ? 's' : ''} changed
+                                {totalStats.additions > 0 && (
+                                    <span>
+                                        ,{' '}
+                                        <span className="text-green-500">
+                                            {totalStats.additions} insertion{totalStats.additions !== 1 ? 's' : ''}(+)
+                                        </span>
+                                    </span>
+                                )}
+                                {totalStats.deletions > 0 && (
+                                    <span>
+                                        ,{' '}
+                                        <span className="text-red-500">
+                                            {totalStats.deletions} deletion{totalStats.deletions !== 1 ? 's' : ''}(-)
+                                        </span>
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    )}
 
-                    {/* Diff */}
+                    {/* Diff sections */}
                     <div className="space-y-4">
                         {parsedDiff.map((file, fileIndex) => (
-                            <div key={fileIndex} className="border rounded-md overflow-hidden">
+                            <div key={fileIndex} ref={el => setFileRef(file.path, el)} className="border rounded-md overflow-hidden">
                                 {/* File header */}
                                 <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b">
                                     <span className="text-xs font-mono truncate">{file.path}</span>
