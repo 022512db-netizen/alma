@@ -510,10 +510,10 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             caret.style.top = `${top}px`;
         }, [createTrailElement]);
 
-        // Throttled caret update - ensures only one RAF is pending at a time
+        // Throttled caret update - cancels pending update to ensure we get latest position
         const scheduleCaretUpdate = useCallback(() => {
             if (caretUpdateRafRef.current !== null) {
-                return; // Already scheduled
+                cancelAnimationFrame(caretUpdateRafRef.current);
             }
             caretUpdateRafRef.current = requestAnimationFrame(() => {
                 caretUpdateRafRef.current = null;
@@ -584,6 +584,14 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             if (submitKey === 'Enter' && e.key === 'Enter' && e.shiftKey) {
                 // Allow newline
                 scheduleCaretUpdate();
+                return;
+            }
+
+            // For arrow keys, use setTimeout to ensure selection has changed before updating
+            // This is necessary because onKeyDown fires before the selection changes
+            const isArrowKey = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key);
+            if (isArrowKey) {
+                setTimeout(updateCaretPosition, 0);
                 return;
             }
 
@@ -687,13 +695,13 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                         scheduleCaretUpdate();
                     }}
                     onKeyDown={handleKeyDown}
-                    onKeyUp={scheduleCaretUpdate}
-                    onMouseUp={scheduleCaretUpdate}
-                    onSelect={scheduleCaretUpdate}
+                    onKeyUp={() => setTimeout(updateCaretPosition, 0)}
+                    onMouseUp={() => setTimeout(updateCaretPosition, 0)}
+                    onSelect={() => setTimeout(updateCaretPosition, 0)}
                     onScroll={scheduleCaretUpdate}
                     onFocus={() => {
                         setIsFocused(true);
-                        scheduleCaretUpdate();
+                        setTimeout(updateCaretPosition, 0);
                     }}
                     onBlur={() => setIsFocused(false)}
                     onPaste={handlePaste}
