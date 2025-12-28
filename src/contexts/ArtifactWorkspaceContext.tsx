@@ -8,6 +8,38 @@ import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@
 let globalInitializedWorkspaceId: string | null = null;
 let globalInitializing = false;
 
+// Per-workspace sidebar state persistence using localStorage
+type WorkspaceSidebarState = {
+    isOpen: boolean;
+    activeTab: ArtifactSidebarTab;
+};
+
+const SIDEBAR_STATE_STORAGE_KEY = 'alma:workspace-sidebar-states';
+
+function getSidebarStates(): Record<string, WorkspaceSidebarState> {
+    try {
+        const stored = localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY);
+        return stored ? JSON.parse(stored) : {};
+    } catch {
+        return {};
+    }
+}
+
+function saveSidebarState(workspaceId: string, state: WorkspaceSidebarState): void {
+    try {
+        const states = getSidebarStates();
+        states[workspaceId] = state;
+        localStorage.setItem(SIDEBAR_STATE_STORAGE_KEY, JSON.stringify(states));
+    } catch {
+        // Ignore storage errors
+    }
+}
+
+function getSidebarState(workspaceId: string): WorkspaceSidebarState | null {
+    const states = getSidebarStates();
+    return states[workspaceId] || null;
+}
+
 export function ArtifactWorkspaceProvider({ children }: { children: ReactNode }) {
     const { settings, updateSettings } = useSettings();
 
@@ -20,7 +52,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [isOpen, setIsOpenState] = useState(false);
     const [width, setWidthState] = useState<number>(settings?.ui?.artifactPanelWidth || ARTIFACT_PANEL_DEFAULTS.defaultWidth);
     const [isResizing, setIsResizing] = useState(false);
-    const [activeTab, setActiveTab] = useState<ArtifactSidebarTab>('files');
+    const [activeTab, setActiveTabState] = useState<ArtifactSidebarTab>('files');
     const widthRef = useRef(width);
     const lastWidthChangeTime = useRef<number>(0);
 
@@ -66,9 +98,29 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         }
     }, [settings?.ui?.artifactPanelWidth, isResizing, width]);
 
-    const setIsOpen = useCallback((open: boolean) => {
-        setIsOpenState(open);
-    }, []);
+    const setIsOpen = useCallback(
+        (open: boolean) => {
+            setIsOpenState(open);
+            // Persist state for current workspace
+            if (workspaceId) {
+                const currentState = getSidebarState(workspaceId) || { isOpen: false, activeTab: 'files' as ArtifactSidebarTab };
+                saveSidebarState(workspaceId, { ...currentState, isOpen: open });
+            }
+        },
+        [workspaceId]
+    );
+
+    const setActiveTab = useCallback(
+        (tab: ArtifactSidebarTab) => {
+            setActiveTabState(tab);
+            // Persist state for current workspace
+            if (workspaceId) {
+                const currentState = getSidebarState(workspaceId) || { isOpen: false, activeTab: 'files' as ArtifactSidebarTab };
+                saveSidebarState(workspaceId, { ...currentState, activeTab: tab });
+            }
+        },
+        [workspaceId]
+    );
 
     const setWidth = useCallback((newWidth: number) => {
         const constrainedWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, newWidth);
@@ -405,9 +457,19 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
                 wsRef.current = ws;
 
-                // Only auto-open sidebar in artifact mode
-                if (enableArtifacts) {
+                // Restore saved sidebar state for this workspace, or default based on artifact mode
+                const savedState = getSidebarState(newWorkspaceId);
+                if (savedState) {
+                    setIsOpenState(savedState.isOpen);
+                    setActiveTabState(savedState.activeTab);
+                } else if (enableArtifacts) {
+                    // Default: open sidebar in artifact mode for new workspaces
                     setIsOpenState(true);
+                    setActiveTabState('files');
+                } else {
+                    // Default: close sidebar for non-artifact workspaces without saved state
+                    setIsOpenState(false);
+                    setActiveTabState('files');
                 }
 
                 // Fetch initial file tree via HTTP as a backup
