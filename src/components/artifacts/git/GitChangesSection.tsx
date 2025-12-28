@@ -114,7 +114,7 @@ export const GitChangesSection = memo(function GitChangesSection({ workspaceId, 
         setIsStaging(true);
         try {
             await workspaceApiClient.stageAllFiles(workspaceId);
-            onRefresh();
+            await onRefresh();
         } catch (err) {
             console.error('Failed to stage all files:', err);
         } finally {
@@ -126,7 +126,7 @@ export const GitChangesSection = memo(function GitChangesSection({ workspaceId, 
         setIsUnstaging(true);
         try {
             await workspaceApiClient.unstageAllFiles(workspaceId);
-            onRefresh();
+            await onRefresh();
         } catch (err) {
             console.error('Failed to unstage all files:', err);
         } finally {

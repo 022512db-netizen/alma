@@ -26,7 +26,7 @@ export const GitPanel = memo(function GitPanel() {
         mutate: refreshStatus,
     } = useSWR<GitStatus>(workspaceId ? ['git-status', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
         revalidateOnFocus: false,
-        dedupingInterval: 2000,
+        dedupingInterval: 0, // Disable deduping to ensure refresh always works
         refreshInterval: 0, // Manual refresh only
     });
 
