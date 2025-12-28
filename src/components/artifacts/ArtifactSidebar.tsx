@@ -226,7 +226,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
             <div
                 ref={containerRef}
                 className={cn(
-                    'flex-shrink-0 border-l border-border bg-background relative overflow-hidden',
+                    'flex-shrink-0 border-l border-border bg-muted/30 relative overflow-hidden',
                     !isResizing && 'transition-[width,opacity] ease-out',
                     isResizing && 'select-none'
                 )}

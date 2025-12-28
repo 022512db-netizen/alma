@@ -44,7 +44,7 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
         <>
             <div
                 className={cn(
-                    'flex items-center gap-1 py-1 px-2 cursor-pointer rounded-sm',
+                    'flex items-center gap-1 py-1 px-2 cursor-pointer',
                     'hover:bg-muted/60',
                     isSelected && 'bg-primary/15 text-primary',
                     isStreaming && 'text-primary'
