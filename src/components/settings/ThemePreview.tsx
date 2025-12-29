@@ -64,7 +64,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
             <div className="flex h-48">
                 {/* Sidebar */}
                 <div
-                    className="w-40 border-r p-2"
+                    className="w-24 shrink-0 border-r p-2"
                     style={{
                         backgroundColor: cssVariables['--sidebar'],
                         borderColor: cssVariables['--sidebar-border'],
@@ -90,7 +90,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
                 </div>
 
                 {/* Main Area */}
-                <div className="flex-1 p-3" style={{ backgroundColor: cssVariables['--background'] }}>
+                <div className="flex-1 min-w-0 p-3 overflow-hidden" style={{ backgroundColor: cssVariables['--background'] }}>
                     {/* Card */}
                     <div
                         className="rounded-md border p-3 mb-3"
@@ -108,7 +108,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
                     </div>
 
                     {/* Buttons */}
-                    <div className="flex gap-2 mb-3">
+                    <div className="flex flex-wrap gap-2 mb-3">
                         <button
                             className="px-3 py-1 rounded text-xs"
                             style={{
