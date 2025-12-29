@@ -90,18 +90,31 @@ Tool Model is used for:
 
 ### Choosing a Tool Model
 
-**Recommended models by provider:**
+The most important characteristic of a good Tool Model is **speed**, while maintaining sufficient quality for tool operations.
 
-| Provider | Recommended Tool Models |
-|----------|------------------------|
-| OpenAI | `gpt-4o-mini`, `gpt-4o` |
-| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` |
-| Google | `gemini-2.0-flash`, `gemini-1.5-flash` |
+**Recommended models:**
+
+| Provider | Recommended | Why |
+|----------|-------------|-----|
+| OpenAI | `gpt-4o`, `gpt-4o-mini` | Fast, excellent tool support |
+| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` | Very fast, good quality |
+| Google | `gemini-2.0-flash`, `gemini-1.5-flash` | Extremely fast |
+| DeepSeek | `deepseek-chat` | Fast and cost-effective |
+
+::: danger Avoid Reasoning Models
+**Never use reasoning/thinking models as Tool Model:**
+- OpenAI `o1`, `o3` series
+- Anthropic models with extended thinking enabled
+- Any model designed for deep reasoning
+
+These models are optimized for complex problem-solving and take significantly longer to respond (10-60+ seconds), making them completely unsuitable for tool operations that need instant responses.
+:::
 
 **Selection criteria:**
-- **Response time**: Should respond in < 2.5 seconds (< 1s ideal)
+- **Speed first**: Response time < 2.5 seconds (< 1s ideal)
+- **Quality**: Good enough for tool selection and parameter extraction
 - **Tool support**: Must support function calling / tool use
-- **Cost**: Choose cost-effective models for frequent operations
+- **Cost**: Frequent operations benefit from cost-effective models
 
 ### Auto-Detection
 

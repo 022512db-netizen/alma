@@ -153,12 +153,16 @@ Alma uses a dedicated **Tool Model** for tool-related operations, separate from 
 - Automatic thread title generation
 - Background processing tasks
 
-**Recommended models:**
+**Recommended models** (fast + good quality):
 | Provider | Model |
 |----------|-------|
-| OpenAI | `gpt-4o-mini` |
-| Anthropic | `claude-3-5-haiku` |
-| Google | `gemini-2.0-flash` |
+| OpenAI | `gpt-4o`, `gpt-4o-mini` |
+| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` |
+| Google | `gemini-2.0-flash`, `gemini-1.5-flash` |
+
+::: danger
+**Never use reasoning models** (o1, o3, extended thinking) as Tool Model - they are far too slow for tool operations.
+:::
 
 Alma auto-detects the best tool model based on your providers. You can also configure it manually in **Settings** → **General** → **Tool Model**.
 

@@ -92,15 +92,19 @@ You have two options:
 ### Recommended Models
 
 For memory operations, choose a model that's:
-- Fast (< 2s response time)
+- **Fast** (< 2s response time) - this is the most important factor
 - Good at text understanding and summarization
 - Cost-effective (memory operations are frequent)
 
 | Provider | Recommended |
 |----------|-------------|
-| OpenAI | `gpt-4o-mini` |
-| Anthropic | `claude-3-5-haiku` |
-| Google | `gemini-2.0-flash` |
+| OpenAI | `gpt-4o`, `gpt-4o-mini` |
+| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` |
+| Google | `gemini-2.0-flash`, `gemini-1.5-flash` |
+
+::: danger
+**Never use reasoning models** (o1, o3, extended thinking) for memory operations - they are far too slow.
+:::
 
 ::: tip
 If you haven't configured a Memory Model, Alma automatically uses the Tool Model. Configure both in **Settings** → **General** for optimal performance.
