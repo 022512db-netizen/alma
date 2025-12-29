@@ -209,12 +209,6 @@ const ShikiHighlighter = memo(
                     return;
                 }
 
-                const selectedText = selection.toString().trim();
-                if (!selectedText) {
-                    setSelectionPopup(null);
-                    return;
-                }
-
                 // Get container rect for positioning
                 const containerRect = scrollContainerRef.current.getBoundingClientRect();
 
@@ -239,11 +233,34 @@ const ShikiHighlighter = memo(
                 let startLine = findLineNumber(startContainer);
                 let endLine = findLineNumber(endContainer);
 
-                // If we couldn't find line numbers, estimate from content
-                if (startLine === null || endLine === null) {
+                // Extract only code content (excluding line numbers)
+                // by getting text from each line's content element
+                let selectedText = '';
+                if (startLine !== null && endLine !== null) {
+                    const lines: string[] = [];
+                    for (let lineNum = startLine; lineNum <= endLine; lineNum++) {
+                        const lineElement = scrollContainerRef.current.querySelector(`[data-line="${lineNum}"]`);
+                        if (lineElement) {
+                            // Get the second span (code content), not the first one (line number)
+                            const contentSpan = lineElement.querySelector('span.flex-1');
+                            if (contentSpan) {
+                                lines.push(contentSpan.textContent || '');
+                            }
+                        }
+                    }
+                    selectedText = lines.join('\n').trim();
+                } else {
+                    // Fallback to selection.toString() but try to filter out line numbers
+                    selectedText = selection.toString().trim();
+                    // Estimate line numbers from content
                     const textBeforeSelection = content.slice(0, content.indexOf(selectedText.split('\n')[0]));
                     startLine = textBeforeSelection.split('\n').length;
                     endLine = startLine + selectedText.split('\n').length - 1;
+                }
+
+                if (!selectedText) {
+                    setSelectionPopup(null);
+                    return;
                 }
 
                 // Position popup near mouse cursor

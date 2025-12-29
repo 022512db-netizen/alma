@@ -46,6 +46,8 @@ import { useSidebarContext } from '@/contexts/useSidebarContext';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
+import { UserMessageQuote } from '@/components/UserMessageQuote';
+import { parseQuoteFromText } from '@/atoms/quote';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -627,9 +629,13 @@ function renderTextWithChristmasControl(text: string, renderContent: (content: s
 
 const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, text, isUser, isStreaming, artifacts, searchResults = [] }: TextPartProps) {
     if (isUser) {
+        // Parse quote from user message
+        const { quote, remainingText } = parseQuoteFromText(text);
+
         return (
             <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
-                {text}
+                {quote && <UserMessageQuote quote={quote} />}
+                {remainingText}
             </div>
         );
     }

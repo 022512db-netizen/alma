@@ -604,6 +604,13 @@ export function Chat({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [currentThread?.id]);
 
+    // Focus input when fileQuote is set
+    useEffect(() => {
+        if (fileQuote && textAreaRef.current) {
+            textAreaRef.current.focus();
+        }
+    }, [fileQuote]);
+
     // Handle input changes and save to thread state
     const handleInputChange = useCallback(
         (value: string) => {
