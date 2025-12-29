@@ -396,15 +396,16 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
-                                    {isEnabled && onEditOptions && (
+                                    {onEditOptions && (
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
                                                     onClick={() => {
+                                                        // Use enabled model if available (has providerOptions), otherwise use model from list
                                                         const enabledModel = enabledModels.find(m => m.id === model.id);
-                                                        if (enabledModel) onEditOptions(enabledModel);
+                                                        onEditOptions(enabledModel || model);
                                                     }}
                                                     className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
                                                 >
@@ -1015,10 +1016,18 @@ export function NewProvidersSettings() {
             prev.map(p => {
                 if (p.id === providerId) {
                     if (enabled) {
-                        // Get model info from availableModels to preserve display name
+                        // Get model info from availableModels to preserve display name, providerOptions, and capabilities
                         const modelInfo = p.availableModels.find(m => m.id === modelId);
                         const modelName = modelInfo?.name || modelId;
-                        updatedModels = [...p.models, { id: modelId, name: modelName }];
+                        updatedModels = [
+                            ...p.models,
+                            {
+                                id: modelId,
+                                name: modelName,
+                                providerOptions: modelInfo?.providerOptions,
+                                capabilities: modelInfo?.capabilities,
+                            },
+                        ];
                     } else {
                         updatedModels = p.models.filter(m => m.id !== modelId);
                     }
@@ -1056,11 +1065,16 @@ export function NewProvidersSettings() {
     // Handle opening model options editor
     const handleEditModelOptions = async (providerId: string, model: ProviderModel) => {
         setEditingModelOptions({ providerId, model });
-        setModelOptionsJson(model.providerOptions ? JSON.stringify(model.providerOptions, null, 2) : '{\n  \n}');
         setModelOptionsError(null);
 
         // Get capabilities from availableModelsWithCapabilities
         const provider = providers.find(p => p.id === providerId);
+
+        // Get providerOptions from enabled model first, then fall back to availableModels
+        const enabledModel = provider?.models.find(m => m.id === model.id);
+        const availableModel = provider?.availableModels.find(m => m.id === model.id);
+        const existingOptions = enabledModel?.providerOptions || availableModel?.providerOptions || model.providerOptions;
+        setModelOptionsJson(existingOptions ? JSON.stringify(existingOptions, null, 2) : '{\n  \n}');
         let modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
 
         // If autoDetectedCapabilities is not available locally, fetch from API
@@ -1149,7 +1163,18 @@ export function NewProvidersSettings() {
 
         const newCapabilities = Object.keys(userOverrides).length > 0 ? userOverrides : undefined;
 
-        const updatedModels = provider.models.map(m => (m.id === model.id ? { ...m, providerOptions: parsedOptions, capabilities: newCapabilities } : m));
+        // Check if model is enabled
+        const isModelEnabled = provider.models.some(m => m.id === model.id);
+
+        // Update enabled models list (only if model is enabled)
+        const updatedModels = isModelEnabled
+            ? provider.models.map(m => (m.id === model.id ? { ...m, providerOptions: parsedOptions, capabilities: newCapabilities } : m))
+            : provider.models;
+
+        // Always update availableModels to persist options for non-enabled models
+        const updatedAvailableModels = provider.availableModels.map(m =>
+            m.id === model.id ? { ...m, providerOptions: parsedOptions, capabilities: newCapabilities } : m
+        );
 
         // Also update availableModelsWithCapabilities for UI display (merged value)
         const updatedAvailableModelsWithCapabilities = provider.availableModelsWithCapabilities.map(m =>
@@ -1158,12 +1183,21 @@ export function NewProvidersSettings() {
 
         // Update local state
         setProviders(prev =>
-            prev.map(p => (p.id === providerId ? { ...p, models: updatedModels, availableModelsWithCapabilities: updatedAvailableModelsWithCapabilities } : p))
+            prev.map(p =>
+                p.id === providerId
+                    ? {
+                          ...p,
+                          models: updatedModels,
+                          availableModels: updatedAvailableModels,
+                          availableModelsWithCapabilities: updatedAvailableModelsWithCapabilities,
+                      }
+                    : p
+            )
         );
 
         // Save to backend
         try {
-            await apiClient.updateProviderModels(providerId, updatedModels);
+            await apiClient.updateProviderModels(providerId, updatedModels, updatedAvailableModels);
             setEditingModelOptions(null);
         } catch (error) {
             console.error('Failed to update model options:', error);

@@ -2777,17 +2777,22 @@ export class APIServer {
     private async updateProviderModels(req: express.Request, res: express.Response) {
         try {
             const providerId = req.params.id;
-            const { models } = req.body;
+            const { models, availableModels } = req.body;
 
             if (!models || !Array.isArray(models)) {
                 return res.status(400).json({ error: 'Models array is required' });
             }
 
             // Update provider models in database
-            const updatedProvider = databaseService.updateProviderModels(providerId, models);
+            let updatedProvider = databaseService.updateProviderModels(providerId, models);
 
             if (!updatedProvider) {
                 return res.status(404).json({ error: 'Provider not found' });
+            }
+
+            // Also update availableModels if provided (for storing options on non-enabled models)
+            if (availableModels && Array.isArray(availableModels)) {
+                updatedProvider = databaseService.updateProviderAvailableModels(providerId, availableModels) || updatedProvider;
             }
 
             // Broadcast provider update to all connected clients
