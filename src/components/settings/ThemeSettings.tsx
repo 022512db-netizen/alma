@@ -379,26 +379,41 @@ interface CustomThemeCardProps {
 
 function CustomThemeCard({ theme, isSelected, onSelect, onEdit, onDelete }: CustomThemeCardProps) {
     return (
-        <div
+        <button
+            onClick={onSelect}
             className={cn(
-                'relative flex flex-col p-3 border rounded-lg transition-all',
+                'relative flex flex-col p-3 border rounded-lg transition-all text-left',
                 'hover:border-primary/50',
                 isSelected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border hover:bg-muted/50'
             )}
         >
             {/* Color preview */}
-            <button onClick={onSelect} className="flex-1 text-left">
-                <ThemePreviewCompact type={theme.type} base30={theme.base30} className="mb-2" />
-                <div className="text-sm font-medium truncate">{theme.displayName}</div>
-                {theme.basedOn && <div className="text-xs text-muted-foreground truncate">Based on: {theme.basedOn}</div>}
-            </button>
+            <ThemePreviewCompact type={theme.type} base30={theme.base30} className="mb-2" />
+            <div className="text-sm font-medium truncate">{theme.displayName}</div>
+            {theme.basedOn && <div className="text-xs text-muted-foreground truncate">Based on: {theme.basedOn}</div>}
 
             {/* Action buttons */}
             <div className="flex gap-1 mt-2">
-                <Button variant="ghost" size="sm" className="h-7 px-2" onClick={onEdit}>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2"
+                    onClick={e => {
+                        e.stopPropagation();
+                        onEdit();
+                    }}
+                >
                     <Pencil className="w-3 h-3" />
                 </Button>
-                <Button variant="ghost" size="sm" className="h-7 px-2 text-destructive hover:text-destructive" onClick={onDelete}>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-destructive hover:text-destructive"
+                    onClick={e => {
+                        e.stopPropagation();
+                        onDelete();
+                    }}
+                >
                     <Trash2 className="w-3 h-3" />
                 </Button>
             </div>
@@ -409,6 +424,6 @@ function CustomThemeCard({ theme, isSelected, onSelect, onEdit, onDelete }: Cust
                     <Check className="w-3 h-3 text-primary-foreground" />
                 </div>
             )}
-        </div>
+        </button>
     );
 }
