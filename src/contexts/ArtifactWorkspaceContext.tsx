@@ -442,6 +442,21 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                     } else if (data.type === 'file_change') {
                         // Refresh file tree on any change
                         refreshFileTree(newWorkspaceId);
+                        // Reload file content if the changed file is currently selected
+                        if (data.path && currentFileRequestRef.current === data.path) {
+                            workspaceApiClient
+                                .getWorkspaceFileContent(newWorkspaceId, data.path)
+                                .then(fileData => {
+                                    // Only update if still the same file is selected
+                                    if (currentFileRequestRef.current === data.path) {
+                                        setSelectedFileContent(fileData.content);
+                                        setSelectedFileLanguage(fileData.language);
+                                    }
+                                })
+                                .catch(error => {
+                                    console.error('[ArtifactWorkspace] Failed to reload file content:', error);
+                                });
+                        }
                     } else if (data.type === 'error') {
                         console.error('[ArtifactWorkspace] WebSocket server error:', data.error);
                     }
