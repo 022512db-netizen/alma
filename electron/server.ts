@@ -3967,11 +3967,33 @@ export class APIServer {
                 return res.status(400).json({ error: 'Title is required' });
             }
 
-            // Use provided workspaceId, or create a temporary workspace if not specified
+            // Use provided workspaceId, or check for default workspace, or create a temporary workspace
             let finalWorkspaceId = workspaceId;
             if (!finalWorkspaceId) {
-                const tempWorkspace = databaseService.createTemporaryWorkspace();
-                finalWorkspaceId = tempWorkspace.id;
+                // Check if there's a default workspace configured in settings
+                const settingsResult = databaseService.getSettings();
+                if (settingsResult?.settingsData) {
+                    try {
+                        const settings = JSON.parse(settingsResult.settingsData);
+                        const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
+
+                        if (defaultWorkspaceId) {
+                            // Verify the default workspace still exists
+                            const defaultWorkspace = databaseService.getWorkspaceById(defaultWorkspaceId);
+                            if (defaultWorkspace) {
+                                finalWorkspaceId = defaultWorkspaceId;
+                            }
+                        }
+                    } catch {
+                        // Ignore JSON parse errors
+                    }
+                }
+
+                // If no valid default workspace, create a temporary one
+                if (!finalWorkspaceId) {
+                    const tempWorkspace = databaseService.createTemporaryWorkspace();
+                    finalWorkspaceId = tempWorkspace.id;
+                }
             }
 
             const thread = databaseService.createThread(title, model, finalWorkspaceId, enableArtifacts);

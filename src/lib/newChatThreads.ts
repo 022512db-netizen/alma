@@ -1,5 +1,6 @@
 import { UIMessage } from 'ai';
 import { chatApiClient, ChatThread, ChatMessage, ChatThreadWithMessages, BroadcastMessage, GenerationCompletedData } from '@/services';
+import { settingsApiService } from '@/services/settingsApiService';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import posthog from 'posthog-js';
 import { AnalyticsEvents } from '@/hooks/useAnalytics';
@@ -122,10 +123,25 @@ class NewChatThreadManager {
                 // Use the first empty chat and update its timestamp to move it to top
                 targetChat = emptyChats[0];
 
+                // Get default workspace from settings
+                let defaultWorkspaceId: string | undefined;
+                try {
+                    const settings = await settingsApiService.loadSettings();
+                    defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
+                } catch {
+                    // Ignore settings load errors
+                }
+
                 // Update the thread to move it to the top of the list
-                const updatedThread = await this.updateThread(targetChat.id, {
+                // Also update workspaceId if there's a default workspace configured
+                const updatePayload: { updatedAt: string; workspaceId?: string } = {
                     updatedAt: new Date().toISOString(),
-                });
+                };
+                if (defaultWorkspaceId && targetChat.workspaceId !== defaultWorkspaceId) {
+                    updatePayload.workspaceId = defaultWorkspaceId;
+                }
+
+                const updatedThread = await this.updateThread(targetChat.id, updatePayload);
 
                 if (updatedThread) {
                     targetChat = updatedThread;

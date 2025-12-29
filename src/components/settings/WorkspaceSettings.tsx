@@ -3,18 +3,21 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
-import { FolderIcon, Trash2Icon, PencilIcon, CheckIcon, XIcon, PlusIcon, FolderOpenIcon, AlertCircleIcon } from 'lucide-react';
-import { useI18n } from '@/hooks';
+import { FolderIcon, Trash2Icon, PencilIcon, CheckIcon, XIcon, PlusIcon, FolderOpenIcon, AlertCircleIcon, StarIcon } from 'lucide-react';
+import { useI18n, useSettings } from '@/hooks';
 import { workspaceApiClient, type Workspace } from '@/services';
 
 export function WorkspaceSettings() {
     const { t } = useI18n();
+    const { settings, updateSettings } = useSettings();
     const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [showTemporary, setShowTemporary] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editingName, setEditingName] = useState('');
     const [deleteError, setDeleteError] = useState<string | null>(null);
+
+    const defaultWorkspaceId = settings?.general?.defaultWorkspaceId;
 
     const loadWorkspaces = useCallback(async () => {
         try {
@@ -111,13 +114,30 @@ export function WorkspaceSettings() {
         }
     };
 
+    const handleSetDefaultWorkspace = async (workspaceId: string | undefined) => {
+        if (!settings) return;
+        try {
+            await updateSettings({
+                general: {
+                    ...settings.general,
+                    defaultWorkspaceId: workspaceId,
+                },
+            });
+        } catch (error) {
+            console.error('Failed to set default workspace:', error);
+        }
+    };
+
     const filteredWorkspaces = showTemporary ? workspaces : workspaces.filter(w => !w.isTemporary);
 
     return (
         <div className="space-y-6">
             <Card className="p-6">
                 <div className="flex items-center justify-between mb-4">
-                    <h3 className="text-lg font-medium">{t('workspace.title')}</h3>
+                    <div>
+                        <h3 className="text-lg font-medium">{t('workspace.title')}</h3>
+                        <p className="text-sm text-muted-foreground mt-1">{t('workspace.defaultWorkspaceDescription')}</p>
+                    </div>
                     <div className="flex items-center gap-4">
                         <label className="flex items-center gap-2 text-sm">
                             <Switch checked={showTemporary} onCheckedChange={setShowTemporary} />
@@ -183,6 +203,12 @@ export function WorkspaceSettings() {
                                         <>
                                             <div className="flex items-center gap-2">
                                                 <span className="font-medium truncate">{workspace.name}</span>
+                                                {defaultWorkspaceId === workspace.id && (
+                                                    <span className="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary flex items-center gap-1">
+                                                        <StarIcon size={10} className="fill-current" />
+                                                        {t('workspace.isDefault')}
+                                                    </span>
+                                                )}
                                                 {workspace.isTemporary && (
                                                     <span className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
                                                         {t('workspace.temporary')}
@@ -206,6 +232,15 @@ export function WorkspaceSettings() {
                                                 <span>{t('workspace.showInList')}</span>
                                             </label>
                                         )}
+                                        <Button
+                                            size="icon"
+                                            variant="ghost"
+                                            className={`h-8 w-8 ${defaultWorkspaceId === workspace.id ? 'text-primary' : 'text-muted-foreground hover:text-primary'}`}
+                                            onClick={() => handleSetDefaultWorkspace(defaultWorkspaceId === workspace.id ? undefined : workspace.id)}
+                                            title={defaultWorkspaceId === workspace.id ? t('workspace.clearDefault') : t('workspace.setAsDefault')}
+                                        >
+                                            <StarIcon size={16} className={defaultWorkspaceId === workspace.id ? 'fill-current' : ''} />
+                                        </Button>
                                         <Button
                                             size="icon"
                                             variant="ghost"

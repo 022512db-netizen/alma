@@ -10,6 +10,8 @@ export interface AppSettings {
         startMinimized: boolean;
         // Quick chat behavior
         quickChatHideOnBlur: boolean;
+        // Default workspace for new threads (if not set, creates temporary workspace)
+        defaultWorkspaceId?: string;
     };
 
     // Chat settings

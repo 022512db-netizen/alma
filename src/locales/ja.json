@@ -1241,6 +1241,12 @@
             "title": "Artifactsモード",
             "description": "Artifactファイル用の専用ディレクトリを使用",
             "enabled": "Artifactsモードが有効"
-        }
+        },
+        "defaultWorkspace": "デフォルトワークスペース",
+        "defaultWorkspaceDescription": "新しい会話は一時ディレクトリを作成せずにこのディレクトリを使用します",
+        "setAsDefault": "デフォルトに設定",
+        "clearDefault": "デフォルトを解除",
+        "isDefault": "デフォルト",
+        "noDefault": "なし（一時を使用）"
     }
 }

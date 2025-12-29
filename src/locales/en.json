@@ -1246,6 +1246,12 @@
             "title": "Artifacts Mode",
             "description": "Use a dedicated directory for artifact files",
             "enabled": "Artifacts mode enabled"
-        }
+        },
+        "defaultWorkspace": "Default Workspace",
+        "defaultWorkspaceDescription": "New conversations will use this directory instead of creating a temporary one",
+        "setAsDefault": "Set as Default",
+        "clearDefault": "Clear Default",
+        "isDefault": "Default",
+        "noDefault": "None (use temporary)"
     }
 }
