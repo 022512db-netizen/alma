@@ -113,6 +113,15 @@ const defaultSettings: AppSettings = {
         fontFamily: 'Menlo, Monaco, "Courier New", monospace',
         fontSize: 13,
     },
+    themeConfig: {
+        darkTheme: null,
+        lightTheme: null,
+        nvchad: {
+            enabled: false,
+            configPath: null,
+            autoSync: false,
+        },
+    },
 };
 
 export class SettingsAPIService {

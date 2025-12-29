@@ -146,6 +146,20 @@ export interface AppSettings {
         fontFamily: string; // Font family for terminal (e.g., 'Menlo', 'Fira Code')
         fontSize: number; // Font size in pixels (8-24)
     };
+
+    // Theme settings (base46 integration)
+    themeConfig: {
+        // base46 theme for dark mode (null = use default built-in dark theme)
+        darkTheme: string | null;
+        // base46 theme for light mode (null = use default built-in light theme)
+        lightTheme: string | null;
+        // NvChad configuration sync
+        nvchad: {
+            enabled: boolean;
+            configPath: string | null;
+            autoSync: boolean;
+        };
+    };
 }
 
 // Re-export API types

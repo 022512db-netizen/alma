@@ -944,6 +944,19 @@
                 "revokeConfirmDesc": "\"{{name}}\"のOAuthアクセスを取り消しますか？再接続時に再認可が必要になります。"
             }
         },
+        "themeConfig": {
+            "title": "カラースキーム",
+            "default": "デフォルト（内蔵）",
+            "darkModeTheme": "ダークモードテーマ",
+            "darkModeThemeDesc": "ダークモードのカラースキームを選択してください。「デフォルト」を選択すると内蔵テーマを使用します。",
+            "lightModeTheme": "ライトモードテーマ",
+            "lightModeThemeDesc": "ライトモードのカラースキームを選択してください。「デフォルト」を選択すると内蔵テーマを使用します。",
+            "darkThemes": "ダークテーマ",
+            "lightThemes": "ライトテーマ",
+            "searchPlaceholder": "テーマを検索...",
+            "noThemesFound": "一致するテーマが見つかりませんでした。",
+            "themeCount": "{{dark}}個のダークテーマ、{{light}}個のライトテーマが利用可能（NvChad base46提供）"
+        },
         "skills": {
             "title": "スキル",
             "description": "専門的なAI機能のためのClaudeスキルを管理",

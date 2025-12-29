@@ -949,6 +949,19 @@
                 "revokeConfirmDesc": "Are you sure you want to revoke OAuth access for \"{{name}}\"? You will need to re-authorize when connecting again."
             }
         },
+        "themeConfig": {
+            "title": "Color Scheme",
+            "default": "Default (Built-in)",
+            "darkModeTheme": "Dark Mode Theme",
+            "darkModeThemeDesc": "Select a color scheme for dark mode. Choose 'Default' to use the built-in theme.",
+            "lightModeTheme": "Light Mode Theme",
+            "lightModeThemeDesc": "Select a color scheme for light mode. Choose 'Default' to use the built-in theme.",
+            "darkThemes": "Dark Themes",
+            "lightThemes": "Light Themes",
+            "searchPlaceholder": "Search themes...",
+            "noThemesFound": "No themes found matching your search.",
+            "themeCount": "{{dark}} dark themes, {{light}} light themes available (powered by NvChad base46)"
+        },
         "skills": {
             "title": "Skills",
             "description": "Manage Claude Skills for specialized AI capabilities",

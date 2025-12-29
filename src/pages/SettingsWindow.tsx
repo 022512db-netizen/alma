@@ -15,7 +15,8 @@ import { PromptsSettings } from '@/components/settings/PromptsSettings';
 import { SkillsSettings } from '@/components/settings/SkillsSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic, Search, Wand2 } from 'lucide-react';
+import { ThemeSettings } from '@/components/settings/ThemeSettings';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic, Search, Wand2, Brush } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -94,6 +95,12 @@ export function SettingsWindow() {
             name: t('settings.ui.title'),
             icon: <Palette size={18} strokeWidth={1.6} />,
             component: UISettings,
+        },
+        {
+            id: 'themeConfig',
+            name: t('settings.themeConfig.title'),
+            icon: <Brush size={18} strokeWidth={1.6} />,
+            component: ThemeSettings,
         },
         {
             id: 'network',

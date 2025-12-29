@@ -949,6 +949,19 @@
                 "revokeConfirmDesc": "确定要撤销 \"{{name}}\" 的 OAuth 授权吗？再次连接时需要重新授权。"
             }
         },
+        "themeConfig": {
+            "title": "配色方案",
+            "default": "默认（内置）",
+            "darkModeTheme": "深色模式主题",
+            "darkModeThemeDesc": "选择深色模式的配色方案。选择「默认」使用内置主题。",
+            "lightModeTheme": "浅色模式主题",
+            "lightModeThemeDesc": "选择浅色模式的配色方案。选择「默认」使用内置主题。",
+            "darkThemes": "深色主题",
+            "lightThemes": "浅色主题",
+            "searchPlaceholder": "搜索主题...",
+            "noThemesFound": "未找到匹配的主题。",
+            "themeCount": "{{dark}} 个深色主题，{{light}} 个浅色主题可用（由 NvChad base46 提供）"
+        },
         "skills": {
             "title": "技能",
             "description": "管理 Claude 技能以获取专业 AI 能力",

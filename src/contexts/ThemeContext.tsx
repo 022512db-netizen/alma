@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
+import { applyBase46Theme } from '@/themes/theme-utils';
 
 const DEFAULT_FONT_SIZE = 15;
 const FONT_SIZE_MIN = 10;
@@ -116,6 +117,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         mediaQuery.addEventListener('change', handleChange);
         return () => mediaQuery.removeEventListener('change', handleChange);
     }, [theme]);
+
+    // Apply base46 theme when effectiveTheme or themeConfig changes
+    useEffect(() => {
+        const darkTheme = settings?.themeConfig?.darkTheme;
+        const lightTheme = settings?.themeConfig?.lightTheme;
+        const themeName = effectiveTheme === 'dark' ? darkTheme : lightTheme;
+
+        // Apply base46 theme (or clear if null)
+        applyBase46Theme(themeName ?? null);
+    }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme]);
 
     const value: ThemeContextType = {
         theme,
