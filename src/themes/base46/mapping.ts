@@ -57,8 +57,8 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
             '--destructive': base_30.red,
             '--destructive-foreground': base_30.black,
 
-            // Border and input - use line for subtle borders on light themes
-            '--border': base_30.line,
+            // Border and input - use foreground with low opacity for subtle borders
+            '--border': `${base_30.white}20`,
             '--input': base_30.darker_black,
             '--ring': `${base_30.blue}40`,
 
@@ -76,7 +76,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
             '--sidebar-primary-foreground': base_30.black,
             '--sidebar-accent': base_30.black2, // subtle hover background
             '--sidebar-accent-foreground': base_30.white,
-            '--sidebar-border': base_30.line,
+            '--sidebar-border': `${base_30.white}20`,
             '--sidebar-ring': base_30.blue,
 
             // Chat
