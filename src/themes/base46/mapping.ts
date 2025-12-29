@@ -49,9 +49,9 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
             '--muted': base_30.darker_black,
             '--muted-foreground': base_30.grey_fg2,
 
-            // Accent
-            '--accent': base_30.green,
-            '--accent-foreground': base_30.black,
+            // Accent - use subtle background for hover states, not vibrant colors
+            '--accent': base_30.black2, // light gray for subtle hover
+            '--accent-foreground': base_30.white,
 
             // Destructive
             '--destructive': base_30.red,
@@ -74,7 +74,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
             '--sidebar-foreground': base_30.white,
             '--sidebar-primary': base_30.blue,
             '--sidebar-primary-foreground': base_30.black,
-            '--sidebar-accent': base_30.darker_black,
+            '--sidebar-accent': base_30.black2, // subtle hover background
             '--sidebar-accent-foreground': base_30.white,
             '--sidebar-border': base_30.line,
             '--sidebar-ring': base_30.blue,
