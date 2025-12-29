@@ -77,6 +77,7 @@ Tool Model is used for:
 - **Tool Selection**: Analyzing which tools to use for a given task
 - **Parameter Extraction**: Parsing user requests into tool parameters
 - **Memory Operations**: Processing memory storage and retrieval (see [Memory Settings](/settings/memory))
+- **Thread Title Generation**: Automatically generating titles for new chat threads
 - **Background Tasks**: Handling auxiliary AI operations
 
 ### Why Use a Separate Tool Model

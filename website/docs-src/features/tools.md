@@ -150,6 +150,7 @@ Alma uses a dedicated **Tool Model** for tool-related operations, separate from 
 - Analyzing which tools to use for your request
 - Extracting parameters for tool calls
 - Memory operations (storage, retrieval, relevance)
+- Automatic thread title generation
 - Background processing tasks
 
 **Recommended models:**
