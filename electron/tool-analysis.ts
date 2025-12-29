@@ -29,7 +29,8 @@ const TOOL_DESCRIPTIONS = {
     KillShell: 'Terminate running shell commands - useful when user wants to stop a process',
 
     // Planning & Delegation Tools
-    Task: 'Launch specialized sub-agents for complex tasks. Use for: (1) exploring codebases - finding files by patterns, searching code for keywords, answering questions about codebase structure; (2) researching complex questions requiring multiple search/read operations; (3) planning implementation strategies. Available agents: general-purpose (multi-step research), Explore (fast codebase exploration), Plan (architecture design). Do NOT use for simple file reads or specific class lookups - use Read/Glob directly instead.',
+    Task: 'Launch specialized sub-agents for complex tasks. Use for: (1) exploring codebases - finding files by patterns, searching code for keywords, answering questions about codebase structure; (2) researching complex questions requiring multiple search/read operations; (3) planning implementation strategies; (4) answering questions about Alma itself - how to use features, configure settings, etc. Available agents: general-purpose (multi-step research), Explore (fast codebase exploration), Plan (architecture design), alma-guide (Alma documentation and usage help). Do NOT use for simple file reads or specific class lookups - use Read/Glob directly instead.',
+    TaskOutput: 'Get output from a running or completed Task - MUST be included whenever Task is selected, as it is required to retrieve task results',
     TodoWrite:
         'Track and manage task progress - MUST be selected for: (1) complex multi-step tasks requiring 3+ steps, (2) bug fixes or feature implementations involving multiple files, (3) user requests with multiple items (numbered lists, comma-separated tasks), (4) refactoring, optimization, or code changes across files, (5) build/test/fix cycles. Helps show progress to user and prevents missing steps.',
     EnterPlanMode: 'Switch to structured planning mode - useful for complex projects requiring planning',
@@ -129,7 +130,9 @@ Guidelines:
 6. IMPORTANT: Always include TodoWrite for: (a) tasks requiring 3+ steps, (b) bug fixes or feature implementations, (c) user requests with multiple items like "fix these issues: 1. ..., 2. ...", (d) refactoring or changes across multiple files, (e) any task involving build/test/fix cycles
 7. Be conservative - only include tools that are likely needed
 8. For questions about past conversations, user preferences, or stored knowledge, include Recall
-9. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them${MACOS_OSASCRIPT_GUIDELINES}
+9. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
+10. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
+11. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput${MACOS_OSASCRIPT_GUIDELINES}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
@@ -144,10 +147,14 @@ Example responses:
 - User asks "Run the tests and fix any failures": {"tools": ["Bash", "Read", "Edit", "TodoWrite"], "reasoning": "Test-fix cycle is multi-step - TodoWrite tracks each fix"}
 - User asks "Refactor the authentication module": {"tools": ["Read", "Edit", "Grep", "Glob", "TodoWrite"], "reasoning": "Refactoring involves multiple files and steps - TodoWrite tracks progress"}
 - User asks "Fix these issues: 1. typo in readme, 2. broken link, 3. update version": {"tools": ["Read", "Edit", "TodoWrite"], "reasoning": "Multiple items to fix - TodoWrite tracks each task"}
-- User asks "What is the codebase structure?": {"tools": ["Task"], "reasoning": "Exploring codebase structure requires Task agent with Explore subagent"}
-- User asks "Where are errors from the client handled?": {"tools": ["Task"], "reasoning": "Finding error handling across codebase requires Task agent to search multiple locations"}
-- User asks "How does the authentication system work?": {"tools": ["Task"], "reasoning": "Understanding system architecture requires Task agent to explore and analyze codebase"}
-- User asks "Find all API endpoints in the project": {"tools": ["Task"], "reasoning": "Searching for patterns across codebase requires Task agent with Explore subagent"}${MACOS_OSASCRIPT_EXAMPLES}`;
+- User asks "What is the codebase structure?": {"tools": ["Task", "TaskOutput"], "reasoning": "Exploring codebase structure requires Task agent with Explore subagent"}
+- User asks "Where are errors from the client handled?": {"tools": ["Task", "TaskOutput"], "reasoning": "Finding error handling across codebase requires Task agent to search multiple locations"}
+- User asks "How does the authentication system work?": {"tools": ["Task", "TaskOutput"], "reasoning": "Understanding system architecture requires Task agent to explore and analyze codebase"}
+- User asks "Find all API endpoints in the project": {"tools": ["Task", "TaskOutput"], "reasoning": "Searching for patterns across codebase requires Task agent with Explore subagent"}
+- User asks "How do I configure memory in Alma?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma usage require Task agent with alma-guide subagent"}
+- User asks "What features does Alma have?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma features require Task agent with alma-guide subagent"}
+- User asks "How to set up a custom provider in Alma?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma configuration require Task agent with alma-guide subagent"}
+- User asks "What keyboard shortcuts are available?": {"tools": ["Task", "TaskOutput"], "reasoning": "Questions about Alma shortcuts require Task agent with alma-guide subagent"}${MACOS_OSASCRIPT_EXAMPLES}`;
 }
 
 export interface AnalyzeToolsOptions {
@@ -272,6 +279,13 @@ Analyze this message and return the appropriate tools as JSON.`;
         const hasBash = validBuiltInTools.includes('Bash');
         if (hasBashOutput && !hasBash) {
             validBuiltInTools.push('Bash');
+        }
+
+        // Ensure Task always has TaskOutput (TaskOutput is required to retrieve task results)
+        const hasTask = validBuiltInTools.includes('Task');
+        const hasTaskOutput = validBuiltInTools.includes('TaskOutput');
+        if (hasTask && !hasTaskOutput) {
+            validBuiltInTools.push('TaskOutput');
         }
 
         const totalToolCount = validBuiltInTools.length + validMcpTools.length;
