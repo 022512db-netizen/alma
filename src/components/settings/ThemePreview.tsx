@@ -62,7 +62,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
             </div>
 
             {/* Main Content */}
-            <div className="flex h-48 mb-2">
+            <div className="flex h-52">
                 {/* Sidebar */}
                 <div
                     className="w-24 shrink-0 border-r p-2"
