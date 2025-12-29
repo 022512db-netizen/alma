@@ -91,7 +91,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
                 </div>
 
                 {/* Main Area */}
-                <div className="flex-1 min-w-0 p-3 overflow-hidden" style={{ backgroundColor: cssVariables['--background'] }}>
+                <div className="flex-1 min-w-0 p-3 pb-4 overflow-hidden" style={{ backgroundColor: cssVariables['--background'] }}>
                     {/* Card */}
                     <div
                         className="rounded-md border p-3 mb-3"
