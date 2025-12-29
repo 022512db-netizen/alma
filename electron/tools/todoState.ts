@@ -12,10 +12,8 @@ export type TodoState = {
     threadId: string | null;
 };
 
-let todoState: TodoState = {
-    todos: [],
-    threadId: null,
-};
+// Store todos per thread to support switching between threads
+const todosByThread = new Map<string, TodoItem[]>();
 
 // Current thread ID for associating todos with threads
 let currentThreadId: string | null = null;
@@ -38,38 +36,75 @@ export function setTodoChangeCallback(callback: TodoChangeCallback | null): void
 
 export function writeTodos(next: Omit<TodoItem, 'updatedAt'>[], threadId?: string): TodoItem[] {
     const timestamp = new Date().toISOString();
-    todoState.todos = next.map(item => ({
+    const todos = next.map(item => ({
         content: item.content,
         activeForm: item.activeForm,
         status: item.status,
         updatedAt: timestamp,
     }));
+
     // Use provided threadId, or fall back to currentThreadId
     const effectiveThreadId = threadId ?? currentThreadId;
+
+    // Store todos for this thread
     if (effectiveThreadId) {
-        todoState.threadId = effectiveThreadId;
+        todosByThread.set(effectiveThreadId, todos);
     }
+
     // Notify listeners of the change
     if (onTodoChangeCallback) {
-        onTodoChangeCallback(todoState);
+        onTodoChangeCallback({
+            todos,
+            threadId: effectiveThreadId,
+        });
     }
-    return todoState.todos;
+    return todos;
 }
 
 export function getTodos(): TodoItem[] {
-    return todoState.todos;
+    if (currentThreadId) {
+        return todosByThread.get(currentThreadId) ?? [];
+    }
+    return [];
+}
+
+export function getTodosForThread(threadId: string): TodoItem[] {
+    return todosByThread.get(threadId) ?? [];
 }
 
 export function getTodoState(): TodoState {
-    return todoState;
+    const todos = currentThreadId ? (todosByThread.get(currentThreadId) ?? []) : [];
+    return {
+        todos,
+        threadId: currentThreadId,
+    };
+}
+
+export function getTodoStateForThread(threadId: string): TodoState {
+    return {
+        todos: todosByThread.get(threadId) ?? [],
+        threadId,
+    };
 }
 
 export function clearTodos(): void {
-    todoState = {
-        todos: [],
-        threadId: null,
-    };
+    if (currentThreadId) {
+        todosByThread.delete(currentThreadId);
+    }
     if (onTodoChangeCallback) {
-        onTodoChangeCallback(todoState);
+        onTodoChangeCallback({
+            todos: [],
+            threadId: currentThreadId,
+        });
+    }
+}
+
+export function clearTodosForThread(threadId: string): void {
+    todosByThread.delete(threadId);
+    if (onTodoChangeCallback) {
+        onTodoChangeCallback({
+            todos: [],
+            threadId,
+        });
     }
 }

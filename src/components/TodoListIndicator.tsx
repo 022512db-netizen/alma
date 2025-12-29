@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { ChevronUp, Circle, CheckCircle2, Loader2 } from 'lucide-react';
@@ -20,17 +20,25 @@ interface TodoListIndicatorProps {
 
 export function TodoListIndicator({ todos, className }: TodoListIndicatorProps) {
     const { t } = useI18n();
-    const [isExpanded, setIsExpanded] = useState(true);
 
-    const { completedCount, totalCount, currentTask } = useMemo(() => {
+    const { completedCount, totalCount, currentTask, allCompleted } = useMemo(() => {
         const completed = todos.filter(todo => todo.status === 'completed').length;
         const inProgress = todos.find(todo => todo.status === 'in_progress');
         return {
             completedCount: completed,
             totalCount: todos.length,
             currentTask: inProgress,
+            allCompleted: todos.length > 0 && completed === todos.length,
         };
     }, [todos]);
+
+    // Default to collapsed when all tasks are completed
+    const [isExpanded, setIsExpanded] = useState(!allCompleted);
+
+    // Auto-collapse when all tasks completed, auto-expand when there are pending tasks
+    useEffect(() => {
+        setIsExpanded(!allCompleted);
+    }, [allCompleted]);
 
     if (todos.length === 0) {
         return null;

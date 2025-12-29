@@ -14,7 +14,7 @@ import type {
     ToolPermissionRequest,
     QueuedMessage,
 } from '@/types/chat';
-import { useI18n, useSettings, usePrompts, useMCPServers, useMCPClientTools } from '@/hooks';
+import { useI18n, useSettings, usePrompts, useMCPServers, useMCPClientTools, useThreadTodos } from '@/hooks';
 import { ChatMessageCard } from '@/components/ChatMessageCard';
 import { TypingIndicator } from '@/components/TypingIndicator';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
@@ -258,8 +258,9 @@ export function Chat({
     const [compactionInfo, setCompactionInfo] = useState<{ compactedCount: number; savedTokens: number } | null>(null);
     // Context usage state
     const [contextUsage, setContextUsage] = useState<{ usagePercent: number; totalTokens: number; contextWindow: number } | null>(null);
-    // Todo list state
-    const [todos, setTodos] = useState<Array<{ content: string; activeForm?: string; status: 'pending' | 'in_progress' | 'completed'; updatedAt: string }>>([]);
+    // Todo list from hook - extracts from message history
+    const uiMessages = useMemo(() => currentThread?.messages?.map(m => m.message), [currentThread?.messages]);
+    const { todos, updateTodos } = useThreadTodos(uiMessages);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -531,9 +532,6 @@ export function Chat({
 
                 // Restore queuedMessages from new thread's state
                 setQueuedMessages(state.queuedMessages ?? []);
-
-                // Clear todos when switching threads (todos are session-based)
-                setTodos([]);
             }
         } else {
             // Save queuedMessages to old thread before clearing
@@ -548,7 +546,6 @@ export function Chat({
             userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
             setQueuedMessages([]);
-            setTodos([]);
         }
     }, [threadId, getThreadState, saveThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating, getDefaultToolSelection]);
 
@@ -1163,14 +1160,14 @@ export function Chat({
                     todos: Array<{ content: string; activeForm?: string; status: 'pending' | 'in_progress' | 'completed'; updatedAt: string }>;
                 };
                 if (todoData.threadId !== threadId) return;
-                setTodos(todoData.todos);
+                updateTodos(todoData.todos);
             }
         });
 
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, handleIsLoadingChange, saveThreadState, t]);
+    }, [threadId, handleIsLoadingChange, saveThreadState, t, updateTodos]);
 
     // Clear retryingMessageId when the message is no longer in the thread (replaced by new response)
     useEffect(() => {
