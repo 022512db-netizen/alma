@@ -54,7 +54,7 @@ export const GitFileItem = memo(function GitFileItem({ file, onStage, onUnstage,
 
             <button
                 type="button"
-                className="flex-1 min-w-0 flex items-center gap-1.5 text-left hover:underline cursor-pointer"
+                className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer hover:text-foreground transition-colors"
                 onClick={handleClick}
                 title={file.path}
             >
