@@ -73,9 +73,10 @@ interface ThemeSectionProps {
     selectedTheme: string | null;
     onSelectTheme: (themeName: string | null) => void;
     searchQuery: string;
+    customThemeSelected?: boolean; // true when a custom theme is selected
 }
 
-function ThemeSection({ title, icon, themes, selectedTheme, onSelectTheme, searchQuery }: ThemeSectionProps) {
+function ThemeSection({ title, icon, themes, selectedTheme, onSelectTheme, searchQuery, customThemeSelected }: ThemeSectionProps) {
     const { t } = useI18n();
 
     const filteredThemes = useMemo(() => {
@@ -83,6 +84,9 @@ function ThemeSection({ title, icon, themes, selectedTheme, onSelectTheme, searc
         const query = searchQuery.toLowerCase();
         return themes.filter(theme => theme.name.toLowerCase().includes(query) || theme.displayName.toLowerCase().includes(query));
     }, [themes, searchQuery]);
+
+    // Default is selected only when selectedTheme is null AND no custom theme is selected
+    const isDefaultSelected = selectedTheme === null && !customThemeSelected;
 
     return (
         <div>
@@ -98,7 +102,7 @@ function ThemeSection({ title, icon, themes, selectedTheme, onSelectTheme, searc
                     className={cn(
                         'relative flex flex-col p-3 border rounded-lg transition-all text-left',
                         'hover:border-primary/50',
-                        selectedTheme === null ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border hover:bg-muted/50'
+                        isDefaultSelected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border hover:bg-muted/50'
                     )}
                 >
                     <div className="flex gap-1 mb-2">
@@ -107,7 +111,7 @@ function ThemeSection({ title, icon, themes, selectedTheme, onSelectTheme, searc
                         <div className="w-4 h-4 rounded-sm border border-dashed border-muted-foreground/50" />
                     </div>
                     <div className="text-sm font-medium">{t('settings.themeConfig.default')}</div>
-                    {selectedTheme === null && (
+                    {isDefaultSelected && (
                         <div className="absolute top-2 right-2 w-5 h-5 bg-primary rounded-full flex items-center justify-center">
                             <Check className="w-3 h-3 text-primary-foreground" />
                         </div>
@@ -314,6 +318,7 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     selectedTheme={isCustomTheme(currentDarkTheme) ? null : currentDarkTheme}
                     onSelectTheme={name => handleThemeConfigUpdate('darkTheme', name)}
                     searchQuery={searchQuery}
+                    customThemeSelected={isCustomTheme(currentDarkTheme)}
                 />
             </Card>
 
@@ -328,6 +333,7 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     selectedTheme={isCustomTheme(currentLightTheme) ? null : currentLightTheme}
                     onSelectTheme={name => handleThemeConfigUpdate('lightTheme', name)}
                     searchQuery={searchQuery}
+                    customThemeSelected={isCustomTheme(currentLightTheme)}
                 />
             </Card>
 
