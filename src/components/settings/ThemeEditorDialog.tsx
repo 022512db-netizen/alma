@@ -95,15 +95,28 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
     // Editor mode: simple or advanced
     const [editorMode, setEditorMode] = useState<'simple' | 'advanced'>('simple');
 
-    // Form state
-    const [name, setName] = useState(theme?.name || '');
-    const [displayName, setDisplayName] = useState(theme?.displayName || '');
-    const [type, setType] = useState<'dark' | 'light'>(theme?.type || 'dark');
-    const [base30, setBase30] = useState<CustomThemeBase30>(theme?.base30 || DEFAULT_BASE30);
-    const [base16, setBase16] = useState<CustomThemeBase16>(theme?.base16 || DEFAULT_BASE16);
-    const [basedOn, setBasedOn] = useState<string | undefined>(theme?.basedOn || undefined);
+    // Form state - name is auto-generated from displayName
+    const [displayName, setDisplayName] = useState('');
+    const [type, setType] = useState<'dark' | 'light'>('dark');
+    const [base30, setBase30] = useState<CustomThemeBase30>(DEFAULT_BASE30);
+    const [base16, setBase16] = useState<CustomThemeBase16>(DEFAULT_BASE16);
+    const [basedOn, setBasedOn] = useState<string | undefined>(undefined);
     const [saving, setSaving] = useState(false);
     const [importText, setImportText] = useState('');
+
+    // Reset form when dialog opens or theme changes
+    useEffect(() => {
+        if (open) {
+            setDisplayName(theme?.displayName || '');
+            setType(theme?.type || 'dark');
+            setBase30(theme?.base30 || DEFAULT_BASE30);
+            setBase16(theme?.base16 || DEFAULT_BASE16);
+            setBasedOn(theme?.basedOn || undefined);
+            setEditorMode('simple');
+            setImportText('');
+            setSimpleColors(DEFAULT_SIMPLE_COLORS);
+        }
+    }, [open, theme]);
 
     // Simple mode colors
     const [simpleColors, setSimpleColors] = useState<SimpleThemeColors>(DEFAULT_SIMPLE_COLORS);
@@ -172,8 +185,7 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
                 setBase30(parsed.base_30 as CustomThemeBase30);
                 setBase16(parsed.base_16 as CustomThemeBase16);
                 setType(parsed.type);
-                if (parsed.name && parsed.name !== 'imported' && !name) {
-                    setName(parsed.name);
+                if (parsed.name && parsed.name !== 'imported' && !displayName) {
                     setDisplayName(parsed.name);
                 }
                 setEditorMode('advanced'); // Switch to advanced to show imported colors
@@ -186,12 +198,13 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
             toast.error(t('settings.themeEditor.importFailed'));
             console.error('Import error:', error);
         }
-    }, [importText, name, t]);
+    }, [importText, displayName, t]);
 
     // Export as JSON
     const handleExportJSON = useCallback(() => {
+        const internalName = mode === 'edit' && theme?.name ? theme.name : generateInternalName(displayName);
         const exportData = {
-            name,
+            name: internalName,
             displayName,
             type,
             base_30: base30,
@@ -200,29 +213,37 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
         const json = JSON.stringify(exportData, null, 2);
         navigator.clipboard.writeText(json);
         toast.success(t('settings.themeEditor.exportSuccess'));
-    }, [name, displayName, type, base30, base16, t]);
+    }, [mode, theme?.name, displayName, type, base30, base16, t]);
+
+    // Generate internal name from display name
+    const generateInternalName = (display: string): string => {
+        return display
+            .toLowerCase()
+            .replace(/[^a-z0-9\s-]/g, '') // Remove special characters
+            .replace(/\s+/g, '-') // Replace spaces with hyphens
+            .replace(/-+/g, '-') // Replace multiple hyphens with single
+            .replace(/^-|-$/g, ''); // Remove leading/trailing hyphens
+    };
 
     // Save theme
     const handleSave = async () => {
-        if (!name.trim()) {
-            toast.error(t('settings.themeEditor.nameRequired'));
-            return;
-        }
         if (!displayName.trim()) {
             toast.error(t('settings.themeEditor.displayNameRequired'));
             return;
         }
 
-        // Validate name format (no spaces, lowercase)
-        const validName = name.toLowerCase().replace(/\s+/g, '-');
-        if (validName !== name) {
-            setName(validName);
+        // Auto-generate internal name from display name, or use existing name in edit mode
+        const internalName = mode === 'edit' && theme?.name ? theme.name : generateInternalName(displayName);
+
+        if (!internalName) {
+            toast.error(t('settings.themeEditor.displayNameRequired'));
+            return;
         }
 
         setSaving(true);
         try {
             await onSave({
-                name: validName,
+                name: internalName,
                 displayName,
                 type,
                 base30,
@@ -256,16 +277,7 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
                     {/* Left side: Editor */}
                     <div className="flex-1 flex flex-col min-h-0">
                         {/* Basic Info */}
-                        <div className="grid grid-cols-3 gap-3 mb-4">
-                            <div className="space-y-1">
-                                <Label htmlFor="theme-name">{t('settings.themeEditor.name')}</Label>
-                                <Input
-                                    id="theme-name"
-                                    value={name}
-                                    onChange={e => setName(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-                                    placeholder="my-custom-theme"
-                                />
-                            </div>
+                        <div className="grid grid-cols-2 gap-3 mb-4">
                             <div className="space-y-1">
                                 <Label htmlFor="theme-display-name">{t('settings.themeEditor.displayName')}</Label>
                                 <Input
@@ -473,7 +485,7 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
                     {/* Right side: Preview */}
                     <div className="w-80 flex-shrink-0">
                         <Label className="mb-2 block">{t('settings.themeEditor.preview')}</Label>
-                        <ThemePreview name={displayName || name || 'Preview'} type={type} base30={base30} base16={base16} />
+                        <ThemePreview name={displayName || 'Preview'} type={type} base30={base30} base16={base16} />
                     </div>
                 </div>
 
