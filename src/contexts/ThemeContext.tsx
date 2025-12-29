@@ -126,6 +126,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }, [theme]);
 
     // Apply base46 theme when effectiveTheme or themeConfig changes
+    // Also depend on customThemes to re-apply when custom themes are loaded
     useEffect(() => {
         const darkTheme = settings?.themeConfig?.darkTheme;
         const lightTheme = settings?.themeConfig?.lightTheme;
@@ -133,9 +134,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
         // Apply base46 theme (or clear if null)
         applyBase46Theme(themeName ?? null);
-    }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme]);
+    }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, customThemes]);
 
     // Register and set syntax highlighting themes (for code blocks)
+    // Also depend on customThemes to re-apply when custom themes are loaded
     useEffect(() => {
         const darkTheme = settings?.themeConfig?.darkTheme;
         const lightTheme = settings?.themeConfig?.lightTheme;
@@ -147,7 +149,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         };
 
         registerSyntaxThemes().catch(console.error);
-    }, [settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme]);
+    }, [settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, customThemes]);
 
     const value: ThemeContextType = {
         theme,
