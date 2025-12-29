@@ -487,3 +487,71 @@ export const skills = sqliteTable('skills', {
 
 export type SkillDBRecord = InferSelectModel<typeof skills>;
 export type NewSkillDBRecord = InferInsertModel<typeof skills>;
+
+// Custom Themes - user-created base46 color themes
+export interface CustomThemeBase30 {
+    white: string;
+    darker_black: string;
+    black: string;
+    black2: string;
+    one_bg: string;
+    one_bg2: string;
+    one_bg3: string;
+    grey: string;
+    grey_fg: string;
+    grey_fg2: string;
+    light_grey: string;
+    red: string;
+    baby_pink: string;
+    pink: string;
+    line: string;
+    green: string;
+    vibrant_green: string;
+    nord_blue: string;
+    blue: string;
+    yellow: string;
+    sun: string;
+    purple: string;
+    dark_purple: string;
+    teal: string;
+    orange: string;
+    cyan: string;
+    statusline_bg: string;
+    lightbg: string;
+    pmenu_bg: string;
+    folder_bg: string;
+}
+
+export interface CustomThemeBase16 {
+    base00?: string;
+    base01?: string;
+    base02?: string;
+    base03?: string;
+    base04?: string;
+    base05?: string;
+    base06?: string;
+    base07?: string;
+    base08?: string;
+    base09?: string;
+    base0A?: string;
+    base0B?: string;
+    base0C?: string;
+    base0D?: string;
+    base0E?: string;
+    base0F?: string;
+}
+
+export const customThemes = sqliteTable('custom_themes', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull().unique(), // Internal name (used for selection)
+    displayName: text('display_name').notNull(), // Display name in UI
+    type: text('type', { enum: ['dark', 'light'] }).notNull(),
+    base30: text('base_30', { mode: 'json' }).$type<CustomThemeBase30>().notNull(),
+    base16: text('base_16', { mode: 'json' }).$type<CustomThemeBase16>().notNull(),
+    basedOn: text('based_on'), // Name of built-in theme this was cloned from
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type CustomTheme = InferSelectModel<typeof customThemes>;
+export type NewCustomTheme = InferInsertModel<typeof customThemes>;

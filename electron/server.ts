@@ -1238,6 +1238,13 @@ export class APIServer {
         this.app.get('/api/prompt-app-executions/:id', this.getPromptAppExecution.bind(this));
         this.app.delete('/api/prompt-app-executions/:id', this.deletePromptAppExecution.bind(this));
 
+        // Custom Themes routes
+        this.app.get('/api/custom-themes', this.getCustomThemes.bind(this));
+        this.app.get('/api/custom-themes/:id', this.getCustomTheme.bind(this));
+        this.app.post('/api/custom-themes', this.createCustomTheme.bind(this));
+        this.app.put('/api/custom-themes/:id', this.updateCustomTheme.bind(this));
+        this.app.delete('/api/custom-themes/:id', this.deleteCustomTheme.bind(this));
+
         // MCP Server routes
         this.app.get('/api/mcp-servers', this.getMCPServers.bind(this));
         this.app.get('/api/mcp-servers/:id', this.getMCPServer.bind(this));
@@ -7973,6 +7980,115 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         } catch (error) {
             console.error('Error reordering prompts:', error);
             res.status(500).json({ error: 'Failed to reorder prompts' });
+        }
+    }
+
+    // Custom Themes API
+    private async getCustomThemes(_req: express.Request, res: express.Response) {
+        try {
+            const themes = databaseService.getAllCustomThemes();
+            res.json(themes);
+        } catch (error) {
+            console.error('Error getting custom themes:', error);
+            res.status(500).json({ error: 'Failed to get custom themes' });
+        }
+    }
+
+    private async getCustomTheme(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const theme = databaseService.getCustomThemeById(id);
+
+            if (!theme) {
+                return res.status(404).json({ error: 'Custom theme not found' });
+            }
+
+            res.json(theme);
+        } catch (error) {
+            console.error('Error getting custom theme:', error);
+            res.status(500).json({ error: 'Failed to get custom theme' });
+        }
+    }
+
+    private async createCustomTheme(req: express.Request, res: express.Response) {
+        try {
+            const { name, displayName, type, base30, base16, basedOn } = req.body;
+
+            if (!name || !displayName || !type || !base30 || !base16) {
+                return res.status(400).json({
+                    error: 'Missing required fields: name, displayName, type, base30, base16',
+                });
+            }
+
+            if (type !== 'dark' && type !== 'light') {
+                return res.status(400).json({ error: 'type must be "dark" or "light"' });
+            }
+
+            // Check for duplicate name
+            const existing = databaseService.getCustomThemeByName(name);
+            if (existing) {
+                return res.status(400).json({ error: 'A custom theme with this name already exists' });
+            }
+
+            const newTheme = databaseService.createCustomTheme({
+                name,
+                displayName,
+                type,
+                base30,
+                base16,
+                basedOn,
+            });
+            res.status(201).json(newTheme);
+        } catch (error) {
+            console.error('Error creating custom theme:', error);
+            res.status(500).json({ error: 'Failed to create custom theme' });
+        }
+    }
+
+    private async updateCustomTheme(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            // If name is being updated, check for duplicates
+            if (updates.name) {
+                const existing = databaseService.getCustomThemeByName(updates.name);
+                if (existing && existing.id !== id) {
+                    return res.status(400).json({ error: 'A custom theme with this name already exists' });
+                }
+            }
+
+            // Validate type if being updated
+            if (updates.type && updates.type !== 'dark' && updates.type !== 'light') {
+                return res.status(400).json({ error: 'type must be "dark" or "light"' });
+            }
+
+            const updatedTheme = databaseService.updateCustomTheme(id, updates);
+
+            if (!updatedTheme) {
+                return res.status(404).json({ error: 'Custom theme not found' });
+            }
+
+            res.json(updatedTheme);
+        } catch (error) {
+            console.error('Error updating custom theme:', error);
+            res.status(500).json({ error: 'Failed to update custom theme' });
+        }
+    }
+
+    private async deleteCustomTheme(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deleteCustomTheme(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Custom theme not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting custom theme:', error);
+            res.status(500).json({ error: 'Failed to delete custom theme' });
         }
     }
 

@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { useSettings } from '@/hooks/useSettings';
+import { useCustomThemes } from '@/hooks/useCustomThemes';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
-import { applyBase46Theme, applyBase46ThemeForMode } from '@/themes/theme-utils';
+import { applyBase46Theme, applyBase46ThemeForMode, setCustomThemesCache } from '@/themes/theme-utils';
 
 const DEFAULT_FONT_SIZE = 15;
 const FONT_SIZE_MIN = 10;
@@ -48,6 +49,12 @@ const densityTokenMap: Record<'compact' | 'comfortable' | 'spacious', Record<str
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const { settings, updateSettings } = useSettings();
+    const { themes: customThemes } = useCustomThemes();
+
+    // Update custom themes cache whenever custom themes change
+    useEffect(() => {
+        setCustomThemesCache(customThemes);
+    }, [customThemes]);
 
     // Get current theme from settings, default to 'system'
     const theme = settings?.general?.theme ?? 'system';

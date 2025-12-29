@@ -56,6 +56,11 @@ import {
     mcpOAuthTokens,
     type MCPOAuthToken,
     type NewMCPOAuthToken,
+    customThemes,
+    type CustomTheme,
+    type NewCustomTheme,
+    type CustomThemeBase30,
+    type CustomThemeBase16,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -94,6 +99,9 @@ export type {
     Workspace,
     Prompt,
     SkillDBRecord,
+    CustomTheme,
+    CustomThemeBase30,
+    CustomThemeBase16,
 };
 
 export interface ThreadSearchResult {
@@ -353,6 +361,21 @@ export class DatabaseService {
             )
         `;
 
+        // Custom themes table for user-created base46 color themes
+        const createCustomThemesTable = `
+            CREATE TABLE IF NOT EXISTS custom_themes (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                display_name TEXT NOT NULL,
+                type TEXT NOT NULL CHECK(type IN ('dark', 'light')),
+                base_30 TEXT NOT NULL,
+                base_16 TEXT NOT NULL,
+                based_on TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Migrations tracking table
         const createMigrationsTable = `
             CREATE TABLE IF NOT EXISTS migrations (
@@ -390,6 +413,8 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_skills_enabled ON skills(enabled)',
             'CREATE INDEX IF NOT EXISTS idx_skills_path ON skills(path)',
             'CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_server_id ON mcp_oauth_tokens(server_id)',
+            'CREATE INDEX IF NOT EXISTS idx_custom_themes_name ON custom_themes(name)',
+            'CREATE INDEX IF NOT EXISTS idx_custom_themes_type ON custom_themes(type)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -406,6 +431,7 @@ export class DatabaseService {
         this.sqlite.exec(createPromptsTable);
         this.sqlite.exec(createSkillsTable);
         this.sqlite.exec(createMCPOAuthTokensTable);
+        this.sqlite.exec(createCustomThemesTable);
         this.sqlite.exec(createMigrationsTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
@@ -3312,6 +3338,81 @@ export class DatabaseService {
         });
 
         transaction();
+    }
+
+    // Custom Themes CRUD
+    getAllCustomThemes(): CustomTheme[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(customThemes).orderBy(desc(customThemes.createdAt)).all();
+    }
+
+    getCustomThemeById(id: string): CustomTheme | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(customThemes).where(eq(customThemes.id, id)).get();
+    }
+
+    getCustomThemeByName(name: string): CustomTheme | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(customThemes).where(eq(customThemes.name, name)).get();
+    }
+
+    createCustomTheme(data: {
+        name: string;
+        displayName: string;
+        type: 'dark' | 'light';
+        base30: CustomThemeBase30;
+        base16: CustomThemeBase16;
+        basedOn?: string;
+    }): CustomTheme {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        const newTheme: NewCustomTheme = {
+            id,
+            name: data.name,
+            displayName: data.displayName,
+            type: data.type,
+            base30: data.base30,
+            base16: data.base16,
+            basedOn: data.basedOn ?? null,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(customThemes).values(newTheme).returning().get();
+    }
+
+    updateCustomTheme(id: string, updates: Partial<Omit<CustomTheme, 'id' | 'createdAt'>>): CustomTheme | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateData: Partial<NewCustomTheme> = {
+            ...updates,
+            updatedAt: now,
+        };
+
+        return this.db.update(customThemes).set(updateData).where(eq(customThemes.id, id)).returning().get();
+    }
+
+    deleteCustomTheme(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(customThemes).where(eq(customThemes.id, id)).run();
+        return result.changes > 0;
     }
 }
 

@@ -1,11 +1,27 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
-import { getDarkThemes, getLightThemes, type ThemeInfo } from '@/themes/theme-utils';
-import { Check, Search, Moon, Sun } from 'lucide-react';
+import { useCustomThemes } from '@/hooks/useCustomThemes';
+import { getDarkThemes, getLightThemes, type ThemeInfo, createCustomThemeName, isCustomTheme } from '@/themes/theme-utils';
+import { Check, Search, Moon, Sun, Plus, Pencil, Trash2, Palette } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ThemeEditorDialog } from './ThemeEditorDialog';
+import { ThemePreviewCompact } from './ThemePreview';
+import type { CustomTheme, CreateCustomThemeInput } from '@/services/customThemesApiClient';
+import { toast } from 'sonner';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface ThemeSettingsProps {
     settings: AppSettings;
@@ -114,21 +130,98 @@ function ThemeSection({ title, icon, themes, selectedTheme, onSelectTheme, searc
 export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
     const { t } = useI18n();
     const [searchQuery, setSearchQuery] = useState('');
+    const [editorOpen, setEditorOpen] = useState(false);
+    const [editingTheme, setEditingTheme] = useState<CustomTheme | null>(null);
+    const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+    const [themeToDelete, setThemeToDelete] = useState<CustomTheme | null>(null);
+
+    const { themes: customThemes, createTheme, updateTheme, deleteTheme } = useCustomThemes();
 
     const darkThemes = useMemo(() => getDarkThemes(), []);
     const lightThemes = useMemo(() => getLightThemes(), []);
 
-    const handleThemeConfigUpdate = (field: keyof AppSettings['themeConfig'], value: string | null | AppSettings['themeConfig']['nvchad']) => {
-        onUpdate({
-            themeConfig: {
-                ...settings.themeConfig,
-                [field]: value,
-            },
-        });
-    };
+    // Filter custom themes by type
+    const customDarkThemes = useMemo(() => customThemes.filter(t => t.type === 'dark'), [customThemes]);
+    const customLightThemes = useMemo(() => customThemes.filter(t => t.type === 'light'), [customThemes]);
+
+    const handleThemeConfigUpdate = useCallback(
+        (field: keyof AppSettings['themeConfig'], value: string | null | AppSettings['themeConfig']['nvchad']) => {
+            onUpdate({
+                themeConfig: {
+                    ...settings.themeConfig,
+                    [field]: value,
+                },
+            });
+        },
+        [onUpdate, settings.themeConfig]
+    );
 
     const currentDarkTheme = settings.themeConfig?.darkTheme ?? null;
     const currentLightTheme = settings.themeConfig?.lightTheme ?? null;
+
+    // Create new theme
+    const handleCreateTheme = useCallback(() => {
+        setEditingTheme(null);
+        setEditorOpen(true);
+    }, []);
+
+    // Edit existing theme
+    const handleEditTheme = useCallback((theme: CustomTheme) => {
+        setEditingTheme(theme);
+        setEditorOpen(true);
+    }, []);
+
+    // Save theme (create or update)
+    const handleSaveTheme = useCallback(
+        async (data: CreateCustomThemeInput) => {
+            if (editingTheme) {
+                await updateTheme(editingTheme.id, data);
+                toast.success(t('settings.themeEditor.updateSuccess'));
+            } else {
+                await createTheme(data);
+                toast.success(t('settings.themeEditor.createSuccess'));
+            }
+        },
+        [editingTheme, createTheme, updateTheme, t]
+    );
+
+    // Confirm delete theme
+    const handleConfirmDelete = useCallback((theme: CustomTheme) => {
+        setThemeToDelete(theme);
+        setDeleteDialogOpen(true);
+    }, []);
+
+    // Execute delete theme
+    const handleDeleteTheme = useCallback(async () => {
+        if (!themeToDelete) return;
+
+        // Check if theme is currently selected
+        const themePrefixedName = createCustomThemeName(themeToDelete.name);
+        if (currentDarkTheme === themePrefixedName) {
+            handleThemeConfigUpdate('darkTheme', null);
+        }
+        if (currentLightTheme === themePrefixedName) {
+            handleThemeConfigUpdate('lightTheme', null);
+        }
+
+        await deleteTheme(themeToDelete.id);
+        toast.success(t('settings.themeEditor.deleteSuccess'));
+        setDeleteDialogOpen(false);
+        setThemeToDelete(null);
+    }, [themeToDelete, currentDarkTheme, currentLightTheme, deleteTheme, t, handleThemeConfigUpdate]);
+
+    // Select custom theme
+    const handleSelectCustomTheme = useCallback(
+        (theme: CustomTheme, mode: 'dark' | 'light') => {
+            const prefixedName = createCustomThemeName(theme.name);
+            if (mode === 'dark') {
+                handleThemeConfigUpdate('darkTheme', prefixedName);
+            } else {
+                handleThemeConfigUpdate('lightTheme', prefixedName);
+            }
+        },
+        [handleThemeConfigUpdate]
+    );
 
     return (
         <div className="space-y-6">
@@ -143,6 +236,73 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                 />
             </div>
 
+            {/* Custom Themes */}
+            <Card className="p-6">
+                <div className="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 className="text-lg font-medium flex items-center gap-2">
+                            <Palette className="w-5 h-5" />
+                            {t('settings.themeConfig.customThemes')}
+                        </h3>
+                        <p className="text-sm text-muted-foreground mt-1">{t('settings.themeConfig.customThemesDesc')}</p>
+                    </div>
+                    <Button onClick={handleCreateTheme} size="sm">
+                        <Plus className="w-4 h-4 mr-1" />
+                        {t('settings.themeConfig.createTheme')}
+                    </Button>
+                </div>
+
+                {customThemes.length === 0 ? (
+                    <div className="text-center py-8 text-muted-foreground border border-dashed rounded-lg">{t('settings.themeConfig.noCustomThemes')}</div>
+                ) : (
+                    <div className="space-y-4">
+                        {/* Custom Dark Themes */}
+                        {customDarkThemes.length > 0 && (
+                            <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Moon className="w-4 h-4" />
+                                    <span className="text-sm font-medium">{t('settings.themeConfig.customDarkThemes')}</span>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                    {customDarkThemes.map(theme => (
+                                        <CustomThemeCard
+                                            key={theme.id}
+                                            theme={theme}
+                                            isSelected={currentDarkTheme === createCustomThemeName(theme.name)}
+                                            onSelect={() => handleSelectCustomTheme(theme, 'dark')}
+                                            onEdit={() => handleEditTheme(theme)}
+                                            onDelete={() => handleConfirmDelete(theme)}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Custom Light Themes */}
+                        {customLightThemes.length > 0 && (
+                            <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Sun className="w-4 h-4" />
+                                    <span className="text-sm font-medium">{t('settings.themeConfig.customLightThemes')}</span>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                    {customLightThemes.map(theme => (
+                                        <CustomThemeCard
+                                            key={theme.id}
+                                            theme={theme}
+                                            isSelected={currentLightTheme === createCustomThemeName(theme.name)}
+                                            onSelect={() => handleSelectCustomTheme(theme, 'light')}
+                                            onEdit={() => handleEditTheme(theme)}
+                                            onDelete={() => handleConfirmDelete(theme)}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </Card>
+
             {/* Dark Mode Themes */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.themeConfig.darkModeTheme')}</h3>
@@ -151,7 +311,7 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     title={t('settings.themeConfig.darkThemes')}
                     icon={<Moon className="w-4 h-4" />}
                     themes={darkThemes}
-                    selectedTheme={currentDarkTheme}
+                    selectedTheme={isCustomTheme(currentDarkTheme) ? null : currentDarkTheme}
                     onSelectTheme={name => handleThemeConfigUpdate('darkTheme', name)}
                     searchQuery={searchQuery}
                 />
@@ -165,7 +325,7 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     title={t('settings.themeConfig.lightThemes')}
                     icon={<Sun className="w-4 h-4" />}
                     themes={lightThemes}
-                    selectedTheme={currentLightTheme}
+                    selectedTheme={isCustomTheme(currentLightTheme) ? null : currentLightTheme}
                     onSelectTheme={name => handleThemeConfigUpdate('lightTheme', name)}
                     searchQuery={searchQuery}
                 />
@@ -176,8 +336,79 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                 {t('settings.themeConfig.themeCount', {
                     dark: darkThemes.length,
                     light: lightThemes.length,
+                    custom: customThemes.length,
                 })}
             </div>
+
+            {/* Theme Editor Dialog */}
+            <ThemeEditorDialog
+                open={editorOpen}
+                onOpenChange={setEditorOpen}
+                theme={editingTheme}
+                onSave={handleSaveTheme}
+                mode={editingTheme ? 'edit' : 'create'}
+            />
+
+            {/* Delete Confirmation Dialog */}
+            <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('settings.themeEditor.deleteTitle')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('settings.themeEditor.deleteDescription', { name: themeToDelete?.displayName })}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleDeleteTheme} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                            {t('common.delete')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </div>
+    );
+}
+
+// Custom theme card component
+interface CustomThemeCardProps {
+    theme: CustomTheme;
+    isSelected: boolean;
+    onSelect: () => void;
+    onEdit: () => void;
+    onDelete: () => void;
+}
+
+function CustomThemeCard({ theme, isSelected, onSelect, onEdit, onDelete }: CustomThemeCardProps) {
+    return (
+        <div
+            className={cn(
+                'relative flex flex-col p-3 border rounded-lg transition-all',
+                'hover:border-primary/50',
+                isSelected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border hover:bg-muted/50'
+            )}
+        >
+            {/* Color preview */}
+            <button onClick={onSelect} className="flex-1 text-left">
+                <ThemePreviewCompact type={theme.type} base30={theme.base30} className="mb-2" />
+                <div className="text-sm font-medium truncate">{theme.displayName}</div>
+                {theme.basedOn && <div className="text-xs text-muted-foreground truncate">Based on: {theme.basedOn}</div>}
+            </button>
+
+            {/* Action buttons */}
+            <div className="flex gap-1 mt-2">
+                <Button variant="ghost" size="sm" className="h-7 px-2" onClick={onEdit}>
+                    <Pencil className="w-3 h-3" />
+                </Button>
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-destructive hover:text-destructive" onClick={onDelete}>
+                    <Trash2 className="w-3 h-3" />
+                </Button>
+            </div>
+
+            {/* Selected indicator */}
+            {isSelected && (
+                <div className="absolute top-2 right-2 w-5 h-5 bg-primary rounded-full flex items-center justify-center">
+                    <Check className="w-3 h-3 text-primary-foreground" />
+                </div>
+            )}
         </div>
     );
 }

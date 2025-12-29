@@ -2,11 +2,83 @@
  * Theme Utilities
  *
  * High-level utilities for theme management in Alma.
+ * Supports both built-in base46 themes and custom user themes.
+ *
+ * Theme naming convention:
+ * - Built-in themes: "onedark", "catppuccin", etc.
+ * - Custom themes: "custom:my-theme-name" (prefixed with "custom:")
  */
 
 import { getTheme, mapBase46ToCSS, applyThemeCSSVariables, clearThemeCSSVariables } from './base46';
+import type { Base46Theme } from './base46/types';
 import { generateShikiTheme, getSyntaxCSSVariables } from './base46/shiki-theme';
 import { registerTheme, setDarkTheme, setLightTheme, resetThemes } from '@/lib/shikiHighlighter';
+import type { CustomTheme } from '@/services/customThemesApiClient';
+
+// Custom theme prefix
+export const CUSTOM_THEME_PREFIX = 'custom:';
+
+/**
+ * Check if a theme name is a custom theme
+ */
+export function isCustomTheme(themeName: string | null): boolean {
+    return themeName?.startsWith(CUSTOM_THEME_PREFIX) ?? false;
+}
+
+/**
+ * Get the custom theme ID from a prefixed theme name
+ */
+export function getCustomThemeId(themeName: string): string {
+    return themeName.replace(CUSTOM_THEME_PREFIX, '');
+}
+
+/**
+ * Create a prefixed theme name for a custom theme
+ */
+export function createCustomThemeName(name: string): string {
+    return `${CUSTOM_THEME_PREFIX}${name}`;
+}
+
+/**
+ * Convert CustomTheme to Base46Theme
+ */
+export function customThemeToBase46(customTheme: CustomTheme): Base46Theme {
+    return {
+        name: customTheme.name,
+        type: customTheme.type,
+        base_30: customTheme.base30,
+        base_16: customTheme.base16,
+    };
+}
+
+// Cache for custom themes
+let customThemesCache: Map<string, CustomTheme> = new Map();
+
+/**
+ * Set the custom themes cache (called from ThemeContext)
+ */
+export function setCustomThemesCache(themes: CustomTheme[]): void {
+    customThemesCache = new Map(themes.map(t => [t.name, t]));
+}
+
+/**
+ * Get a custom theme from cache
+ */
+export function getCustomThemeFromCache(name: string): CustomTheme | null {
+    return customThemesCache.get(name) ?? null;
+}
+
+/**
+ * Get a theme (built-in or custom) by name
+ */
+function getThemeByName(themeName: string): Base46Theme | null {
+    if (isCustomTheme(themeName)) {
+        const customThemeName = getCustomThemeId(themeName);
+        const customTheme = getCustomThemeFromCache(customThemeName);
+        return customTheme ? customThemeToBase46(customTheme) : null;
+    }
+    return getTheme(themeName);
+}
 
 /**
  * Apply a base46 theme by name (for a specific mode)
@@ -25,7 +97,7 @@ export async function applyBase46ThemeForMode(themeName: string | null, mode: 'd
         return true;
     }
 
-    const theme = getTheme(themeName);
+    const theme = getThemeByName(themeName);
     if (!theme) {
         console.warn(`Theme not found: ${themeName}`);
         return false;
@@ -36,7 +108,7 @@ export async function applyBase46ThemeForMode(themeName: string | null, mode: 'd
     await registerTheme(shikiTheme);
 
     // Set as active theme for the mode
-    const shikiThemeName = `base46-${themeName}`;
+    const shikiThemeName = isCustomTheme(themeName) ? `base46-custom-${getCustomThemeId(themeName)}` : `base46-${themeName}`;
     if (mode === 'dark') {
         setDarkTheme(shikiThemeName);
     } else {
@@ -58,7 +130,7 @@ export function applyBase46Theme(themeName: string | null): boolean {
         return true;
     }
 
-    const theme = getTheme(themeName);
+    const theme = getThemeByName(themeName);
     if (!theme) {
         console.warn(`Theme not found: ${themeName}`);
         return false;

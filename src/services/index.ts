@@ -4,6 +4,14 @@ export { chatApiClient } from './chatApiClient';
 export { settingsApiService } from './settingsApiService';
 export { mcpApiClient } from './mcpApiClient';
 export { workspaceApiClient, type Workspace, type CreateWorkspaceInput, type UpdateWorkspaceInput } from './workspaceApiClient';
+export {
+    customThemesApiClient,
+    type CustomTheme,
+    type CustomThemeBase30,
+    type CustomThemeBase16,
+    type CreateCustomThemeInput,
+    type UpdateCustomThemeInput,
+} from './customThemesApiClient';
 
 // Re-export types from centralized location
 export type {
