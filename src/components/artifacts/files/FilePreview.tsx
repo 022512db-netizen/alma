@@ -1,10 +1,12 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback } from 'react';
-import { Loader2, FileCode, PenLine } from 'lucide-react';
+import { Loader2, FileCode, PenLine, Quote } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { cn } from '@/lib/utils';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useSetAtom } from 'jotai';
+import { fileQuoteAtom } from '@/atoms/quote';
 
 // Helper to detect language from file extension
 function getLanguageFromPath(filePath: string): string {
@@ -112,7 +114,13 @@ export const FilePreview = memo(function FilePreview() {
 
             {/* Code content */}
             <div className="flex-1 overflow-auto">
-                <ShikiHighlighter content={displayContent || ''} language={displayLanguage} isDark={isDark} isStreaming={isStreaming} />
+                <ShikiHighlighter
+                    content={displayContent || ''}
+                    language={displayLanguage}
+                    isDark={isDark}
+                    isStreaming={isStreaming}
+                    filePath={selectedFilePath || ''}
+                />
             </div>
         </div>
     );
@@ -120,12 +128,22 @@ export const FilePreview = memo(function FilePreview() {
 
 const LINE_HEIGHT = 19.5; // line-height: 1.5 * font-size: 13px
 
+// Selection popup state
+interface SelectionPopup {
+    x: number;
+    y: number;
+    text: string;
+    startLine: number;
+    endLine: number;
+}
+
 // Shiki-based syntax highlighter with virtual scrolling for better performance
 interface ShikiHighlighterProps {
     content: string;
     language: string;
     isDark: boolean;
     isStreaming?: boolean;
+    filePath?: string;
 }
 
 // Parse Shiki HTML output to extract individual line HTML
@@ -167,7 +185,7 @@ function parseShikiLines(html: string): string[] {
 const HIGHLIGHT_THROTTLE_MS = 300; // Throttle interval for streaming highlighting
 
 const ShikiHighlighter = memo(
-    function ShikiHighlighter({ content, language, isDark, isStreaming }: ShikiHighlighterProps) {
+    function ShikiHighlighter({ content, language, isDark, isStreaming, filePath }: ShikiHighlighterProps) {
         const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
         const [highlightedContent, setHighlightedContent] = useState<string>(''); // Track which content was highlighted
         const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -175,8 +193,101 @@ const ShikiHighlighter = memo(
         const lastHighlightTimeRef = useRef(0);
         const pendingHighlightRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+        // Selection popup state
+        const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
+        const setFileQuote = useSetAtom(fileQuoteAtom);
+
         // Raw lines for display (always up-to-date)
         const rawLines = useMemo(() => content.split('\n'), [content]);
+
+        // Handle text selection
+        const handleMouseUp = useCallback(
+            (e: React.MouseEvent) => {
+                const selection = window.getSelection();
+                if (!selection || selection.isCollapsed || !scrollContainerRef.current) {
+                    setSelectionPopup(null);
+                    return;
+                }
+
+                const selectedText = selection.toString().trim();
+                if (!selectedText) {
+                    setSelectionPopup(null);
+                    return;
+                }
+
+                // Get container rect for positioning
+                const containerRect = scrollContainerRef.current.getBoundingClientRect();
+
+                // Calculate line numbers from selection
+                const range = selection.getRangeAt(0);
+                const startContainer = range.startContainer;
+                const endContainer = range.endContainer;
+
+                // Walk up to find the line wrapper element
+                const findLineNumber = (node: Node): number | null => {
+                    let current: Node | null = node;
+                    while (current && current !== scrollContainerRef.current) {
+                        if (current instanceof HTMLElement) {
+                            const lineAttr = current.getAttribute('data-line');
+                            if (lineAttr) return parseInt(lineAttr, 10);
+                        }
+                        current = current.parentNode;
+                    }
+                    return null;
+                };
+
+                let startLine = findLineNumber(startContainer);
+                let endLine = findLineNumber(endContainer);
+
+                // If we couldn't find line numbers, estimate from content
+                if (startLine === null || endLine === null) {
+                    const textBeforeSelection = content.slice(0, content.indexOf(selectedText.split('\n')[0]));
+                    startLine = textBeforeSelection.split('\n').length;
+                    endLine = startLine + selectedText.split('\n').length - 1;
+                }
+
+                // Position popup near mouse cursor
+                const mouseX = e.clientX - containerRect.left;
+                const mouseY = e.clientY - containerRect.top + scrollContainerRef.current.scrollTop;
+
+                setSelectionPopup({
+                    x: mouseX,
+                    y: mouseY - 8, // Slightly above cursor
+                    text: selectedText,
+                    startLine: startLine || 1,
+                    endLine: endLine || startLine || 1,
+                });
+            },
+            [content]
+        );
+
+        // Handle quote action
+        const handleQuote = useCallback(() => {
+            if (!selectionPopup || !filePath) return;
+
+            setFileQuote({
+                filePath,
+                content: selectionPopup.text,
+                startLine: selectionPopup.startLine,
+                endLine: selectionPopup.endLine,
+            });
+
+            // Clear selection and popup
+            window.getSelection()?.removeAllRanges();
+            setSelectionPopup(null);
+        }, [selectionPopup, filePath, setFileQuote]);
+
+        // Clear popup when clicking elsewhere
+        useEffect(() => {
+            const handleClickOutside = (e: MouseEvent) => {
+                if (selectionPopup && scrollContainerRef.current && !scrollContainerRef.current.contains(e.target as Node)) {
+                    setSelectionPopup(null);
+                }
+            };
+
+            document.addEventListener('mousedown', handleClickOutside);
+            return () => document.removeEventListener('mousedown', handleClickOutside);
+        }, [selectionPopup]);
 
         // Check if highlighted content matches current content (for non-streaming case)
         // During streaming, we allow partial matches
@@ -294,7 +405,7 @@ const ShikiHighlighter = memo(
         const bgColor = isDark ? 'color-mix(in srgb, var(--muted) 30%, var(--background))' : 'color-mix(in srgb, var(--muted) 80%, var(--background))';
 
         return (
-            <div ref={scrollContainerRef} className="h-full overflow-auto" style={{ backgroundColor: bgColor }}>
+            <div ref={scrollContainerRef} className="h-full overflow-auto relative" style={{ backgroundColor: bgColor }} onMouseUp={handleMouseUp}>
                 <div
                     style={{
                         height: `${rowVirtualizer.getTotalSize()}px`,
@@ -311,6 +422,7 @@ const ShikiHighlighter = memo(
                         return (
                             <div
                                 key={virtualItem.key}
+                                data-line={lineIndex + 1}
                                 className="absolute left-0 flex w-full font-mono text-[0.8125rem] leading-[1.5] whitespace-pre"
                                 style={{
                                     height: `${virtualItem.size}px`,
@@ -337,19 +449,52 @@ const ShikiHighlighter = memo(
                         );
                     })}
                 </div>
+
+                {/* Selection Quote Popup */}
+                {selectionPopup && (
+                    <div
+                        className={cn(
+                            'absolute z-50 animate-in fade-in zoom-in-95 duration-150',
+                            'flex items-center gap-1.5 px-1.5 py-1 rounded-lg',
+                            'bg-popover border border-border shadow-lg'
+                        )}
+                        style={{
+                            left: selectionPopup.x + 8,
+                            top: selectionPopup.y - 36,
+                        }}
+                    >
+                        <button
+                            type="button"
+                            onClick={handleQuote}
+                            className={cn(
+                                'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium',
+                                'bg-primary/10 text-primary hover:bg-primary/20',
+                                'transition-colors duration-150'
+                            )}
+                        >
+                            <Quote className="size-3.5" />
+                            <span>Quote</span>
+                        </button>
+                        <span className="text-[10px] text-muted-foreground font-mono">
+                            L{selectionPopup.startLine}
+                            {selectionPopup.endLine !== selectionPopup.startLine && `-${selectionPopup.endLine}`}
+                        </span>
+                    </div>
+                )}
             </div>
         );
     },
     (prevProps, nextProps) => {
         // During streaming, only compare isStreaming flag to avoid expensive re-renders
         if (prevProps.isStreaming && nextProps.isStreaming) {
-            return prevProps.content === nextProps.content;
+            return prevProps.content === nextProps.content && prevProps.filePath === nextProps.filePath;
         }
         return (
             prevProps.content === nextProps.content &&
             prevProps.language === nextProps.language &&
             prevProps.isDark === nextProps.isDark &&
-            prevProps.isStreaming === nextProps.isStreaming
+            prevProps.isStreaming === nextProps.isStreaming &&
+            prevProps.filePath === nextProps.filePath
         );
     }
 );

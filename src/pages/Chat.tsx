@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import useSWR from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
@@ -20,6 +21,8 @@ import { TypingIndicator } from '@/components/TypingIndicator';
 import { TodoListIndicator } from '@/components/TodoListIndicator';
 import { AlertTriangle, ArrowDown, Pencil, XIcon, Gauge, Clock, Trash2, ArrowUpIcon } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { QuoteDisplay } from '@/components/QuoteDisplay';
+import { fileQuoteAtom, formatQuoteForSubmission } from '@/atoms/quote';
 import {
     PromptInput,
     PromptInputAttachments,
@@ -228,6 +231,8 @@ export function Chat({
     // Ref to track current queuedMessages for thread switching (avoids dependency cycle in effect)
     const queuedMessagesRef = useRef<QueuedMessage[]>([]);
     queuedMessagesRef.current = queuedMessages;
+    // File quote for referencing code from file preview
+    const [fileQuote, setFileQuote] = useAtom(fileQuoteAtom);
     // Memoize the index of the message being retried to avoid O(n^2) lookups in render
     const retryingMessageIndex = useMemo(() => {
         if (!retryingMessageId || !currentThread?.messages) return -1;
@@ -1487,10 +1492,13 @@ export function Chat({
         setGenerationError(null);
 
         // Use pending prompt content if available (from prompt picker), otherwise use input state
-        const messageContent = pendingPromptContentRef.current ?? input;
+        const rawMessageContent = pendingPromptContentRef.current ?? input;
         pendingPromptContentRef.current = null; // Clear the ref after use
 
-        if ((!messageContent.trim() && attachedFiles.length === 0) || !selectedModel) return;
+        // Format message content with quote if present
+        const messageContent = fileQuote ? formatQuoteForSubmission(fileQuote, rawMessageContent.trim()) : rawMessageContent;
+
+        if ((!messageContent.trim() && attachedFiles.length === 0 && !fileQuote) || !selectedModel) return;
 
         // If currently generating, queue the message instead of sending
         if (localIsLoading && !editingTargetId) {
@@ -1549,6 +1557,7 @@ export function Chat({
 
         handleInputChange('');
         setAttachedFiles([]);
+        setFileQuote(null); // Clear quote after sending
         if (threadId) {
             saveThreadState(threadId, { attachedFiles: [] });
         }
@@ -1888,6 +1897,9 @@ export function Chat({
                         </div>
                     </div>
                 )}
+
+                {/* Quote display above input */}
+                <QuoteDisplay />
 
                 <div className="relative">
                     {/* Christmas snow accumulation on input area - wraps around top and sides */}
