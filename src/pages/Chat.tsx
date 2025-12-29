@@ -190,9 +190,9 @@ export function Chat({
         fileTree,
     } = useArtifactWorkspaceContext();
 
-    // Show floating artifact bar offset when workspace has files and sidebar is closed
+    // Show floating artifact bar offset when workspace exists and sidebar is closed
     // This matches the condition in ArtifactSidebar.tsx that shows the floating icons
-    const showFloatingArtifactBar = workspaceId && fileTree.length > 0 && !isArtifactSidebarOpen;
+    const showFloatingArtifactBar = workspaceId && !isArtifactSidebarOpen;
 
     const { threadId } = useParams<{ threadId: string }>();
     const navigate = useNavigate();

@@ -11,6 +11,7 @@ interface GitChangesSectionProps {
     unstaged: GitFileChange[];
     conflicted: GitFileChange[];
     onRefresh: () => void;
+    onSelectFile?: (path: string, staged: boolean) => void;
 }
 
 interface CollapsibleSectionProps {
@@ -67,7 +68,14 @@ const CollapsibleSection = memo(function CollapsibleSection({
     );
 });
 
-export const GitChangesSection = memo(function GitChangesSection({ workspaceId, staged, unstaged, conflicted, onRefresh }: GitChangesSectionProps) {
+export const GitChangesSection = memo(function GitChangesSection({
+    workspaceId,
+    staged,
+    unstaged,
+    conflicted,
+    onRefresh,
+    onSelectFile,
+}: GitChangesSectionProps) {
     const [isStaging, setIsStaging] = useState(false);
     const [isUnstaging, setIsUnstaging] = useState(false);
     const [loadingPaths, setLoadingPaths] = useState<Set<string>>(new Set());
@@ -174,7 +182,7 @@ export const GitChangesSection = memo(function GitChangesSection({ workspaceId, 
                 defaultOpen={true}
             >
                 {staged.map(file => (
-                    <GitFileItem key={file.path} file={file} onUnstage={handleUnstage} isLoading={loadingPaths.has(file.path)} />
+                    <GitFileItem key={file.path} file={file} onUnstage={handleUnstage} onClick={onSelectFile} isLoading={loadingPaths.has(file.path)} />
                 ))}
             </CollapsibleSection>
 
@@ -186,6 +194,7 @@ export const GitChangesSection = memo(function GitChangesSection({ workspaceId, 
                         file={file}
                         onStage={handleStage}
                         onDiscard={file.status !== 'untracked' ? handleDiscard : undefined}
+                        onClick={onSelectFile}
                         isLoading={loadingPaths.has(file.path)}
                     />
                 ))}

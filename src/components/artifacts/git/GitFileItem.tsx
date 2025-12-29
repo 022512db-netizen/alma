@@ -10,12 +10,17 @@ interface GitFileItemProps {
     onStage?: (path: string) => Promise<void>;
     onUnstage?: (path: string) => Promise<void>;
     onDiscard?: (path: string) => Promise<void>;
+    onClick?: (path: string, staged: boolean) => void;
     isLoading?: boolean;
 }
 
-export const GitFileItem = memo(function GitFileItem({ file, onStage, onUnstage, onDiscard, isLoading }: GitFileItemProps) {
+export const GitFileItem = memo(function GitFileItem({ file, onStage, onUnstage, onDiscard, onClick, isLoading }: GitFileItemProps) {
     const [isHovered, setIsHovered] = useState(false);
     const [isDiscarding, setIsDiscarding] = useState(false);
+
+    const handleClick = useCallback(() => {
+        onClick?.(file.path, file.staged);
+    }, [onClick, file.path, file.staged]);
 
     const handleToggle = useCallback(async () => {
         if (file.staged && onUnstage) {
@@ -47,24 +52,23 @@ export const GitFileItem = memo(function GitFileItem({ file, onStage, onUnstage,
         >
             <Checkbox checked={file.staged} onCheckedChange={handleToggle} disabled={isLoading} className="size-3.5" />
 
-            <div className="flex-1 min-w-0 flex items-center gap-1.5">
+            <button
+                type="button"
+                className="flex-1 min-w-0 flex items-center gap-1.5 text-left hover:underline cursor-pointer"
+                onClick={handleClick}
+                title={file.path}
+            >
                 <span className={cn('font-mono text-xs font-medium', statusColors[file.status])}>{statusIcons[file.status]}</span>
-                <span className="text-sm truncate" title={file.path}>
-                    {fileName}
-                </span>
-                {directory && (
-                    <span className="text-xs text-muted-foreground truncate" title={directory}>
-                        {directory}
-                    </span>
-                )}
-            </div>
+                <span className="text-sm truncate">{fileName}</span>
+                {directory && <span className="text-xs text-muted-foreground truncate">{directory}</span>}
+            </button>
 
             {/* Discard button - only show for unstaged, non-untracked files */}
-            {!file.staged && file.status !== 'untracked' && isHovered && onDiscard && (
+            {!file.staged && file.status !== 'untracked' && onDiscard && (
                 <Button
                     variant="ghost"
                     size="sm"
-                    className="h-5 w-5 p-0 opacity-70 hover:opacity-100"
+                    className={cn('h-5 w-5 p-0 opacity-0 hover:opacity-100', isHovered && 'opacity-70')}
                     onClick={handleDiscard}
                     disabled={isDiscarding}
                     title="Discard changes"

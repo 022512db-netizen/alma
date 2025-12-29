@@ -29,7 +29,7 @@ const EXPLORER_MAX_WIDTH = 400;
 const EXPLORER_DEFAULT_WIDTH = 200;
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
-    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, fileTree, selectedFilePath, previewServer } =
+    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
     const { collapsed: sidebarCollapsed } = useSidebarContext();
 
@@ -190,9 +190,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         };
     }, [isExplorerResizing]);
 
-    // Show sidebar only when workspace has files
-    const hasFiles = fileTree.length > 0;
-    if (!workspaceId || !hasFiles) {
+    // Show sidebar when workspace is available
+    if (!workspaceId) {
         return null;
     }
 

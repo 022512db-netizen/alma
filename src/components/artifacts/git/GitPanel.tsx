@@ -9,6 +9,7 @@ import { GitChangesSection } from './GitChangesSection';
 import { GitHistorySection } from './GitHistorySection';
 import { GitStashSection } from './GitStashSection';
 import { GitCommitDetail } from './GitCommitDetail';
+import { GitFileDiff } from './GitFileDiff';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Button } from '@/components/ui/button';
 import { GitBranch, RefreshCw, Loader2 } from 'lucide-react';
@@ -17,6 +18,7 @@ export const GitPanel = memo(function GitPanel() {
     const { workspaceId } = useArtifactWorkspaceContext();
     const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
     const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
+    const [selectedFile, setSelectedFile] = useState<{ path: string; staged: boolean } | null>(null);
     const lastBranchRef = useRef<string | null>(null);
 
     // Fetch git status with auto-refresh
@@ -58,6 +60,14 @@ export const GitPanel = memo(function GitPanel() {
 
     const handleCloseCommitDetail = useCallback(() => {
         setSelectedCommitHash(null);
+    }, []);
+
+    const handleSelectFile = useCallback((path: string, staged: boolean) => {
+        setSelectedFile({ path, staged });
+    }, []);
+
+    const handleCloseFileDiff = useCallback(() => {
+        setSelectedFile(null);
     }, []);
 
     // Initialize git repo
@@ -109,6 +119,11 @@ export const GitPanel = memo(function GitPanel() {
         );
     }
 
+    // Show file diff view
+    if (selectedFile && workspaceId) {
+        return <GitFileDiff workspaceId={workspaceId} filePath={selectedFile.path} staged={selectedFile.staged} onClose={handleCloseFileDiff} />;
+    }
+
     // Show commit detail view
     if (selectedCommitHash && workspaceId) {
         return <GitCommitDetail workspaceId={workspaceId} hash={selectedCommitHash} onClose={handleCloseCommitDetail} />;
@@ -139,6 +154,7 @@ export const GitPanel = memo(function GitPanel() {
                         unstaged={gitStatus?.unstaged ?? []}
                         conflicted={gitStatus?.conflicted ?? []}
                         onRefresh={handleRefresh}
+                        onSelectFile={handleSelectFile}
                     />
 
                     {/* Stash section */}
