@@ -244,15 +244,15 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-6xl max-h-[90vh] flex flex-col">
-                <DialogHeader>
+            <DialogContent className="max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
+                <DialogHeader className="shrink-0">
                     <DialogTitle>{mode === 'create' ? t('settings.themeEditor.createTitle') : t('settings.themeEditor.editTitle')}</DialogTitle>
                     <DialogDescription>
                         {mode === 'create' ? t('settings.themeEditor.createDescription') : t('settings.themeEditor.editDescription')}
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex gap-4 flex-1 min-h-0 px-5">
+                <div className="flex gap-4 flex-1 min-h-0 px-5 overflow-auto">
                     {/* Left side: Editor */}
                     <div className="flex-1 flex flex-col min-h-0">
                         {/* Basic Info */}
@@ -477,7 +477,7 @@ export function ThemeEditorDialog({ open, onOpenChange, theme, onSave, mode }: T
                     </div>
                 </div>
 
-                <DialogFooter>
+                <DialogFooter className="shrink-0">
                     <Button variant="outline" onClick={() => onOpenChange(false)}>
                         {t('common.cancel')}
                     </Button>
