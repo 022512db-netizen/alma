@@ -1054,14 +1054,49 @@ export function NewProvidersSettings() {
     };
 
     // Handle opening model options editor
-    const handleEditModelOptions = (providerId: string, model: ProviderModel) => {
+    const handleEditModelOptions = async (providerId: string, model: ProviderModel) => {
         setEditingModelOptions({ providerId, model });
         setModelOptionsJson(model.providerOptions ? JSON.stringify(model.providerOptions, null, 2) : '{\n  \n}');
         setModelOptionsError(null);
 
         // Get capabilities from availableModelsWithCapabilities
         const provider = providers.find(p => p.id === providerId);
-        const modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
+        let modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
+
+        // If autoDetectedCapabilities is not available locally, fetch from API
+        // This can happen when page loads from stored data before user clicks "Fetch Models"
+        if (!modelWithCaps?.autoDetectedCapabilities || Object.keys(modelWithCaps.autoDetectedCapabilities).length === 0) {
+            try {
+                const response = await apiClient.getProviderModels(providerId);
+                const modelsWithCaps = response.models || [];
+                const fetchedModel = modelsWithCaps.find(m => m.id === model.id);
+
+                if (fetchedModel?.autoDetectedCapabilities) {
+                    // Update local state with fetched capabilities
+                    setProviders(prev =>
+                        prev.map(p =>
+                            p.id === providerId
+                                ? {
+                                      ...p,
+                                      availableModelsWithCapabilities: p.availableModelsWithCapabilities.map(m =>
+                                          m.id === model.id
+                                              ? {
+                                                    ...m,
+                                                    autoDetectedCapabilities: fetchedModel.autoDetectedCapabilities,
+                                                    capabilities: fetchedModel.capabilities || m.capabilities,
+                                                }
+                                              : m
+                                      ),
+                                  }
+                                : p
+                        )
+                    );
+                    modelWithCaps = fetchedModel;
+                }
+            } catch (error) {
+                console.error('Failed to fetch auto-detected capabilities:', error);
+            }
+        }
 
         // Auto-detected capabilities (pure value from models.dev, without user overrides)
         const detectedCaps = modelWithCaps?.autoDetectedCapabilities || {};
