@@ -57,8 +57,8 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
             '--destructive': base_30.red,
             '--destructive-foreground': base_30.black,
 
-            // Border and input
-            '--border': base_30.line,
+            // Border and input - use grey for more visible borders
+            '--border': base_30.grey,
             '--input': base_30.darker_black,
             '--ring': `${base_30.blue}40`,
 
@@ -76,7 +76,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
             '--sidebar-primary-foreground': base_30.black,
             '--sidebar-accent': base_30.black2, // subtle hover background
             '--sidebar-accent-foreground': base_30.white,
-            '--sidebar-border': base_30.line,
+            '--sidebar-border': base_30.grey,
             '--sidebar-ring': base_30.blue,
 
             // Chat
@@ -119,8 +119,8 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
         '--destructive': base_30.red,
         '--destructive-foreground': base_30.white,
 
-        // Border and input
-        '--border': base_30.line,
+        // Border and input - use grey for more visible borders
+        '--border': base_30.grey,
         '--input': base_30.one_bg2,
         '--ring': `${base_30.blue}40`, // 25% opacity
 
@@ -138,7 +138,7 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
         '--sidebar-primary-foreground': base_30.black,
         '--sidebar-accent': base_30.one_bg,
         '--sidebar-accent-foreground': base_30.white,
-        '--sidebar-border': base_30.line,
+        '--sidebar-border': base_30.grey,
         '--sidebar-ring': base_30.blue,
 
         // Chat
