@@ -24,8 +24,9 @@ export const GitHistorySection = memo(function GitHistorySection({ workspaceId, 
         workspaceId ? ['git-log', workspaceId, limit] : null,
         () => workspaceApiClient.getGitLog(workspaceId, limit),
         {
-            revalidateOnFocus: false,
-            dedupingInterval: 5000,
+            revalidateOnFocus: true,
+            dedupingInterval: 2000,
+            refreshInterval: 5000, // Auto-refresh every 5 seconds to detect new commits
         }
     );
 

@@ -488,7 +488,8 @@ export async function getBranches(workspacePath: string): Promise<GitBranch[]> {
     for (const line of lines) {
         const [nameWithHead, upstream, remoteInfo] = line.split('\x00');
         const current = nameWithHead.startsWith('*');
-        const name = current ? nameWithHead.substring(1) : nameWithHead;
+        // %(HEAD) outputs '*' for current branch and ' ' for others, so always remove the first char
+        const name = nameWithHead.substring(1);
         const isRemote = remoteInfo === 'refs/remotes';
 
         branches.push({

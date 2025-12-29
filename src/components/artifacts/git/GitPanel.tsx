@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useState, useRef, useEffect } from 'react';
 import useSWR from 'swr';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
@@ -17,21 +17,33 @@ export const GitPanel = memo(function GitPanel() {
     const { workspaceId } = useArtifactWorkspaceContext();
     const [historyRefreshTrigger, setHistoryRefreshTrigger] = useState(0);
     const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null);
+    const lastBranchRef = useRef<string | null>(null);
 
-    // Fetch git status
+    // Fetch git status with auto-refresh
     const {
         data: gitStatus,
         error,
         isLoading,
         mutate: refreshStatus,
     } = useSWR<GitStatus>(workspaceId ? ['git-status', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
-        revalidateOnFocus: false,
+        revalidateOnFocus: true,
         dedupingInterval: 0, // Disable deduping to ensure refresh always works
-        refreshInterval: 0, // Manual refresh only
+        refreshInterval: 2000, // Auto-refresh every 2 seconds to detect changes
     });
+
+    // Detect branch changes and trigger history refresh
+    useEffect(() => {
+        if (gitStatus?.branch && lastBranchRef.current !== null && lastBranchRef.current !== gitStatus.branch) {
+            // Branch changed, refresh history
+            setHistoryRefreshTrigger(prev => prev + 1);
+        }
+        lastBranchRef.current = gitStatus?.branch ?? null;
+    }, [gitStatus?.branch]);
 
     const handleRefresh = useCallback(async () => {
         await refreshStatus();
+        // Trigger history refresh (needed for branch switches, pull, etc.)
+        setHistoryRefreshTrigger(prev => prev + 1);
     }, [refreshStatus]);
 
     const handleCommitSuccess = useCallback(async () => {

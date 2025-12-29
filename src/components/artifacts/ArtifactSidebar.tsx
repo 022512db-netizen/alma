@@ -1,14 +1,17 @@
 import { memo, useCallback, useRef, useEffect, useState } from 'react';
+import useSWR from 'swr';
 import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
 import { FileExplorer } from './files/FileExplorer';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
 import { GitPanel } from './git/GitPanel';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
+import { GitStatus } from '@/types/git';
 
 const tabs = [
     { id: 'files' as const, label: 'Files', icon: FolderTree },
@@ -29,6 +32,15 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, fileTree, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
     const { collapsed: sidebarCollapsed } = useSidebarContext();
+
+    // Fetch git status to show badge on Commit tab
+    const { data: gitStatus } = useSWR<GitStatus>(workspaceId ? ['git-status-badge', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
+        revalidateOnFocus: true,
+        refreshInterval: 2000,
+    });
+
+    // Count uncommitted changes (staged + unstaged + untracked)
+    const uncommittedCount = (gitStatus?.staged?.length ?? 0) + (gitStatus?.unstaged?.length ?? 0);
 
     const resizeRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -201,6 +213,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 {tabs.map(tab => {
                     const Icon = tab.icon;
                     const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
+                    const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
                     return (
                         <button
                             key={tab.id}
@@ -218,6 +231,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             <Icon className="size-4" />
                             {isPreviewRunning && (
                                 <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
+                            )}
+                            {hasUncommittedChanges && (
+                                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-medium">
+                                    {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                                </span>
                             )}
                         </button>
                     );
@@ -283,17 +301,23 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 {tabs.map(tab => {
                                     const Icon = tab.icon;
                                     const isActive = activeTab === tab.id;
+                                    const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
                                     return (
                                         <button
                                             key={tab.id}
                                             className={cn(
-                                                'flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
+                                                'relative flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors',
                                                 isActive ? 'text-foreground bg-muted' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
                                             )}
                                             onClick={() => setActiveTab(tab.id)}
                                         >
                                             <Icon className="size-3.5" />
                                             {tab.label}
+                                            {hasUncommittedChanges && (
+                                                <span className="min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-medium">
+                                                    {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                                                </span>
+                                            )}
                                         </button>
                                     );
                                 })}
