@@ -36,9 +36,9 @@ export function mapBase46ToCSS(theme: Base46Theme): CSSVariables {
         '--secondary': base_30.one_bg2,
         '--secondary-foreground': base_30.white,
 
-        // Muted
+        // Muted - use light_grey for better contrast on muted backgrounds
         '--muted': base_30.one_bg3,
-        '--muted-foreground': base_30.grey_fg,
+        '--muted-foreground': base_30.light_grey,
 
         // Accent - using green for highlights
         '--accent': base_30.green,
