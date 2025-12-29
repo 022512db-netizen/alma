@@ -4,8 +4,9 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
+import { useTheme } from '@/hooks/useTheme';
 import { useCustomThemes } from '@/hooks/useCustomThemes';
-import { getDarkThemes, getLightThemes, type ThemeInfo, createCustomThemeName, isCustomTheme } from '@/themes/theme-utils';
+import { getDarkThemes, getLightThemes, type ThemeInfo, createCustomThemeName, isCustomTheme, applyBase46Theme } from '@/themes/theme-utils';
 import { Check, Search, Moon, Sun, Plus, Pencil, Trash2, Palette } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ThemeEditorDialog } from './ThemeEditorDialog';
@@ -133,6 +134,7 @@ function ThemeSection({ title, icon, themes, selectedTheme, onSelectTheme, searc
 
 export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
     const { t } = useI18n();
+    const { effectiveTheme } = useTheme();
     const [searchQuery, setSearchQuery] = useState('');
     const [editorOpen, setEditorOpen] = useState(false);
     const [editingTheme, setEditingTheme] = useState<CustomTheme | null>(null);
@@ -150,14 +152,22 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
 
     const handleThemeConfigUpdate = useCallback(
         (field: keyof AppSettings['themeConfig'], value: string | null | AppSettings['themeConfig']['nvchad']) => {
+            // Update settings state
             onUpdate({
                 themeConfig: {
                     ...settings.themeConfig,
                     [field]: value,
                 },
             });
+
+            // Immediately preview the theme if it matches the current mode
+            if (field === 'darkTheme' && effectiveTheme === 'dark') {
+                applyBase46Theme(typeof value === 'string' || value === null ? value : null);
+            } else if (field === 'lightTheme' && effectiveTheme === 'light') {
+                applyBase46Theme(typeof value === 'string' || value === null ? value : null);
+            }
         },
-        [onUpdate, settings.themeConfig]
+        [onUpdate, settings.themeConfig, effectiveTheme]
     );
 
     const currentDarkTheme = settings.themeConfig?.darkTheme ?? null;
