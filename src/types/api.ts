@@ -46,6 +46,8 @@ export interface ModelWithCapabilities {
     id: string;
     name: string;
     capabilities: ModelCapabilities;
+    /** Auto-detected capabilities from models.dev (without user overrides) */
+    autoDetectedCapabilities?: ModelCapabilities;
     isManual?: boolean;
 }
 

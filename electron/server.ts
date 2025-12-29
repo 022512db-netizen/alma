@@ -1650,9 +1650,12 @@ export class APIServer {
             // Return stored availableModels from database, merged with user customizations
             const availableModels = (provider.availableModels || []) as StoredProviderModel[];
 
-            const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
+            const modelsWithCapabilities = await Promise.all(
                 availableModels.map(async m => {
                     const userCaps = findUserCapabilities(m.id, provider.models);
+                    // Get auto-detected capabilities (without user overrides)
+                    const autoDetectedCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
+                    // Get merged capabilities (auto-detected + user overrides)
                     const mergedCapabilities = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
                         userCapabilities: userCaps,
                         forApiResponse: true,
@@ -1662,6 +1665,7 @@ export class APIServer {
                         id: m.id,
                         name: m.name,
                         capabilities: mergedCapabilities,
+                        autoDetectedCapabilities,
                         isManual: m.isManual,
                     };
                 })
@@ -2738,6 +2742,7 @@ export class APIServer {
             const capsMap = new Map(modelsWithCapabilities.map(m => [m.id, m.capabilities]));
 
             // Return the updated models with dynamically fetched capabilities
+            // Include autoDetectedCapabilities for the frontend Model Options dialog
             res.json({
                 data: modelsToStore.map(m => m.id),
                 models: await Promise.all(
@@ -2748,6 +2753,8 @@ export class APIServer {
                             id: m.id,
                             name: m.name,
                             capabilities: caps,
+                            // For fresh fetch, autoDetectedCapabilities equals capabilities (no user overrides yet)
+                            autoDetectedCapabilities: caps,
                             isManual: m.isManual,
                         };
                     })

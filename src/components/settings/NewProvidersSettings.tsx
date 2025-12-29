@@ -1059,17 +1059,17 @@ export function NewProvidersSettings() {
         setModelOptionsJson(model.providerOptions ? JSON.stringify(model.providerOptions, null, 2) : '{\n  \n}');
         setModelOptionsError(null);
 
-        // Get auto-detected capabilities from availableModelsWithCapabilities
-        // This contains the merged capabilities from models.dev
+        // Get capabilities from availableModelsWithCapabilities
         const provider = providers.find(p => p.id === providerId);
         const modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
-        const detectedCaps = modelWithCaps?.capabilities || {};
 
-        // Store auto-detected capabilities for UI display
+        // Auto-detected capabilities (pure value from models.dev, without user overrides)
+        const detectedCaps = modelWithCaps?.autoDetectedCapabilities || {};
         setAutoDetectedCapabilities(detectedCaps);
 
-        // User's custom overrides (if any) - this is what they've explicitly set
-        setEditingCapabilities(model.capabilities || {});
+        // Merged capabilities (auto-detected + user overrides) - this is what we display initially
+        const mergedCaps = modelWithCaps?.capabilities || {};
+        setEditingCapabilities(mergedCaps);
     };
 
     // Handle saving model options
@@ -1099,18 +1099,26 @@ export function NewProvidersSettings() {
         const provider = providers.find(p => p.id === providerId);
         if (!provider) return;
 
-        // Clean up capabilities - remove undefined/null values
-        const cleanedCapabilities = Object.fromEntries(
-            Object.entries(editingCapabilities).filter(([, v]) => v !== undefined && v !== null)
-        ) as ModelCapabilities;
+        // Calculate user overrides - only save values that differ from auto-detected
+        const userOverrides: ModelCapabilities = {};
+        const capKeys: (keyof ModelCapabilities)[] = ['vision', 'imageOutput', 'functionCalling', 'reasoning', 'contextWindow', 'maxOutputTokens'];
+        for (const key of capKeys) {
+            const editedValue = editingCapabilities[key];
+            const autoValue = autoDetectedCapabilities[key];
+            // Only save if user explicitly set a different value
+            if (editedValue !== undefined && editedValue !== autoValue) {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                (userOverrides as any)[key] = editedValue;
+            }
+        }
 
-        const newCapabilities = Object.keys(cleanedCapabilities).length > 0 ? cleanedCapabilities : undefined;
+        const newCapabilities = Object.keys(userOverrides).length > 0 ? userOverrides : undefined;
 
         const updatedModels = provider.models.map(m => (m.id === model.id ? { ...m, providerOptions: parsedOptions, capabilities: newCapabilities } : m));
 
-        // Also update availableModelsWithCapabilities for UI display
+        // Also update availableModelsWithCapabilities for UI display (merged value)
         const updatedAvailableModelsWithCapabilities = provider.availableModelsWithCapabilities.map(m =>
-            m.id === model.id ? { ...m, capabilities: { ...m.capabilities, ...newCapabilities } } : m
+            m.id === model.id ? { ...m, capabilities: editingCapabilities } : m
         );
 
         // Update local state
@@ -3011,12 +3019,18 @@ export function NewProvidersSettings() {
                         <div className="space-y-3">
                             <div className="flex items-center justify-between">
                                 <label className="text-sm font-medium">Model Capabilities</label>
-                                {Object.keys(editingCapabilities).length > 0 && (
+                                {/* Show reset button when any value differs from auto-detected */}
+                                {(editingCapabilities.vision !== autoDetectedCapabilities.vision ||
+                                    editingCapabilities.imageOutput !== autoDetectedCapabilities.imageOutput ||
+                                    editingCapabilities.functionCalling !== autoDetectedCapabilities.functionCalling ||
+                                    editingCapabilities.reasoning !== autoDetectedCapabilities.reasoning ||
+                                    editingCapabilities.contextWindow !== autoDetectedCapabilities.contextWindow ||
+                                    editingCapabilities.maxOutputTokens !== autoDetectedCapabilities.maxOutputTokens) && (
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
-                                        onClick={() => setEditingCapabilities({})}
+                                        onClick={() => setEditingCapabilities(autoDetectedCapabilities)}
                                     >
                                         <RotateCcw className="h-3 w-3 mr-1" />
                                         Reset to Default
@@ -3029,12 +3043,12 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <Eye className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Vision</span>
-                                        {editingCapabilities.vision === undefined && autoDetectedCapabilities.vision && (
+                                        {editingCapabilities.vision === autoDetectedCapabilities.vision && autoDetectedCapabilities.vision && (
                                             <span className="text-[10px] text-muted-foreground/60">(auto)</span>
                                         )}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.vision ?? autoDetectedCapabilities.vision ?? false}
+                                        checked={editingCapabilities.vision ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, vision: checked }))}
                                     />
                                 </div>
@@ -3042,12 +3056,12 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <ImageIcon className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Image Output</span>
-                                        {editingCapabilities.imageOutput === undefined && autoDetectedCapabilities.imageOutput && (
+                                        {editingCapabilities.imageOutput === autoDetectedCapabilities.imageOutput && autoDetectedCapabilities.imageOutput && (
                                             <span className="text-[10px] text-muted-foreground/60">(auto)</span>
                                         )}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.imageOutput ?? autoDetectedCapabilities.imageOutput ?? false}
+                                        checked={editingCapabilities.imageOutput ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, imageOutput: checked }))}
                                     />
                                 </div>
@@ -3055,12 +3069,11 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Tool Calling</span>
-                                        {editingCapabilities.functionCalling === undefined && autoDetectedCapabilities.functionCalling && (
-                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
-                                        )}
+                                        {editingCapabilities.functionCalling === autoDetectedCapabilities.functionCalling &&
+                                            autoDetectedCapabilities.functionCalling && <span className="text-[10px] text-muted-foreground/60">(auto)</span>}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.functionCalling ?? autoDetectedCapabilities.functionCalling ?? false}
+                                        checked={editingCapabilities.functionCalling ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, functionCalling: checked }))}
                                     />
                                 </div>
@@ -3068,12 +3081,12 @@ export function NewProvidersSettings() {
                                     <div className="flex items-center gap-2">
                                         <Brain className="h-3.5 w-3.5 text-muted-foreground" />
                                         <span className="text-sm">Reasoning</span>
-                                        {editingCapabilities.reasoning === undefined && autoDetectedCapabilities.reasoning && (
+                                        {editingCapabilities.reasoning === autoDetectedCapabilities.reasoning && autoDetectedCapabilities.reasoning && (
                                             <span className="text-[10px] text-muted-foreground/60">(auto)</span>
                                         )}
                                     </div>
                                     <Switch
-                                        checked={editingCapabilities.reasoning ?? autoDetectedCapabilities.reasoning ?? false}
+                                        checked={editingCapabilities.reasoning ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, reasoning: checked }))}
                                     />
                                 </div>
