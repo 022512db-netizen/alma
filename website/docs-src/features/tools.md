@@ -139,12 +139,33 @@ Choose between search engines in Settings:
 - **Xiaohongshu**: Chinese social platform
 
 ### Tool Model
-A faster model can be used for tool operations:
-- Title generation
-- Memory operations
-- Query rewriting
 
-Configure in **Settings** → **Chat** → **Tool Model**.
+Alma uses a dedicated **Tool Model** for tool-related operations, separate from your main chat model. This enables:
+
+- **Faster responses**: Tool analysis uses a lightweight model
+- **Cost savings**: Frequent tool operations don't consume expensive model tokens
+- **Better efficiency**: Main model focuses on conversation quality
+
+**What Tool Model handles:**
+- Analyzing which tools to use for your request
+- Extracting parameters for tool calls
+- Memory operations (storage, retrieval, relevance)
+- Background processing tasks
+
+**Recommended models:**
+| Provider | Model |
+|----------|-------|
+| OpenAI | `gpt-4o-mini` |
+| Anthropic | `claude-3-5-haiku` |
+| Google | `gemini-2.0-flash` |
+
+Alma auto-detects the best tool model based on your providers. You can also configure it manually in **Settings** → **General** → **Tool Model**.
+
+::: tip
+If tools feel slow, check your Tool Model configuration. Response time should be under 2.5 seconds for optimal experience.
+:::
+
+See [Tool Model Settings](/settings/general#tool-model) for detailed configuration.
 
 ## MCP Tools
 

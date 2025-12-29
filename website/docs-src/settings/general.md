@@ -67,6 +67,70 @@ Choose a sound style:
 
 Click **Preview** to hear the current preset.
 
+## Tool Model
+
+The Tool Model is a dedicated model used for tool-related operations, separate from your main chat model. This allows you to use a fast, cost-effective model for tool analysis while using more capable (and expensive) models for conversation.
+
+### What Tool Model Does
+
+Tool Model is used for:
+- **Tool Selection**: Analyzing which tools to use for a given task
+- **Parameter Extraction**: Parsing user requests into tool parameters
+- **Memory Operations**: Processing memory storage and retrieval (see [Memory Settings](/settings/memory))
+- **Background Tasks**: Handling auxiliary AI operations
+
+### Why Use a Separate Tool Model
+
+| Benefit | Description |
+|---------|-------------|
+| **Cost Savings** | Tool operations are frequent but simple - using a cheaper model reduces costs significantly |
+| **Speed** | Smaller models respond faster, making tool operations feel instant |
+| **Efficiency** | Your main model focuses on conversation while the tool model handles mechanics |
+
+### Choosing a Tool Model
+
+**Recommended models by provider:**
+
+| Provider | Recommended Tool Models |
+|----------|------------------------|
+| OpenAI | `gpt-4o-mini`, `gpt-4o` |
+| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` |
+| Google | `gemini-2.0-flash`, `gemini-1.5-flash` |
+
+**Selection criteria:**
+- **Response time**: Should respond in < 2.5 seconds (< 1s ideal)
+- **Tool support**: Must support function calling / tool use
+- **Cost**: Choose cost-effective models for frequent operations
+
+### Auto-Detection
+
+If you don't configure a Tool Model, Alma automatically selects one based on your enabled providers:
+
+1. Checks enabled providers in priority order (OpenAI → Anthropic → Google → others)
+2. Selects the fastest recommended model available
+3. Falls back to your chat model if no suitable tool model is found
+
+### Testing Your Tool Model
+
+Use the **Test** button next to the model selector to verify performance:
+
+| Result | Response Time | Meaning |
+|--------|---------------|---------|
+| ✅ Good | < 2.5s | Optimal for tool operations |
+| ⚠️ Slow | 2.5s - 5s | Usable but may feel sluggish |
+| ❌ Unusable | > 5s | Too slow for responsive tool use |
+
+### Configuration
+
+1. Go to **Settings** → **General**
+2. Find **Tool Model** section
+3. Select a model or leave as "Auto" for automatic selection
+4. Click **Test** to verify performance
+
+::: tip
+For most users, the auto-detected model works well. Only change it if you experience slow tool responses or want to optimize costs.
+:::
+
 ## Data Location
 
 View and change where Alma stores data:

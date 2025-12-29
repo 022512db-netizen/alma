@@ -70,12 +70,41 @@ Rebuilding embeddings can take time for large memory databases.
 
 ## Memory Model
 
-Dedicated model for memory operations:
-- Extracting memories from conversations
-- Determining memory relevance
-- Updating existing memories
+The Memory Model is used for memory-specific AI operations. By default, it uses the global [Tool Model](/settings/general#tool-model), but you can configure a separate model for memory operations.
 
-A fast model like GPT-3.5 is recommended.
+### What Memory Model Does
+
+- **Memory Extraction**: Identifying important information to remember from conversations
+- **Relevance Analysis**: Determining which memories are relevant to current context
+- **Memory Consolidation**: Merging and updating related memories
+- **Query Understanding**: Interpreting your messages to find matching memories
+
+### Configuration
+
+You have two options:
+
+1. **Use Tool Model** (Default): Memory operations use the global Tool Model configured in General settings. This is recommended for most users.
+
+2. **Custom Memory Model**: Configure a specific model just for memory operations. Useful if you want:
+   - A different cost/quality tradeoff for memory vs. tools
+   - To use a model optimized for text understanding
+
+### Recommended Models
+
+For memory operations, choose a model that's:
+- Fast (< 2s response time)
+- Good at text understanding and summarization
+- Cost-effective (memory operations are frequent)
+
+| Provider | Recommended |
+|----------|-------------|
+| OpenAI | `gpt-4o-mini` |
+| Anthropic | `claude-3-5-haiku` |
+| Google | `gemini-2.0-flash` |
+
+::: tip
+If you haven't configured a Memory Model, Alma automatically uses the Tool Model. Configure both in **Settings** → **General** for optimal performance.
+:::
 
 ## Memory Management
 
