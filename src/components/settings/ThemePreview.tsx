@@ -3,6 +3,7 @@ import type { CustomThemeBase30, CustomThemeBase16 } from '@/services/customThem
 import { mapBase46ToCSS } from '@/themes/base46/mapping';
 import type { Base46Theme } from '@/themes/base46/types';
 import { cn } from '@/lib/utils';
+import { isLightColor } from '@/themes/color-generator';
 
 interface ThemePreviewProps {
     name: string;
@@ -113,7 +114,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
                             className="px-3 py-1 rounded text-xs"
                             style={{
                                 backgroundColor: cssVariables['--primary'],
-                                color: cssVariables['--primary-foreground'],
+                                color: isLightColor(cssVariables['--primary']) ? '#000000' : '#ffffff',
                             }}
                         >
                             Primary
@@ -122,7 +123,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
                             className="px-3 py-1 rounded text-xs"
                             style={{
                                 backgroundColor: cssVariables['--secondary'],
-                                color: cssVariables['--secondary-foreground'],
+                                color: isLightColor(cssVariables['--secondary']) ? '#000000' : '#ffffff',
                             }}
                         >
                             Secondary
@@ -131,7 +132,7 @@ export function ThemePreview({ name, type, base30, base16, className }: ThemePre
                             className="px-3 py-1 rounded text-xs"
                             style={{
                                 backgroundColor: cssVariables['--destructive'],
-                                color: cssVariables['--destructive-foreground'],
+                                color: isLightColor(cssVariables['--destructive']) ? '#000000' : '#ffffff',
                             }}
                         >
                             Delete
