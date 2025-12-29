@@ -1,4 +1,5 @@
 import { taskTool } from './task';
+import { taskOutputTool } from './taskOutput';
 import { bashTool } from './bash';
 import { globTool } from './glob';
 import { grepTool } from './grep';
@@ -21,6 +22,7 @@ import { WORKSPACE_ROOT } from './utils';
 
 export const builtInTools = {
     Task: taskTool,
+    TaskOutput: taskOutputTool,
     Bash: bashTool,
     Glob: globTool,
     Grep: grepTool,

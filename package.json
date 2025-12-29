@@ -184,7 +184,7 @@
     "vitest": "^4.0.14"
   },
   "lint-staged": {
-    "*.{ts,tsx}": "eslint --max-warnings 0"
+    "*.{ts,tsx}": "eslint --max-warnings 0 --ignore-pattern 'website/**'"
   },
   "main": "out/main/index.js"
 }

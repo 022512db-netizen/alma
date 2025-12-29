@@ -53,6 +53,7 @@ import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
+import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { runWithWorkspaceAsync } from './tools/utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
@@ -6594,6 +6595,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     workspacePath: workspacePath || undefined,
                 });
 
+                // Set model context for agent executor to use
+                setCurrentModelContext({
+                    model: aiModel,
+                    providerId: provider.id,
+                    modelId,
+                    threadId,
+                });
+
                 // Stream the response with abort controller
                 const generationRequestedAt = performance.now();
 
@@ -7039,6 +7048,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Clean up and set thread as not generating
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
+                clearCurrentModelContext(threadId);
                 databaseService.updateThread(threadId, { isGenerating: false });
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
             } catch (error) {
@@ -7047,6 +7057,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Clean up
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
+                clearCurrentModelContext(threadId);
                 toolPermissionManager.cancelRequestsByThread(threadId);
 
                 // Set thread as not generating
