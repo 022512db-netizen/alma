@@ -11,7 +11,7 @@ Static HTML content rendered in an isolated frame.
 - Download as file
 
 ### React
-Interactive React components with live preview.
+Interactive React apps with live preview.
 - JSX compilation
 - React hooks support
 - Tailwind CSS included

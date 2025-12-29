@@ -7,7 +7,7 @@ Artifacts 提供 AI 生成内容的丰富交互式预览。
 当 AI 生成特定类型的内容时，Alma 可以将其渲染为可视化预览：
 
 - HTML 页面
-- React 组件
+- React 应用
 - SVG 图形
 - Mermaid 图表
 - Markdown 文档
@@ -35,7 +35,7 @@ Artifacts 提供 AI 生成内容的丰富交互式预览。
 - 外部资源
 
 ### React
-React 组件，支持：
+React 应用，支持：
 - JSX 语法
 - Hooks
 - 状态管理
@@ -56,7 +56,7 @@ React 组件，支持：
 ## 示例请求
 
 ```
-创建一个简单的 React 计数器组件
+创建一个简单的 React 计数器应用
 ```
 
 ```

@@ -56,6 +56,7 @@ export default defineConfig({
               items: [
                 { text: 'Artifacts & Preview', link: '/features/artifacts' },
                 { text: 'MCP Integration', link: '/features/mcp' },
+                { text: 'Prompts', link: '/features/prompts' },
                 { text: 'Prompt Apps', link: '/features/prompt-apps' },
                 { text: 'Skills', link: '/features/skills' },
                 { text: 'Extended Thinking', link: '/features/reasoning' },
@@ -140,6 +141,7 @@ export default defineConfig({
               items: [
                 { text: 'Artifacts 预览', link: '/zh/features/artifacts' },
                 { text: 'MCP 集成', link: '/zh/features/mcp' },
+                { text: 'Prompts', link: '/zh/features/prompts' },
                 { text: 'Prompt Apps', link: '/zh/features/prompt-apps' },
                 { text: 'Skills', link: '/zh/features/skills' },
                 { text: '深度思考', link: '/zh/features/reasoning' },

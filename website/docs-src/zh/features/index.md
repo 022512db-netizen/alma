@@ -22,7 +22,7 @@ Alma 可以记住跨对话的重要信息。记忆以语义嵌入方式存储，
 
 ### [Artifacts 预览](/zh/features/artifacts)
 丰富的内容渲染：
-- HTML/React 组件实时预览
+- HTML/React 应用实时预览
 - Mermaid 图表
 - SVG 图形
 - 交互式代码
@@ -33,6 +33,12 @@ Alma 可以记住跨对话的重要信息。记忆以语义嵌入方式存储，
 - 自定义数据源
 - 专业工作流
 
+### [Prompts](/zh/features/prompts)
+快捷可复用的提示词模板：
+- 命名文本片段
+- 快速插入
+- 常见任务模板
+
 ### [Prompt Apps](/zh/features/prompt-apps)
 创建可复用的提示词模板：
 - 自定义输入字段
@@ -42,8 +48,8 @@ Alma 可以记住跨对话的重要信息。记忆以语义嵌入方式存储，
 
 ### [Skills](/zh/features/skills)
 通过自定义 Skills 扩展 AI 行为：
-- 斜杠命令
-- 专业提示词
+- 领域专业知识
+- 专业工作流
 - 项目特定知识
 
 ### [深度思考](/zh/features/reasoning)

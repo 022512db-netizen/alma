@@ -22,7 +22,7 @@ Connect chat threads to project directories. The AI can access files, understand
 
 ### [Artifacts & Preview](/features/artifacts)
 Rich content rendering for:
-- HTML/React components with live preview
+- HTML/React apps with live preview
 - Mermaid diagrams
 - SVG graphics
 - Interactive code
@@ -33,6 +33,12 @@ Extend Alma's capabilities with Model Context Protocol servers:
 - Custom data sources
 - Specialized workflows
 
+### [Prompts](/features/prompts)
+Quick, reusable prompt templates:
+- Named text snippets
+- Fast insertion
+- Common task templates
+
 ### [Prompt Apps](/features/prompt-apps)
 Create reusable prompt templates with:
 - Custom input fields
@@ -42,8 +48,8 @@ Create reusable prompt templates with:
 
 ### [Skills](/features/skills)
 Extend AI behavior with custom skills:
-- Slash commands
-- Specialized prompts
+- Domain-specific expertise
+- Specialized workflows
 - Project-specific knowledge
 
 ### [Extended Thinking](/features/reasoning)
