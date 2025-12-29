@@ -50,12 +50,12 @@ class WorkspaceFileWatcher {
             ],
             persistent: true,
             ignoreInitial: true,
-            // Use polling for more reliable detection on some file systems
-            usePolling: true,
-            interval: 300,
+            // Use native file system events (FSEvents on macOS, inotify on Linux)
+            // instead of polling for better performance
+            usePolling: false,
             awaitWriteFinish: {
-                stabilityThreshold: 100,
-                pollInterval: 50,
+                stabilityThreshold: 300,
+                pollInterval: 100,
             },
         });
 

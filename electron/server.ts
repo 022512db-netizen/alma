@@ -4808,10 +4808,29 @@ export class APIServer {
                     }
                 });
 
+                // Debounced file tree rebuild to avoid excessive CPU usage
+                // when multiple file changes occur in quick succession
+                let fileTreeRebuildTimer: ReturnType<typeof setTimeout> | null = null;
+                const debouncedRebuildFileTree = () => {
+                    if (fileTreeRebuildTimer) {
+                        clearTimeout(fileTreeRebuildTimer);
+                    }
+                    fileTreeRebuildTimer = setTimeout(async () => {
+                        try {
+                            const files = await buildFileTree(workspace.path);
+                            if (ws.readyState === WebSocket.OPEN) {
+                                ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
+                            }
+                        } catch (error) {
+                            console.error('[Workspace WS] Failed to build file tree after change:', error);
+                        }
+                    }, 1000); // Wait 1 second after last change before rebuilding
+                };
+
                 // Set up file watching callback
                 const callback = async (event: FileChangeEvent) => {
                     if (ws.readyState === WebSocket.OPEN) {
-                        // Send the file change event
+                        // Send the file change event immediately
                         ws.send(
                             JSON.stringify({
                                 type: 'file_change',
@@ -4821,21 +4840,18 @@ export class APIServer {
                             })
                         );
 
-                        // Also send updated file tree for immediate sync
-                        try {
-                            const files = await buildFileTree(workspace.path);
-                            if (ws.readyState === WebSocket.OPEN) {
-                                ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
-                            }
-                        } catch (error) {
-                            console.error('[Workspace WS] Failed to build file tree after change:', error);
-                        }
+                        // Debounce file tree rebuild to avoid excessive CPU usage
+                        debouncedRebuildFileTree();
                     }
                 };
 
                 workspaceFileWatcher.startWatching(workspaceId, workspace.path, callback);
 
                 ws.on('close', () => {
+                    // Clean up the debounce timer
+                    if (fileTreeRebuildTimer) {
+                        clearTimeout(fileTreeRebuildTimer);
+                    }
                     workspaceFileWatcher.removeCallback(workspaceId, callback);
                     console.log(`Workspace watcher client disconnected for ${workspaceId}`);
                 });
