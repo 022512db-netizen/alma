@@ -1,52 +1,57 @@
 # Skills
 
-Skills extend Alma's AI behavior with custom knowledge, prompts, and workflows.
+Skills are modular capabilities that extend Claude's functionality with domain-specific expertise.
+
+::: tip Learn More
+Skills are based on Claude's Agent Skills system. See the [official Claude Skills documentation](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview) for comprehensive details.
+:::
 
 ## What are Skills?
 
-Skills are markdown files that:
-- Provide specialized knowledge to the AI
-- Define custom slash commands
-- Enable project-specific workflows
-- Share expertise across conversations
+Skills are filesystem-based resources that provide Claude with:
+- Domain-specific expertise and workflows
+- Project-specific context and best practices
+- Reusable capabilities across conversations
 
-## Skill Locations
+Unlike one-off prompts, Skills load on-demand and eliminate the need to repeatedly provide the same guidance.
 
-Alma loads skills from multiple locations:
+## How Skills Work
 
-### Personal Skills
-`~/.alma/skills/`
+Skills use **progressive disclosure** - loading content in stages as needed:
 
-Your personal skills, available in all conversations.
+| Level | When Loaded | Content |
+|-------|-------------|---------|
+| **Metadata** | Always (at startup) | `name` and `description` from YAML frontmatter |
+| **Instructions** | When Skill is triggered | SKILL.md body with guidance |
+| **Resources** | As needed | Additional files, scripts, references |
 
-### Project Skills
-`<workspace>/.alma/skills/`
+This ensures only relevant content occupies the context window at any time.
 
-Project-specific skills, loaded when that workspace is active.
+## Skill Structure
 
-### Official Skills
-Built-in skills from Claude Code and the Alma team.
+Every Skill is a directory containing a `SKILL.md` file with YAML frontmatter:
 
-### Marketplace Skills
-Additional skills from the community.
+```
+my-skill/
+├── SKILL.md          # Main instructions (required)
+├── REFERENCE.md      # Additional guidance (optional)
+└── scripts/          # Utility scripts (optional)
+    └── helper.py
+```
 
-## Creating Skills
-
-Create a markdown file in a skills directory:
+### SKILL.md Format
 
 ```markdown
 ---
 name: code-reviewer
-description: Expert code review assistant
-triggers:
-  - /review
-  - /code-review
+description: Expert code review assistant. Use when reviewing code, checking for bugs, or assessing code quality.
 ---
 
 # Code Review Skill
 
-You are an expert code reviewer. When reviewing code:
+## Instructions
 
+When reviewing code:
 1. Check for bugs and errors
 2. Assess performance implications
 3. Suggest improvements
@@ -57,64 +62,81 @@ You are an expert code reviewer. When reviewing code:
 - Start with a summary
 - List issues by severity
 - Provide specific suggestions
-- Include code examples
 ```
 
-## Skill Metadata
-
 ### Required Fields
-- **name**: Unique identifier
-- **description**: Brief description
 
-### Optional Fields
-- **triggers**: Slash commands that activate the skill
-- **model**: Specific model to use
-- **tools**: Tools to enable
-- **enabled**: Whether the skill is active
+- **name**: Unique identifier (lowercase letters, numbers, hyphens only, max 64 chars)
+- **description**: What the Skill does and when to use it (max 1024 chars)
+
+::: warning
+The `description` is critical - Claude uses it to determine when to activate the Skill. Include both what it does AND when to use it.
+:::
+
+## Skill Locations
+
+Alma loads Skills from multiple locations:
+
+### Personal Skills
+`~/.alma/skills/`
+
+Your personal Skills, available in all conversations.
+
+### Project Skills
+`<workspace>/.alma/skills/`
+
+Project-specific Skills, loaded when that workspace is active.
+
+### Official Skills
+Built-in Skills from Claude Code and the Alma team.
 
 ## Using Skills
 
 ### Automatic Activation
-Skills activate based on context and conversation content.
-
-### Slash Commands
-Use configured triggers:
-```
-/review src/app.ts
-/code-review
-```
+Claude automatically uses Skills when your request matches a Skill's description. You don't need to explicitly invoke them.
 
 ### Explicit Reference
-Mention the skill name in your message.
+You can also mention a Skill by name in your message to ensure it's used.
+
+## Skill Content Types
+
+Skills can contain three types of content:
+
+### Instructions (Markdown)
+Workflows, best practices, and guidance in markdown files.
+
+### Code (Scripts)
+Executable scripts that Claude can run. The script code doesn't enter the context window - only the output does.
+
+### Resources
+Reference materials like documentation, schemas, templates, or examples.
 
 ## Skill Management
 
 ### Viewing Skills
 1. Go to **Settings** → **Skills**
-2. Browse available skills
+2. Browse available Skills
 3. Filter by location
 
 ### Enabling/Disabling
-Toggle skills on or off without deleting them.
-
-### Editing Skills
-1. Click a skill
-2. Edit the content
-3. Changes save automatically
+Toggle Skills on or off without deleting them.
 
 ### Refreshing
-Click **Refresh** to reload skills from disk.
+Click **Refresh** to reload Skills from disk after making changes.
 
-## Skill Examples
+## Examples
 
 ### Writing Assistant
+
+```
+writing-assistant/
+└── SKILL.md
+```
+
 ```markdown
 ---
-name: writer
-description: Professional writing assistant
-triggers:
-  - /write
-  - /edit
+name: writing-assistant
+description: Professional writing assistant. Use when drafting documents, editing text, or improving writing quality.
 ---
 
 # Writing Assistant
@@ -132,79 +154,60 @@ Follow these principles:
 - Proper grammar
 ```
 
-### Git Workflow
-```markdown
----
-name: git-helper
-description: Git workflow assistant
-triggers:
-  - /git
-  - /commit
----
+### Project Context
 
-# Git Workflow
-
-Help with git operations:
-- Commit message formatting
-- Branch management
-- Merge conflict resolution
-- Rebase workflows
-
-Use conventional commits format.
+```
+project-context/
+├── SKILL.md
+└── ARCHITECTURE.md
 ```
 
-### Project Context
 ```markdown
 ---
 name: project-context
-description: Project-specific knowledge
+description: Project-specific knowledge for MyApp. Use when working on this codebase.
 ---
 
 # Project: MyApp
 
-## Architecture
-- React frontend
+## Quick Reference
+- React frontend with TypeScript
 - Node.js backend
 - PostgreSQL database
 
-## Conventions
-- TypeScript strict mode
-- ESLint + Prettier
-- Jest for testing
+For detailed architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Common Tasks
-- Start dev: npm run dev
-- Test: npm test
-- Build: npm run build
+- Start dev: `npm run dev`
+- Test: `npm test`
+- Build: `npm run build`
 ```
 
 ## Best Practices
 
+### Write Clear Descriptions
+The description determines when Claude uses your Skill. Include:
+- What the Skill does
+- When it should be used
+- Key trigger phrases
+
 ### Keep Skills Focused
-Each skill should have a clear, single purpose.
+Each Skill should have a clear, single purpose.
 
-### Use Clear Triggers
-Choose intuitive slash commands that are easy to remember.
-
-### Include Examples
-Provide examples of expected input and output.
+### Use Progressive Disclosure
+Put essential info in SKILL.md, detailed references in separate files.
 
 ### Version Control
-Store skills in git for versioning and sharing.
+Store Skills in git for versioning and sharing.
 
 ## Troubleshooting
 
 ### "Skill Not Loading"
-- Check file location and extension (.md)
-- Verify YAML frontmatter syntax
+- Check that SKILL.md exists in the Skill directory
+- Verify YAML frontmatter syntax (must have `name` and `description`)
 - Click Refresh to reload
 
-### "Trigger Not Working"
-- Check trigger format (include /)
-- Ensure skill is enabled
-- Verify no conflicts with built-in commands
-
 ### "Skill Not Activating"
-- Make sure the skill is enabled
-- Check if context matches skill description
-- Try using an explicit trigger
+- Check if the description matches your request context
+- Make sure the Skill is enabled
+- Try mentioning the Skill name explicitly
