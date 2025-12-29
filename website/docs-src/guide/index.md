@@ -12,8 +12,9 @@ Alma runs entirely on your desktop. Your API keys and conversation history stay 
 
 ### Powerful Features
 Beyond basic chat, Alma offers:
-- **Memory** - The AI remembers important information across conversations
+- **Memory First** - The AI remembers important information across conversations
 - **Tools** - File operations, shell commands, web search, and more
+- **Skills** - Extend AI behavior with custom prompts and workflows
 - **Workspaces** - Associate chats with project directories for coding assistance
 - **MCP** - Extend capabilities with third-party integrations
 
@@ -23,12 +24,12 @@ A modern, clean interface with customizable themes, keyboard shortcuts, and atte
 ## System Requirements
 
 ### macOS
-- macOS 11 (Big Sur) or later
-- Apple Silicon (M1/M2/M3) or Intel processor
+- macOS 26 or later
+- Apple Silicon (M1/M2/M3/M4) or Intel processor
 - 4GB RAM minimum (8GB recommended)
 
 ### Windows
-- Windows 10 or later (coming soon)
+- Windows 11 (coming soon)
 
 ### Linux
 - Ubuntu 20.04 or equivalent (coming soon)

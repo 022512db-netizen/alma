@@ -1,0 +1,47 @@
+# 简介
+
+Alma 是一款桌面 AI 聊天应用，提供对多个 LLM 服务商的统一访问。
+
+## 什么是 Alma？
+
+Alma 让你可以通过单一、优雅的界面访问 ChatGPT、Claude、Gemini 等多个 AI，而无需在不同的应用和界面之间切换。
+
+## 主要特性
+
+### 多服务商支持
+- OpenAI (GPT-4o, GPT-4.1, o3)
+- Anthropic (Claude 4, Claude 3.5)
+- Google (Gemini 2.0, Gemini 2.5)
+- DeepSeek (DeepSeek-V3, DeepSeek-R1)
+- Azure OpenAI
+- OpenRouter
+- 自定义 OpenAI 兼容 API
+
+### 记忆优先
+Alma 可以记住重要信息，并在相关时自动检索上下文。
+
+### 工具集成
+20+ 内置工具，用于文件操作、Shell 命令、网页搜索等。
+
+### Skills
+通过自定义提示词和工作流扩展 AI 行为。
+
+### 工作区
+将聊天线程与项目目录关联，实现 AI 辅助编程。
+
+### MCP 集成
+通过 Model Context Protocol 服务器扩展功能。
+
+### 精美界面
+深色/浅色主题，可自定义界面，简洁现代的设计。
+
+## 系统要求
+
+- **macOS**: macOS 26 或更高版本
+- **Windows**: Windows 11
+- **Linux**: Ubuntu 20.04 或其他主流发行版
+
+## 下一步
+
+- [安装 Alma](/zh/guide/installation)
+- [快速开始](/zh/guide/quick-start)

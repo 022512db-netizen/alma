@@ -10,88 +10,185 @@ export default defineConfig({
     ['link', { rel: 'icon', href: '/docs/logo.png' }],
   ],
 
+  locales: {
+    root: {
+      label: 'English',
+      lang: 'en',
+      themeConfig: {
+        nav: [
+          { text: 'Guide', link: '/guide/' },
+          { text: 'Features', link: '/features/' },
+          { text: 'Providers', link: '/providers/' },
+          { text: 'Settings', link: '/settings/' },
+          { text: 'Home', link: 'https://alma.now' },
+        ],
+        sidebar: {
+          '/guide/': [
+            {
+              text: 'Getting Started',
+              items: [
+                { text: 'Introduction', link: '/guide/' },
+                { text: 'Installation', link: '/guide/installation' },
+                { text: 'Quick Start', link: '/guide/quick-start' },
+              ]
+            },
+            {
+              text: 'Basics',
+              items: [
+                { text: 'Chat Interface', link: '/guide/chat' },
+                { text: 'Managing Threads', link: '/guide/threads' },
+                { text: 'Keyboard Shortcuts', link: '/guide/shortcuts' },
+              ]
+            }
+          ],
+          '/features/': [
+            {
+              text: 'Core Features',
+              items: [
+                { text: 'Overview', link: '/features/' },
+                { text: 'Memory System', link: '/features/memory' },
+                { text: 'Tool Use', link: '/features/tools' },
+                { text: 'Workspaces', link: '/features/workspaces' },
+              ]
+            },
+            {
+              text: 'Advanced Features',
+              items: [
+                { text: 'Artifacts & Preview', link: '/features/artifacts' },
+                { text: 'MCP Integration', link: '/features/mcp' },
+                { text: 'Prompt Apps', link: '/features/prompt-apps' },
+                { text: 'Skills', link: '/features/skills' },
+                { text: 'Extended Thinking', link: '/features/reasoning' },
+              ]
+            }
+          ],
+          '/providers/': [
+            {
+              text: 'AI Providers',
+              items: [
+                { text: 'Overview', link: '/providers/' },
+                { text: 'OpenAI', link: '/providers/openai' },
+                { text: 'Anthropic', link: '/providers/anthropic' },
+                { text: 'Google Gemini', link: '/providers/google' },
+                { text: 'DeepSeek', link: '/providers/deepseek' },
+                { text: 'Azure OpenAI', link: '/providers/azure' },
+                { text: 'OpenRouter', link: '/providers/openrouter' },
+                { text: 'Custom Providers', link: '/providers/custom' },
+              ]
+            }
+          ],
+          '/settings/': [
+            {
+              text: 'Settings',
+              items: [
+                { text: 'Overview', link: '/settings/' },
+                { text: 'General', link: '/settings/general' },
+                { text: 'Chat', link: '/settings/chat' },
+                { text: 'Memory', link: '/settings/memory' },
+                { text: 'Themes', link: '/settings/themes' },
+                { text: 'Network', link: '/settings/network' },
+                { text: 'Advanced', link: '/settings/advanced' },
+              ]
+            }
+          ],
+        },
+      }
+    },
+    zh: {
+      label: '中文',
+      lang: 'zh-CN',
+      link: '/zh/',
+      themeConfig: {
+        nav: [
+          { text: '指南', link: '/zh/guide/' },
+          { text: '功能', link: '/zh/features/' },
+          { text: '服务商', link: '/zh/providers/' },
+          { text: '设置', link: '/zh/settings/' },
+          { text: '首页', link: 'https://alma.now' },
+        ],
+        sidebar: {
+          '/zh/guide/': [
+            {
+              text: '开始使用',
+              items: [
+                { text: '简介', link: '/zh/guide/' },
+                { text: '安装', link: '/zh/guide/installation' },
+                { text: '快速开始', link: '/zh/guide/quick-start' },
+              ]
+            },
+            {
+              text: '基础',
+              items: [
+                { text: '聊天界面', link: '/zh/guide/chat' },
+                { text: '管理对话', link: '/zh/guide/threads' },
+                { text: '快捷键', link: '/zh/guide/shortcuts' },
+              ]
+            }
+          ],
+          '/zh/features/': [
+            {
+              text: '核心功能',
+              items: [
+                { text: '概览', link: '/zh/features/' },
+                { text: '记忆系统', link: '/zh/features/memory' },
+                { text: '工具使用', link: '/zh/features/tools' },
+                { text: '工作区', link: '/zh/features/workspaces' },
+              ]
+            },
+            {
+              text: '高级功能',
+              items: [
+                { text: 'Artifacts 预览', link: '/zh/features/artifacts' },
+                { text: 'MCP 集成', link: '/zh/features/mcp' },
+                { text: 'Prompt Apps', link: '/zh/features/prompt-apps' },
+                { text: 'Skills', link: '/zh/features/skills' },
+                { text: '深度思考', link: '/zh/features/reasoning' },
+              ]
+            }
+          ],
+          '/zh/providers/': [
+            {
+              text: 'AI 服务商',
+              items: [
+                { text: '概览', link: '/zh/providers/' },
+                { text: 'OpenAI', link: '/zh/providers/openai' },
+                { text: 'Anthropic', link: '/zh/providers/anthropic' },
+                { text: 'Google Gemini', link: '/zh/providers/google' },
+                { text: 'DeepSeek', link: '/zh/providers/deepseek' },
+                { text: 'Azure OpenAI', link: '/zh/providers/azure' },
+                { text: 'OpenRouter', link: '/zh/providers/openrouter' },
+                { text: '自定义服务商', link: '/zh/providers/custom' },
+              ]
+            }
+          ],
+          '/zh/settings/': [
+            {
+              text: '设置',
+              items: [
+                { text: '概览', link: '/zh/settings/' },
+                { text: '通用', link: '/zh/settings/general' },
+                { text: '聊天', link: '/zh/settings/chat' },
+                { text: '记忆', link: '/zh/settings/memory' },
+                { text: '主题', link: '/zh/settings/themes' },
+                { text: '网络', link: '/zh/settings/network' },
+                { text: '高级', link: '/zh/settings/advanced' },
+              ]
+            }
+          ],
+        },
+        outlineTitle: '本页目录',
+        lastUpdatedText: '最后更新',
+        docFooter: {
+          prev: '上一页',
+          next: '下一页'
+        },
+      }
+    }
+  },
+
   themeConfig: {
     logo: '/logo.png',
     siteTitle: 'Alma',
-
-    nav: [
-      { text: 'Guide', link: '/guide/' },
-      { text: 'Features', link: '/features/' },
-      { text: 'Providers', link: '/providers/' },
-      { text: 'Settings', link: '/settings/' },
-      { text: 'Home', link: 'https://alma.now' },
-    ],
-
-    sidebar: {
-      '/guide/': [
-        {
-          text: 'Getting Started',
-          items: [
-            { text: 'Introduction', link: '/guide/' },
-            { text: 'Installation', link: '/guide/installation' },
-            { text: 'Quick Start', link: '/guide/quick-start' },
-          ]
-        },
-        {
-          text: 'Basics',
-          items: [
-            { text: 'Chat Interface', link: '/guide/chat' },
-            { text: 'Managing Threads', link: '/guide/threads' },
-            { text: 'Keyboard Shortcuts', link: '/guide/shortcuts' },
-          ]
-        }
-      ],
-      '/features/': [
-        {
-          text: 'Core Features',
-          items: [
-            { text: 'Overview', link: '/features/' },
-            { text: 'Memory System', link: '/features/memory' },
-            { text: 'Tool Use', link: '/features/tools' },
-            { text: 'Workspaces', link: '/features/workspaces' },
-          ]
-        },
-        {
-          text: 'Advanced Features',
-          items: [
-            { text: 'Artifacts & Preview', link: '/features/artifacts' },
-            { text: 'MCP Integration', link: '/features/mcp' },
-            { text: 'Prompt Apps', link: '/features/prompt-apps' },
-            { text: 'Skills', link: '/features/skills' },
-            { text: 'Extended Thinking', link: '/features/reasoning' },
-          ]
-        }
-      ],
-      '/providers/': [
-        {
-          text: 'AI Providers',
-          items: [
-            { text: 'Overview', link: '/providers/' },
-            { text: 'OpenAI', link: '/providers/openai' },
-            { text: 'Anthropic', link: '/providers/anthropic' },
-            { text: 'Google Gemini', link: '/providers/google' },
-            { text: 'DeepSeek', link: '/providers/deepseek' },
-            { text: 'Azure OpenAI', link: '/providers/azure' },
-            { text: 'OpenRouter', link: '/providers/openrouter' },
-            { text: 'Custom Providers', link: '/providers/custom' },
-          ]
-        }
-      ],
-      '/settings/': [
-        {
-          text: 'Settings',
-          items: [
-            { text: 'Overview', link: '/settings/' },
-            { text: 'General', link: '/settings/general' },
-            { text: 'Chat', link: '/settings/chat' },
-            { text: 'Memory', link: '/settings/memory' },
-            { text: 'Themes', link: '/settings/themes' },
-            { text: 'Network', link: '/settings/network' },
-            { text: 'Advanced', link: '/settings/advanced' },
-          ]
-        }
-      ],
-    },
 
     socialLinks: [
       { icon: 'github', link: 'https://github.com/yetone/alma-releases' },
@@ -105,18 +202,5 @@ export default defineConfig({
     search: {
       provider: 'local'
     },
-
   },
-
-  locales: {
-    root: {
-      label: 'English',
-      lang: 'en'
-    },
-    zh: {
-      label: '中文',
-      lang: 'zh',
-      link: '/zh/'
-    }
-  }
 })

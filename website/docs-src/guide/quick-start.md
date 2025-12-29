@@ -25,19 +25,32 @@ Before you can chat, you need to configure at least one AI provider.
 - **Google AI**: Visit [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 :::
 
-## Step 2: Select a Model
+## Step 2: Configure Tool Model
+
+The Tool Model handles background operations like tool selection, memory, and thread title generation. It should be fast and efficient.
+
+1. Go to **Settings** → **General**
+2. Find the **Tool Model** section
+3. Select a fast model (e.g., `gpt-4o-mini` or `claude-3-5-haiku`)
+4. Click **Test** to verify performance
+
+::: tip
+See [Tool Model Settings](/settings/general#tool-model) for detailed configuration guide and recommended models.
+:::
+
+## Step 3: Select a Chat Model
 
 1. In the main chat area, click the **model selector** at the top
 2. Choose a model from your configured providers
 3. Models are shown as `ProviderName:ModelName` (e.g., "OpenAI:gpt-4o")
 
-## Step 3: Start Chatting
+## Step 4: Start Chatting
 
 1. Type your message in the input box at the bottom
 2. Press **Enter** to send (or **Shift+Enter** for a new line)
 3. Watch the AI response stream in real-time
 
-## Step 4: Enable Features (Optional)
+## Step 5: Enable Features (Optional)
 
 ### Enable Memory
 
