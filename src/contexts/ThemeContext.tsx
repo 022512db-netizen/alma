@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
-import { applyBase46Theme } from '@/themes/theme-utils';
+import { applyBase46Theme, applyBase46ThemeForMode } from '@/themes/theme-utils';
 
 const DEFAULT_FONT_SIZE = 15;
 const FONT_SIZE_MIN = 10;
@@ -127,6 +127,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         // Apply base46 theme (or clear if null)
         applyBase46Theme(themeName ?? null);
     }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme]);
+
+    // Register and set syntax highlighting themes (for code blocks)
+    useEffect(() => {
+        const darkTheme = settings?.themeConfig?.darkTheme;
+        const lightTheme = settings?.themeConfig?.lightTheme;
+
+        // Register themes for syntax highlighting (async, runs in background)
+        const registerSyntaxThemes = async () => {
+            await applyBase46ThemeForMode(darkTheme ?? null, 'dark');
+            await applyBase46ThemeForMode(lightTheme ?? null, 'light');
+        };
+
+        registerSyntaxThemes().catch(console.error);
+    }, [settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme]);
 
     const value: ThemeContextType = {
         theme,

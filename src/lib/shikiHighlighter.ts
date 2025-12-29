@@ -2,7 +2,7 @@
  * Shiki highlighter utility with debounced batch processing
  * Waits for a pause in new tasks before starting highlighting
  */
-import { createHighlighter, type BundledLanguage, type BundledTheme, type Highlighter } from 'shiki';
+import { createHighlighter, type BundledLanguage, type BundledTheme, type Highlighter, type ThemeRegistration } from 'shiki';
 
 // Common languages to preload
 const PRELOAD_LANGUAGES: BundledLanguage[] = ['html', 'css', 'javascript', 'typescript', 'json', 'go', 'python', 'markdown', 'tsx', 'jsx'];
@@ -11,6 +11,13 @@ const PRELOAD_THEMES: BundledTheme[] = ['one-dark-pro', 'one-light'];
 // Cached highlighter instance
 let highlighterPromise: Promise<Highlighter> | null = null;
 let isHighlighterReady = false;
+
+// Current active themes (custom base46 themes or built-in)
+let currentDarkTheme: string = 'one-dark-pro';
+let currentLightTheme: string = 'one-light';
+
+// Track registered custom themes
+const registeredThemes = new Set<string>();
 
 /**
  * Get or create a cached highlighter with preloaded languages
@@ -36,10 +43,62 @@ if (typeof window !== 'undefined') {
     getHighlighter().catch(console.error);
 }
 
+/**
+ * Register a custom theme with the highlighter
+ */
+export async function registerTheme(theme: ThemeRegistration): Promise<void> {
+    const themeName = typeof theme.name === 'string' ? theme.name : 'custom-theme';
+
+    // Skip if already registered
+    if (registeredThemes.has(themeName)) {
+        return;
+    }
+
+    const highlighter = await getHighlighter();
+    await highlighter.loadTheme(theme);
+    registeredThemes.add(themeName);
+    console.log(`[Shiki] Registered custom theme: ${themeName}`);
+}
+
+/**
+ * Set the active theme for dark mode
+ */
+export function setDarkTheme(themeName: string): void {
+    currentDarkTheme = themeName;
+    console.log(`[Shiki] Dark theme set to: ${themeName}`);
+}
+
+/**
+ * Set the active theme for light mode
+ */
+export function setLightTheme(themeName: string): void {
+    currentLightTheme = themeName;
+    console.log(`[Shiki] Light theme set to: ${themeName}`);
+}
+
+/**
+ * Reset themes to default
+ */
+export function resetThemes(): void {
+    currentDarkTheme = 'one-dark-pro';
+    currentLightTheme = 'one-light';
+    console.log('[Shiki] Themes reset to defaults');
+}
+
+/**
+ * Get current theme names
+ */
+export function getCurrentThemes(): { dark: string; light: string } {
+    return {
+        dark: currentDarkTheme,
+        light: currentLightTheme,
+    };
+}
+
 interface HighlightTask {
     code: string;
     lang: string;
-    theme: BundledTheme;
+    theme: string;
     resolve: (html: string) => void;
     reject: (error: Error) => void;
 }
@@ -81,11 +140,20 @@ async function processQueue(): Promise<void> {
                 }
             }
 
+            // Check if theme is loaded
+            const loadedThemes = highlighter.getLoadedThemes();
+            let themeToUse = task.theme;
+            if (!loadedThemes.includes(task.theme as BundledTheme)) {
+                // Fall back to default theme
+                console.warn(`[Shiki] Theme ${task.theme} not loaded, falling back to default`);
+                themeToUse = task.theme.includes('light') ? 'one-light' : 'one-dark-pro';
+            }
+
             console.log(`[Shiki] Starting codeToHtml for ${task.lang} (${task.code.length} chars)...`);
             const codeToHtmlStart = performance.now();
             const html = highlighter.codeToHtml(task.code, {
                 lang: task.lang as BundledLanguage,
-                theme: task.theme,
+                theme: themeToUse as BundledTheme,
             });
             const codeToHtmlDuration = performance.now() - codeToHtmlStart;
             const totalDuration = performance.now() - start;
@@ -99,7 +167,7 @@ async function processQueue(): Promise<void> {
             task.reject(error as Error);
         }
 
-        // Yield to main thread between tasks - use longer delay to prevent UI freeze
+        // Yield to main thread between tasks - use longer delay to let UI breathe
         if (highlightQueue.length > 0) {
             await new Promise<void>(resolve => {
                 // Use setTimeout with reasonable delay to let UI breathe
@@ -129,7 +197,7 @@ function scheduleProcessing(): void {
  * Queue a highlight operation
  * Operations are debounced to allow page rendering before highlighting starts
  */
-export function queueHighlight(code: string, lang: string, theme: BundledTheme): Promise<string> {
+export function queueHighlight(code: string, lang: string, theme: string): Promise<string> {
     return new Promise((resolve, reject) => {
         highlightQueue.push({ code, lang, theme, resolve, reject });
         scheduleProcessing();
@@ -141,6 +209,6 @@ export function queueHighlight(code: string, lang: string, theme: BundledTheme):
  * Returns a promise that resolves with highlighted HTML
  */
 export function highlightCode(code: string, lang: string, isDark: boolean): Promise<string> {
-    const theme: BundledTheme = isDark ? 'one-dark-pro' : 'one-light';
+    const theme = isDark ? currentDarkTheme : currentLightTheme;
     return queueHighlight(code, lang, theme);
 }

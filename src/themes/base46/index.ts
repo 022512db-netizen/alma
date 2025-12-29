@@ -140,3 +140,4 @@ export function getAllThemeNames(): string[] {
 export * from './types';
 export * from './mapping';
 export * from './parser';
+export * from './shiki-theme';
