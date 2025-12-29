@@ -19,7 +19,6 @@ export default defineConfig({
       { text: 'Features', link: '/features/' },
       { text: 'Providers', link: '/providers/' },
       { text: 'Settings', link: '/settings/' },
-      { text: 'API', link: '/api/' },
       { text: 'Home', link: 'https://alma.now' },
     ],
 
@@ -89,16 +88,6 @@ export default defineConfig({
             { text: 'Themes', link: '/settings/themes' },
             { text: 'Network', link: '/settings/network' },
             { text: 'Advanced', link: '/settings/advanced' },
-          ]
-        }
-      ],
-      '/api/': [
-        {
-          text: 'API Reference',
-          items: [
-            { text: 'Overview', link: '/api/' },
-            { text: 'REST API', link: '/api/rest' },
-            { text: 'WebSocket', link: '/api/websocket' },
           ]
         }
       ],

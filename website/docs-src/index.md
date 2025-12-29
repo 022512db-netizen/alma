@@ -39,4 +39,3 @@ Welcome to the Alma documentation. Choose a section to get started:
 ## Reference
 
 - [Settings](/settings/) - Configuration options
-- [API Reference](/api/) - Local API documentation

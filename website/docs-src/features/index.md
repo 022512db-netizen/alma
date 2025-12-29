@@ -52,16 +52,6 @@ Enable advanced reasoning for complex problems:
 - Multi-step planning
 - Deeper understanding
 
-## Feature Comparison by Model
-
-| Feature | GPT-4 | Claude 3 | Gemini | DeepSeek |
-|---------|-------|----------|--------|----------|
-| Memory | ✅ | ✅ | ✅ | ✅ |
-| Tools | ✅ | ✅ | ✅ | ✅ |
-| Vision | ✅ | ✅ | ✅ | ❌ |
-| Extended Thinking | ✅ (o1) | ✅ | ❌ | ✅ |
-| Long Context | 128K | 200K | 2M | 64K |
-
 ## Getting Started
 
 1. **Basic Usage**: Start chatting with any model
