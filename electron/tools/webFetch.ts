@@ -216,128 +216,115 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
         `);
         console.log('[WebFetch] Page info:', pageInfo);
 
-        // Remove unwanted elements
-        await window.webContents.executeJavaScript(`
-            (function() {
-                const selectors = ${JSON.stringify(SELECTORS_TO_REMOVE)};
-                selectors.forEach(selector => {
-                    document.querySelectorAll(selector).forEach(el => el.remove());
-                });
-            })()
-        `);
-
-        // Inject Readability and extract article
-        await window.webContents.executeJavaScript(getReadabilityBundle());
-
-        const article = await window.webContents.executeJavaScript(`
-            (function() {
-                const Readability = window.Readability;
-                if (typeof Readability !== 'function') return null;
-                const reader = new Readability(document.cloneNode(true));
-                const parsed = reader.parse();
-                if (!parsed) return null;
-                return {
-                    title: parsed.title,
-                    content: parsed.content,
-                    textContent: parsed.textContent,
-                    contentLength: parsed.content ? parsed.content.length : 0,
-                };
-            })()
-        `);
-
-        console.log('[WebFetch] Readability result:', article ? { title: article.title, contentLength: article.contentLength } : 'null');
-
-        // Try site-specific extraction first, then Readability, then fallback
         let html: string;
 
-        // Site-specific content extraction
-        const siteSpecificContent = await window.webContents.executeJavaScript(`
-            (function() {
-                const url = window.location.href;
+        // Try site-specific extraction FIRST (before removing elements)
+        const currentUrl = pageInfo.url as string;
 
-                // Xiaohongshu (小红书)
-                if (url.includes('xiaohongshu.com')) {
-                    console.log('[WebFetch XHS] Detected xiaohongshu URL');
+        if (currentUrl.includes('xiaohongshu.com')) {
+            console.log('[WebFetch] Detected Xiaohongshu, using site-specific extraction');
 
-                    // Debug: log what elements we can find
+            const xhsContent = await window.webContents.executeJavaScript(`
+                (function() {
                     const noteContainer = document.querySelector('.note-content');
                     const detailTitle = document.querySelector('#detail-title');
                     const detailDesc = document.querySelector('#detail-desc');
                     const noteText = document.querySelector('.note-text');
 
-                    console.log('[WebFetch XHS] Elements found:', {
-                        noteContainer: noteContainer ? noteContainer.innerHTML.substring(0, 200) : null,
-                        detailTitle: detailTitle ? detailTitle.innerText : null,
-                        detailDesc: detailDesc ? detailDesc.innerHTML.substring(0, 200) : null,
-                        noteText: noteText ? noteText.innerText.substring(0, 200) : null,
-                    });
+                    // Return debug info along with content
+                    const debug = {
+                        hasNoteContainer: !!noteContainer,
+                        hasDetailTitle: !!detailTitle,
+                        hasDetailDesc: !!detailDesc,
+                        hasNoteText: !!noteText,
+                        noteContainerText: noteContainer ? noteContainer.innerText.substring(0, 100) : null,
+                        detailTitleText: detailTitle ? detailTitle.innerText : null,
+                        noteTextContent: noteText ? noteText.innerText.substring(0, 100) : null,
+                    };
 
-                    // Try to get content from various selectors
                     let content = '';
 
                     // Title
-                    if (detailTitle) {
+                    if (detailTitle && detailTitle.innerText.trim()) {
                         content += '# ' + detailTitle.innerText.trim() + '\\n\\n';
                     }
 
-                    // Main text content - try multiple approaches
+                    // Main text content
                     if (noteText && noteText.innerText.trim()) {
-                        content += noteText.innerText.trim() + '\\n\\n';
+                        content += noteText.innerText.trim();
                     } else if (detailDesc && detailDesc.innerText.trim()) {
-                        content += detailDesc.innerText.trim() + '\\n\\n';
+                        content += detailDesc.innerText.trim();
                     } else if (noteContainer && noteContainer.innerText.trim()) {
-                        content += noteContainer.innerText.trim() + '\\n\\n';
+                        content += noteContainer.innerText.trim();
                     }
 
-                    // If still nothing, try getting all text from the page
-                    if (content.length < 50) {
-                        const mainContent = document.querySelector('.note-detail, .detail-content, [class*="note"], [class*="detail"]');
-                        if (mainContent) {
-                            content = mainContent.innerText.trim();
-                        }
-                    }
-
-                    console.log('[WebFetch XHS] Extracted content length:', content.length);
-                    if (content.length > 50) return content;
-                }
-
-                // Weibo
-                if (url.includes('weibo.com') || url.includes('weibo.cn')) {
-                    const weiboContent = document.querySelector('.Feed_body, .weibo-text, [node-type="feed_content"]');
-                    if (weiboContent) return weiboContent.innerHTML;
-                }
-
-                // Zhihu
-                if (url.includes('zhihu.com')) {
-                    const zhihuContent = document.querySelector('.Post-RichText, .RichText, .QuestionRichText');
-                    if (zhihuContent) return zhihuContent.innerHTML;
-                }
-
-                return null;
-            })()
-        `);
-
-        if (siteSpecificContent && siteSpecificContent.length > 100) {
-            console.log('[WebFetch] Using site-specific extraction, length:', siteSpecificContent.length);
-            html = siteSpecificContent;
-        } else if (article?.content) {
-            html = article.content;
-        } else {
-            // Try to get main content area first, then fall back to body
-            html = await window.webContents.executeJavaScript(`
-                (function() {
-                    // Try common content selectors
-                    const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
-                    for (const sel of selectors) {
-                        const el = document.querySelector(sel);
-                        if (el && el.innerHTML.length > 500) {
-                            return el.innerHTML;
-                        }
-                    }
-                    return document.body ? document.body.innerHTML : '';
+                    return { debug, content };
                 })()
             `);
-            console.log('[WebFetch] Fallback content length:', html.length);
+
+            console.log('[WebFetch] XHS debug info:', xhsContent.debug);
+            console.log('[WebFetch] XHS content length:', xhsContent.content?.length || 0);
+
+            if (xhsContent.content && xhsContent.content.length > 50) {
+                html = xhsContent.content;
+                console.log('[WebFetch] Using Xiaohongshu extraction');
+            } else {
+                // Fallback to body text for XHS
+                html = await window.webContents.executeJavaScript('document.body ? document.body.innerText : ""');
+                console.log('[WebFetch] XHS fallback to body.innerText, length:', html.length);
+            }
+        } else {
+            // For other sites, use Readability
+
+            // Remove unwanted elements
+            await window.webContents.executeJavaScript(`
+                (function() {
+                    const selectors = ${JSON.stringify(SELECTORS_TO_REMOVE)};
+                    selectors.forEach(selector => {
+                        document.querySelectorAll(selector).forEach(el => el.remove());
+                    });
+                })()
+            `);
+
+            // Inject Readability and extract article
+            await window.webContents.executeJavaScript(getReadabilityBundle());
+
+            const article = await window.webContents.executeJavaScript(`
+                (function() {
+                    const Readability = window.Readability;
+                    if (typeof Readability !== 'function') return null;
+                    const reader = new Readability(document.cloneNode(true));
+                    const parsed = reader.parse();
+                    if (!parsed) return null;
+                    return {
+                        title: parsed.title,
+                        content: parsed.content,
+                        textContent: parsed.textContent,
+                        contentLength: parsed.content ? parsed.content.length : 0,
+                    };
+                })()
+            `);
+
+            console.log('[WebFetch] Readability result:', article ? { title: article.title, contentLength: article.contentLength } : 'null');
+
+            if (article?.content) {
+                html = article.content;
+            } else {
+                // Fallback to body
+                html = await window.webContents.executeJavaScript(`
+                    (function() {
+                        const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
+                        for (const sel of selectors) {
+                            const el = document.querySelector(sel);
+                            if (el && el.innerHTML.length > 500) {
+                                return el.innerHTML;
+                            }
+                        }
+                        return document.body ? document.body.innerHTML : '';
+                    })()
+                `);
+                console.log('[WebFetch] Fallback content length:', html.length);
+            }
         }
 
         const contentType = 'text/html';
