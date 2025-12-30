@@ -31,6 +31,7 @@ const defaultSettings: AppSettings = {
         showTokenUsage: true,
         enableMarkdown: true,
         singleDollarTextMath: false,
+        infographicEnabled: true,
         modelUsageHistory: {},
         defaultToolSelection: 'auto',
         soundEffects: {

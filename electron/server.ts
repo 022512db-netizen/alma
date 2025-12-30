@@ -6210,8 +6210,15 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
                     console.log('Injected memory context into system prompt');
                 }
 
-                // Add Infographic visualization guidance
-                const infographicGuidance = `
+                // Load settings for infographic feature check
+                const infographicSettingsResult = databaseService.getSettings();
+                const infographicParsedSettings = infographicSettingsResult ? JSON.parse(infographicSettingsResult.settingsData) : null;
+                // Default to true if setting is not defined (backwards compatible)
+                const infographicEnabled = infographicParsedSettings?.chat?.infographicEnabled ?? true;
+
+                // Add Infographic visualization guidance (if enabled)
+                if (infographicEnabled) {
+                    const infographicGuidance = `
 INFOGRAPHIC VISUALIZATION - When presenting structured data, comparisons, processes, timelines, or hierarchies, you can use the infographic code block to generate beautiful visualizations:
 
 \`\`\`infographic
@@ -6233,7 +6240,8 @@ Available template categories:
 - hierarchy-*: Tree structures (e.g., hierarchy-tree-curved-line-rounded-rect-node)
 
 Use icons from Iconify (e.g., mdi/rocket-launch, mdi/chart-line). The theme automatically adapts to dark/light mode.`;
-                systemPrompt = `${systemPrompt}\n${infographicGuidance}`;
+                    systemPrompt = `${systemPrompt}\n${infographicGuidance}`;
+                }
 
                 // Add Recall tool guidance if available
                 if (selectedTools && 'Recall' in selectedTools) {

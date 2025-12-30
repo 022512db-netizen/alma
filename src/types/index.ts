@@ -25,6 +25,7 @@ export interface AppSettings {
         showTokenUsage: boolean;
         enableMarkdown: boolean;
         singleDollarTextMath: boolean; // Enable single dollar sign LaTeX rendering (e.g., $x = y$)
+        infographicEnabled: boolean; // Enable infographic visualization feature
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
         defaultToolSelection: 'auto' | 'all' | 'none'; // Default tool selection for new conversations
         soundEffects: {

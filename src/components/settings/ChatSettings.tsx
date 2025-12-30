@@ -127,6 +127,15 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                                 <span className="text-sm font-medium">{t('settings.chat.singleDollarTextMath')}</span>
                             </label>
                             <p className="text-xs text-gray-500 ml-11">{t('settings.chat.singleDollarTextMathDesc')}</p>
+
+                            <label className="flex items-center gap-3 ml-4">
+                                <Checkbox
+                                    checked={settings.chat.infographicEnabled ?? true}
+                                    onCheckedChange={checked => handleChatUpdate('infographicEnabled', checked)}
+                                />
+                                <span className="text-sm font-medium">{t('settings.chat.infographicEnabled')}</span>
+                            </label>
+                            <p className="text-xs text-gray-500 ml-11">{t('settings.chat.infographicEnabledDesc')}</p>
                         </>
                     )}
                 </div>
