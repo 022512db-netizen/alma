@@ -257,32 +257,48 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
 
                 // Xiaohongshu (小红书)
                 if (url.includes('xiaohongshu.com')) {
-                    // Note content
-                    const noteContent = document.querySelector('#detail-desc, .note-content, .desc');
-                    const noteTitle = document.querySelector('#detail-title, .title');
-                    const noteAuthor = document.querySelector('.author-wrapper .username, .user-name');
-                    const noteImages = document.querySelectorAll('.swiper-slide img, .note-image img');
+                    console.log('[WebFetch XHS] Detected xiaohongshu URL');
 
+                    // Debug: log what elements we can find
+                    const noteContainer = document.querySelector('.note-content');
+                    const detailTitle = document.querySelector('#detail-title');
+                    const detailDesc = document.querySelector('#detail-desc');
+                    const noteText = document.querySelector('.note-text');
+
+                    console.log('[WebFetch XHS] Elements found:', {
+                        noteContainer: noteContainer ? noteContainer.innerHTML.substring(0, 200) : null,
+                        detailTitle: detailTitle ? detailTitle.innerText : null,
+                        detailDesc: detailDesc ? detailDesc.innerHTML.substring(0, 200) : null,
+                        noteText: noteText ? noteText.innerText.substring(0, 200) : null,
+                    });
+
+                    // Try to get content from various selectors
                     let content = '';
-                    if (noteTitle) content += '<h1>' + noteTitle.innerText + '</h1>\\n';
-                    if (noteAuthor) content += '<p>作者: ' + noteAuthor.innerText + '</p>\\n';
-                    if (noteContent) content += '<div>' + noteContent.innerHTML + '</div>\\n';
-                    if (noteImages.length > 0) {
-                        content += '<div>图片数量: ' + noteImages.length + '</div>\\n';
+
+                    // Title
+                    if (detailTitle) {
+                        content += '# ' + detailTitle.innerText.trim() + '\\n\\n';
                     }
 
-                    // Also try to get comments if available
-                    const comments = document.querySelectorAll('.comment-item, .comment-inner');
-                    if (comments.length > 0) {
-                        content += '<h2>评论 (' + comments.length + ')</h2>\\n';
-                        comments.forEach((c, i) => {
-                            if (i < 10) { // Limit to first 10 comments
-                                content += '<p>' + c.innerText.substring(0, 200) + '</p>\\n';
-                            }
-                        });
+                    // Main text content - try multiple approaches
+                    if (noteText && noteText.innerText.trim()) {
+                        content += noteText.innerText.trim() + '\\n\\n';
+                    } else if (detailDesc && detailDesc.innerText.trim()) {
+                        content += detailDesc.innerText.trim() + '\\n\\n';
+                    } else if (noteContainer && noteContainer.innerText.trim()) {
+                        content += noteContainer.innerText.trim() + '\\n\\n';
                     }
 
-                    if (content.length > 100) return content;
+                    // If still nothing, try getting all text from the page
+                    if (content.length < 50) {
+                        const mainContent = document.querySelector('.note-detail, .detail-content, [class*="note"], [class*="detail"]');
+                        if (mainContent) {
+                            content = mainContent.innerText.trim();
+                        }
+                    }
+
+                    console.log('[WebFetch XHS] Extracted content length:', content.length);
+                    if (content.length > 50) return content;
                 }
 
                 // Weibo
