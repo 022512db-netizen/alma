@@ -215,6 +215,19 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
         // Wait for page to be fully loaded (dynamic content, network idle, DOM stable)
         await waitForPageLoad(window);
 
+        // Debug: log page info
+        const pageInfo = await window.webContents.executeJavaScript(`
+            (function() {
+                return {
+                    url: window.location.href,
+                    title: document.title,
+                    bodyLength: document.body ? document.body.innerHTML.length : 0,
+                    textLength: document.body ? document.body.innerText.length : 0,
+                };
+            })()
+        `);
+        console.log('[WebFetch] Page info:', pageInfo);
+
         // Remove unwanted elements
         await window.webContents.executeJavaScript(`
             (function() {
@@ -232,18 +245,42 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
             (function() {
                 const Readability = window.Readability;
                 if (typeof Readability !== 'function') return null;
-                const reader = new Readability(document);
+                const reader = new Readability(document.cloneNode(true));
                 const parsed = reader.parse();
                 if (!parsed) return null;
                 return {
                     title: parsed.title,
                     content: parsed.content,
                     textContent: parsed.textContent,
+                    contentLength: parsed.content ? parsed.content.length : 0,
                 };
             })()
         `);
 
-        const html = article?.content ?? (await window.webContents.executeJavaScript('document.body.innerHTML'));
+        console.log('[WebFetch] Readability result:', article ? { title: article.title, contentLength: article.contentLength } : 'null');
+
+        // If Readability fails, fall back to body content
+        let html: string;
+        if (article?.content) {
+            html = article.content;
+        } else {
+            // Try to get main content area first, then fall back to body
+            html = await window.webContents.executeJavaScript(`
+                (function() {
+                    // Try common content selectors
+                    const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
+                    for (const sel of selectors) {
+                        const el = document.querySelector(sel);
+                        if (el && el.innerHTML.length > 500) {
+                            return el.innerHTML;
+                        }
+                    }
+                    return document.body ? document.body.innerHTML : '';
+                })()
+            `);
+            console.log('[WebFetch] Fallback content length:', html.length);
+        }
+
         const contentType = 'text/html';
 
         return { html, contentType };
