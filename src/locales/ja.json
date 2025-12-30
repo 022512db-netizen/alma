@@ -1089,7 +1089,8 @@
         "confirm": "確認",
         "stop": "停止",
         "copy": "コピー",
-        "copied": "コピーしました"
+        "copied": "コピーしました",
+        "learnMore": "詳細を見る"
     },
     "sidebar": {
         "expand": "サイドバーを展開",

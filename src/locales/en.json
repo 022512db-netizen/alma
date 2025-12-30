@@ -1094,7 +1094,8 @@
         "confirm": "Confirm",
         "stop": "Stop",
         "copy": "Copy",
-        "copied": "Copied"
+        "copied": "Copied",
+        "learnMore": "Learn more"
     },
     "sidebar": {
         "expand": "Expand Sidebar",

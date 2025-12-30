@@ -1,115 +1,85 @@
 # Theme Settings
 
-Customize Alma's appearance.
+Customize Alma's color themes for dark and light modes.
 
-## Theme Mode
+## How Themes Work
 
-### Light
-Clean, bright interface with light backgrounds.
+Alma uses the Base46 theming system, which provides consistent color schemes across the application. You can select different themes for dark mode and light mode independently.
 
-### Dark
-Easy on the eyes with dark backgrounds.
+The theme follows your system's light/dark preference (configured in [UI Settings](/settings/ui)), and Alma automatically applies the appropriate theme.
 
-### System
-Automatically match your system's appearance setting.
+## Custom Themes
 
-## UI Density
+Create your own color schemes with full control over colors.
 
-Control spacing and sizing:
+### Creating a Theme
 
-| Density | Description |
-|---------|-------------|
-| Compact | Minimal spacing, more content |
-| Comfortable | Balanced (default) |
-| Spacious | More breathing room |
+1. Click **Create Theme** button
+2. Enter a name for your theme
+3. Choose the theme type (dark or light)
+4. Optionally select a base theme to start from
+5. Customize the colors
+6. Click **Save**
 
-## Built-in Themes
+### Editing Themes
 
-Alma includes themes from the Base46 collection:
+1. Find your custom theme in the Custom Themes section
+2. Click the **Edit** (pencil) icon
+3. Modify colors as needed
+4. Save your changes
+
+### Deleting Themes
+
+1. Click the **Delete** (trash) icon on a custom theme
+2. Confirm the deletion
+
+::: warning
+If you delete a theme that's currently in use, Alma will revert to the default theme.
+:::
+
+## Dark Mode Themes
+
+Select a theme for dark mode. Alma includes many built-in themes:
 
 - One Dark
-- Catppuccin
+- Catppuccin (Mocha, Macchiato, Frappe)
 - Tokyo Night
 - Dracula
 - Nord
 - Gruvbox
+- Everforest
+- Kanagawa
+- Rose Pine
 - And many more...
 
-### Changing Theme
-1. Go to **Settings** → **Themes**
-2. Browse the theme gallery
-3. Click a theme to preview
-4. Click **Apply** to use it
+Select **Default** to use Alma's built-in dark theme.
 
-### Searching Themes
-Use the search box to filter themes by name.
+## Light Mode Themes
 
-## Custom Themes
+Select a theme for light mode. Available light themes include:
 
-Create your own color schemes.
+- One Light
+- Catppuccin Latte
+- Tokyo Day
+- GitHub Light
+- Gruvbox Light
+- Everforest Light
+- And more...
 
-### Creating a Theme
-1. Click **Create Custom Theme**
-2. Name your theme
-3. Customize colors
-4. Click **Save**
+Select **Default** to use Alma's built-in light theme.
 
-### Color Options
+## Searching Themes
 
-| Color | Usage |
-|-------|-------|
-| Background | Main app background |
-| Foreground | Primary text color |
-| Primary | Accent color, buttons |
-| Secondary | Secondary elements |
-| Muted | Subtle text, borders |
-| Border | Element borders |
-| Card | Card backgrounds |
+Use the search box at the top to filter themes by name. This searches both built-in and custom themes.
 
-### Editing Themes
-1. Click the edit icon on a custom theme
-2. Modify colors
-3. Save changes
+## Theme Preview
 
-### Deleting Themes
-1. Click the delete icon
-2. Confirm deletion
+Each theme card shows a preview of its colors:
+- The top color swatches show the main theme colors
+- The theme name is displayed below
 
-## Font Settings
+Click a theme to select it. The selected theme shows a checkmark indicator.
 
-### Font Size
-Global interface font size.
-
-### Code Font Size
-Font size for code blocks and editors.
-
-## Display Options
-
-### Minimap
-Show a minimap in code editors.
-
-### Line Numbers
-Display line numbers in code blocks.
-
-### Word Wrap
-Wrap long lines in code blocks.
-
-## NvChad Sync
-
-Sync themes with NvChad (Neovim) configuration.
-
-When enabled, Alma reads your NvChad theme settings and applies matching colors.
-
-## Exporting Themes
-
-Share your custom themes:
-1. Right-click the theme
-2. Select **Export**
-3. Save the JSON file
-
-## Importing Themes
-
-Import shared themes:
-1. Click **Import Theme**
-2. Select the JSON file
-3. The theme is added to your custom themes
+::: tip
+Changes are previewed immediately. If you're in dark mode and select a dark theme, you'll see the change right away.
+:::

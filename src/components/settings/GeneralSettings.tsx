@@ -4,6 +4,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 import { ToolModelSelector } from './ToolModelSelector';
+import { ExternalLink } from 'lucide-react';
 
 interface GeneralSettingsProps {
     settings: AppSettings;
@@ -51,7 +52,20 @@ export function GeneralSettings({ settings, onUpdate, onNavigateToProviders }: G
             {/* Tool Model Settings */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-2">{t('settings.toolModel.title')}</h3>
-                <p className="text-xs text-gray-500 mb-4">{t('settings.toolModel.description')}</p>
+                <div className="text-xs text-gray-500 mb-4">
+                    <p>{t('settings.toolModel.description')}</p>
+                    <a
+                        href="#"
+                        onClick={e => {
+                            e.preventDefault();
+                            window.systemFile?.openExternal('https://alma.now/docs/settings/general#tool-model');
+                        }}
+                        className="inline-flex items-center gap-1 mt-1 text-primary hover:text-primary/80 transition-colors"
+                    >
+                        {t('common.learnMore')}
+                        <ExternalLink className="w-3 h-3" />
+                    </a>
+                </div>
                 <ToolModelSelector
                     value={settings.toolModel?.model}
                     onChange={handleToolModelChange}
