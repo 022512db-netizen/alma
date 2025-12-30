@@ -42,7 +42,7 @@ const getReadabilityBundle = (): string => {
     if (readabilityBundle) {
         return readabilityBundle;
     }
-    const readabilityPath = require.resolve('@mozilla/readability/Readability.js');
+    const readabilityPath = _require.resolve('@mozilla/readability/Readability.js');
     const source = readFileSync(readabilityPath, 'utf8');
     readabilityBundle = `
         (() => {
