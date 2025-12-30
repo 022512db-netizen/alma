@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
@@ -12,6 +14,7 @@ interface WebSearchSettingsProps {
 export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps) {
     const { t } = useI18n();
     const currentEngine = settings.webSearch?.engine || 'google';
+    const [webFetchUrl, setWebFetchUrl] = useState('https://');
 
     const handleEngineChange = (engine: 'google' | 'xiaohongshu') => {
         onUpdate({
@@ -71,9 +74,23 @@ export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps
                 <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.webFetchBrowser')}</h3>
                 <div className="space-y-4">
                     <p className="text-sm text-muted-foreground">{t('settings.webSearch.webFetchBrowserDesc')}</p>
-                    <Button variant="outline" onClick={() => window.webFetch?.openBrowser()}>
-                        {t('settings.webSearch.openWebFetchBrowser')}
-                    </Button>
+                    <div className="flex gap-2">
+                        <Input
+                            type="url"
+                            value={webFetchUrl}
+                            onChange={e => setWebFetchUrl(e.target.value)}
+                            placeholder="https://example.com"
+                            className="flex-1"
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    window.webFetch?.openBrowser(webFetchUrl);
+                                }
+                            }}
+                        />
+                        <Button variant="outline" onClick={() => window.webFetch?.openBrowser(webFetchUrl)}>
+                            {t('settings.webSearch.openWebFetchBrowser')}
+                        </Button>
+                    </div>
                 </div>
             </Card>
         </div>
