@@ -56,15 +56,22 @@ const getReadabilityBundle = (): string => {
 };
 
 /**
- * Create a hidden BrowserWindow for fetching web content
- * Uses the default session explicitly to share cookies with the debug window
- * where users log in. This allows fetching authenticated content.
+ * Create a BrowserWindow for fetching web content
+ * Window is positioned off-screen and transparent to avoid disturbing user
+ * but still "shown" to avoid triggering anti-bot detection that checks for hidden windows.
+ * Uses the default session to share cookies with the debug window for authenticated content.
  */
 const createFetchWindow = (): BrowserWindow => {
     const fetchWindow = new BrowserWindow({
         width: 1280,
         height: 800,
-        show: false, // Hidden window - no user interaction needed
+        // Position far off-screen and make transparent so it doesn't disturb the user
+        // Window is still "shown" to avoid anti-bot detection
+        x: -99999,
+        y: -99999,
+        opacity: 0,
+        show: false,
+        title: 'WebFetch',
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
@@ -72,8 +79,14 @@ const createFetchWindow = (): BrowserWindow => {
         },
     });
 
-    // Mute audio for hidden window
+    // Mute audio
     fetchWindow.webContents.setAudioMuted(true);
+
+    // Ignore mouse events so users can't accidentally click on the invisible window
+    fetchWindow.setIgnoreMouseEvents(true);
+
+    // Show window off-screen without stealing focus
+    fetchWindow.showInactive();
 
     return fetchWindow;
 };
