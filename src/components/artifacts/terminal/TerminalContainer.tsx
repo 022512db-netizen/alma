@@ -300,7 +300,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
     return (
         <div className="h-full flex flex-col">
             {/* Terminal toolbar */}
-            <div className="flex items-center justify-between px-2 py-1.5 border-b border-border bg-muted/30">
+            <div className="flex items-center justify-between px-2 h-9 border-b border-border bg-muted/30">
                 <div className="flex items-center gap-1">
                     {!terminalSessionId ? (
                         <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={handleCreateTerminal} disabled={!workspaceId || isConnecting}>

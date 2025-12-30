@@ -153,12 +153,12 @@ export const ToolHeader = ({ className, type, state, durationLabel, ...props }: 
                 <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
                 <span className="font-medium text-sm break-all">{type}</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
                 {getStatusBadge(state)}
                 {durationLabel ? (
                     <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
-                        <ClockIcon className="size-3.5" />
-                        <span>{durationLabel}</span>
+                        <ClockIcon className="size-3.5 shrink-0" />
+                        <span className="whitespace-nowrap">{durationLabel}</span>
                     </div>
                 ) : null}
             </div>

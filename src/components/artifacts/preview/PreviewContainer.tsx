@@ -119,7 +119,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
     return (
         <div className="h-full flex flex-col">
             {/* Preview toolbar */}
-            <div className="flex items-center justify-between px-2 py-1.5 border-b border-border bg-muted/30">
+            <div className="flex items-center justify-between px-2 h-9 border-b border-border bg-muted/30">
                 <div className="flex items-center gap-2">
                     {!isRunning && !isStarting && !isInstalling ? (
                         <Popover open={showFileSelector} onOpenChange={setShowFileSelector}>
