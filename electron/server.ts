@@ -1285,6 +1285,10 @@ export class APIServer {
         this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
         this.app.get('/api/workspaces/:id/files-binary/{*filePath}', this.getWorkspaceFileBinary.bind(this));
         this.app.post('/api/workspaces/:id/files/touch', this.touchWorkspaceFile.bind(this));
+        this.app.post('/api/workspaces/:id/files/rename', this.renameWorkspaceFile.bind(this));
+        this.app.post('/api/workspaces/:id/files/copy', this.copyWorkspaceFile.bind(this));
+        this.app.post('/api/workspaces/:id/files/move', this.moveWorkspaceFile.bind(this));
+        this.app.delete('/api/workspaces/:id/files/{*filePath}', this.deleteWorkspaceFile.bind(this));
 
         // Debug test route
         this.app.get('/api/test-workspace-route', (_req, res) => {
@@ -8804,6 +8808,165 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
             console.error('Error creating file:', error);
             res.status(500).json({ error: 'Failed to create file' });
+        }
+    }
+
+    private async renameWorkspaceFile(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { oldPath, newName } = req.body;
+
+            if (!oldPath || !newName) {
+                return res.status(400).json({ error: 'Old path and new name are required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const fullOldPath = path.join(workspace.path, oldPath);
+            const parentDir = path.dirname(fullOldPath);
+            const fullNewPath = path.join(parentDir, newName);
+
+            // Security check: ensure paths are within workspace
+            const resolvedOldPath = path.resolve(fullOldPath);
+            const resolvedNewPath = path.resolve(fullNewPath);
+            const resolvedWorkspacePath = path.resolve(workspace.path);
+
+            if (!resolvedOldPath.startsWith(resolvedWorkspacePath) || !resolvedNewPath.startsWith(resolvedWorkspacePath)) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            }
+
+            await fs.promises.rename(fullOldPath, fullNewPath);
+            res.json({ success: true, newPath: path.relative(workspace.path, fullNewPath) });
+        } catch (error: any) {
+            console.error('Error renaming file:', error);
+            if (error.code === 'ENOENT') {
+                return res.status(404).json({ error: 'File not found' });
+            }
+            res.status(500).json({ error: 'Failed to rename file' });
+        }
+    }
+
+    private async copyWorkspaceFile(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { sourcePath, destinationPath } = req.body;
+
+            if (!sourcePath || !destinationPath) {
+                return res.status(400).json({ error: 'Source and destination paths are required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const fullSourcePath = path.join(workspace.path, sourcePath);
+            const fullDestPath = path.join(workspace.path, destinationPath);
+
+            // Security check
+            const resolvedSourcePath = path.resolve(fullSourcePath);
+            const resolvedDestPath = path.resolve(fullDestPath);
+            const resolvedWorkspacePath = path.resolve(workspace.path);
+
+            if (!resolvedSourcePath.startsWith(resolvedWorkspacePath) || !resolvedDestPath.startsWith(resolvedWorkspacePath)) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            }
+
+            const stats = await fs.promises.stat(fullSourcePath);
+            if (stats.isDirectory()) {
+                await fs.promises.cp(fullSourcePath, fullDestPath, { recursive: true });
+            } else {
+                await fs.promises.copyFile(fullSourcePath, fullDestPath);
+            }
+
+            res.json({ success: true, destinationPath });
+        } catch (error: any) {
+            console.error('Error copying file:', error);
+            if (error.code === 'ENOENT') {
+                return res.status(404).json({ error: 'Source file not found' });
+            }
+            res.status(500).json({ error: 'Failed to copy file' });
+        }
+    }
+
+    private async moveWorkspaceFile(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { sourcePath, destinationPath } = req.body;
+
+            if (!sourcePath || !destinationPath) {
+                return res.status(400).json({ error: 'Source and destination paths are required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const fullSourcePath = path.join(workspace.path, sourcePath);
+            const fullDestPath = path.join(workspace.path, destinationPath);
+
+            // Security check
+            const resolvedSourcePath = path.resolve(fullSourcePath);
+            const resolvedDestPath = path.resolve(fullDestPath);
+            const resolvedWorkspacePath = path.resolve(workspace.path);
+
+            if (!resolvedSourcePath.startsWith(resolvedWorkspacePath) || !resolvedDestPath.startsWith(resolvedWorkspacePath)) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            }
+
+            await fs.promises.rename(fullSourcePath, fullDestPath);
+            res.json({ success: true, destinationPath });
+        } catch (error: any) {
+            console.error('Error moving file:', error);
+            if (error.code === 'ENOENT') {
+                return res.status(404).json({ error: 'Source file not found' });
+            }
+            res.status(500).json({ error: 'Failed to move file' });
+        }
+    }
+
+    private async deleteWorkspaceFile(req: express.Request, res: express.Response) {
+        try {
+            const { id, filePath: rawFilePath } = req.params;
+            const filePath = Array.isArray(rawFilePath) ? rawFilePath.join('/') : rawFilePath;
+
+            if (!filePath) {
+                return res.status(400).json({ error: 'File path is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const fullPath = path.join(workspace.path, filePath);
+
+            // Security check
+            const resolvedPath = path.resolve(fullPath);
+            const resolvedWorkspacePath = path.resolve(workspace.path);
+
+            if (!resolvedPath.startsWith(resolvedWorkspacePath)) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            }
+
+            const stats = await fs.promises.stat(fullPath);
+            if (stats.isDirectory()) {
+                await fs.promises.rm(fullPath, { recursive: true });
+            } else {
+                await fs.promises.unlink(fullPath);
+            }
+
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error deleting file:', error);
+            if (error.code === 'ENOENT') {
+                return res.status(404).json({ error: 'File not found' });
+            }
+            res.status(500).json({ error: 'Failed to delete file' });
         }
     }
 

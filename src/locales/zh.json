@@ -1302,6 +1302,24 @@
             "svg": "SVG 图像"
         }
     },
+    "fileExplorer": {
+        "contextMenu": {
+            "copy": "复制",
+            "cut": "剪切",
+            "paste": "粘贴",
+            "rename": "重命名",
+            "revealInFinder": "在访达中显示",
+            "revealInExplorer": "在资源管理器中显示",
+            "delete": "删除",
+            "deleteConfirm": "确定要删除 \"{{name}}\" 吗？"
+        },
+        "renameDialog": {
+            "title": "重命名",
+            "placeholder": "输入新名称",
+            "cancel": "取消",
+            "save": "保存"
+        }
+    },
     "workspace": {
         "title": "工作目录",
         "selectWorkspace": "选择工作目录",

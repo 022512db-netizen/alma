@@ -133,6 +133,37 @@ class WorkspaceAPIClient {
         });
     }
 
+    async renameFile(workspaceId: string, oldPath: string, newName: string): Promise<{ success: boolean; newPath: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/files/rename`, {
+            method: 'POST',
+            body: JSON.stringify({ oldPath, newName }),
+        });
+    }
+
+    async copyFile(workspaceId: string, sourcePath: string, destinationPath: string): Promise<{ success: boolean; destinationPath: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/files/copy`, {
+            method: 'POST',
+            body: JSON.stringify({ sourcePath, destinationPath }),
+        });
+    }
+
+    async moveFile(workspaceId: string, sourcePath: string, destinationPath: string): Promise<{ success: boolean; destinationPath: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/files/move`, {
+            method: 'POST',
+            body: JSON.stringify({ sourcePath, destinationPath }),
+        });
+    }
+
+    async deleteFile(workspaceId: string, filePath: string): Promise<{ success: boolean }> {
+        const encodedPath = filePath
+            .split('/')
+            .map(segment => encodeURIComponent(segment))
+            .join('/');
+        return this.request(`/api/workspaces/${workspaceId}/files/${encodedPath}`, {
+            method: 'DELETE',
+        });
+    }
+
     // Preview server operations
     async startPreview(workspaceId: string, entryFile?: string): Promise<PreviewServerInfo> {
         return this.request(`/api/workspaces/${workspaceId}/preview/start`, {

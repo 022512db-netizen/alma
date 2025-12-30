@@ -1,11 +1,37 @@
-import { memo, useState, useCallback, useMemo, useEffect } from 'react';
-import { ChevronRight, ChevronDown, Folder, FolderOpen, RefreshCw, Loader2 } from 'lucide-react';
+import { memo, useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import {
+    ChevronRight,
+    ChevronDown,
+    Folder,
+    FolderOpen,
+    RefreshCw,
+    Loader2,
+    Copy,
+    Scissors,
+    ClipboardPaste,
+    Pencil,
+    FolderOpen as RevealIcon,
+    Trash2,
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import type { FileTreeNode, StreamingFile } from '@/contexts/artifactWorkspaceContextDef';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { FileTypeIcon } from './FileTypeIcon';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
+
+// Clipboard state for copy/cut/paste operations
+interface ClipboardState {
+    path: string;
+    name: string;
+    type: 'file' | 'directory';
+    operation: 'copy' | 'cut';
+}
 
 interface FileTreeItemProps {
     node: FileTreeNode;
@@ -15,12 +41,43 @@ interface FileTreeItemProps {
     isStreaming?: boolean;
     expandedPaths: Set<string>;
     onToggleExpand: (path: string) => void;
+    workspaceId: string | null;
+    workspacePath: string | null;
+    clipboard: ClipboardState | null;
+    setClipboard: (state: ClipboardState | null) => void;
+    onRefresh: () => void;
+    platform: string;
 }
 
-const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onSelect, isStreaming, expandedPaths, onToggleExpand }: FileTreeItemProps) {
+const FileTreeItem = memo(function FileTreeItem({
+    node,
+    level,
+    selectedPath,
+    onSelect,
+    isStreaming,
+    expandedPaths,
+    onToggleExpand,
+    workspaceId,
+    workspacePath,
+    clipboard,
+    setClipboard,
+    onRefresh,
+    platform,
+}: FileTreeItemProps) {
+    const { t } = useTranslation();
     const isDirectory = node.type === 'directory';
     const isSelected = selectedPath === node.path;
     const isExpanded = expandedPaths.has(node.path);
+
+    // Rename dialog state
+    const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
+    const [newName, setNewName] = useState(node.name);
+    const [isRenaming, setIsRenaming] = useState(false);
+    const renameInputRef = useRef<HTMLInputElement>(null);
+
+    // Delete confirm dialog state
+    const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
 
     const handleClick = useCallback(() => {
         if (isDirectory) {
@@ -41,30 +98,170 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
         return <FileTypeIcon filename={node.name} />;
     };
 
+    // Handle copy
+    const handleCopy = useCallback(() => {
+        setClipboard({
+            path: node.path,
+            name: node.name,
+            type: node.type,
+            operation: 'copy',
+        });
+    }, [node, setClipboard]);
+
+    // Handle cut
+    const handleCut = useCallback(() => {
+        setClipboard({
+            path: node.path,
+            name: node.name,
+            type: node.type,
+            operation: 'cut',
+        });
+    }, [node, setClipboard]);
+
+    // Handle paste
+    const handlePaste = useCallback(async () => {
+        if (!clipboard || !workspaceId || !isDirectory) return;
+
+        try {
+            const targetDir = node.path;
+            const sourceName = clipboard.name;
+            const destinationPath = targetDir ? `${targetDir}/${sourceName}` : sourceName;
+
+            // Check if destination already exists and generate unique name if needed
+            // For simplicity, we'll just try the paste operation
+
+            if (clipboard.operation === 'copy') {
+                await workspaceApiClient.copyFile(workspaceId, clipboard.path, destinationPath);
+            } else {
+                await workspaceApiClient.moveFile(workspaceId, clipboard.path, destinationPath);
+                setClipboard(null); // Clear clipboard after cut operation
+            }
+
+            onRefresh();
+        } catch (error) {
+            console.error('Paste failed:', error);
+        }
+    }, [clipboard, workspaceId, isDirectory, node.path, setClipboard, onRefresh]);
+
+    // Handle rename
+    const handleRename = useCallback(async () => {
+        if (!workspaceId || !newName.trim() || newName === node.name) {
+            setIsRenameDialogOpen(false);
+            return;
+        }
+
+        setIsRenaming(true);
+        try {
+            await workspaceApiClient.renameFile(workspaceId, node.path, newName.trim());
+            onRefresh();
+            setIsRenameDialogOpen(false);
+        } catch (error) {
+            console.error('Rename failed:', error);
+        } finally {
+            setIsRenaming(false);
+        }
+    }, [workspaceId, node.path, node.name, newName, onRefresh]);
+
+    // Handle delete
+    const handleDelete = useCallback(async () => {
+        if (!workspaceId) return;
+
+        setIsDeleting(true);
+        try {
+            await workspaceApiClient.deleteFile(workspaceId, node.path);
+            onRefresh();
+            setIsDeleteDialogOpen(false);
+        } catch (error) {
+            console.error('Delete failed:', error);
+        } finally {
+            setIsDeleting(false);
+        }
+    }, [workspaceId, node.path, onRefresh]);
+
+    // Handle reveal in finder/explorer
+    const handleReveal = useCallback(() => {
+        if (!workspacePath) return;
+        const fullPath = `${workspacePath}/${node.path}`;
+        window.systemFile?.showItemInFolder(fullPath);
+    }, [workspacePath, node.path]);
+
+    // Open rename dialog
+    const openRenameDialog = useCallback(() => {
+        setNewName(node.name);
+        setIsRenameDialogOpen(true);
+        // Focus input after dialog opens
+        setTimeout(() => {
+            renameInputRef.current?.focus();
+            renameInputRef.current?.select();
+        }, 100);
+    }, [node.name]);
+
+    const revealLabel = platform === 'darwin' ? t('fileExplorer.contextMenu.revealInFinder') : t('fileExplorer.contextMenu.revealInExplorer');
+
     return (
         <>
-            <div
-                className={cn(
-                    'flex items-center gap-1 py-1 px-2 cursor-pointer',
-                    'hover:bg-muted/60',
-                    isSelected && 'bg-primary/15 text-primary',
-                    isStreaming && 'text-primary'
-                )}
-                style={{ paddingLeft: `${level * 12 + 8}px` }}
-                onClick={handleClick}
-            >
-                {isDirectory && (
-                    <span className="w-4 h-4 flex items-center justify-center">
-                        {isExpanded ? <ChevronDown className="size-3 text-muted-foreground" /> : <ChevronRight className="size-3 text-muted-foreground" />}
-                    </span>
-                )}
-                {!isDirectory && <span className="w-4" />}
-                {getFileIcon()}
-                <span className="text-sm truncate" title={node.name}>
-                    {node.name}
-                </span>
-                {isStreaming && <span className="text-[10px] text-primary/70 ml-1">writing...</span>}
-            </div>
+            <ContextMenu>
+                <ContextMenuTrigger asChild>
+                    <div
+                        className={cn(
+                            'flex items-center gap-1 py-1 px-2 cursor-pointer',
+                            'hover:bg-muted/60',
+                            isSelected && 'bg-primary/15 text-primary',
+                            isStreaming && 'text-primary',
+                            clipboard?.operation === 'cut' && clipboard?.path === node.path && 'opacity-50'
+                        )}
+                        style={{ paddingLeft: `${level * 12 + 8}px` }}
+                        onClick={handleClick}
+                    >
+                        {isDirectory && (
+                            <span className="w-4 h-4 flex items-center justify-center">
+                                {isExpanded ? (
+                                    <ChevronDown className="size-3 text-muted-foreground" />
+                                ) : (
+                                    <ChevronRight className="size-3 text-muted-foreground" />
+                                )}
+                            </span>
+                        )}
+                        {!isDirectory && <span className="w-4" />}
+                        {getFileIcon()}
+                        <span className="text-sm truncate" title={node.name}>
+                            {node.name}
+                        </span>
+                        {isStreaming && <span className="text-[10px] text-primary/70 ml-1">writing...</span>}
+                    </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                    <ContextMenuItem onClick={handleCopy}>
+                        <Copy className="size-4 mr-2" />
+                        {t('fileExplorer.contextMenu.copy')}
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={handleCut}>
+                        <Scissors className="size-4 mr-2" />
+                        {t('fileExplorer.contextMenu.cut')}
+                    </ContextMenuItem>
+                    {isDirectory && clipboard && (
+                        <ContextMenuItem onClick={handlePaste}>
+                            <ClipboardPaste className="size-4 mr-2" />
+                            {t('fileExplorer.contextMenu.paste')}
+                        </ContextMenuItem>
+                    )}
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onClick={openRenameDialog}>
+                        <Pencil className="size-4 mr-2" />
+                        {t('fileExplorer.contextMenu.rename')}
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={handleReveal}>
+                        <RevealIcon className="size-4 mr-2" />
+                        {revealLabel}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onClick={() => setIsDeleteDialogOpen(true)} className="text-destructive focus:text-destructive">
+                        <Trash2 className="size-4 mr-2" />
+                        {t('fileExplorer.contextMenu.delete')}
+                    </ContextMenuItem>
+                </ContextMenuContent>
+            </ContextMenu>
+
             {isDirectory && isExpanded && node.children && (
                 <div>
                     {node.children.map(child => (
@@ -76,10 +273,64 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
                             onSelect={onSelect}
                             expandedPaths={expandedPaths}
                             onToggleExpand={onToggleExpand}
+                            workspaceId={workspaceId}
+                            workspacePath={workspacePath}
+                            clipboard={clipboard}
+                            setClipboard={setClipboard}
+                            onRefresh={onRefresh}
+                            platform={platform}
                         />
                     ))}
                 </div>
             )}
+
+            {/* Rename Dialog */}
+            <Dialog open={isRenameDialogOpen} onOpenChange={setIsRenameDialogOpen}>
+                <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle>{t('fileExplorer.renameDialog.title')}</DialogTitle>
+                    </DialogHeader>
+                    <div className="px-5 pb-2">
+                        <Input
+                            ref={renameInputRef}
+                            value={newName}
+                            onChange={e => setNewName(e.target.value)}
+                            placeholder={t('fileExplorer.renameDialog.placeholder')}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    handleRename();
+                                }
+                            }}
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsRenameDialogOpen(false)}>
+                            {t('fileExplorer.renameDialog.cancel')}
+                        </Button>
+                        <Button onClick={handleRename} disabled={isRenaming || !newName.trim() || newName === node.name}>
+                            {t('fileExplorer.renameDialog.save')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Delete Confirm Dialog */}
+            <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+                <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle>{t('fileExplorer.contextMenu.delete')}</DialogTitle>
+                        <DialogDescription>{t('fileExplorer.contextMenu.deleteConfirm', { name: node.name })}</DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsDeleteDialogOpen(false)}>
+                            {t('fileExplorer.renameDialog.cancel')}
+                        </Button>
+                        <Button variant="destructive" onClick={handleDelete} disabled={isDeleting}>
+                            {t('fileExplorer.contextMenu.delete')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </>
     );
 });
@@ -222,10 +473,21 @@ function collectDirectoryPaths(nodes: FileTreeNode[], level: number, maxLevel: n
 }
 
 export const FileExplorer = memo(function FileExplorer() {
-    const { fileTree, isLoadingFiles, selectedFilePath, selectFile, refreshFileTree, streamingFiles, workspacePath } = useArtifactWorkspaceContext();
+    const { fileTree, isLoadingFiles, selectedFilePath, selectFile, refreshFileTree, streamingFiles, workspacePath, workspaceId } =
+        useArtifactWorkspaceContext();
 
     // Track manually expanded/collapsed paths
     const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
+
+    // Clipboard state for copy/cut/paste
+    const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
+
+    // Platform detection
+    const [platform, setPlatform] = useState<string>('darwin');
+
+    useEffect(() => {
+        window.platform?.get().then(p => setPlatform(p));
+    }, []);
 
     // Merge streaming files with file tree
     const { mergedTree, streamingPaths, foldersToExpand } = useMemo(
@@ -278,11 +540,16 @@ export const FileExplorer = memo(function FileExplorer() {
         [streamingPaths]
     );
 
+    // Refresh handler
+    const handleRefresh = useCallback(() => {
+        refreshFileTree();
+    }, [refreshFileTree]);
+
     return (
         <div className="h-full flex flex-col">
             <div className="flex items-center justify-between p-2 border-b border-border">
                 <span className="text-xs font-medium text-muted-foreground uppercase">Explorer</span>
-                <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={() => refreshFileTree()} disabled={isLoadingFiles}>
+                <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={handleRefresh} disabled={isLoadingFiles}>
                     <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
                 </Button>
             </div>
@@ -301,6 +568,12 @@ export const FileExplorer = memo(function FileExplorer() {
                             isStreaming={isNodeStreaming(node)}
                             expandedPaths={expandedPaths}
                             onToggleExpand={handleToggleExpand}
+                            workspaceId={workspaceId}
+                            workspacePath={workspacePath}
+                            clipboard={clipboard}
+                            setClipboard={setClipboard}
+                            onRefresh={handleRefresh}
+                            platform={platform}
                         />
                     ))}
                 </div>

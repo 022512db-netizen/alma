@@ -1167,6 +1167,17 @@ ipcMain.handle('open-external-url', async (_, url: string) => {
     }
 });
 
+// Show file in file manager (Finder on macOS, Explorer on Windows)
+ipcMain.handle('show-item-in-folder', (_, filePath: string) => {
+    try {
+        shell.showItemInFolder(filePath);
+        return true;
+    } catch (error) {
+        console.error('Failed to show item in folder:', error);
+        return false;
+    }
+});
+
 // Clipboard IPC handlers (bypasses Web API permission issues)
 ipcMain.handle('clipboard-write-text', (_, text: string) => {
     try {

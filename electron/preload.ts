@@ -91,6 +91,7 @@ contextBridge.exposeInMainWorld('quickChatWindow', {
 contextBridge.exposeInMainWorld('systemFile', {
     openInPreview: (filePath: string) => ipcRenderer.invoke('open-in-system-preview', filePath),
     openExternal: (url: string) => ipcRenderer.invoke('open-external-url', url),
+    showItemInFolder: (filePath: string) => ipcRenderer.invoke('show-item-in-folder', filePath) as Promise<boolean>,
 });
 
 // Expose clipboard API (bypasses Web API permission issues in Electron)

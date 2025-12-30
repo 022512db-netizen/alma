@@ -1302,6 +1302,24 @@
             "svg": "SVG Image"
         }
     },
+    "fileExplorer": {
+        "contextMenu": {
+            "copy": "Copy",
+            "cut": "Cut",
+            "paste": "Paste",
+            "rename": "Rename",
+            "revealInFinder": "Reveal in Finder",
+            "revealInExplorer": "Reveal in File Explorer",
+            "delete": "Delete",
+            "deleteConfirm": "Are you sure you want to delete \"{{name}}\"?"
+        },
+        "renameDialog": {
+            "title": "Rename",
+            "placeholder": "Enter new name",
+            "cancel": "Cancel",
+            "save": "Save"
+        }
+    },
     "workspace": {
         "title": "Workspace",
         "selectWorkspace": "Select Workspace",
