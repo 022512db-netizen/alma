@@ -157,7 +157,7 @@ const getReadabilityBundle = (): string => {
     if (readabilityBundle) {
         return readabilityBundle;
     }
-    const readabilityPath = _require.resolve('@mozilla/readability/Readability.js');
+    const readabilityPath = require.resolve('@mozilla/readability/Readability.js');
     const source = readFileSync(readabilityPath, 'utf8');
     readabilityBundle = `
         (() => {
@@ -1123,6 +1123,17 @@ const performSearch = async ({ query, allowed_domains, blocked_domains, max_resu
 
     const filtered = filterSerpResults(serpResults, normalizedAllowed, normalizedBlocked).slice(0, maxResults);
 
+    // For Xiaohongshu, skip content extraction - just return basic info
+    // Content extraction causes errors on XHS pages and isn't needed
+    if (searchEngine === 'xiaohongshu') {
+        return filtered.map(result => ({
+            title: result.title,
+            url: result.url,
+            snippet: result.snippet,
+        }));
+    }
+
+    // For other search engines, extract full content
     const enriched = await Promise.all(filtered.map(candidate => visitAndExtract(candidate)));
 
     return enriched;
