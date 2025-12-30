@@ -1,6 +1,6 @@
-import { watch, type FSWatcher } from 'chokidar';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { watch as fsWatch, type FSWatcher } from 'node:fs';
 
 export type FileChangeEventType = 'add' | 'change' | 'unlink' | 'addDir' | 'unlinkDir';
 
@@ -21,10 +21,45 @@ export interface FileTreeNode {
 
 type FileChangeCallback = (event: FileChangeEvent) => void;
 
+// Patterns to ignore when watching
+const IGNORED_PATTERNS = [
+    /^\./, // dotfiles at root
+    /[/\\]\./, // dotfiles in subdirs
+    /node_modules/,
+    /\.git/,
+    /dist[/\\]?/,
+    /build[/\\]?/,
+    /\.next/,
+    /\.nuxt/,
+    /\.cache/,
+    /\.output/,
+    /\.turbo/,
+    /\.parcel-cache/,
+    /\.vite/,
+    /\.svelte-kit/,
+    /coverage/,
+    /vendor/,
+    /__pycache__/,
+    /\.pytest_cache/,
+    /\.tox/,
+    /\.venv/,
+    /venv[/\\]?/,
+    /\.env/,
+    /target[/\\]?/, // Rust/Cargo
+    /out[/\\]?/, // Common build output
+    /\.idea/,
+    /\.vscode/,
+];
+
+function shouldIgnore(relativePath: string): boolean {
+    return IGNORED_PATTERNS.some(pattern => pattern.test(relativePath));
+}
+
 class WorkspaceFileWatcher {
     private watchers = new Map<string, FSWatcher>();
-    private watcherReady = new Map<string, boolean>();
     private callbacks = new Map<string, Set<FileChangeCallback>>();
+    private watcherFailed = new Map<string, boolean>();
+    private debounceTimers = new Map<string, NodeJS.Timeout>();
 
     startWatching(workspaceId: string, workspacePath: string, callback: FileChangeCallback): void {
         // Add callback to the set for this workspace
@@ -38,59 +73,91 @@ class WorkspaceFileWatcher {
             return;
         }
 
-        const watcher = watch(workspacePath, {
-            ignored: [
-                /(^|[/\\])\../, // dotfiles
-                /node_modules/,
-                /\.git/,
-                /dist/,
-                /build/,
-                /\.next/,
-                /\.cache/,
-            ],
-            persistent: true,
-            ignoreInitial: true,
-            // Use native file system events (FSEvents on macOS, inotify on Linux)
-            // instead of polling for better performance
-            usePolling: false,
-            awaitWriteFinish: {
-                stabilityThreshold: 300,
-                pollInterval: 100,
-            },
-        });
+        // If watcher previously failed for this workspace, don't retry automatically
+        if (this.watcherFailed.get(workspaceId)) {
+            console.log(`[FileWatcher] Skipping watcher for ${workspaceId} due to previous failure`);
+            return;
+        }
 
-        const notifyCallbacks = (type: FileChangeEventType, filePath: string) => {
-            const relativePath = path.relative(workspacePath, filePath);
-            console.log(`[FileWatcher] ${workspaceId}: ${type} - ${relativePath}`);
-            const event: FileChangeEvent = {
-                type,
-                path: relativePath,
-                timestamp: new Date().toISOString(),
-            };
+        try {
+            // Use native fs.watch with recursive option - single watcher for entire tree
+            // This is supported on macOS (FSEvents) and Windows (ReadDirectoryChangesW)
+            const watcher = fsWatch(workspacePath, { recursive: true, persistent: true }, (eventType, filename) => {
+                if (!filename) return;
 
-            const callbacks = this.callbacks.get(workspaceId);
-            if (callbacks) {
-                callbacks.forEach(cb => cb(event));
-            }
-        };
+                // Normalize path separators
+                const relativePath = filename.toString().replace(/\\/g, '/');
 
-        watcher
-            .on('ready', () => {
-                this.watcherReady.set(workspaceId, true);
-                console.log(`[FileWatcher] Watcher ready for workspace ${workspaceId}`);
-            })
-            .on('add', filePath => notifyCallbacks('add', filePath))
-            .on('change', filePath => notifyCallbacks('change', filePath))
-            .on('unlink', filePath => notifyCallbacks('unlink', filePath))
-            .on('addDir', filePath => notifyCallbacks('addDir', filePath))
-            .on('unlinkDir', filePath => notifyCallbacks('unlinkDir', filePath))
-            .on('error', error => {
-                console.error(`[FileWatcher] Error for workspace ${workspaceId}:`, error);
+                // Skip ignored paths
+                if (shouldIgnore(relativePath)) {
+                    return;
+                }
+
+                // Debounce rapid changes to the same file
+                const debounceKey = `${workspaceId}:${relativePath}`;
+                const existingTimer = this.debounceTimers.get(debounceKey);
+                if (existingTimer) {
+                    clearTimeout(existingTimer);
+                }
+
+                this.debounceTimers.set(
+                    debounceKey,
+                    setTimeout(() => {
+                        this.debounceTimers.delete(debounceKey);
+                        this.handleFileChange(workspaceId, workspacePath, relativePath, eventType);
+                    }, 100)
+                );
             });
 
-        this.watchers.set(workspaceId, watcher);
-        this.watcherReady.set(workspaceId, false);
-        console.log(`[FileWatcher] Started watching workspace ${workspaceId} at ${workspacePath}`);
+            watcher.on('error', error => {
+                console.error(`[FileWatcher] Error for workspace ${workspaceId}:`, error);
+                // Handle EMFILE error (too many open files) gracefully
+                if (error && typeof error === 'object' && 'code' in error && error.code === 'EMFILE') {
+                    console.warn(`[FileWatcher] Too many open files for workspace ${workspaceId}, disabling file watcher`);
+                    this.watcherFailed.set(workspaceId, true);
+                    watcher.close();
+                    this.watchers.delete(workspaceId);
+                }
+            });
+
+            this.watchers.set(workspaceId, watcher);
+            console.log(`[FileWatcher] Started watching workspace ${workspaceId} at ${workspacePath} (single recursive watcher)`);
+        } catch (error) {
+            console.error(`[FileWatcher] Failed to start watcher for ${workspaceId}:`, error);
+            this.watcherFailed.set(workspaceId, true);
+        }
+    }
+
+    private async handleFileChange(workspaceId: string, workspacePath: string, relativePath: string, eventType: string): Promise<void> {
+        const fullPath = path.join(workspacePath, relativePath);
+
+        // Determine the event type by checking if the file/dir exists
+        let type: FileChangeEventType;
+        try {
+            const stats = await fs.stat(fullPath);
+            if (eventType === 'rename') {
+                // 'rename' can mean add or remove - check if exists
+                type = stats.isDirectory() ? 'addDir' : 'add';
+            } else {
+                type = 'change';
+            }
+        } catch {
+            // File doesn't exist - it was deleted
+            type = 'unlink'; // We can't distinguish file vs dir deletion
+        }
+
+        console.log(`[FileWatcher] ${workspaceId}: ${type} - ${relativePath}`);
+
+        const event: FileChangeEvent = {
+            type,
+            path: relativePath,
+            timestamp: new Date().toISOString(),
+        };
+
+        const callbacks = this.callbacks.get(workspaceId);
+        if (callbacks) {
+            callbacks.forEach(cb => cb(event));
+        }
     }
 
     removeCallback(workspaceId: string, callback: FileChangeCallback): void {
@@ -109,10 +176,17 @@ class WorkspaceFileWatcher {
         if (watcher) {
             watcher.close();
             this.watchers.delete(workspaceId);
-            this.watcherReady.delete(workspaceId);
-            this.callbacks.delete(workspaceId);
-            console.log(`[FileWatcher] Stopped watching workspace ${workspaceId}`);
         }
+        // Clear any pending debounce timers for this workspace
+        for (const [key, timer] of this.debounceTimers) {
+            if (key.startsWith(`${workspaceId}:`)) {
+                clearTimeout(timer);
+                this.debounceTimers.delete(key);
+            }
+        }
+        this.watcherFailed.delete(workspaceId);
+        this.callbacks.delete(workspaceId);
+        console.log(`[FileWatcher] Stopped watching workspace ${workspaceId}`);
     }
 
     isWatching(workspaceId: string): boolean {

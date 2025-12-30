@@ -67,7 +67,6 @@
     "best-effort-json-parser": "^1.2.1",
     "better-sqlite3": "^12.2.0",
     "bufferutil": "^4.0.9",
-    "chokidar": "^5.0.0",
     "chromium-bidi": "^11.0.1",
     "cors": "^2.8.5",
     "date-fns": "^4.1.0",
