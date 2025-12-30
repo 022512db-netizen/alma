@@ -702,7 +702,10 @@
             "openGoogleSettings": "打开 Google 设置",
             "xiaohongshuSettings": "小红书设置",
             "xiaohongshuSettingsDesc": "打开浏览器窗口登录小红书并配置您的账户。登录后可以获得更好的搜索结果和个性化内容。",
-            "openXiaohongshuSettings": "打开小红书设置"
+            "openXiaohongshuSettings": "打开小红书设置",
+            "webFetchBrowser": "WebFetch 浏览器",
+            "webFetchBrowserDesc": "打开浏览器窗口登录网站。登录后，WebFetch 可以访问需要身份验证的内容。",
+            "openWebFetchBrowser": "打开浏览器"
         },
         "data": {
             "title": "数据",

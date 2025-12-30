@@ -65,6 +65,17 @@ export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps
                     </Button>
                 </div>
             </Card>
+
+            {/* WebFetch Browser */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.webSearch.webFetchBrowser')}</h3>
+                <div className="space-y-4">
+                    <p className="text-sm text-muted-foreground">{t('settings.webSearch.webFetchBrowserDesc')}</p>
+                    <Button variant="outline" onClick={() => window.webFetch?.openBrowser()}>
+                        {t('settings.webSearch.openWebFetchBrowser')}
+                    </Button>
+                </div>
+            </Card>
         </div>
     );
 }

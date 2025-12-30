@@ -697,7 +697,10 @@
             "openGoogleSettings": "Google設定を開く",
             "xiaohongshuSettings": "小红书設定",
             "xiaohongshuSettingsDesc": "ブラウザウィンドウを開いて小红书にログインし、アカウントを設定します。ログインすると、より良い検索結果とパーソナライズされたコンテンツにアクセスできます。",
-            "openXiaohongshuSettings": "小红书設定を開く"
+            "openXiaohongshuSettings": "小红书設定を開く",
+            "webFetchBrowser": "WebFetchブラウザ",
+            "webFetchBrowserDesc": "ブラウザウィンドウを開いてウェブサイトにログインします。ログイン後、WebFetchは認証が必要なコンテンツにアクセスできます。",
+            "openWebFetchBrowser": "ブラウザを開く"
         },
         "data": {
             "title": "データ",

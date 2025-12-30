@@ -1410,6 +1410,34 @@ ipcMain.handle('whisper-dispose', async () => {
     whisperService.dispose();
 });
 
+// WebFetch debug window - opens a browser window for logging into websites
+// This allows WebFetch to access content that requires authentication
+ipcMain.handle('webfetch-open-debug-window', (_, url?: string) => {
+    const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const mainBounds = mainWindow?.getBounds();
+
+    const debugWindow = new BrowserWindow({
+        width: mainBounds?.width ?? 1280,
+        height: mainBounds?.height ?? 800,
+        x: mainBounds?.x,
+        y: mainBounds?.y,
+        show: true,
+        title: 'WebFetch Browser',
+        webPreferences: {
+            nodeIntegration: false,
+            contextIsolation: true,
+        },
+    });
+
+    // Note: Don't spoof User-Agent for login windows - sites may detect the mismatch.
+    // Keep native Electron UA for login functionality.
+
+    // Load the URL or a default blank page
+    debugWindow.loadURL(url || 'https://www.google.com/');
+
+    return 'opened';
+});
+
 // WebSearch debug window - opens Google in a browser window for setting search preferences
 // Note: We don't spoof User-Agent here because Google detects the mismatch and blocks login.
 // The search tool still uses UA spoofing for scraping, but login windows use native Electron UA.

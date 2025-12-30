@@ -20,7 +20,6 @@ turndown.use(gfm);
 const MAX_MARKDOWN_CHARS = 60_000;
 const SELECTORS_TO_REMOVE: readonly string[] = ['script,noscript,style,link,svg,img,video,iframe,canvas', '.reflist'];
 const MAX_VISIT_TIMEOUT_MS = 20_000;
-const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const webFetchInputSchema = z.object({
     url: z.string().url(),
@@ -58,6 +57,8 @@ const getReadabilityBundle = (): string => {
 
 /**
  * Create a hidden BrowserWindow for fetching web content
+ * Note: We don't spoof User-Agent here so that WebFetch can share the same session
+ * with the debug window where users log in. This allows fetching authenticated content.
  */
 const createFetchWindow = (): BrowserWindow => {
     const fetchWindow = new BrowserWindow({
@@ -68,15 +69,6 @@ const createFetchWindow = (): BrowserWindow => {
             nodeIntegration: false,
             contextIsolation: true,
         },
-    });
-
-    // Session-level User-Agent spoofing
-    fetchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
-        const headers = {
-            ...details.requestHeaders,
-            'User-Agent': USER_AGENT,
-        };
-        callback({ requestHeaders: headers });
     });
 
     // Mute audio for hidden window

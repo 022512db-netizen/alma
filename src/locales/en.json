@@ -702,7 +702,10 @@
             "openGoogleSettings": "Open Google Settings",
             "xiaohongshuSettings": "Xiaohongshu Settings",
             "xiaohongshuSettingsDesc": "Open a browser window to log in to Xiaohongshu and configure your account. Logging in helps get better search results and access personalized content.",
-            "openXiaohongshuSettings": "Open Xiaohongshu Settings"
+            "openXiaohongshuSettings": "Open Xiaohongshu Settings",
+            "webFetchBrowser": "WebFetch Browser",
+            "webFetchBrowserDesc": "Open a browser window to log in to websites. After logging in, WebFetch can access content that requires authentication.",
+            "openWebFetchBrowser": "Open Browser"
         },
         "data": {
             "title": "Data",

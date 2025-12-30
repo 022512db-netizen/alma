@@ -143,6 +143,9 @@ interface Window {
         openDebugWindow: () => Promise<string>;
         openXiaohongshuDebugWindow: () => Promise<string>;
     };
+    webFetch?: {
+        openBrowser: (url?: string) => Promise<string>;
+    };
     mcpOAuth?: {
         getStatus: (serverId: string) => Promise<MCPOAuthStatus>;
         startAuth: (serverId: string, serverUrl: string) => Promise<{ success: boolean; error?: string }>;

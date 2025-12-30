@@ -320,3 +320,8 @@ contextBridge.exposeInMainWorld('webSearch', {
     openDebugWindow: () => ipcRenderer.invoke('websearch-open-debug-window') as Promise<string>,
     openXiaohongshuDebugWindow: () => ipcRenderer.invoke('websearch-open-xiaohongshu-debug-window') as Promise<string>,
 });
+
+// Expose WebFetch debug API
+contextBridge.exposeInMainWorld('webFetch', {
+    openBrowser: (url?: string) => ipcRenderer.invoke('webfetch-open-debug-window', url) as Promise<string>,
+});
