@@ -607,7 +607,7 @@
             "singleDollarTextMath": "単一ドル記号の数式をレンダリング",
             "singleDollarTextMathDesc": "単一ドル記号によるインライン数式のレンダリングを有効にします（例：$x = y$）。通常のドル記号との競合を避けるため、デフォルトでは無効です。詳細: https://github.com/vercel/streamdown/issues/108",
             "infographicEnabled": "インフォグラフィック可視化を有効にする",
-            "infographicEnabledDesc": "構造化データ、比較、タイムライン、階層関係のインフォグラフィック可視化をAIに生成させることを許可",
+            "infographicEnabledDesc": "有効にすると、システムプロンプトにインフォグラフィックのガイダンスを注入し、AIに可視化を生成させます。無効にしてもガイダンスが削除されるだけで、既存のインフォグラフィックブロックは正常にレンダリングされます。",
             "historyRetentionDays": "履歴保持日数",
             "historyRetentionDaysDesc": "指定された日数より古いチャット記録は自動的に削除されます (1-365日)",
             "autoCompact": {

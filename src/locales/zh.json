@@ -612,7 +612,7 @@
             "singleDollarTextMath": "渲染单美元符号数学公式",
             "singleDollarTextMathDesc": "启用单美元符号内联数学公式渲染（例如 $x = y$）。默认关闭以避免与普通美元符号冲突。详见 https://github.com/vercel/streamdown/issues/108",
             "infographicEnabled": "启用信息图可视化",
-            "infographicEnabledDesc": "允许 AI 为结构化数据、对比、时间线和层级关系生成信息图可视化",
+            "infographicEnabledDesc": "开启时会在 system prompt 中注入信息图相关提示，引导 AI 生成可视化内容。关闭仅移除该提示，不影响已有信息图块的渲染。",
             "historyRetentionDays": "历史记录保留天数",
             "historyRetentionDaysDesc": "超过指定天数的聊天记录将被自动删除 (1-365 天)",
             "autoCompact": {
