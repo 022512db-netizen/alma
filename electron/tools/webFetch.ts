@@ -102,55 +102,96 @@ const htmlToMarkdown = (html: string): string => {
 };
 
 /**
- * Wait for page to be fully loaded by checking:
- * 1. Document ready state
- * 2. No pending network requests (network idle)
- * 3. DOM stability (no mutations for a period)
+ * Wait for page to be fully loaded by tracking:
+ * 1. Network requests via Electron's webRequest API
+ * 2. DOM stability (no changes for a period)
  */
-const waitForPageLoad = async (window: BrowserWindow, maxWaitMs: number = 15000): Promise<void> => {
-    const startTime = Date.now();
-    const checkInterval = 200;
-    const stableThreshold = 1000; // DOM must be stable for 1 second
+const waitForPageLoad = async (window: BrowserWindow, maxWaitMs: number = 20000): Promise<void> => {
+    return new Promise(resolve => {
+        const startTime = Date.now();
+        const networkIdleThreshold = 2000; // No network activity for 2 seconds
+        const domStableThreshold = 1500; // DOM must be stable for 1.5 seconds
+        const checkInterval = 300;
 
-    let lastDomSize = 0;
-    let stableSince = 0;
+        let pendingRequests = 0;
+        let lastNetworkActivity = Date.now();
+        let lastDomSize = 0;
+        let domStableSince = 0;
 
-    while (Date.now() - startTime < maxWaitMs) {
-        try {
-            const { readyState, domSize, pendingRequests } = await window.webContents.executeJavaScript(`
-                (function() {
-                    // Count pending requests via Performance API
-                    const resources = performance.getEntriesByType('resource');
-                    const pendingRequests = resources.filter(r => r.responseEnd === 0).length;
+        // Track network requests using Electron's webRequest API
+        const onBeforeRequest = () => {
+            pendingRequests++;
+            lastNetworkActivity = Date.now();
+        };
 
-                    return {
-                        readyState: document.readyState,
-                        domSize: document.body ? document.body.innerHTML.length : 0,
-                        pendingRequests: pendingRequests
-                    };
-                })()
-            `);
+        const onCompleted = () => {
+            pendingRequests = Math.max(0, pendingRequests - 1);
+            lastNetworkActivity = Date.now();
+        };
 
-            // Check if DOM has stabilized
-            if (domSize === lastDomSize && readyState === 'complete' && pendingRequests === 0) {
-                if (stableSince === 0) {
-                    stableSince = Date.now();
-                } else if (Date.now() - stableSince >= stableThreshold) {
-                    console.log('[WebFetch] Page loaded and stable');
+        const onErrorOccurred = () => {
+            pendingRequests = Math.max(0, pendingRequests - 1);
+            lastNetworkActivity = Date.now();
+        };
+
+        // Register listeners
+        const ses = window.webContents.session;
+        ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, onBeforeRequest);
+        ses.webRequest.onCompleted({ urls: ['*://*/*'] }, onCompleted);
+        ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, onErrorOccurred);
+
+        const cleanup = () => {
+            // Remove listeners by setting null handlers
+            ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, null);
+            ses.webRequest.onCompleted({ urls: ['*://*/*'] }, null);
+            ses.webRequest.onErrorOccurred({ urls: ['*://*/*'] }, null);
+        };
+
+        const checkStability = async () => {
+            // Timeout check
+            if (Date.now() - startTime >= maxWaitMs) {
+                console.log('[WebFetch] Max wait time reached, proceeding anyway');
+                cleanup();
+                resolve();
+                return;
+            }
+
+            try {
+                // Check DOM size
+                const domSize = await window.webContents.executeJavaScript('document.body ? document.body.innerHTML.length : 0');
+
+                const now = Date.now();
+                const networkIdle = pendingRequests === 0 && now - lastNetworkActivity >= networkIdleThreshold;
+
+                // Check DOM stability
+                if (domSize === lastDomSize) {
+                    if (domStableSince === 0) {
+                        domStableSince = now;
+                    }
+                } else {
+                    domStableSince = 0;
+                    lastDomSize = domSize;
+                }
+
+                const domStable = domStableSince > 0 && now - domStableSince >= domStableThreshold;
+
+                // Both network idle and DOM stable
+                if (networkIdle && domStable) {
+                    console.log(`[WebFetch] Page loaded and stable (DOM size: ${domSize}, waited: ${now - startTime}ms)`);
+                    cleanup();
+                    resolve();
                     return;
                 }
-            } else {
-                stableSince = 0;
-                lastDomSize = domSize;
+            } catch {
+                // Page might be navigating, continue waiting
             }
-        } catch {
-            // Page might be navigating, continue waiting
-        }
 
-        await new Promise(resolve => setTimeout(resolve, checkInterval));
-    }
+            setTimeout(checkStability, checkInterval);
+        };
 
-    console.log('[WebFetch] Max wait time reached, proceeding anyway');
+        // Start checking after initial delay to let page start loading
+        setTimeout(checkStability, 500);
+    });
 };
 
 const fetchWithElectron = async (url: string): Promise<{ html: string; contentType: string | null }> => {
