@@ -230,6 +230,7 @@ function createWindow() {
             nodeIntegration: false,
             contextIsolation: true,
             devTools: !app.isPackaged,
+            webviewTag: true, // Enable webview tag for preview browser
         },
     });
 

@@ -331,9 +331,9 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         </div>
 
                         {/* Content area */}
-                        <div className="flex-1 overflow-hidden">
+                        <div className="flex-1 overflow-hidden min-h-0 min-w-0">
                             {activeTab === 'files' && (
-                                <div className={cn('h-full flex', isExplorerResizing && 'select-none')}>
+                                <div className={cn('h-full w-full flex', isExplorerResizing && 'select-none')}>
                                     {/* File explorer panel */}
                                     <div
                                         ref={explorerRef}
@@ -352,11 +352,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                         />
                                     </div>
                                     {/* File preview panel */}
-                                    <div className="flex-1 overflow-hidden min-w-0">
+                                    <div className="flex-1 overflow-hidden min-w-0 h-full">
                                         {selectedFilePath ? (
                                             <FilePreview />
                                         ) : (
-                                            <div className="h-full flex items-center justify-center text-muted-foreground text-sm">
+                                            <div className="h-full w-full flex items-center justify-center text-muted-foreground text-sm">
                                                 Select a file to preview
                                             </div>
                                         )}

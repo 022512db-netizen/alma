@@ -1,5 +1,5 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react';
-import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle, Download, FileCode, Check } from 'lucide-react';
+import { Play, Square, RefreshCw, ExternalLink, Loader2, AlertCircle, Download, FileCode, Check, ArrowLeft, ArrowRight, Globe, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
@@ -10,14 +10,32 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 // Keys that should be prevented from scrolling when preview is running (for games etc.)
 const GAME_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ']);
 
+// Electron webview element type
+interface WebviewElement extends HTMLElement {
+    src: string;
+    reload: () => void;
+    goBack: () => void;
+    goForward: () => void;
+    canGoBack: () => boolean;
+    canGoForward: () => boolean;
+    getURL: () => string;
+    loadURL: (url: string) => Promise<void>;
+    addEventListener: (event: string, callback: (event: Event & { url?: string }) => void) => void;
+    removeEventListener: (event: string, callback: (event: Event & { url?: string }) => void) => void;
+}
+
 export const PreviewContainer = memo(function PreviewContainer() {
     const { previewServer, startPreview, stopPreview, workspaceId, getHtmlFiles, fileTree } = useArtifactWorkspaceContext();
-    const iframeRef = useRef<HTMLIFrameElement>(null);
+    const webviewRef = useRef<WebviewElement>(null);
     const logEndRef = useRef<HTMLDivElement>(null);
-    const [iframeKey, setIframeKey] = useState(0);
+    const [webviewKey, setWebviewKey] = useState(0);
     const [htmlFiles, setHtmlFiles] = useState<string[]>([]);
     const [showFileSelector, setShowFileSelector] = useState(false);
     const [selectedHtmlFile, setSelectedHtmlFile] = useState<string | null>(null);
+    const [addressBarValue, setAddressBarValue] = useState('');
+    const [currentUrl, setCurrentUrl] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+    const addressInputRef = useRef<HTMLInputElement>(null);
 
     const isRunning = previewServer?.status === 'running';
     const isStarting = previewServer?.status === 'starting';
@@ -73,22 +91,122 @@ export const PreviewContainer = memo(function PreviewContainer() {
         [startPreview]
     );
 
+    const [canGoBack, setCanGoBack] = useState(false);
+    const [canGoForward, setCanGoForward] = useState(false);
+
     const handleRefresh = useCallback(() => {
-        setIframeKey(prev => prev + 1);
+        if (webviewRef.current) {
+            webviewRef.current.reload();
+        }
     }, []);
 
     const handleOpenExternal = useCallback(() => {
-        if (previewUrl) {
-            window.open(previewUrl, '_blank');
+        if (currentUrl) {
+            window.open(currentUrl, '_blank');
         }
-    }, [previewUrl]);
+    }, [currentUrl]);
 
-    // Auto-refresh iframe when preview becomes ready
-    useEffect(() => {
-        if (isRunning && previewUrl) {
-            setIframeKey(prev => prev + 1);
+    // Navigate to a URL
+    const navigateTo = useCallback((url: string) => {
+        setCurrentUrl(url);
+        setAddressBarValue(url);
+        setWebviewKey(prev => prev + 1);
+    }, []);
+
+    // Handle address bar submission
+    const handleAddressSubmit = useCallback(
+        (e: React.FormEvent) => {
+            e.preventDefault();
+            let url = addressBarValue.trim();
+            if (!url) return;
+
+            // Add protocol if missing
+            if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                // Check if it looks like a localhost URL
+                if (url.startsWith('localhost') || url.match(/^[\d.:]+/)) {
+                    url = `http://${url}`;
+                } else {
+                    url = `https://${url}`;
+                }
+            }
+
+            navigateTo(url);
+        },
+        [addressBarValue, navigateTo]
+    );
+
+    // Go back in history
+    const handleGoBack = useCallback(() => {
+        if (webviewRef.current?.canGoBack()) {
+            webviewRef.current.goBack();
         }
+    }, []);
+
+    // Go forward in history
+    const handleGoForward = useCallback(() => {
+        if (webviewRef.current?.canGoForward()) {
+            webviewRef.current.goForward();
+        }
+    }, []);
+
+    const isSecure = currentUrl.startsWith('https://');
+
+    // Auto-refresh webview when preview becomes ready and set initial URL
+    useEffect(() => {
+        if (isRunning && previewUrl && currentUrl !== previewUrl) {
+            setCurrentUrl(previewUrl);
+            setAddressBarValue(previewUrl);
+            setWebviewKey(prev => prev + 1);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isRunning, previewUrl]);
+
+    // Setup webview event listeners
+    useEffect(() => {
+        const webview = webviewRef.current;
+        if (!webview || !currentUrl) return;
+
+        const handleDidNavigate = (event: Event & { url?: string }) => {
+            if (event.url) {
+                setCurrentUrl(event.url);
+                setAddressBarValue(event.url);
+            }
+            setCanGoBack(webview.canGoBack());
+            setCanGoForward(webview.canGoForward());
+            setIsLoading(false);
+        };
+
+        const handleDidNavigateInPage = (event: Event & { url?: string }) => {
+            if (event.url) {
+                setCurrentUrl(event.url);
+                setAddressBarValue(event.url);
+            }
+            setCanGoBack(webview.canGoBack());
+            setCanGoForward(webview.canGoForward());
+        };
+
+        const handleDidStartLoading = () => {
+            setIsLoading(true);
+        };
+
+        const handleDidStopLoading = () => {
+            setIsLoading(false);
+            setCanGoBack(webview.canGoBack());
+            setCanGoForward(webview.canGoForward());
+        };
+
+        webview.addEventListener('did-navigate', handleDidNavigate);
+        webview.addEventListener('did-navigate-in-page', handleDidNavigateInPage);
+        webview.addEventListener('did-start-loading', handleDidStartLoading);
+        webview.addEventListener('did-stop-loading', handleDidStopLoading);
+
+        return () => {
+            webview.removeEventListener('did-navigate', handleDidNavigate);
+            webview.removeEventListener('did-navigate-in-page', handleDidNavigateInPage);
+            webview.removeEventListener('did-start-loading', handleDidStartLoading);
+            webview.removeEventListener('did-stop-loading', handleDidStopLoading);
+        };
+    }, [currentUrl, webviewKey]);
 
     // Auto-scroll log output
     useEffect(() => {
@@ -117,20 +235,21 @@ export const PreviewContainer = memo(function PreviewContainer() {
     }, [isRunning, previewUrl]);
 
     return (
-        <div className="h-full flex flex-col">
-            {/* Preview toolbar */}
-            <div className="flex items-center justify-between px-2 h-9 border-b border-border bg-muted/30">
-                <div className="flex items-center gap-2">
+        <div className="h-full flex flex-col bg-background">
+            {/* Browser Chrome - Control Bar */}
+            <div className="flex items-center gap-2 px-2 h-9 border-b border-border bg-muted/30">
+                {/* Server Controls */}
+                <div className="flex items-center gap-1">
                     {!isRunning && !isStarting && !isInstalling ? (
                         <Popover open={showFileSelector} onOpenChange={setShowFileSelector}>
                             <PopoverTrigger asChild>
                                 <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={handleStartPreview} disabled={!workspaceId}>
                                     <Play className="size-3 mr-1" />
-                                    Start Preview
+                                    Start
                                     {selectedHtmlFile && (
                                         <>
                                             <span className="mx-1 text-muted-foreground">·</span>
-                                            <span className="text-muted-foreground truncate max-w-[100px]">{selectedHtmlFile}</span>
+                                            <span className="text-muted-foreground truncate max-w-[80px]">{selectedHtmlFile}</span>
                                         </>
                                     )}
                                 </Button>
@@ -156,12 +275,12 @@ export const PreviewContainer = memo(function PreviewContainer() {
                     ) : isInstalling ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground px-2">
                             <Download className="size-3 animate-pulse" />
-                            Installing dependencies...
+                            Installing...
                         </span>
                     ) : isStarting ? (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground px-2">
                             <Loader2 className="size-3 animate-spin" />
-                            Starting server...
+                            Starting...
                         </span>
                     ) : (
                         <>
@@ -176,32 +295,96 @@ export const PreviewContainer = memo(function PreviewContainer() {
                     )}
                 </div>
 
-                {isRunning && previewUrl && (
-                    <div className="flex items-center gap-1">
-                        <span className="text-xs text-muted-foreground truncate max-w-[150px]">{previewUrl}</span>
-                        <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleRefresh} title="Refresh">
-                            <RefreshCw className="size-3" />
-                        </Button>
-                        <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleOpenExternal} title="Open in Browser">
-                            <ExternalLink className="size-3" />
-                        </Button>
+                <div className="h-4 w-px bg-border" />
+
+                {/* Navigation Buttons */}
+                <div className="flex items-center gap-0.5">
+                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleGoBack} disabled={!canGoBack} title="Go back">
+                        <ArrowLeft className="size-3.5" />
+                    </Button>
+                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleGoForward} disabled={!canGoForward} title="Go forward">
+                        <ArrowRight className="size-3.5" />
+                    </Button>
+                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleRefresh} title="Refresh" disabled={!currentUrl}>
+                        <RefreshCw className="size-3.5" />
+                    </Button>
+                </div>
+
+                {/* Address Bar */}
+                <form onSubmit={handleAddressSubmit} className="flex-1 flex items-center">
+                    <div className="relative flex-1 flex items-center">
+                        <div className="absolute left-2 flex items-center pointer-events-none">
+                            {currentUrl ? (
+                                isSecure ? (
+                                    <Lock className="size-3 text-green-500" />
+                                ) : (
+                                    <Globe className="size-3 text-muted-foreground" />
+                                )
+                            ) : (
+                                <Globe className="size-3 text-muted-foreground" />
+                            )}
+                        </div>
+                        <input
+                            ref={addressInputRef}
+                            type="text"
+                            value={addressBarValue}
+                            onChange={e => setAddressBarValue(e.target.value)}
+                            placeholder="Enter URL or start a preview server..."
+                            className={cn(
+                                'w-full h-6 pl-7 pr-2 text-xs rounded-md',
+                                'bg-muted/50 border border-transparent',
+                                'focus:outline-none focus:bg-background focus:border-border',
+                                'placeholder:text-muted-foreground/50',
+                                'transition-colors'
+                            )}
+                        />
                     </div>
-                )}
+                </form>
+
+                {/* External Link */}
+                <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleOpenExternal} title="Open in Browser" disabled={!currentUrl}>
+                    <ExternalLink className="size-3.5" />
+                </Button>
             </div>
 
-            {/* Preview area */}
-            <div className={cn('flex-1 relative overflow-hidden', isRunning && previewUrl ? 'bg-white' : 'bg-background')}>
-                {isRunning && previewUrl ? (
-                    <iframe
-                        key={iframeKey}
-                        ref={iframeRef}
-                        src={previewUrl}
-                        className="w-full h-full border-0"
-                        title="Preview"
-                        sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+            {/* Browser Content Area */}
+            <div className="flex-1 relative overflow-hidden bg-white dark:bg-neutral-900 min-h-0">
+                {/* Loading indicator */}
+                {isLoading && (
+                    <div className="absolute top-0 left-0 right-0 h-0.5 bg-primary/20 overflow-hidden z-10">
+                        <div
+                            className="h-full bg-primary w-1/3"
+                            style={{
+                                animation: 'loading 1s ease-in-out infinite',
+                            }}
+                        />
+                        <style>{`
+                            @keyframes loading {
+                                0% { transform: translateX(-100%); }
+                                50% { transform: translateX(200%); }
+                                100% { transform: translateX(-100%); }
+                            }
+                        `}</style>
+                    </div>
+                )}
+                {currentUrl ? (
+                    <webview
+                        key={webviewKey}
+                        ref={webviewRef as React.RefObject<HTMLElement>}
+                        src={currentUrl}
+                        style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 0,
+                            width: '100%',
+                            height: '100%',
+                            border: 'none',
+                        }}
+                        // @ts-expect-error webview is an Electron-specific element
+                        allowpopups="true"
                     />
                 ) : hasError ? (
-                    <div className="h-full flex flex-col items-center justify-center text-center p-4">
+                    <div className="h-full flex flex-col items-center justify-center text-center p-4 bg-background">
                         <AlertCircle className="size-10 text-destructive mb-3" />
                         <p className="text-sm font-medium text-destructive mb-1">Failed to start preview server</p>
                         <p className="text-xs text-muted-foreground mb-3 max-w-[250px]">{previewServer?.lastError || 'An unknown error occurred'}</p>
@@ -211,7 +394,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         </Button>
                     </div>
                 ) : isInstalling || isStarting ? (
-                    <div className="h-full flex flex-col">
+                    <div className="h-full flex flex-col bg-background">
                         <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
                             {isInstalling ? (
                                 <>
@@ -233,17 +416,19 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         </ScrollArea>
                     </div>
                 ) : (
-                    <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
+                    <div className="h-full flex flex-col items-center justify-center text-muted-foreground bg-background">
                         <div
                             className={cn(
-                                'size-16 rounded-xl bg-muted/50 flex items-center justify-center mb-3',
-                                'border-2 border-dashed border-muted-foreground/20'
+                                'size-20 rounded-2xl bg-gradient-to-br from-muted/80 to-muted/40 flex items-center justify-center mb-4',
+                                'border border-border/50 shadow-sm'
                             )}
                         >
-                            <Play className="size-6 opacity-50" />
+                            <Globe className="size-8 opacity-40" />
                         </div>
-                        <p className="text-sm mb-1">No preview running</p>
-                        <p className="text-xs text-muted-foreground/60 mb-3 max-w-[200px] text-center">Start a preview server to see your project live</p>
+                        <p className="text-sm font-medium mb-1">Ready to Browse</p>
+                        <p className="text-xs text-muted-foreground/60 mb-4 max-w-[240px] text-center">
+                            Enter a URL in the address bar or start a preview server
+                        </p>
                         <Button variant="outline" size="sm" onClick={handleStartPreview} disabled={!workspaceId}>
                             <Play className="size-3 mr-1" />
                             Start Preview

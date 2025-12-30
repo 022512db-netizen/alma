@@ -203,7 +203,7 @@ export const FilePreview = memo(function FilePreview() {
     };
 
     return (
-        <div className="h-full flex flex-col">
+        <div className="h-full w-full flex flex-col">
             {/* File path header */}
             <div className={cn('px-3 py-1.5 border-b border-border bg-muted/30 flex items-center gap-2', isStreaming && 'bg-primary/5')}>
                 <span className="text-xs font-mono text-muted-foreground flex-1 truncate">{selectedFilePath}</span>
