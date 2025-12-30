@@ -247,9 +247,64 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
 
         console.log('[WebFetch] Readability result:', article ? { title: article.title, contentLength: article.contentLength } : 'null');
 
-        // If Readability fails, fall back to body content
+        // Try site-specific extraction first, then Readability, then fallback
         let html: string;
-        if (article?.content) {
+
+        // Site-specific content extraction
+        const siteSpecificContent = await window.webContents.executeJavaScript(`
+            (function() {
+                const url = window.location.href;
+
+                // Xiaohongshu (小红书)
+                if (url.includes('xiaohongshu.com')) {
+                    // Note content
+                    const noteContent = document.querySelector('#detail-desc, .note-content, .desc');
+                    const noteTitle = document.querySelector('#detail-title, .title');
+                    const noteAuthor = document.querySelector('.author-wrapper .username, .user-name');
+                    const noteImages = document.querySelectorAll('.swiper-slide img, .note-image img');
+
+                    let content = '';
+                    if (noteTitle) content += '<h1>' + noteTitle.innerText + '</h1>\\n';
+                    if (noteAuthor) content += '<p>作者: ' + noteAuthor.innerText + '</p>\\n';
+                    if (noteContent) content += '<div>' + noteContent.innerHTML + '</div>\\n';
+                    if (noteImages.length > 0) {
+                        content += '<div>图片数量: ' + noteImages.length + '</div>\\n';
+                    }
+
+                    // Also try to get comments if available
+                    const comments = document.querySelectorAll('.comment-item, .comment-inner');
+                    if (comments.length > 0) {
+                        content += '<h2>评论 (' + comments.length + ')</h2>\\n';
+                        comments.forEach((c, i) => {
+                            if (i < 10) { // Limit to first 10 comments
+                                content += '<p>' + c.innerText.substring(0, 200) + '</p>\\n';
+                            }
+                        });
+                    }
+
+                    if (content.length > 100) return content;
+                }
+
+                // Weibo
+                if (url.includes('weibo.com') || url.includes('weibo.cn')) {
+                    const weiboContent = document.querySelector('.Feed_body, .weibo-text, [node-type="feed_content"]');
+                    if (weiboContent) return weiboContent.innerHTML;
+                }
+
+                // Zhihu
+                if (url.includes('zhihu.com')) {
+                    const zhihuContent = document.querySelector('.Post-RichText, .RichText, .QuestionRichText');
+                    if (zhihuContent) return zhihuContent.innerHTML;
+                }
+
+                return null;
+            })()
+        `);
+
+        if (siteSpecificContent && siteSpecificContent.length > 100) {
+            console.log('[WebFetch] Using site-specific extraction, length:', siteSpecificContent.length);
+            html = siteSpecificContent;
+        } else if (article?.content) {
             html = article.content;
         } else {
             // Try to get main content area first, then fall back to body
