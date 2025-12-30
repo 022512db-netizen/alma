@@ -53,11 +53,14 @@ export const PdfPreview = memo(function PdfPreview({ src }: PdfPreviewProps) {
         setPosition({ x: 0, y: 0 });
     };
 
-    // Reset position when src changes
+    // Reset state when src changes
     useEffect(() => {
         setPosition({ x: 0, y: 0 });
         setScale(1);
         setPageNumber(1);
+        setNumPages(0);
+        setIsLoading(true);
+        setError(null);
     }, [src]);
 
     // Handle wheel event for pinch-to-zoom (trackpad) and scroll-to-zoom (mouse)
@@ -295,7 +298,7 @@ export const PdfPreview = memo(function PdfPreview({ src }: PdfPreviewProps) {
                             transition: isDragging ? 'none' : 'transform 0.1s',
                         }}
                     >
-                        <Document file={src} onLoadSuccess={onDocumentLoadSuccess} onLoadError={onDocumentLoadError} loading={null}>
+                        <Document key={src} file={src} onLoadSuccess={onDocumentLoadSuccess} onLoadError={onDocumentLoadError} loading={null}>
                             <Page pageNumber={pageNumber} scale={scale} renderTextLayer={true} renderAnnotationLayer={true} />
                         </Document>
                     </div>

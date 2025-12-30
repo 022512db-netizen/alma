@@ -2338,9 +2338,9 @@ export function NewProvidersSettings() {
 
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">Provider Name</label>
-                                                    <Input
+                                                    <DebouncedInput
                                                         value={provider.name}
-                                                        onChange={e => handleProviderNameChange(provider.id, e.target.value)}
+                                                        onChange={value => handleProviderNameChange(provider.id, value)}
                                                         placeholder="Provider name"
                                                     />
                                                 </div>
@@ -2607,9 +2607,9 @@ export function NewProvidersSettings() {
                                             <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">Provider Name</label>
-                                                    <Input
+                                                    <DebouncedInput
                                                         value={provider.name}
-                                                        onChange={e => handleProviderNameChange(provider.id, e.target.value)}
+                                                        onChange={value => handleProviderNameChange(provider.id, value)}
                                                         placeholder="Provider name"
                                                     />
                                                 </div>
