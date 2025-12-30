@@ -1411,40 +1411,8 @@ ipcMain.handle('whisper-dispose', async () => {
 });
 
 // WebSearch debug window - opens Google in a browser window for setting search preferences
-const USER_AGENT_FOR_WEBSEARCH = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-
-// Anti-detection script to hide automation fingerprints for Google login
-const ANTI_DETECTION_SCRIPT = `
-    // Hide webdriver property
-    Object.defineProperty(navigator, 'webdriver', {
-        get: () => undefined,
-        configurable: true
-    });
-
-    // Add chrome object if missing
-    if (!window.chrome) {
-        window.chrome = {
-            runtime: {},
-            loadTimes: function() {},
-            csi: function() {},
-            app: {}
-        };
-    }
-
-    // Override permissions query to return granted for notifications
-    const originalQuery = window.navigator.permissions?.query?.bind(window.navigator.permissions);
-    if (originalQuery) {
-        window.navigator.permissions.query = (parameters) => {
-            if (parameters.name === 'notifications') {
-                return Promise.resolve({ state: Notification.permission });
-            }
-            return originalQuery(parameters);
-        };
-    }
-
-    // Hide automation-related properties
-    delete navigator.__proto__.webdriver;
-`;
+// Note: We don't spoof User-Agent here because Google detects the mismatch and blocks login.
+// The search tool still uses UA spoofing for scraping, but login windows use native Electron UA.
 
 ipcMain.handle('websearch-open-debug-window', () => {
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
@@ -1463,21 +1431,8 @@ ipcMain.handle('websearch-open-debug-window', () => {
         },
     });
 
-    // Session-level User-Agent spoofing (same as webSearch tool)
-    debugWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
-        const headers = {
-            ...details.requestHeaders,
-            'User-Agent': USER_AGENT_FOR_WEBSEARCH,
-        };
-        callback({ requestHeaders: headers });
-    });
-
-    // Inject anti-detection script before page loads
-    debugWindow.webContents.on('did-start-navigation', () => {
-        debugWindow.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {
-            // Ignore errors
-        });
-    });
+    // Note: Don't spoof User-Agent for login windows - Google detects the mismatch
+    // and blocks login. Keep native Electron UA which Google allows.
 
     // Load Google
     debugWindow.loadURL('https://www.google.com/');
@@ -1503,21 +1458,8 @@ ipcMain.handle('websearch-open-xiaohongshu-debug-window', () => {
         },
     });
 
-    // Session-level User-Agent spoofing (same as webSearch tool)
-    debugWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
-        const headers = {
-            ...details.requestHeaders,
-            'User-Agent': USER_AGENT_FOR_WEBSEARCH,
-        };
-        callback({ requestHeaders: headers });
-    });
-
-    // Inject anti-detection script before page loads
-    debugWindow.webContents.on('did-start-navigation', () => {
-        debugWindow.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {
-            // Ignore errors
-        });
-    });
+    // Note: Don't spoof User-Agent for login windows - sites may detect the mismatch.
+    // Keep native Electron UA for login functionality.
 
     // Load Xiaohongshu
     debugWindow.loadURL('https://www.xiaohongshu.com/');
