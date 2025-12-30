@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback } from 'react';
+import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy } from 'react';
 import { Loader2, FileCode, PenLine, Quote } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
@@ -7,6 +7,16 @@ import { cn } from '@/lib/utils';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useSetAtom } from 'jotai';
 import { fileQuoteAtom } from '@/atoms/quote';
+import { getFileTypeInfo, isBinaryFileType } from '@/lib/fileTypeUtils';
+import { workspaceApiClient } from '@/services/workspaceApiClient';
+
+// Lazy load preview components for binary files
+const ImagePreview = lazy(() => import('./previews/ImagePreview').then(m => ({ default: m.ImagePreview })));
+const VideoPreview = lazy(() => import('./previews/VideoPreview').then(m => ({ default: m.VideoPreview })));
+const PdfPreview = lazy(() => import('./previews/PdfPreview').then(m => ({ default: m.PdfPreview })));
+const DocxPreview = lazy(() => import('./previews/DocxPreview').then(m => ({ default: m.DocxPreview })));
+const ExcelPreview = lazy(() => import('./previews/ExcelPreview').then(m => ({ default: m.ExcelPreview })));
+const UnsupportedPreview = lazy(() => import('./previews/UnsupportedPreview').then(m => ({ default: m.UnsupportedPreview })));
 
 // Helper to detect language from file extension
 function getLanguageFromPath(filePath: string): string {
@@ -50,9 +60,39 @@ function getLanguageFromPath(filePath: string): string {
     return langMap[ext] || 'plaintext';
 }
 
+// Loading fallback component
+function LoadingFallback() {
+    return (
+        <div className="flex items-center justify-center h-full">
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+        </div>
+    );
+}
+
 export const FilePreview = memo(function FilePreview() {
-    const { selectedFilePath, selectedFileContent, selectedFileLanguage, isLoadingFileContent, streamingFiles, workspacePath } = useArtifactWorkspaceContext();
+    const { selectedFilePath, selectedFileContent, selectedFileLanguage, isLoadingFileContent, streamingFiles, workspacePath, workspaceId } =
+        useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
+
+    // Determine file type
+    const fileTypeInfo = useMemo(() => {
+        if (!selectedFilePath) return null;
+        return getFileTypeInfo(selectedFilePath);
+    }, [selectedFilePath]);
+
+    // Check if we need binary preview
+    const needsBinaryPreview = fileTypeInfo && isBinaryFileType(fileTypeInfo.type);
+
+    // Generate binary URL if needed
+    const [binaryUrl, setBinaryUrl] = useState<string | null>(null);
+    useEffect(() => {
+        if (!needsBinaryPreview || !workspaceId || !selectedFilePath) {
+            setBinaryUrl(null);
+            return;
+        }
+
+        workspaceApiClient.getBinaryFileUrl(workspaceId, selectedFilePath).then(setBinaryUrl);
+    }, [needsBinaryPreview, workspaceId, selectedFilePath]);
 
     // Check if the selected file is a streaming file
     const streamingFile = useMemo(() => {
@@ -80,7 +120,8 @@ export const FilePreview = memo(function FilePreview() {
     const deferredContent = useDeferredValue(rawContent);
     const displayContent = isStreaming ? rawContent : deferredContent;
 
-    if (isLoadingFileContent && !streamingFile) {
+    // For text files, show loading state
+    if (isLoadingFileContent && !streamingFile && !needsBinaryPreview) {
         return (
             <div className="h-full flex items-center justify-center">
                 <Loader2 className="size-6 animate-spin text-muted-foreground" />
@@ -88,7 +129,18 @@ export const FilePreview = memo(function FilePreview() {
         );
     }
 
-    if (!displayContent && !streamingFile) {
+    // No file selected
+    if (!selectedFilePath) {
+        return (
+            <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
+                <FileCode className="size-12 mb-2 opacity-50" />
+                <p className="text-sm">No file selected</p>
+            </div>
+        );
+    }
+
+    // For text files without content
+    if (!needsBinaryPreview && !displayContent && !streamingFile) {
         return (
             <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
                 <FileCode className="size-12 mb-2 opacity-50" />
@@ -98,6 +150,52 @@ export const FilePreview = memo(function FilePreview() {
     }
 
     const isDark = effectiveTheme === 'dark';
+
+    // Render appropriate preview based on file type
+    const renderPreview = () => {
+        // For text files, use ShikiHighlighter
+        if (!needsBinaryPreview || fileTypeInfo?.type === 'text') {
+            return (
+                <ShikiHighlighter
+                    content={displayContent || ''}
+                    language={displayLanguage}
+                    isDark={isDark}
+                    isStreaming={isStreaming}
+                    filePath={selectedFilePath || ''}
+                />
+            );
+        }
+
+        // For binary files, we need the URL
+        if (!binaryUrl) {
+            return <LoadingFallback />;
+        }
+
+        switch (fileTypeInfo?.type) {
+            case 'image':
+                return <ImagePreview src={binaryUrl} filePath={selectedFilePath} />;
+            case 'pdf':
+                return <PdfPreview src={binaryUrl} filePath={selectedFilePath} />;
+            case 'docx':
+                return <DocxPreview src={binaryUrl} filePath={selectedFilePath} />;
+            case 'excel':
+                return <ExcelPreview src={binaryUrl} filePath={selectedFilePath} />;
+            case 'video':
+                return <VideoPreview src={binaryUrl} filePath={selectedFilePath} mimeType={fileTypeInfo?.mimeType || 'video/mp4'} />;
+            case 'unsupported':
+                return <UnsupportedPreview filePath={selectedFilePath} extension={fileTypeInfo?.extension || ''} />;
+            default:
+                return (
+                    <ShikiHighlighter
+                        content={displayContent || ''}
+                        language={displayLanguage}
+                        isDark={isDark}
+                        isStreaming={isStreaming}
+                        filePath={selectedFilePath || ''}
+                    />
+                );
+        }
+    };
 
     return (
         <div className="h-full flex flex-col">
@@ -112,15 +210,9 @@ export const FilePreview = memo(function FilePreview() {
                 )}
             </div>
 
-            {/* Code content */}
+            {/* Content */}
             <div className="flex-1 overflow-auto">
-                <ShikiHighlighter
-                    content={displayContent || ''}
-                    language={displayLanguage}
-                    isDark={isDark}
-                    isStreaming={isStreaming}
-                    filePath={selectedFilePath || ''}
-                />
+                <Suspense fallback={<LoadingFallback />}>{renderPreview()}</Suspense>
             </div>
         </div>
     );

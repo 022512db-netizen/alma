@@ -115,6 +115,17 @@ class WorkspaceAPIClient {
         return this.request(`/api/workspaces/${workspaceId}/files/${encodedPath}`);
     }
 
+    async getBinaryFileUrl(workspaceId: string, filePath: string): Promise<string> {
+        if (!this.baseURL) {
+            await this.initialize();
+        }
+        const encodedPath = filePath
+            .split('/')
+            .map(segment => encodeURIComponent(segment))
+            .join('/');
+        return `${this.baseURL}/api/workspaces/${workspaceId}/files-binary/${encodedPath}`;
+    }
+
     async touchFile(workspaceId: string, filePath: string): Promise<{ created: boolean }> {
         return this.request(`/api/workspaces/${workspaceId}/files/touch`, {
             method: 'POST',

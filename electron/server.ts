@@ -1283,6 +1283,7 @@ export class APIServer {
         console.log('[Routes] Registering /api/workspaces/:id/files');
         this.app.get('/api/workspaces/:id/files', this.getWorkspaceFiles.bind(this));
         this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
+        this.app.get('/api/workspaces/:id/files-binary/{*filePath}', this.getWorkspaceFileBinary.bind(this));
         this.app.post('/api/workspaces/:id/files/touch', this.touchWorkspaceFile.bind(this));
 
         // Debug test route
@@ -8632,6 +8633,83 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 return res.status(403).json({ error: 'Access denied' });
             }
             console.error('Error getting file content:', error);
+            res.status(500).json({ error: 'Failed to get file content' });
+        }
+    }
+
+    private async getWorkspaceFileBinary(req: express.Request, res: express.Response) {
+        try {
+            const { id, filePath: rawFilePath } = req.params;
+
+            // In path-to-regexp v8, wildcard {*filePath} returns an array
+            const filePath = Array.isArray(rawFilePath) ? rawFilePath.join('/') : rawFilePath;
+
+            if (!filePath) {
+                return res.status(400).json({ error: 'File path is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const fullPath = path.join(workspace.path, filePath);
+
+            // Security check: ensure path is within workspace
+            const resolvedPath = path.resolve(fullPath);
+            const resolvedWorkspace = path.resolve(workspace.path);
+            if (!resolvedPath.startsWith(resolvedWorkspace + path.sep) && resolvedPath !== resolvedWorkspace) {
+                return res.status(403).json({ error: 'Access denied' });
+            }
+
+            // Check if file exists
+            if (!fs.existsSync(fullPath)) {
+                return res.status(404).json({ error: 'File not found' });
+            }
+
+            const ext = path.extname(filePath).toLowerCase();
+            const mimeTypes: Record<string, string> = {
+                // Images
+                '.png': 'image/png',
+                '.jpg': 'image/jpeg',
+                '.jpeg': 'image/jpeg',
+                '.gif': 'image/gif',
+                '.webp': 'image/webp',
+                '.svg': 'image/svg+xml',
+                '.ico': 'image/x-icon',
+                '.bmp': 'image/bmp',
+                '.avif': 'image/avif',
+                // PDF
+                '.pdf': 'application/pdf',
+                // Video
+                '.mp4': 'video/mp4',
+                '.webm': 'video/webm',
+                '.mov': 'video/quicktime',
+                '.avi': 'video/x-msvideo',
+                '.mkv': 'video/x-matroska',
+                '.m4v': 'video/x-m4v',
+                '.ogv': 'video/ogg',
+                // Office documents
+                '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                '.xls': 'application/vnd.ms-excel',
+            };
+
+            const contentType = mimeTypes[ext] || 'application/octet-stream';
+
+            // Get file stats
+            const stat = fs.statSync(fullPath);
+
+            // Set headers
+            res.setHeader('Content-Type', contentType);
+            res.setHeader('Content-Length', stat.size);
+
+            // Stream the file
+            const readStream = fs.createReadStream(fullPath);
+            readStream.pipe(res);
+        } catch (error: any) {
+            console.error('Error getting binary file content:', error);
             res.status(500).json({ error: 'Failed to get file content' });
         }
     }
