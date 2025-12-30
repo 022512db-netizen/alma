@@ -901,12 +901,6 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                             </div>
                         )}
                     </Card>
-
-                    {/* Requirements Notice */}
-                    <Card className="p-6 border-amber-500/30 dark:border-amber-400/20">
-                        <h3 className="text-lg font-medium mb-2 text-amber-700 dark:text-amber-400/80">{t('settings.memory.requirements')}</h3>
-                        <p className="text-sm text-muted-foreground">{t('settings.memory.requirementsDesc')}</p>
-                    </Card>
                 </>
             )}
 
