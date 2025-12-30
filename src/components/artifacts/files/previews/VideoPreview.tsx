@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useRef, useState, useEffect } from 'react';
 import { Play, Pause, Volume2, VolumeX, Maximize } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -16,6 +16,17 @@ export const VideoPreview = memo(function VideoPreview({ src, mimeType }: VideoP
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [error, setError] = useState<string | null>(null);
+
+    // Reset state when src changes
+    useEffect(() => {
+        setIsPlaying(false);
+        setCurrentTime(0);
+        setDuration(0);
+        setError(null);
+        if (videoRef.current) {
+            videoRef.current.load();
+        }
+    }, [src]);
 
     const togglePlay = () => {
         if (videoRef.current) {
