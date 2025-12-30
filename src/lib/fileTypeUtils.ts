@@ -1,5 +1,5 @@
 // File type categories for preview routing
-export type FilePreviewType = 'text' | 'image' | 'pdf' | 'docx' | 'excel' | 'video' | 'unsupported';
+export type FilePreviewType = 'text' | 'image' | 'pdf' | 'docx' | 'excel' | 'video' | 'audio' | 'unsupported';
 
 export interface FileTypeInfo {
     type: FilePreviewType;
@@ -10,6 +10,8 @@ export interface FileTypeInfo {
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'ico', 'bmp', 'avif']);
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v', 'ogv']);
+
+const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'wma', 'aiff', 'opus']);
 
 const TEXT_EXTENSIONS = new Set([
     'ts',
@@ -79,6 +81,18 @@ const VIDEO_MIME_TYPES: Record<string, string> = {
     ogv: 'video/ogg',
 };
 
+const AUDIO_MIME_TYPES: Record<string, string> = {
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    flac: 'audio/flac',
+    aac: 'audio/aac',
+    m4a: 'audio/mp4',
+    wma: 'audio/x-ms-wma',
+    aiff: 'audio/aiff',
+    opus: 'audio/opus',
+};
+
 export function getFileTypeInfo(filePath: string): FileTypeInfo {
     const ext = filePath.split('.').pop()?.toLowerCase() || '';
 
@@ -118,6 +132,14 @@ export function getFileTypeInfo(filePath: string): FileTypeInfo {
         return {
             type: 'video',
             mimeType: VIDEO_MIME_TYPES[ext] || 'video/mp4',
+            extension: ext,
+        };
+    }
+
+    if (AUDIO_EXTENSIONS.has(ext)) {
+        return {
+            type: 'audio',
+            mimeType: AUDIO_MIME_TYPES[ext] || 'audio/mpeg',
             extension: ext,
         };
     }

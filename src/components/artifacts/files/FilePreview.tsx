@@ -13,6 +13,7 @@ import { workspaceApiClient } from '@/services/workspaceApiClient';
 // Lazy load preview components for binary files
 const ImagePreview = lazy(() => import('./previews/ImagePreview').then(m => ({ default: m.ImagePreview })));
 const VideoPreview = lazy(() => import('./previews/VideoPreview').then(m => ({ default: m.VideoPreview })));
+const AudioPreview = lazy(() => import('./previews/AudioPreview').then(m => ({ default: m.AudioPreview })));
 const PdfPreview = lazy(() => import('./previews/PdfPreview').then(m => ({ default: m.PdfPreview })));
 const DocxPreview = lazy(() => import('./previews/DocxPreview').then(m => ({ default: m.DocxPreview })));
 const ExcelPreview = lazy(() => import('./previews/ExcelPreview').then(m => ({ default: m.ExcelPreview })));
@@ -182,6 +183,8 @@ export const FilePreview = memo(function FilePreview() {
                 return <ExcelPreview src={binaryUrl} filePath={selectedFilePath} />;
             case 'video':
                 return <VideoPreview src={binaryUrl} filePath={selectedFilePath} mimeType={fileTypeInfo?.mimeType || 'video/mp4'} />;
+            case 'audio':
+                return <AudioPreview src={binaryUrl} filePath={selectedFilePath} mimeType={fileTypeInfo?.mimeType || 'audio/mpeg'} />;
             case 'unsupported':
                 return <UnsupportedPreview filePath={selectedFilePath} extension={fileTypeInfo?.extension || ''} />;
             default:
