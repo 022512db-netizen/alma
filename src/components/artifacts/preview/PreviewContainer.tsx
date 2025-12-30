@@ -25,7 +25,7 @@ interface WebviewElement extends HTMLElement {
 }
 
 export const PreviewContainer = memo(function PreviewContainer() {
-    const { previewServer, startPreview, stopPreview, workspaceId, getHtmlFiles, fileTree } = useArtifactWorkspaceContext();
+    const { previewServer, startPreview, stopPreview, workspaceId, getHtmlFiles, fileTree, isResizing } = useArtifactWorkspaceContext();
     const webviewRef = useRef<WebviewElement>(null);
     const logEndRef = useRef<HTMLDivElement>(null);
     const [webviewKey, setWebviewKey] = useState(0);
@@ -368,21 +368,25 @@ export const PreviewContainer = memo(function PreviewContainer() {
                     </div>
                 )}
                 {currentUrl ? (
-                    <webview
-                        key={webviewKey}
-                        ref={webviewRef as React.RefObject<HTMLElement>}
-                        src={currentUrl}
-                        style={{
-                            position: 'absolute',
-                            top: 0,
-                            left: 0,
-                            width: '100%',
-                            height: '100%',
-                            border: 'none',
-                        }}
-                        // @ts-expect-error webview is an Electron-specific element
-                        allowpopups="true"
-                    />
+                    <>
+                        <webview
+                            key={webviewKey}
+                            ref={webviewRef as React.RefObject<HTMLElement>}
+                            src={currentUrl}
+                            style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                width: '100%',
+                                height: '100%',
+                                border: 'none',
+                            }}
+                            // @ts-expect-error webview is an Electron-specific element
+                            allowpopups="true"
+                        />
+                        {/* Overlay to prevent webview from capturing mouse events during resize */}
+                        {isResizing && <div className="absolute inset-0 z-10" />}
+                    </>
                 ) : hasError ? (
                     <div className="h-full flex flex-col items-center justify-center text-center p-4 bg-background">
                         <AlertCircle className="size-10 text-destructive mb-3" />
