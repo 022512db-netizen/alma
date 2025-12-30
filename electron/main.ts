@@ -1426,6 +1426,7 @@ ipcMain.handle('webfetch-open-debug-window', (_, url?: string) => {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            session: session.defaultSession, // Explicitly use default session to share cookies with WebFetch tool
         },
     });
 

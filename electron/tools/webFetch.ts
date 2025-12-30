@@ -1,5 +1,5 @@
 import { tool, zodSchema } from 'ai';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, session } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -57,8 +57,8 @@ const getReadabilityBundle = (): string => {
 
 /**
  * Create a hidden BrowserWindow for fetching web content
- * Note: We don't spoof User-Agent here so that WebFetch can share the same session
- * with the debug window where users log in. This allows fetching authenticated content.
+ * Uses the default session explicitly to share cookies with the debug window
+ * where users log in. This allows fetching authenticated content.
  */
 const createFetchWindow = (): BrowserWindow => {
     const fetchWindow = new BrowserWindow({
@@ -68,6 +68,7 @@ const createFetchWindow = (): BrowserWindow => {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            session: session.defaultSession, // Explicitly use default session to share cookies
         },
     });
 
