@@ -88,6 +88,58 @@ const htmlToMarkdown = (html: string): string => {
         .trim();
 };
 
+/**
+ * Wait for page to be fully loaded by checking:
+ * 1. Document ready state
+ * 2. No pending network requests (network idle)
+ * 3. DOM stability (no mutations for a period)
+ */
+const waitForPageLoad = async (window: BrowserWindow, maxWaitMs: number = 15000): Promise<void> => {
+    const startTime = Date.now();
+    const checkInterval = 200;
+    const stableThreshold = 1000; // DOM must be stable for 1 second
+
+    let lastDomSize = 0;
+    let stableSince = 0;
+
+    while (Date.now() - startTime < maxWaitMs) {
+        try {
+            const { readyState, domSize, pendingRequests } = await window.webContents.executeJavaScript(`
+                (function() {
+                    // Count pending requests via Performance API
+                    const resources = performance.getEntriesByType('resource');
+                    const pendingRequests = resources.filter(r => r.responseEnd === 0).length;
+
+                    return {
+                        readyState: document.readyState,
+                        domSize: document.body ? document.body.innerHTML.length : 0,
+                        pendingRequests: pendingRequests
+                    };
+                })()
+            `);
+
+            // Check if DOM has stabilized
+            if (domSize === lastDomSize && readyState === 'complete' && pendingRequests === 0) {
+                if (stableSince === 0) {
+                    stableSince = Date.now();
+                } else if (Date.now() - stableSince >= stableThreshold) {
+                    console.log('[WebFetch] Page loaded and stable');
+                    return;
+                }
+            } else {
+                stableSince = 0;
+                lastDomSize = domSize;
+            }
+        } catch {
+            // Page might be navigating, continue waiting
+        }
+
+        await new Promise(resolve => setTimeout(resolve, checkInterval));
+    }
+
+    console.log('[WebFetch] Max wait time reached, proceeding anyway');
+};
+
 const fetchWithElectron = async (url: string): Promise<{ html: string; contentType: string | null }> => {
     const window = createFetchWindow();
 
@@ -106,8 +158,8 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
             clearTimeout(loadTimeout);
         }
 
-        // Wait for dynamic content to load
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        // Wait for page to be fully loaded (dynamic content, network idle, DOM stable)
+        await waitForPageLoad(window);
 
         // Remove unwanted elements
         await window.webContents.executeJavaScript(`
