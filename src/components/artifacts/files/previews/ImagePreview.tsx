@@ -11,24 +11,48 @@ interface ImagePreviewProps {
 export const ImagePreview = memo(function ImagePreview({ src, filePath }: ImagePreviewProps) {
     const [scale, setScale] = useState(1);
     const [position, setPosition] = useState({ x: 0, y: 0 });
-    const [isLoading, setIsLoading] = useState(true);
+    const [isReady, setIsReady] = useState(false); // True after fit scale is calculated
     const [error, setError] = useState<string | null>(null);
     const [isDragging, setIsDragging] = useState(false);
 
     const containerRef = useRef<HTMLDivElement>(null);
+    const imageRef = useRef<HTMLImageElement>(null);
     const dragStartRef = useRef({ x: 0, y: 0 });
     const positionStartRef = useRef({ x: 0, y: 0 });
 
+    // Calculate scale to fit image within container
+    const calculateFitScale = useCallback(() => {
+        const container = containerRef.current;
+        const image = imageRef.current;
+        if (!container || !image) return 1;
+
+        const containerRect = container.getBoundingClientRect();
+        const imageWidth = image.naturalWidth;
+        const imageHeight = image.naturalHeight;
+
+        if (imageWidth === 0 || imageHeight === 0) return 1;
+
+        // Add some padding (10px on each side)
+        const availableWidth = containerRect.width - 20;
+        const availableHeight = containerRect.height - 20;
+
+        const scaleX = availableWidth / imageWidth;
+        const scaleY = availableHeight / imageHeight;
+
+        // Use the smaller scale to ensure the image fits completely
+        return Math.min(scaleX, scaleY, 1); // Cap at 1 to not upscale small images
+    }, []);
+
     const handleZoomIn = () => setScale(s => Math.min(s + 0.25, 10));
     const handleZoomOut = () => setScale(s => Math.max(s - 0.25, 0.1));
-    const handleReset = () => {
-        setScale(1);
+    const handleReset = useCallback(() => {
+        setScale(calculateFitScale());
         setPosition({ x: 0, y: 0 });
-    };
+    }, [calculateFitScale]);
 
     // Reset state when src changes
     useEffect(() => {
-        setIsLoading(true);
+        setIsReady(false);
         setError(null);
         setScale(1);
         setPosition({ x: 0, y: 0 });
@@ -250,21 +274,30 @@ export const ImagePreview = memo(function ImagePreview({ src, filePath }: ImageP
                 onTouchEnd={handleTouchEnd}
             >
                 <div className="absolute inset-0 flex items-center justify-center">
-                    {isLoading && <Loader2 className="size-8 animate-spin text-muted-foreground" />}
+                    {!isReady && <Loader2 className="size-8 animate-spin text-muted-foreground" />}
                     <img
+                        ref={imageRef}
                         src={src}
                         alt={filePath}
                         draggable={false}
                         style={{
                             transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
-                            opacity: isLoading ? 0 : 1,
+                            opacity: isReady ? 1 : 0,
                             transition: isDragging ? 'none' : 'opacity 0.2s',
                             userSelect: 'none',
                         }}
                         className="max-w-none"
-                        onLoad={() => setIsLoading(false)}
+                        onLoad={() => {
+                            // Calculate fit scale after image loads
+                            requestAnimationFrame(() => {
+                                setScale(calculateFitScale());
+                                // Wait for scale to be applied before showing image
+                                requestAnimationFrame(() => {
+                                    setIsReady(true);
+                                });
+                            });
+                        }}
                         onError={() => {
-                            setIsLoading(false);
                             setError('Could not load image');
                         }}
                     />
