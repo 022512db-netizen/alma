@@ -1413,6 +1413,39 @@ ipcMain.handle('whisper-dispose', async () => {
 // WebSearch debug window - opens Google in a browser window for setting search preferences
 const USER_AGENT_FOR_WEBSEARCH = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
+// Anti-detection script to hide automation fingerprints for Google login
+const ANTI_DETECTION_SCRIPT = `
+    // Hide webdriver property
+    Object.defineProperty(navigator, 'webdriver', {
+        get: () => undefined,
+        configurable: true
+    });
+
+    // Add chrome object if missing
+    if (!window.chrome) {
+        window.chrome = {
+            runtime: {},
+            loadTimes: function() {},
+            csi: function() {},
+            app: {}
+        };
+    }
+
+    // Override permissions query to return granted for notifications
+    const originalQuery = window.navigator.permissions?.query?.bind(window.navigator.permissions);
+    if (originalQuery) {
+        window.navigator.permissions.query = (parameters) => {
+            if (parameters.name === 'notifications') {
+                return Promise.resolve({ state: Notification.permission });
+            }
+            return originalQuery(parameters);
+        };
+    }
+
+    // Hide automation-related properties
+    delete navigator.__proto__.webdriver;
+`;
+
 ipcMain.handle('websearch-open-debug-window', () => {
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const mainBounds = mainWindow?.getBounds();
@@ -1437,6 +1470,13 @@ ipcMain.handle('websearch-open-debug-window', () => {
             'User-Agent': USER_AGENT_FOR_WEBSEARCH,
         };
         callback({ requestHeaders: headers });
+    });
+
+    // Inject anti-detection script before page loads
+    debugWindow.webContents.on('did-start-navigation', () => {
+        debugWindow.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {
+            // Ignore errors
+        });
     });
 
     // Load Google
@@ -1470,6 +1510,13 @@ ipcMain.handle('websearch-open-xiaohongshu-debug-window', () => {
             'User-Agent': USER_AGENT_FOR_WEBSEARCH,
         };
         callback({ requestHeaders: headers });
+    });
+
+    // Inject anti-detection script before page loads
+    debugWindow.webContents.on('did-start-navigation', () => {
+        debugWindow.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {
+            // Ignore errors
+        });
     });
 
     // Load Xiaohongshu

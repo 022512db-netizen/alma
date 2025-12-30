@@ -171,6 +171,42 @@ const getReadabilityBundle = (): string => {
 };
 
 /**
+ * Anti-detection script to hide automation fingerprints
+ * Injected before page loads to avoid Google detecting Electron/automation
+ */
+const ANTI_DETECTION_SCRIPT = `
+    // Hide webdriver property
+    Object.defineProperty(navigator, 'webdriver', {
+        get: () => undefined,
+        configurable: true
+    });
+
+    // Add chrome object if missing
+    if (!window.chrome) {
+        window.chrome = {
+            runtime: {},
+            loadTimes: function() {},
+            csi: function() {},
+            app: {}
+        };
+    }
+
+    // Override permissions query to return granted for notifications
+    const originalQuery = window.navigator.permissions?.query?.bind(window.navigator.permissions);
+    if (originalQuery) {
+        window.navigator.permissions.query = (parameters) => {
+            if (parameters.name === 'notifications') {
+                return Promise.resolve({ state: Notification.permission });
+            }
+            return originalQuery(parameters);
+        };
+    }
+
+    // Hide automation-related properties
+    delete navigator.__proto__.webdriver;
+`;
+
+/**
  * Create an Electron BrowserWindow for web searching
  * Uses session-level User-Agent spoofing like deepchat
  */
@@ -199,6 +235,13 @@ const createSearchWindow = (show: boolean = true): BrowserWindow => {
             'User-Agent': USER_AGENT,
         };
         callback({ requestHeaders: headers });
+    });
+
+    // Inject anti-detection script before page loads
+    searchWindow.webContents.on('did-start-navigation', () => {
+        searchWindow.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {
+            // Ignore errors - script might fail on some pages
+        });
     });
 
     // Mute audio for all search windows
