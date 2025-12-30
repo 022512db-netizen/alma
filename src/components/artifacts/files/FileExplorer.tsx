@@ -1,10 +1,11 @@
 import { memo, useState, useCallback, useMemo, useEffect } from 'react';
-import { ChevronRight, ChevronDown, File, Folder, FolderOpen, RefreshCw, Loader2 } from 'lucide-react';
+import { ChevronRight, ChevronDown, Folder, FolderOpen, RefreshCw, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import type { FileTreeNode, StreamingFile } from '@/contexts/artifactWorkspaceContextDef';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { FileTypeIcon } from './FileTypeIcon';
 
 interface FileTreeItemProps {
     node: FileTreeNode;
@@ -37,7 +38,7 @@ const FileTreeItem = memo(function FileTreeItem({ node, level, selectedPath, onS
         if (isStreaming) {
             return <Loader2 className="size-4 text-primary animate-spin" />;
         }
-        return <File className="size-4 text-muted-foreground" />;
+        return <FileTypeIcon filename={node.name} />;
     };
 
     return (
