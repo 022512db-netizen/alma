@@ -1,10 +1,11 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { memo, useState, useEffect, useMemo, type ReactNode, isValidElement } from 'react';
+import { memo, useState, useEffect, useMemo, useCallback, type ReactNode, isValidElement } from 'react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { InfographicBlock } from './infographic-block';
+import { Check, Copy } from 'lucide-react';
 
 // Pattern to extract language from className
 const LANGUAGE_PATTERN = /language-([^\s]+)/;
@@ -34,6 +35,17 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
     const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
+
+    const handleCopy = useCallback(async () => {
+        try {
+            await navigator.clipboard.writeText(code);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        } catch (err) {
+            console.error('Failed to copy code:', err);
+        }
+    }, [code]);
 
     useEffect(() => {
         let cancelled = false;
@@ -69,6 +81,13 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
                 data-streamdown="code-block-header"
             >
                 <span className="ml-1 font-mono lowercase">{language}</span>
+                <button
+                    onClick={handleCopy}
+                    className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
+                    title={copied ? 'Copied!' : 'Copy code'}
+                >
+                    {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                </button>
             </div>
             {highlightedHtml ? (
                 <div
