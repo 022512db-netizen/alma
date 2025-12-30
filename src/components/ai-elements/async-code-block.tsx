@@ -139,8 +139,10 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, ..
     }
 
     // Use InfographicBlock for infographic DSL
+    // Use position as a stable key to distinguish multiple infographic blocks
     if (language === 'infographic') {
-        return <InfographicBlock code={code} className={className} />;
+        const positionKey = node?.position ? `${node.position.start.line}-${node.position.end.line}` : undefined;
+        return <InfographicBlock key={positionKey} code={code} className={className} positionKey={positionKey} />;
     }
 
     return <AsyncCodeBlock code={code} language={language} className={className} />;
