@@ -28,6 +28,7 @@ export interface AppSettings {
         infographicEnabled: boolean; // Enable infographic visualization feature
         modelUsageHistory: Record<string, number>; // modelId -> last used timestamp
         defaultToolSelection: 'auto' | 'all' | 'none'; // Default tool selection for new conversations
+        defaultSkillSelection: 'auto' | 'all' | 'none'; // Default skill selection for new conversations
         soundEffects: {
             enabled: boolean;
             volume: number;

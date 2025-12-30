@@ -73,6 +73,7 @@ import {
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
+import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -90,6 +91,7 @@ import { compactContext, fallbackCompaction, type CompactionResult } from './con
 import { getModelCapabilities } from './model-capabilities';
 
 const AUTO_TOOL_SELECTION = '__auto__';
+const AUTO_SKILL_SELECTION = '__auto_skill__';
 
 const MAX_AUTONOMOUS_TOOL_STEPS = 100;
 
@@ -6058,14 +6060,7 @@ ${memoryList}`;
                     }
 
                     // Auto-inject ALL built-in tools when skills are selected for the thread
-                    if (threadForArtifactTools?.skillIds && threadForArtifactTools.skillIds.length > 0) {
-                        for (const tool of Object.keys(builtInTools)) {
-                            if (!effectiveToolKeys.includes(tool)) {
-                                effectiveToolKeys.push(tool);
-                            }
-                        }
-                        console.log('[Skills] Auto-injected all built-in tools because thread has skills selected');
-                    }
+                    // (handled later after determining effectiveSkillIds)
                 }
 
                 // Extract discovered tools from previous ToolSearch results in messages
@@ -6267,14 +6262,100 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     console.log('Injected artifacts mode guidance into system prompt');
                 }
 
-                // Add Skills context if any skills are enabled for this thread
+                // === AUTO SKILL SELECTION: If auto mode, analyze the message to select skills ===
+                let effectiveSkillIds: string[] = [];
                 const threadSkillIds = threadForArtifactTools?.skillIds;
-                if (threadSkillIds && threadSkillIds.length > 0) {
-                    const skillsContext = skillsManager.buildSkillsContext(threadSkillIds);
+
+                if (threadSkillIds === AUTO_SKILL_SELECTION) {
+                    // Auto skill selection mode - analyze the message to determine which skills to use
+                    const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
+                    const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
+                    const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
+
+                    if (userText.trim()) {
+                        // Get all enabled skills for analysis
+                        const enabledSkills = skillsManager.getEnabledSkills();
+                        const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
+
+                        if (skillsForAnalysis.length > 0) {
+                            // Build context from up to 2 messages before the current user message
+                            const contextMessages: ContextMessage[] = [];
+                            const currentUserIndex = messages.length - 1 - lastUserMessageIndex;
+                            if (currentUserIndex >= 2) {
+                                for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
+                                    const msg = messages[i];
+                                    if (msg.role === 'user' || msg.role === 'assistant') {
+                                        const text = this.extractTextFromUIMessage(msg);
+                                        if (text.trim()) {
+                                            contextMessages.push({ role: msg.role, text: text.substring(0, 500) });
+                                        }
+                                    }
+                                }
+                            }
+
+                            try {
+                                const analysisResult = await analyzeSkillsForMessage(
+                                    userText,
+                                    skillsForAnalysis,
+                                    (progress: SkillAnalysisProgress) => {
+                                        // Broadcast progress to clients
+                                        this.broadcastThreadSync('skill_analysis_progress', {
+                                            threadId,
+                                            stage: progress.stage,
+                                            message: progress.message,
+                                            selectedSkills: progress.selectedSkills,
+                                        });
+                                    },
+                                    contextMessages.length > 0 ? contextMessages : undefined
+                                );
+
+                                // Merge with previously accumulated skills from this thread's messages
+                                const accumulatedSkillIds = new Set<string>(analysisResult.skillIds);
+
+                                const threadMessages = databaseService.getMessagesByThreadId(threadId);
+                                for (const msg of threadMessages) {
+                                    const metadata = msg.metadata as { autoSelectedSkills?: string[] } | undefined;
+                                    if (metadata?.autoSelectedSkills) {
+                                        for (const skillId of metadata.autoSelectedSkills) {
+                                            // Validate skill still exists and is enabled
+                                            if (enabledSkills.some(s => s.id === skillId)) {
+                                                accumulatedSkillIds.add(skillId);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                effectiveSkillIds = Array.from(accumulatedSkillIds);
+                                console.log('[AutoSkillSelection] Auto skill selection result:', analysisResult);
+                                console.log('[AutoSkillSelection] Accumulated skills for thread:', effectiveSkillIds);
+                            } catch (error) {
+                                console.error('[AutoSkillSelection] Auto skill selection failed, using no skills:', error);
+                                effectiveSkillIds = [];
+                            }
+                        }
+                    }
+                } else if (Array.isArray(threadSkillIds) && threadSkillIds.length > 0) {
+                    // Explicit skill selection - use the thread's skillIds directly
+                    effectiveSkillIds = threadSkillIds;
+                }
+
+                // Add Skills context if any skills are selected (either manually or via auto-selection)
+                if (effectiveSkillIds.length > 0) {
+                    const skillsContext = skillsManager.buildSkillsContext(effectiveSkillIds);
                     if (skillsContext) {
                         systemPrompt = `${systemPrompt}\n\n<available_skills>\n${skillsContext}\n</available_skills>`;
-                        const skillNames = threadSkillIds.map(id => skillsManager.getEnabledSkills().find(s => s.id === id)?.name).filter(Boolean);
+                        const skillNames = effectiveSkillIds.map(id => skillsManager.getEnabledSkills().find(s => s.id === id)?.name).filter(Boolean);
                         console.log(`[Skills] ✨ Injected ${skillNames.length} skill(s): ${skillNames.join(', ')}`);
+                    }
+
+                    // Auto-inject ALL built-in tools when skills are selected
+                    if (provider.type !== 'acp') {
+                        for (const tool of Object.keys(builtInTools)) {
+                            if (!effectiveToolKeys.includes(tool)) {
+                                effectiveToolKeys.push(tool);
+                            }
+                        }
+                        console.log('[Skills] Auto-injected all built-in tools because skills are selected');
                     }
                 }
 
@@ -7006,6 +7087,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Add auto-selected tools if any
                 if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
                     postGenMetadata.autoSelectedTools = effectiveToolKeys;
+                }
+
+                // Add auto-selected skills if any
+                if (effectiveSkillIds && effectiveSkillIds.length > 0 && threadSkillIds === AUTO_SKILL_SELECTION) {
+                    postGenMetadata.autoSelectedSkills = effectiveSkillIds;
                 }
 
                 // Add used memories if any

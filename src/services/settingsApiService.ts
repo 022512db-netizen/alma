@@ -34,6 +34,7 @@ const defaultSettings: AppSettings = {
         infographicEnabled: true,
         modelUsageHistory: {},
         defaultToolSelection: 'auto',
+        defaultSkillSelection: 'auto',
         soundEffects: {
             enabled: false,
             volume: 1.0,

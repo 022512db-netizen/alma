@@ -36,6 +36,8 @@ export interface ChatMessageMetadata {
     memoryExtractedAt?: string; // ISO timestamp of when memory was extracted
     // Auto-selected tools (when using auto tool selection mode)
     autoSelectedTools?: string[];
+    // Auto-selected skills (when using auto skill selection mode)
+    autoSelectedSkills?: string[];
     // Number of memories retrieved for context
     retrievedMemoriesCount?: number;
     // Context compaction metadata
@@ -122,7 +124,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     isIncognito: integer('is_incognito', { mode: 'boolean' }).default(false), // Incognito mode: disables all memory features
     enableArtifacts: integer('enable_artifacts', { mode: 'boolean' }).default(false), // Artifacts mode: enables rich content preview
     reasoningEffort: text('reasoning_effort').$type<ReasoningEffort>().default('medium'),
-    skillIds: text('skill_ids', { mode: 'json' }).$type<string[]>(), // Enabled skill IDs for this thread
+    skillIds: text('skill_ids', { mode: 'json' }).$type<string[] | '__auto_skill__'>(), // Skill selection: array of skill IDs or '__auto_skill__'
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     metadata: text('metadata', { mode: 'json' }).$type<any>().notNull(),
     createdAt: text('created_at').notNull(),
