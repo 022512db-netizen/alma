@@ -92,6 +92,8 @@ export const FilePreview = memo(function FilePreview() {
             return;
         }
 
+        // Clear old URL immediately to prevent showing stale content
+        setBinaryUrl(null);
         workspaceApiClient.getBinaryFileUrl(workspaceId, selectedFilePath).then(setBinaryUrl);
     }, [needsBinaryPreview, workspaceId, selectedFilePath]);
 

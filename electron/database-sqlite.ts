@@ -593,6 +593,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN acp_model_mapping TEXT');
         } catch {}
+        // Migration: Add use_max_completion_tokens column for custom providers using newer OpenAI models
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN use_max_completion_tokens INTEGER DEFAULT 0');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {

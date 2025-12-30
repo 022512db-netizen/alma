@@ -3056,12 +3056,36 @@ export class APIServer {
                     });
                     model = openai.responses(modelId);
                 } else {
+                    // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
+                    const customFetch: typeof fetch = provider.useMaxCompletionTokens
+                        ? async (input, init) => {
+                              if (init?.body) {
+                                  try {
+                                      const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
+                                      const bodyObj = JSON.parse(bodyStr);
+                                      // Convert max_tokens to max_completion_tokens for newer OpenAI models
+                                      if ('max_tokens' in bodyObj) {
+                                          bodyObj.max_completion_tokens = bodyObj.max_tokens;
+                                          delete bodyObj.max_tokens;
+                                          return networkFetch(input, {
+                                              ...init,
+                                              body: JSON.stringify(bodyObj),
+                                          });
+                                      }
+                                  } catch {
+                                      // If parsing fails, proceed with original body
+                                  }
+                              }
+                              return networkFetch(input, init);
+                          }
+                        : networkFetch;
+
                     // Use OpenAI-compatible for better third-party service support
                     const openai = createOpenAICompatible({
                         name: provider.name,
                         apiKey: provider.apiKey,
                         baseURL: provider.baseURL!,
-                        fetch: networkFetch,
+                        fetch: customFetch,
                     });
                     model = openai(modelId);
                 }
@@ -8690,6 +8714,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 '.mkv': 'video/x-matroska',
                 '.m4v': 'video/x-m4v',
                 '.ogv': 'video/ogg',
+                // Audio
+                '.mp3': 'audio/mpeg',
+                '.wav': 'audio/wav',
+                '.ogg': 'audio/ogg',
+                '.m4a': 'audio/mp4',
+                '.flac': 'audio/flac',
+                '.aac': 'audio/aac',
                 // Office documents
                 '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                 '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -8700,14 +8731,50 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
             // Get file stats
             const stat = fs.statSync(fullPath);
+            const fileSize = stat.size;
 
-            // Set headers
-            res.setHeader('Content-Type', contentType);
-            res.setHeader('Content-Length', stat.size);
+            // Support Range requests for PDF.js and media streaming
+            res.setHeader('Accept-Ranges', 'bytes');
 
-            // Stream the file
-            const readStream = fs.createReadStream(fullPath);
-            readStream.pipe(res);
+            const range = req.headers.range;
+            if (range) {
+                // Parse Range header
+                const parts = range.replace(/bytes=/, '').split('-');
+                const start = parseInt(parts[0], 10);
+                const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+                const chunkSize = end - start + 1;
+
+                res.status(206);
+                res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+                res.setHeader('Content-Length', chunkSize);
+                res.setHeader('Content-Type', contentType);
+
+                const readStream = fs.createReadStream(fullPath, { start, end });
+                readStream.on('error', err => {
+                    console.error('Error streaming file:', err);
+                    if (!res.headersSent) {
+                        res.status(500).json({ error: 'Failed to stream file' });
+                    } else {
+                        res.end();
+                    }
+                });
+                readStream.pipe(res);
+            } else {
+                // No Range header, send entire file
+                res.setHeader('Content-Type', contentType);
+                res.setHeader('Content-Length', fileSize);
+
+                const readStream = fs.createReadStream(fullPath);
+                readStream.on('error', err => {
+                    console.error('Error streaming file:', err);
+                    if (!res.headersSent) {
+                        res.status(500).json({ error: 'Failed to stream file' });
+                    } else {
+                        res.end();
+                    }
+                });
+                readStream.pipe(res);
+            }
         } catch (error: any) {
             console.error('Error getting binary file content:', error);
             res.status(500).json({ error: 'Failed to get file content' });

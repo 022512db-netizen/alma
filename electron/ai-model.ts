@@ -188,11 +188,35 @@ export async function getAIModel(provider: Provider, modelId: string) {
             return zai(modelId);
         }
         case 'custom': {
+            // Custom fetch wrapper to convert max_tokens to max_completion_tokens if needed
+            const customFetch: typeof fetch = provider.useMaxCompletionTokens
+                ? async (input, init) => {
+                      if (init?.body) {
+                          try {
+                              const bodyStr = typeof init.body === 'string' ? init.body : String(init.body);
+                              const bodyObj = JSON.parse(bodyStr);
+                              // Convert max_tokens to max_completion_tokens for newer OpenAI models
+                              if ('max_tokens' in bodyObj) {
+                                  bodyObj.max_completion_tokens = bodyObj.max_tokens;
+                                  delete bodyObj.max_tokens;
+                                  return networkFetch(input, {
+                                      ...init,
+                                      body: JSON.stringify(bodyObj),
+                                  });
+                              }
+                          } catch {
+                              // If parsing fails, proceed with original body
+                          }
+                      }
+                      return networkFetch(input, init);
+                  }
+                : networkFetch;
+
             const openai = createOpenAICompatible({
                 name: provider.name,
                 apiKey: provider.apiKey,
                 baseURL: provider.baseURL!,
-                fetch: networkFetch,
+                fetch: customFetch,
             });
             return openai(modelId);
         }

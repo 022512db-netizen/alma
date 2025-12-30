@@ -640,7 +640,7 @@ export function NewProvidersSettings() {
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('openai');
     const [showCustomDialog, setShowCustomDialog] = useState(false);
-    const [customProvider, setCustomProvider] = useState({ name: '', baseURL: '', apiKey: '', isResponseAPI: false });
+    const [customProvider, setCustomProvider] = useState({ name: '', baseURL: '', apiKey: '', isResponseAPI: false, useMaxCompletionTokens: false });
     const [showCustomACPDialog, setShowCustomACPDialog] = useState(false);
     const [customACPProvider, setCustomACPProvider] = useState({ name: '', acpCommand: '', acpArgs: '' });
     const [searchQuery, setSearchQuery] = useState('');
@@ -928,6 +928,14 @@ export function NewProvidersSettings() {
             await apiClient.updateProvider(providerId, { isResponseAPI });
         } catch (error) {
             console.error('Failed to update Response API setting:', error);
+        }
+    };
+
+    const handleUseMaxCompletionTokensChange = async (providerId: string, useMaxCompletionTokens: boolean) => {
+        try {
+            await apiClient.updateProvider(providerId, { useMaxCompletionTokens });
+        } catch (error) {
+            console.error('Failed to update max_completion_tokens setting:', error);
         }
     };
 
@@ -1259,6 +1267,7 @@ export function NewProvidersSettings() {
                 apiKey: customProvider.apiKey.trim(),
                 baseURL: customProvider.baseURL.trim(),
                 isResponseAPI: customProvider.isResponseAPI,
+                useMaxCompletionTokens: customProvider.useMaxCompletionTokens,
                 models: [],
                 enabled: true,
             });
@@ -1266,7 +1275,7 @@ export function NewProvidersSettings() {
             track(AnalyticsEvents.PROVIDER_CUSTOM_ADDED, {
                 provider_name: customProvider.name.trim(),
             });
-            setCustomProvider({ name: '', baseURL: '', apiKey: '', isResponseAPI: false });
+            setCustomProvider({ name: '', baseURL: '', apiKey: '', isResponseAPI: false, useMaxCompletionTokens: false });
             setShowCustomDialog(false);
         } catch (error) {
             console.error('Failed to create custom provider:', error);
@@ -2378,6 +2387,22 @@ export function NewProvidersSettings() {
                                                     <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
                                                 </div>
 
+                                                {!provider.isResponseAPI && (
+                                                    <div className="flex items-center justify-between">
+                                                        <div>
+                                                            <p className="text-sm font-medium">Use max_completion_tokens</p>
+                                                            <p className="text-xs text-muted-foreground">
+                                                                Enable for newer OpenAI models (o1, o3, etc.) that require max_completion_tokens instead of
+                                                                max_tokens
+                                                            </p>
+                                                        </div>
+                                                        <Switch
+                                                            checked={provider.useMaxCompletionTokens || false}
+                                                            onCheckedChange={checked => handleUseMaxCompletionTokensChange(provider.id, checked)}
+                                                        />
+                                                    </div>
+                                                )}
+
                                                 {provider.apiKey && (
                                                     <div>
                                                         <div className="flex items-center justify-between mb-3">
@@ -3000,6 +3025,20 @@ export function NewProvidersSettings() {
                             </Select>
                             <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
                         </div>
+                        {!customProvider.isResponseAPI && (
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <p className="text-sm font-medium">Use max_completion_tokens</p>
+                                    <p className="text-xs text-muted-foreground">
+                                        Enable for newer OpenAI models (o1, o3, etc.) that require max_completion_tokens instead of max_tokens
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={customProvider.useMaxCompletionTokens}
+                                    onCheckedChange={checked => setCustomProvider(prev => ({ ...prev, useMaxCompletionTokens: checked }))}
+                                />
+                            </div>
+                        )}
                     </div>
                     <DialogFooter>
                         <Button variant="outline" onClick={() => setShowCustomDialog(false)}>
