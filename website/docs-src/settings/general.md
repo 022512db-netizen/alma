@@ -23,9 +23,37 @@ Tool Model is used for:
 | **Speed** | Smaller models respond faster, making tool operations feel instant |
 | **Efficiency** | Your main model focuses on conversation while the tool model handles mechanics |
 
-### Choosing a Tool Model
+### Why Both Speed and Quality Matter
 
-The most important characteristic of a good Tool Model is **speed**, while maintaining sufficient quality for tool operations.
+A good Tool Model must balance **speed** and **generation quality**—you can't sacrifice one for the other.
+
+#### Why Speed Matters
+
+Tool operations happen constantly during your conversation:
+- Every new chat needs a title generated
+- Every message may trigger tool selection analysis
+- Every tool call requires parameter extraction
+
+If the Tool Model is slow (3+ seconds per operation), these micro-delays accumulate and make the entire experience feel sluggish. Users expect title generation and tool operations to feel **instant**—ideally completing in under 1 second.
+
+#### Why Quality Still Matters
+
+Despite needing speed, the Tool Model's tasks require genuine intelligence:
+
+| Task | What Can Go Wrong with Low Quality |
+|------|-----------------------------------|
+| **Thread Titles** | Generic titles like "Chat about code" instead of meaningful summaries like "Debugging React useEffect infinite loop" |
+| **Tool Selection** | Calling the wrong tool or missing when a tool should be used entirely |
+| **Parameter Extraction** | Misinterpreting "search for files modified last week" as searching for the literal text "last week" |
+| **Memory Operations** | Storing irrelevant information or failing to retrieve relevant context |
+
+A model that's fast but inaccurate will cause frustrating errors throughout your workflow. A model that's accurate but slow will make the app feel unresponsive.
+
+::: tip The Sweet Spot
+The recommended models (like `gpt-4o-mini`, `claude-3-5-haiku`, `gemini-2.0-flash`) hit the sweet spot: they're small enough to respond in under 1 second, but capable enough to handle tool operations accurately.
+:::
+
+### Choosing a Tool Model
 
 **Recommended models:**
 
