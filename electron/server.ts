@@ -6210,6 +6210,31 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
                     console.log('Injected memory context into system prompt');
                 }
 
+                // Add Infographic visualization guidance
+                const infographicGuidance = `
+INFOGRAPHIC VISUALIZATION - When presenting structured data, comparisons, processes, timelines, or hierarchies, you can use the infographic code block to generate beautiful visualizations:
+
+\`\`\`infographic
+infographic <template-name>
+data
+  title Title
+  items
+    - label Item 1
+      value 100
+    - label Item 2
+      value 200
+\`\`\`
+
+Available template categories:
+- sequence-*: Processes, timelines, steps (e.g., sequence-timeline-simple, sequence-snake-steps-simple)
+- compare-*: Comparisons, SWOT analysis (e.g., compare-swot, compare-binary-horizontal-simple-fold)
+- chart-*: Data charts (e.g., chart-pie-plain-text, chart-bar-plain-text, chart-column-simple)
+- list-*: Lists and grids (e.g., list-grid-badge-card, list-row-horizontal-icon-arrow)
+- hierarchy-*: Tree structures (e.g., hierarchy-tree-curved-line-rounded-rect-node)
+
+Use icons from Iconify (e.g., mdi/rocket-launch, mdi/chart-line). The theme automatically adapts to dark/light mode.`;
+                systemPrompt = `${systemPrompt}\n${infographicGuidance}`;
+
                 // Add Recall tool guidance if available
                 if (selectedTools && 'Recall' in selectedTools) {
                     const recallGuidance = `

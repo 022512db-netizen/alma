@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { memo, useState, useEffect, useMemo, type ReactNode, isValidElement } from 'react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
+import { InfographicBlock } from './infographic-block';
 
 // Pattern to extract language from className
 const LANGUAGE_PATTERN = /language-([^\s]+)/;
@@ -116,6 +117,11 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, ..
         code = children.props.children;
     } else if (typeof children === 'string') {
         code = children;
+    }
+
+    // Use InfographicBlock for infographic DSL
+    if (language === 'infographic') {
+        return <InfographicBlock code={code} className={className} />;
     }
 
     return <AsyncCodeBlock code={code} language={language} className={className} />;
