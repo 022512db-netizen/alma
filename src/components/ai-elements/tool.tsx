@@ -147,21 +147,23 @@ const getStatusBadge = (status: ToolState) => {
 };
 
 export const ToolHeader = ({ className, type, state, durationLabel, ...props }: ToolHeaderProps) => (
-    <CollapsibleTrigger className={cn('flex w-full items-center justify-between gap-4 p-3', className)} {...props}>
-        <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-                <WrenchIcon className="size-4 text-muted-foreground" />
-                <span className="font-medium text-sm">{type}</span>
-                {getStatusBadge(state)}
+    <CollapsibleTrigger className={cn('flex w-full items-start justify-between gap-4 p-3', className)} {...props}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+                <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="font-medium text-sm break-all">{type}</span>
             </div>
-            {durationLabel ? (
-                <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
-                    <ClockIcon className="size-3.5" />
-                    <span>{durationLabel}</span>
-                </div>
-            ) : null}
+            <div className="flex items-center gap-2">
+                {getStatusBadge(state)}
+                {durationLabel ? (
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
+                        <ClockIcon className="size-3.5" />
+                        <span>{durationLabel}</span>
+                    </div>
+                ) : null}
+            </div>
         </div>
-        <ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 mt-0.5" />
     </CollapsibleTrigger>
 );
 
