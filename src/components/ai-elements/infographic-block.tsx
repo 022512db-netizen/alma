@@ -205,7 +205,9 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
         }
 
         // Inject custom Alma theme if no theme is specified
-        if (!finalCode.includes('theme ')) {
+        // Check for 'theme' keyword anywhere in the DSL
+        const hasTheme = finalCode.split('\n').some(line => line.trim() === 'theme' || line.trim().startsWith('theme '));
+        if (!hasTheme) {
             const updatedLines = finalCode.split('\n');
             const infographicLineIndex = updatedLines.findIndex(line => line.trim().startsWith('infographic '));
             if (infographicLineIndex !== -1) {
