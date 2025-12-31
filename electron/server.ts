@@ -6266,16 +6266,51 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 let effectiveSkillIds: string[] = [];
                 const threadSkillIds = threadForArtifactTools?.skillIds;
 
-                if (threadSkillIds === AUTO_SKILL_SELECTION) {
+                // Determine if auto skill selection should be used:
+                // 1. Thread explicitly set to AUTO_SKILL_SELECTION
+                // 2. Thread has no skillIds set and default setting is 'auto'
+                const skillSettingsResult = databaseService.getSettings();
+                let defaultSkillSelection = 'auto';
+                if (skillSettingsResult?.settingsData) {
+                    try {
+                        const parsedSettings = JSON.parse(skillSettingsResult.settingsData);
+                        defaultSkillSelection = parsedSettings?.chat?.defaultSkillSelection ?? 'auto';
+                    } catch {
+                        // Use default if parsing fails
+                    }
+                }
+                const useAutoSkillSelection = threadSkillIds === AUTO_SKILL_SELECTION || (threadSkillIds === undefined && defaultSkillSelection === 'auto');
+
+                console.log(
+                    '[AutoSkillSelection] useAutoSkillSelection:',
+                    useAutoSkillSelection,
+                    'threadSkillIds:',
+                    threadSkillIds,
+                    'defaultSkillSelection:',
+                    defaultSkillSelection
+                );
+
+                if (useAutoSkillSelection) {
                     // Auto skill selection mode - analyze the message to determine which skills to use
                     const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
                     const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
                     const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
 
+                    console.log('[AutoSkillSelection] User text:', userText?.substring(0, 100));
+
                     if (userText.trim()) {
+                        // Ensure skills are loaded before getting enabled skills
+                        if (!skillsManager.isInitialized()) {
+                            console.log('[AutoSkillSelection] Skills not initialized, loading skills...');
+                            await skillsManager.loadSkills();
+                        }
+
                         // Get all enabled skills for analysis
                         const enabledSkills = skillsManager.getEnabledSkills();
                         const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
+
+                        console.log('[AutoSkillSelection] Enabled skills count:', enabledSkills.length);
+                        console.log('[AutoSkillSelection] Skills for analysis:', skillsForAnalysis.map(s => s.name).join(', '));
 
                         if (skillsForAnalysis.length > 0) {
                             // Build context from up to 2 messages before the current user message
@@ -7090,7 +7125,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 }
 
                 // Add auto-selected skills if any
-                if (effectiveSkillIds && effectiveSkillIds.length > 0 && threadSkillIds === AUTO_SKILL_SELECTION) {
+                if (effectiveSkillIds && effectiveSkillIds.length > 0 && useAutoSkillSelection) {
                     postGenMetadata.autoSelectedSkills = effectiveSkillIds;
                 }
 

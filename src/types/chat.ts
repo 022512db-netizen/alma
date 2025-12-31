@@ -80,6 +80,21 @@ export interface ToolAnalysisProgress {
     selectedTools?: string[];
 }
 
+export type SkillAnalysisStage = 'analyzing' | 'selecting' | 'ready';
+
+export interface SkillAnalysisProgress {
+    stage: SkillAnalysisStage;
+    message: string;
+    selectedSkills?: string[];
+}
+
+export interface SkillAnalysisProgressData {
+    threadId: string;
+    stage: SkillAnalysisStage;
+    message: string;
+    selectedSkills?: string[];
+}
+
 export type MemoryRetrievalStage = 'retrieving' | 'ready';
 
 export interface RetrievedMemory {
@@ -118,6 +133,7 @@ export interface BroadcastMessage {
         | 'generation_error'
         | 'generation_completed'
         | 'tool_analysis_progress'
+        | 'skill_analysis_progress'
         | 'memory_retrieval_progress'
         | 'permission_request'
         | 'permission_decision'
@@ -175,7 +191,7 @@ export interface ChatThread {
     isIncognito?: boolean;
     enableArtifacts?: boolean;
     reasoningEffort?: ReasoningEffort;
-    skillIds?: string[];
+    skillIds?: string[] | '__auto_skill__';
     createdAt: string;
     updatedAt: string;
 }

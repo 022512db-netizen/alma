@@ -279,13 +279,17 @@
         },
         "skills": {
             "title": "スキル",
+            "auto": "自動",
+            "autoDesc": "AIが関連スキルを自動選択",
             "selectAll": "すべて選択",
             "clearAll": "すべてクリア",
             "personal": "個人スキル",
             "claudeCode": "Claude Code スキル",
             "marketplace": "マーケットプレイススキル",
             "project": "プロジェクトスキル",
-            "noSkills": "利用可能なスキルがありません"
+            "noSkills": "利用可能なスキルがありません",
+            "selectedCount": "{{count}}個のスキル",
+            "autoSelectedSkills": "自動選択されたスキル:"
         },
         "mcp": {
             "button": "MCPサーバー",
@@ -632,6 +636,16 @@
                 "allDesc": "すべての会話で利用可能なすべてのツールを有効化",
                 "none": "ツールなし",
                 "noneDesc": "デフォルトでツールを無効化（純粋な会話モード）"
+            },
+            "defaultSkillSelection": {
+                "title": "デフォルトスキル選択",
+                "description": "新しい会話のデフォルトスキル選択を設定",
+                "auto": "自動",
+                "autoDesc": "AIがコンテキストに基づいて使用するスキルを自動的に決定",
+                "all": "全てのスキル",
+                "allDesc": "すべての会話で利用可能なすべてのスキルを有効化",
+                "none": "スキルなし",
+                "noneDesc": "デフォルトでスキルを無効化（純粋な会話モード）"
             }
         },
         "ui": {

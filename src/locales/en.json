@@ -279,13 +279,17 @@
         },
         "skills": {
             "title": "Skills",
+            "auto": "Auto",
+            "autoDesc": "AI automatically selects relevant skills",
             "selectAll": "Select all",
             "clearAll": "Clear all",
             "personal": "Personal Skills",
             "claudeCode": "Claude Code Skills",
             "marketplace": "Marketplace Skills",
             "project": "Project Skills",
-            "noSkills": "No skills available"
+            "noSkills": "No skills available",
+            "selectedCount": "{{count}} skills",
+            "autoSelectedSkills": "Auto-selected skills:"
         },
         "mcp": {
             "button": "MCP Servers",
@@ -637,6 +641,16 @@
                 "allDesc": "Enable all available tools for every conversation",
                 "none": "No Tools",
                 "noneDesc": "Disable tools by default (pure conversation mode)"
+            },
+            "defaultSkillSelection": {
+                "title": "Default Skill Selection",
+                "description": "Set the default skill selection for new conversations",
+                "auto": "Auto",
+                "autoDesc": "AI automatically determines which skills to use based on context",
+                "all": "All Skills",
+                "allDesc": "Enable all available skills for every conversation",
+                "none": "No Skills",
+                "noneDesc": "Disable skills by default (pure conversation mode)"
             }
         },
         "ui": {

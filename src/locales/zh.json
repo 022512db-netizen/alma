@@ -279,13 +279,17 @@
         },
         "skills": {
             "title": "技能",
+            "auto": "自动",
+            "autoDesc": "AI 自动选择相关技能",
             "selectAll": "全选",
             "clearAll": "清除全部",
             "personal": "个人技能",
             "claudeCode": "Claude Code 技能",
             "marketplace": "应用商店技能",
             "project": "项目技能",
-            "noSkills": "暂无可用技能"
+            "noSkills": "暂无可用技能",
+            "selectedCount": "{{count}} 个技能",
+            "autoSelectedSkills": "自动选择的技能："
         },
         "mcp": {
             "button": "MCP 服务器",
@@ -637,6 +641,16 @@
                 "allDesc": "为每个对话启用所有可用工具",
                 "none": "禁用工具",
                 "noneDesc": "默认禁用工具（纯对话模式）"
+            },
+            "defaultSkillSelection": {
+                "title": "默认技能选择",
+                "description": "为新对话设置默认的技能选择",
+                "auto": "自动",
+                "autoDesc": "AI 根据上下文自动决定使用哪些技能",
+                "all": "全部技能",
+                "allDesc": "为每个对话启用所有可用技能",
+                "none": "禁用技能",
+                "noneDesc": "默认禁用技能（纯对话模式）"
             }
         },
         "ui": {

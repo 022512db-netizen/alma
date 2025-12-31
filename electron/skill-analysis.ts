@@ -67,8 +67,13 @@ export async function analyzeSkillsForMessage(
     contextMessages?: ContextMessage[],
     modelOverride?: string
 ): Promise<SkillAnalysisResult> {
+    console.log('[SkillAnalysis] Starting analysis with', skills.length, 'skills');
+    console.log('[SkillAnalysis] Available skills:', skills.map(s => `${s.name} (${s.id})`).join(', '));
+    console.log('[SkillAnalysis] User message:', userMessage.substring(0, 100));
+
     // If no skills available, return empty result
     if (skills.length === 0) {
+        console.log('[SkillAnalysis] No skills available, returning empty result');
         return { skillIds: [], reasoning: 'No skills available' };
     }
 
@@ -131,11 +136,17 @@ Analyze the current user message (considering the conversation context) and retu
 Analyze this message and return the appropriate skills as JSON.`;
         }
 
+        console.log('[SkillAnalysis] Sending request to AI model...');
+        console.log('[SkillAnalysis] System prompt length:', systemPrompt.length);
+        console.log('[SkillAnalysis] User prompt:', prompt.substring(0, 200));
+
         const result = await generateText({
             model: aiModel,
             system: systemPrompt,
             prompt,
         });
+
+        console.log('[SkillAnalysis] AI response received:', result.text);
 
         // Report selecting stage
         onProgress?.({
@@ -155,13 +166,15 @@ Analyze this message and return the appropriate skills as JSON.`;
             } else {
                 parsed = JSON.parse(responseText);
             }
+            console.log('[SkillAnalysis] Parsed response:', parsed);
         } catch {
-            console.warn('Failed to parse skill analysis response:', responseText);
+            console.warn('[SkillAnalysis] Failed to parse skill analysis response:', responseText);
             return { skillIds: [], reasoning: 'Failed to parse response' };
         }
 
         // Validate and filter skill IDs
         const validSkillIds = (parsed.skillIds || []).filter(id => skillIdSet.has(id));
+        console.log('[SkillAnalysis] Valid skill IDs after filtering:', validSkillIds);
 
         // Report ready stage with selected skills
         onProgress?.({

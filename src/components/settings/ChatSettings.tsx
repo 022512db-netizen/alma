@@ -174,6 +174,39 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                 </RadioGroup>
             </Card>
 
+            {/* Default Skill Selection */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.chat.defaultSkillSelection.title')}</h3>
+                <p className="text-sm text-muted-foreground mb-4">{t('settings.chat.defaultSkillSelection.description')}</p>
+                <RadioGroup
+                    value={settings.chat.defaultSkillSelection ?? 'auto'}
+                    onValueChange={value => handleChatUpdate('defaultSkillSelection', value as 'auto' | 'all' | 'none')}
+                    className="space-y-3"
+                >
+                    <label htmlFor="skill-auto" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                        <RadioGroupItem value="auto" id="skill-auto" />
+                        <div className="ml-3 grid gap-1.5 leading-none">
+                            <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.auto')}</span>
+                            <p className="text-xs text-gray-500">{t('settings.chat.defaultSkillSelection.autoDesc')}</p>
+                        </div>
+                    </label>
+                    <label htmlFor="skill-all" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                        <RadioGroupItem value="all" id="skill-all" />
+                        <div className="ml-3 grid gap-1.5 leading-none">
+                            <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.all')}</span>
+                            <p className="text-xs text-gray-500">{t('settings.chat.defaultSkillSelection.allDesc')}</p>
+                        </div>
+                    </label>
+                    <label htmlFor="skill-none" className="flex items-center p-3 border rounded-lg hover:bg-primary/15 dark:hover:bg-primary/25 cursor-pointer">
+                        <RadioGroupItem value="none" id="skill-none" />
+                        <div className="ml-3 grid gap-1.5 leading-none">
+                            <span className="text-sm font-medium">{t('settings.chat.defaultSkillSelection.none')}</span>
+                            <p className="text-xs text-gray-500">{t('settings.chat.defaultSkillSelection.noneDesc')}</p>
+                        </div>
+                    </label>
+                </RadioGroup>
+            </Card>
+
             {/* Sound Effects Settings */}
             <Card className="p-6">
                 <div className="flex items-center justify-between mb-4">

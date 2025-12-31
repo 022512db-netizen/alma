@@ -10,9 +10,12 @@ import { useI18n, useSkills } from '@/hooks';
 import { cn } from '@/lib/utils';
 import type { Skill } from '@/types/skill';
 
+export const AUTO_SKILL_SELECTION = '__auto_skill__' as const;
+export type SkillSelectionMode = string[] | typeof AUTO_SKILL_SELECTION;
+
 type SkillSelectorActionProps = {
-    selectedSkillIds: string[];
-    onChange: (skillIds: string[]) => void;
+    selectedSkillIds: SkillSelectionMode;
+    onChange: (skillIds: SkillSelectionMode) => void;
     disabled?: boolean;
 };
 
@@ -20,18 +23,22 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
     const { t } = useI18n();
     const { enabledSkills, isLoading } = useSkills();
 
-    const selectedCount = selectedSkillIds.length;
-    const hasSelection = selectedCount > 0;
+    const isAutoMode = selectedSkillIds === AUTO_SKILL_SELECTION;
+    const selectedIdsArray = isAutoMode ? [] : selectedSkillIds;
+    const selectedCount = isAutoMode ? 0 : selectedSkillIds.length;
+    const hasSelection = isAutoMode || selectedCount > 0;
 
     const handleToggleSkill = useCallback(
         (skillId: string, checked: boolean) => {
+            // When toggling a skill, switch from auto mode to manual mode
+            const currentIds = isAutoMode ? [] : selectedSkillIds;
             if (checked) {
-                onChange([...selectedSkillIds, skillId]);
+                onChange([...currentIds, skillId]);
             } else {
-                onChange(selectedSkillIds.filter(id => id !== skillId));
+                onChange(currentIds.filter(id => id !== skillId));
             }
         },
-        [onChange, selectedSkillIds]
+        [onChange, selectedSkillIds, isAutoMode]
     );
 
     const handleSelectAll = useCallback(() => {
@@ -40,6 +47,10 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
 
     const handleClearAll = useCallback(() => {
         onChange([]);
+    }, [onChange]);
+
+    const handleAutoMode = useCallback(() => {
+        onChange(AUTO_SKILL_SELECTION);
     }, [onChange]);
 
     // Group skills by source
@@ -52,7 +63,7 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
     }, [enabledSkills]);
 
     const renderSkillItem = (skill: Skill) => {
-        const isSelected = selectedSkillIds.includes(skill.id);
+        const isSelected = selectedIdsArray.includes(skill.id);
 
         return (
             <motion.div
@@ -84,12 +95,23 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
         <HoverCard openDelay={150} closeDelay={100}>
             <HoverCardTrigger asChild>
                 <div>
-                    <Action disabled={disabled || isLoading} className={cn(hasSelection && 'text-primary')}>
-                        <Wand2 size={14} />
-                        {hasSelection && (
-                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[8px] leading-none min-w-3 h-3 flex items-center justify-center">
-                                {selectedCount}
+                    <Action
+                        disabled={disabled || isLoading}
+                        className={cn(
+                            isAutoMode || hasSelection ? 'bg-primary/10 text-primary hover:text-primary focus-visible:text-primary' : 'text-muted-foreground'
+                        )}
+                    >
+                        <Wand2 className="size-4" />
+                        {isAutoMode ? (
+                            <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[7px] leading-none min-w-3 h-3 flex items-center justify-center font-medium">
+                                A
                             </span>
+                        ) : (
+                            selectedCount > 0 && (
+                                <span className="absolute -top-0.5 -right-0.5 rounded-full bg-primary/80 text-primary-foreground text-[8px] leading-none min-w-3 h-3 flex items-center justify-center">
+                                    {selectedCount}
+                                </span>
+                            )
                         )}
                     </Action>
                 </div>
@@ -103,6 +125,17 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                             <span className="font-medium text-sm">{t('chat.skills.title')}</span>
                         </div>
                         <div className="flex items-center gap-1">
+                            <button
+                                className={cn(
+                                    'text-xs px-1.5 py-0.5 rounded hover:bg-muted',
+                                    isAutoMode ? 'text-primary font-medium' : 'text-muted-foreground hover:text-foreground'
+                                )}
+                                onClick={handleAutoMode}
+                                disabled={disabled}
+                            >
+                                {t('chat.skills.auto')}
+                            </button>
+                            <span className="text-muted-foreground/50">|</span>
                             <button
                                 className="text-xs text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-muted"
                                 onClick={handleSelectAll}
@@ -120,6 +153,12 @@ export const SkillSelectorAction = memo(function SkillSelectorAction({ selectedS
                             </button>
                         </div>
                     </div>
+                    {isAutoMode && (
+                        <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1">
+                            <Wand2 size={10} />
+                            {t('chat.skills.autoDesc')}
+                        </p>
+                    )}
                 </div>
 
                 <div className="max-h-[300px] overflow-y-auto p-2">

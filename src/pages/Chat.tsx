@@ -8,6 +8,8 @@ import { BroadcastMessage } from '@/services';
 import type {
     ToolAnalysisStage,
     ToolAnalysisProgressData,
+    SkillAnalysisStage,
+    SkillAnalysisProgressData,
     MemoryRetrievalStage,
     MemoryRetrievalProgressData,
     RetrievedMemory,
@@ -39,7 +41,7 @@ import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
-import { SkillSelectorAction } from '@/components/SkillSelectorAction';
+import { SkillSelectorAction, AUTO_SKILL_SELECTION, type SkillSelectionMode } from '@/components/SkillSelectorAction';
 import { ReasoningEffortAction, type ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { IncognitoAction } from '@/components/IncognitoAction';
 import { SpeechInputAction } from '@/components/SpeechInputAction';
@@ -222,6 +224,22 @@ export function Chat({
                 return AUTO_TOOL_SELECTION;
         }
     }, [settings?.chat?.defaultToolSelection, enabledMCPToolIds]);
+
+    // Helper to get default skill selection from settings
+    const getDefaultSkillSelection = useCallback((): SkillSelectionMode => {
+        const defaultSetting = settings?.chat?.defaultSkillSelection ?? 'auto';
+        switch (defaultSetting) {
+            case 'auto':
+                return AUTO_SKILL_SELECTION;
+            case 'all':
+                // Will be handled by returning undefined - let component select all
+                return [];
+            case 'none':
+                return [];
+            default:
+                return AUTO_SKILL_SELECTION;
+        }
+    }, [settings?.chat?.defaultSkillSelection]);
     const [selectedMCPServers, setSelectedMCPServers] = useState<string[]>([]);
     const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>('medium');
     const [editingTargetId, setEditingTargetId] = useState<string | null>(null);
@@ -253,6 +271,9 @@ export function Chat({
     const [toolAnalysisStage, setToolAnalysisStage] = useState<ToolAnalysisStage | null>(null);
     const [toolAnalysisMessage, setToolAnalysisMessage] = useState<string | null>(null);
     const [toolAnalysisSelectedTools, setToolAnalysisSelectedTools] = useState<string[]>([]);
+    const [skillAnalysisStage, setSkillAnalysisStage] = useState<SkillAnalysisStage | null>(null);
+    const [skillAnalysisMessage, setSkillAnalysisMessage] = useState<string | null>(null);
+    const [skillAnalysisSelectedSkills, setSkillAnalysisSelectedSkills] = useState<string[]>([]);
     const [memoryRetrievalStage, setMemoryRetrievalStage] = useState<MemoryRetrievalStage | null>(null);
     // Map of toolCallId -> ToolPermissionRequest for pending permission requests
     const [pendingPermissionRequests, setPendingPermissionRequests] = useState<Map<string, ToolPermissionRequest>>(new Map());
@@ -937,7 +958,7 @@ export function Chat({
     );
 
     const handleSkillsChange = useCallback(
-        async (skillIds: string[]) => {
+        async (skillIds: SkillSelectionMode) => {
             if (threadId) {
                 await chatThreadManager.updateThread(threadId, { skillIds });
             }
@@ -1057,11 +1078,13 @@ export function Chat({
                 if (threadData.id !== threadId) return;
                 handleIsLoadingChange(threadData.isGenerating);
                 // Clear only stage/message indicators when generation ends
-                // Keep selectedTools and retrievedMemories until metadata is updated
+                // Keep selectedTools/selectedSkills and retrievedMemories until metadata is updated
                 // (they will be reset when next generation starts via progress events)
                 if (!threadData.isGenerating) {
                     setToolAnalysisStage(null);
                     setToolAnalysisMessage(null);
+                    setSkillAnalysisStage(null);
+                    setSkillAnalysisMessage(null);
                     setMemoryRetrievalStage(null);
                     setMemoryRetrievalMessage(null);
                 }
@@ -1078,10 +1101,13 @@ export function Chat({
                 setGenerationError(errorText);
                 handleIsLoadingChange(false);
                 setRetryingMessageId(null);
-                // Clear tool analysis and memory retrieval state on error
+                // Clear tool analysis, skill analysis and memory retrieval state on error
                 setToolAnalysisStage(null);
                 setToolAnalysisMessage(null);
                 setToolAnalysisSelectedTools([]);
+                setSkillAnalysisStage(null);
+                setSkillAnalysisMessage(null);
+                setSkillAnalysisSelectedSkills([]);
                 setMemoryRetrievalStage(null);
                 setMemoryRetrievalMessage(null);
                 setRetrievedMemories([]);
@@ -1091,6 +1117,12 @@ export function Chat({
                 setToolAnalysisStage(progressData.stage);
                 setToolAnalysisMessage(progressData.message);
                 setToolAnalysisSelectedTools(progressData.selectedTools ?? []);
+            } else if (message.type === 'skill_analysis_progress') {
+                const progressData = message.data as SkillAnalysisProgressData;
+                if (progressData.threadId !== threadId) return;
+                setSkillAnalysisStage(progressData.stage);
+                setSkillAnalysisMessage(progressData.message);
+                setSkillAnalysisSelectedSkills(progressData.selectedSkills ?? []);
             } else if (message.type === 'memory_retrieval_progress') {
                 const progressData = message.data as MemoryRetrievalProgressData;
                 if (progressData.threadId !== threadId) return;
@@ -1772,6 +1804,9 @@ export function Chat({
                                 toolAnalysisStage={toolAnalysisStage}
                                 toolAnalysisMessage={toolAnalysisMessage}
                                 selectedTools={toolAnalysisSelectedTools}
+                                skillAnalysisStage={skillAnalysisStage}
+                                skillAnalysisMessage={skillAnalysisMessage}
+                                selectedSkills={skillAnalysisSelectedSkills}
                                 memoryRetrievalStage={memoryRetrievalStage}
                                 memoryRetrievalMessage={memoryRetrievalMessage}
                                 retrievedMemories={retrievedMemories}
@@ -1962,7 +1997,7 @@ export function Chat({
                                 )}
                                 {selectedModelSupportsTools && (
                                     <SkillSelectorAction
-                                        selectedSkillIds={currentThread?.skillIds ?? []}
+                                        selectedSkillIds={currentThread?.skillIds ?? getDefaultSkillSelection()}
                                         onChange={handleSkillsChange}
                                         disabled={localIsLoading}
                                     />
