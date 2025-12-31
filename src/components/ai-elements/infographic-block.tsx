@@ -485,8 +485,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                 createPortal(
                     <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm">
                         {/* Header with controls */}
-                        <div className="flex items-center justify-between px-4 py-3 bg-black/50">
-                            <span className="text-white/70 text-sm font-mono">infographic</span>
+                        <div className="flex items-center justify-end px-4 py-3 bg-black/50">
                             <div className="flex items-center gap-1">
                                 <button
                                     onClick={handleFullscreenZoomOut}
