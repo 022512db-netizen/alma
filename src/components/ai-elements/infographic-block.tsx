@@ -483,9 +483,15 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             {/* Fullscreen Preview Modal */}
             {isFullscreen &&
                 createPortal(
-                    <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm">
+                    <div
+                        className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm"
+                        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                    >
                         {/* Header with controls */}
-                        <div className="flex items-center justify-end px-4 py-3 bg-black/50">
+                        <div
+                            className="relative z-10 flex items-center justify-end px-4 py-3 bg-black/50"
+                            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                        >
                             <div className="flex items-center gap-1">
                                 <button
                                     onClick={handleFullscreenZoomOut}
