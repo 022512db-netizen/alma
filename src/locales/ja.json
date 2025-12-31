@@ -378,6 +378,7 @@
         "importSettings": "設定をインポート",
         "exportSettings": "設定をエクスポート",
         "resetSettings": "設定をリセット",
+        "more": "その他",
         "loadingSettings": "設定を読み込み中...",
         "interface": "インターフェース",
         "responseSettings": "応答設定",

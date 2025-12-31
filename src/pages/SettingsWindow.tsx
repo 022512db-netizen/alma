@@ -16,7 +16,28 @@ import { SkillsSettings } from '@/components/settings/SkillsSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic, Search, Wand2, Brush } from 'lucide-react';
+import {
+    Bot,
+    Cog,
+    Globe,
+    MessageCircleMore,
+    Palette,
+    Keyboard,
+    Info,
+    Brain,
+    Plug,
+    FolderOpen,
+    Sparkles,
+    Mic,
+    Search,
+    Wand2,
+    Brush,
+    MoreHorizontal,
+    Download,
+    Upload,
+    RotateCcw,
+} from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings } from '@/hooks';
 
 type SettingsTab = {
@@ -291,22 +312,40 @@ export function SettingsWindow() {
                     })}
                 </div>
 
-                {/* Bottom action buttons */}
-                <div className="border-t border-border p-4 space-y-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <Button variant="outline" size="sm" onClick={handleImport} className="w-full">
-                        {t('settings.importSettings')}
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={handleExport} className="w-full">
-                        {t('settings.exportSettings')}
-                    </Button>
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleReset}
-                        className="w-full text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-950"
-                    >
-                        {t('settings.resetSettings')}
-                    </Button>
+                {/* Bottom action menu */}
+                <div className="border-t border-border p-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    <Popover>
+                        <PopoverTrigger asChild>
+                            <Button variant="outline" size="sm" className="w-full gap-2">
+                                <MoreHorizontal size={16} />
+                                {t('settings.more')}
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-48 p-1" align="start" side="top">
+                            <button
+                                onClick={handleImport}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted hover:text-foreground transition-colors text-left"
+                            >
+                                <Upload size={16} />
+                                {t('settings.importSettings')}
+                            </button>
+                            <button
+                                onClick={handleExport}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted hover:text-foreground transition-colors text-left"
+                            >
+                                <Download size={16} />
+                                {t('settings.exportSettings')}
+                            </button>
+                            <div className="h-px bg-border my-1" />
+                            <button
+                                onClick={handleReset}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950 transition-colors text-left"
+                            >
+                                <RotateCcw size={16} />
+                                {t('settings.resetSettings')}
+                            </button>
+                        </PopoverContent>
+                    </Popover>
                 </div>
             </div>
 
