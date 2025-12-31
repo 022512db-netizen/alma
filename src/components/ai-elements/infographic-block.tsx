@@ -86,12 +86,8 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             // Use the library's built-in toDataURL method
             const dataUrl = await infographicRef.current.toDataURL({ type: 'png', pixelRatio: 2 });
 
-            // Convert data URL to blob
-            const response = await fetch(dataUrl);
-            const blob = await response.blob();
-
-            // Copy to clipboard
-            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            // Use Electron's clipboard API
+            await window.clipboard.writeImage(dataUrl);
             setCopiedPng(true);
             setTimeout(() => setCopiedPng(false), 2000);
         } catch (err) {
