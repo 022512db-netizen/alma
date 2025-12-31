@@ -1435,13 +1435,30 @@ export class APIServer {
 
     private async createProvider(req: express.Request, res: express.Response) {
         try {
-            const { id, name, type, apiKey, baseURL } = req.body;
+            const { id, name, type, apiKey, baseURL, enabled, models, acpCommand, acpArgs, acpAuthMethodId, acpMcpServerIds } = req.body;
 
             if (!name || !type) {
                 return res.status(400).json({ error: 'Missing required fields' });
             }
 
-            const newProvider = databaseService.createProvider(name, type, apiKey || '', baseURL, id);
+            // Create base provider
+            let newProvider = databaseService.createProvider(name, type, apiKey || '', baseURL, id);
+
+            // Apply additional fields if provided (especially for ACP providers)
+            const additionalUpdates: Record<string, unknown> = {};
+            if (enabled !== undefined) additionalUpdates.enabled = enabled;
+            if (models !== undefined) additionalUpdates.models = models;
+            if (acpCommand !== undefined) additionalUpdates.acpCommand = acpCommand;
+            if (acpArgs !== undefined) additionalUpdates.acpArgs = acpArgs;
+            if (acpAuthMethodId !== undefined) additionalUpdates.acpAuthMethodId = acpAuthMethodId;
+            if (acpMcpServerIds !== undefined) additionalUpdates.acpMcpServerIds = acpMcpServerIds;
+
+            if (Object.keys(additionalUpdates).length > 0) {
+                const updated = databaseService.updateProvider(newProvider.id, additionalUpdates);
+                if (updated) {
+                    newProvider = updated;
+                }
+            }
 
             // Broadcast provider creation to all connected clients
             this.broadcastProviderSync('provider_created', newProvider);
