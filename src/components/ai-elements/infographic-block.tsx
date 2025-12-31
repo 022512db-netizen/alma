@@ -142,6 +142,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             container: containerRef.current,
             width: '100%',
             height: 'auto',
+            padding: 0,
             editable: false,
         });
 
@@ -293,7 +294,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     <div
                         id={containerId}
                         ref={containerRef}
-                        className="min-h-[200px] max-w-[320px] [&_svg]:rounded-lg select-none"
+                        className="min-h-[100px] max-w-[400px] [&_svg]:rounded-lg select-none"
                         style={{
                             transform: `translate(${translate.x}px, ${translate.y}px) scale(${scale})`,
                             transformOrigin: 'center center',
