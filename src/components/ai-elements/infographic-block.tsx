@@ -78,58 +78,22 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
 
     const handleCopyPng = useCallback(async () => {
         try {
-            const svgElement = containerRef.current?.querySelector('svg');
-            if (!svgElement) {
-                console.error('No SVG element found');
+            if (!infographicRef.current) {
+                console.error('No infographic instance');
                 return;
             }
 
-            // Clone and prepare SVG
-            const clonedSvg = svgElement.cloneNode(true) as SVGElement;
-            if (!clonedSvg.getAttribute('xmlns')) {
-                clonedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-            }
+            // Use the library's built-in toDataURL method
+            const dataUrl = await infographicRef.current.toDataURL({ type: 'png', pixelRatio: 2 });
 
-            // Get SVG dimensions
-            const bbox = svgElement.getBBox();
-            const width = Math.ceil(bbox.width + bbox.x * 2) || 500;
-            const height = Math.ceil(bbox.height + bbox.y * 2) || 300;
+            // Convert data URL to blob
+            const response = await fetch(dataUrl);
+            const blob = await response.blob();
 
-            // Create canvas
-            const canvas = document.createElement('canvas');
-            const scale = 2; // Higher resolution
-            canvas.width = width * scale;
-            canvas.height = height * scale;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return;
-
-            ctx.scale(scale, scale);
-
-            // Convert SVG to data URL
-            const svgString = new XMLSerializer().serializeToString(clonedSvg);
-            const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-            const svgUrl = URL.createObjectURL(svgBlob);
-
-            // Draw to canvas
-            const img = new window.Image();
-            img.onload = async () => {
-                ctx.drawImage(img, 0, 0, width, height);
-                URL.revokeObjectURL(svgUrl);
-
-                // Convert canvas to blob and copy to clipboard
-                canvas.toBlob(async blob => {
-                    if (blob) {
-                        try {
-                            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-                            setCopiedPng(true);
-                            setTimeout(() => setCopiedPng(false), 2000);
-                        } catch (err) {
-                            console.error('Failed to copy PNG to clipboard:', err);
-                        }
-                    }
-                }, 'image/png');
-            };
-            img.src = svgUrl;
+            // Copy to clipboard
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            setCopiedPng(true);
+            setTimeout(() => setCopiedPng(false), 2000);
         } catch (err) {
             console.error('Failed to copy PNG:', err);
         }
