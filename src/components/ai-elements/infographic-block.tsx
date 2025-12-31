@@ -140,6 +140,8 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
         // Create new Infographic instance
         infographicRef.current = new Infographic({
             container: containerRef.current,
+            width: 400,
+            height: 'auto',
             editable: false,
         });
 
