@@ -204,6 +204,62 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             }
         }
 
+        // Fix incorrectly nested theme (LLM sometimes puts theme inside data)
+        // Theme should be at root level, not inside data block
+        {
+            const codeLines = finalCode.split('\n');
+            const dataLineIndex = codeLines.findIndex(line => line.trim() === 'data' || line.trim().startsWith('data '));
+            if (dataLineIndex !== -1) {
+                const dataIndent = codeLines[dataLineIndex].match(/^(\s*)/)?.[1]?.length || 0;
+                // Look for theme inside data block (indented more than data)
+                let themeStartIndex = -1;
+                let themeEndIndex = -1;
+                for (let i = dataLineIndex + 1; i < codeLines.length; i++) {
+                    const line = codeLines[i];
+                    const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
+                    const trimmedLine = line.trim();
+                    // If we hit a line at same or less indent than data, we're out of data block
+                    if (trimmedLine && lineIndent <= dataIndent) break;
+                    // Found theme inside data
+                    if (trimmedLine === 'theme' || trimmedLine.startsWith('theme ')) {
+                        themeStartIndex = i;
+                        const themeIndent = lineIndent;
+                        // Find end of theme block
+                        for (let j = i + 1; j < codeLines.length; j++) {
+                            const nextLine = codeLines[j];
+                            const nextIndent = nextLine.match(/^(\s*)/)?.[1]?.length || 0;
+                            const nextTrimmed = nextLine.trim();
+                            // Theme block ends when we hit a line at same or less indent
+                            if (nextTrimmed && nextIndent <= themeIndent) {
+                                themeEndIndex = j;
+                                break;
+                            }
+                        }
+                        if (themeEndIndex === -1) themeEndIndex = codeLines.length;
+                        break;
+                    }
+                }
+                // If theme was found inside data, extract and move it
+                if (themeStartIndex !== -1) {
+                    const themeBlock = codeLines.slice(themeStartIndex, themeEndIndex);
+                    // Remove indentation to make it root level
+                    const themeIndent = themeBlock[0].match(/^(\s*)/)?.[1]?.length || 0;
+                    const fixedThemeBlock = themeBlock.map(line => {
+                        const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
+                        return line.slice(Math.min(lineIndent, themeIndent));
+                    });
+                    // Remove theme from inside data
+                    codeLines.splice(themeStartIndex, themeEndIndex - themeStartIndex);
+                    // Find infographic line and insert theme after it
+                    const infographicIdx = codeLines.findIndex(line => line.trim().startsWith('infographic '));
+                    if (infographicIdx !== -1) {
+                        codeLines.splice(infographicIdx + 1, 0, ...fixedThemeBlock);
+                    }
+                    finalCode = codeLines.join('\n');
+                }
+            }
+        }
+
         // Inject custom Alma theme if no theme is specified
         // Check for 'theme' keyword anywhere in the DSL
         const hasTheme = finalCode.split('\n').some(line => line.trim() === 'theme' || line.trim().startsWith('theme '));
