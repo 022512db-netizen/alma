@@ -6214,27 +6214,128 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
                 // Add Infographic visualization guidance (if enabled)
                 if (infographicEnabled) {
                     const infographicGuidance = `
-INFOGRAPHIC VISUALIZATION - When presenting structured data, comparisons, processes, timelines, or hierarchies, you can use the infographic code block to generate beautiful visualizations:
+INFOGRAPHIC VISUALIZATION - When presenting structured data, comparisons, processes, timelines, or hierarchies, use the infographic code block:
 
+IMPORTANT SYNTAX RULES:
+1. Template name must be EXACTLY one of the valid full names (see examples below)
+2. The "theme" block must be at ROOT level (same indent as "data"), NOT inside "data"
+3. For hierarchy templates, use "items" array with "children" for nested items
+4. Use 2-space indentation consistently
+5. Item properties: label, value, desc, icon, children
+
+FEW-SHOT EXAMPLES:
+
+Example 1 - Horizontal Arrow List (for step-by-step processes):
 \`\`\`infographic
-infographic <template-name>
+infographic list-row-simple-horizontal-arrow
 data
-  title Title
+  title Getting Started
   items
-    - label Item 1
-      value 100
-    - label Item 2
-      value 200
+    - label Step 1
+      desc Install dependencies
+    - label Step 2
+      desc Configure settings
+    - label Step 3
+      desc Run the app
 \`\`\`
 
-Available template categories:
-- sequence-*: Processes, timelines, steps (e.g., sequence-timeline-simple, sequence-snake-steps-simple)
-- compare-*: Comparisons, SWOT analysis (e.g., compare-swot, compare-binary-horizontal-simple-fold)
-- chart-*: Data charts (e.g., chart-pie-plain-text, chart-bar-plain-text, chart-column-simple)
-- list-*: Lists and grids (e.g., list-grid-badge-card, list-row-horizontal-icon-arrow)
-- hierarchy-*: Tree structures (e.g., hierarchy-tree-curved-line-rounded-rect-node)
+Example 2 - Hierarchy Tree (for org charts, taxonomies):
+\`\`\`infographic
+infographic hierarchy-tree-curved-line-rounded-rect-node
+data
+  title Organization Structure
+  items
+    - label CEO
+      children
+        - label CTO
+          children
+            - label Engineering
+            - label QA
+        - label CFO
+          children
+            - label Finance
+            - label HR
+\`\`\`
 
-Use icons from Iconify (e.g., mdi/rocket-launch, mdi/chart-line). The theme automatically adapts to dark/light mode.`;
+Example 3 - Pie Chart (for proportions, distributions):
+\`\`\`infographic
+infographic chart-pie-plain-text
+data
+  title Market Share 2024
+  items
+    - label Company A
+      value 45
+    - label Company B
+      value 30
+    - label Company C
+      value 15
+    - label Others
+      value 10
+\`\`\`
+
+Example 4 - Grid Layout (for feature lists, comparisons):
+\`\`\`infographic
+infographic list-grid-badge-card
+data
+  title Key Features
+  items
+    - label Fast
+      desc Optimized for speed
+      icon mdi:rocket-launch
+    - label Secure
+      desc End-to-end encryption
+      icon mdi:shield-check
+    - label Easy
+      desc Intuitive interface
+      icon mdi:hand-okay
+    - label Support
+      desc 24/7 available
+      icon mdi:headset
+\`\`\`
+
+Example 5 - Timeline (for roadmaps, historical events):
+\`\`\`infographic
+infographic sequence-timeline-simple
+data
+  title Project Roadmap
+  items
+    - label Q1 2024
+      desc Research & Planning
+    - label Q2 2024
+      desc Development Phase
+    - label Q3 2024
+      desc Beta Testing
+    - label Q4 2024
+      desc Launch
+\`\`\`
+
+Example 6 - Snake Steps (for complex workflows):
+\`\`\`infographic
+infographic sequence-snake-steps-simple
+data
+  title Development Process
+  items
+    - label Requirements
+      desc Gather user needs
+    - label Design
+      desc Create wireframes
+    - label Develop
+      desc Write code
+    - label Test
+      desc QA testing
+    - label Deploy
+      desc Release to prod
+\`\`\`
+
+COMMON TEMPLATE NAMES:
+- list-row-simple-horizontal-arrow, list-grid-badge-card, list-grid-compact-card, list-column-done-list
+- sequence-steps-simple, sequence-timeline-simple, sequence-snake-steps-simple, sequence-ascending-steps
+- hierarchy-tree-curved-line-rounded-rect-node, hierarchy-mindmap-curved-line-compact-card
+- chart-pie-plain-text, chart-bar-plain-text, chart-column-simple
+- compare-swot, compare-binary-horizontal-simple-fold
+- quadrant-quarter-simple-card
+
+Icons: Use Iconify format (mdi:icon-name). Theme auto-adapts to dark/light mode.`;
                     systemPrompt = `${systemPrompt}\n${infographicGuidance}`;
                 }
 
