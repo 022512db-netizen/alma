@@ -204,7 +204,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                       ]
                     : [
                           'theme',
-                          '  colorBg #f8fafc',
+                          '  colorBg transparent',
                           '  colorPrimary #7299a0',
                           '  palette #7299a0 #50a14f #a626a4 #e45649 #c18401',
                           '  base',
