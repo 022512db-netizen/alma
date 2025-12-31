@@ -86,7 +86,7 @@ import { bunRuntime } from './bunRuntime';
 import * as gitService from './gitService';
 import { acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
-import { shouldCompact, calculateContextUsagePercent, estimateTotalContextTokens } from './token-counter';
+import { shouldCompact, estimateTotalContextTokens } from './token-counter';
 import { compactContext, fallbackCompaction, type CompactionResult } from './context-compactor';
 import { getModelCapabilities } from './model-capabilities';
 
@@ -4248,9 +4248,25 @@ export class APIServer {
             const capabilities = await getModelCapabilities(parsed.modelId, provider.type);
             const contextWindow = capabilities.contextWindow || 128000;
 
-            // Estimate tokens from messages
-            const uiMessages = messages.map(m => m.message);
-            const totalTokens = estimateTotalContextTokens('', uiMessages);
+            // Try to get actual token usage from the last assistant message's usage metadata
+            // Use inputTokens + outputTokens to reflect total context after the response
+            // This is more accurate than character-based estimation since it comes from the API
+            let totalTokens: number | undefined;
+            for (let i = messages.length - 1; i >= 0; i--) {
+                const msg = messages[i];
+                const usage = msg.metadata?.usage;
+                if (msg.message.role === 'assistant' && usage?.inputTokens) {
+                    totalTokens = usage.inputTokens + (usage.outputTokens ?? 0);
+                    break;
+                }
+            }
+
+            // Fall back to character-based estimation if no API usage data available
+            if (totalTokens === undefined) {
+                const uiMessages = messages.map(m => m.message);
+                totalTokens = estimateTotalContextTokens('', uiMessages);
+            }
+
             const usagePercent = contextWindow > 0 ? (totalTokens / contextWindow) * 100 : 0;
 
             res.json({
@@ -4622,7 +4638,16 @@ export class APIServer {
     }
 
     private broadcastProviderSync(type: string, data: any) {
-        const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
+        // Strip out availableModels to avoid "RangeError: Invalid string length" when
+        // providers have a large number of models. The frontend doesn't need this field -
+        // it just calls mutate() to re-fetch the providers from the API.
+        let broadcastData = data;
+        if (data && typeof data === 'object' && 'availableModels' in data) {
+            // eslint-disable-next-line @typescript-eslint/no-unused-vars
+            const { availableModels: _availableModels, ...rest } = data;
+            broadcastData = rest;
+        }
+        const message = JSON.stringify({ type, data: broadcastData, timestamp: new Date().toISOString() });
         this.providerSyncClients.forEach(client => {
             if (client.readyState === WebSocket.OPEN) {
                 client.send(message);
@@ -6586,8 +6611,32 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         const threshold = autoCompactSettings.threshold || 80;
                         const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
 
+                        // Try to get actual token usage from the last assistant message's usage metadata
+                        // Use inputTokens + outputTokens to reflect total context after the response
+                        // This is more accurate than character-based estimation
+                        let shouldDoCompact = false;
+                        const dbMessages = databaseService.getMessagesByThreadId(threadId);
+                        let actualContextTokens: number | undefined;
+                        for (let i = dbMessages.length - 1; i >= 0; i--) {
+                            const msg = dbMessages[i];
+                            const usage = msg.metadata?.usage;
+                            if (msg.message.role === 'assistant' && usage?.inputTokens) {
+                                actualContextTokens = usage.inputTokens + (usage.outputTokens ?? 0);
+                                break;
+                            }
+                        }
+
+                        if (actualContextTokens !== undefined) {
+                            // Use actual API data
+                            const usagePercent = (actualContextTokens / contextWindow) * 100;
+                            shouldDoCompact = usagePercent >= threshold;
+                        } else {
+                            // Fall back to character-based estimation
+                            shouldDoCompact = shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold);
+                        }
+
                         // Check if we should compact
-                        if (shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold)) {
+                        if (shouldDoCompact) {
                             console.log(`[AutoCompact] Context usage exceeds ${threshold}% threshold, initiating compaction...`);
 
                             // Broadcast compaction start
@@ -7302,13 +7351,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 getModelCapabilities(modelId, provider.type)
                     .then(caps => {
                         const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
-                        const totalTokens = estimateTotalContextTokens(systemPrompt, freshMessages);
-                        const usagePercent = calculateContextUsagePercent(systemPrompt, freshMessages, contextWindow);
+                        // Prefer actual token usage from API response (input + output), fall back to estimation
+                        const contextTokens =
+                            totalUsage?.inputTokens != null
+                                ? totalUsage.inputTokens + (totalUsage.outputTokens ?? 0)
+                                : estimateTotalContextTokens(systemPrompt, freshMessages);
+                        const usagePercent = contextWindow > 0 ? (contextTokens / contextWindow) * 100 : 0;
 
                         this.broadcastThreadSync('context_usage_update', {
                             threadId,
                             usagePercent: Math.round(usagePercent * 10) / 10, // Round to 1 decimal
-                            totalTokens,
+                            totalTokens: contextTokens,
                             contextWindow,
                         });
                     })
