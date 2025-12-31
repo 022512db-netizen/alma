@@ -293,7 +293,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     <div
                         id={containerId}
                         ref={containerRef}
-                        className="[&_svg]:rounded-lg select-none"
+                        className="py-4 [&_svg]:rounded-lg select-none"
                         style={{
                             transform: `translate(${translate.x}px, ${translate.y}px) scale(${scale})`,
                             transformOrigin: 'center center',
