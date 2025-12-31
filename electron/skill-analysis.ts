@@ -137,8 +137,11 @@ Analyze this message and return the appropriate skills as JSON.`;
         }
 
         console.log('[SkillAnalysis] Sending request to AI model...');
-        console.log('[SkillAnalysis] System prompt length:', systemPrompt.length);
-        console.log('[SkillAnalysis] User prompt:', prompt.substring(0, 200));
+        console.log('[SkillAnalysis] === SYSTEM PROMPT ===');
+        console.log(systemPrompt);
+        console.log('[SkillAnalysis] === USER PROMPT ===');
+        console.log(prompt);
+        console.log('[SkillAnalysis] === END PROMPTS ===');
 
         const result = await generateText({
             model: aiModel,
