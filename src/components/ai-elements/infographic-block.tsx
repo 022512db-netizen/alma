@@ -484,26 +484,26 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             {isFullscreen &&
                 createPortal(
                     <div
-                        className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm"
+                        className="fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-md"
                         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                     >
                         {/* Header with controls */}
                         <div
-                            className="relative z-10 flex items-center justify-end px-4 py-3 bg-black/50"
+                            className="relative z-10 flex items-center justify-end px-4 py-3 border-b border-border/50"
                             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                         >
                             <div className="flex items-center gap-1">
                                 <button
                                     onClick={handleFullscreenZoomOut}
-                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     title="Zoom out"
                                 >
                                     <ZoomOut className="size-4" />
                                 </button>
-                                <span className="text-white/50 text-xs min-w-[3rem] text-center">{Math.round(fullscreenScale * 100)}%</span>
+                                <span className="text-muted-foreground text-xs min-w-[3rem] text-center">{Math.round(fullscreenScale * 100)}%</span>
                                 <button
                                     onClick={handleFullscreenZoomIn}
-                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     title="Zoom in"
                                 >
                                     <ZoomIn className="size-4" />
@@ -511,16 +511,16 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                                 {isFullscreenZoomed && (
                                     <button
                                         onClick={handleFullscreenResetZoom}
-                                        className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                        className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                         title="Reset zoom"
                                     >
                                         <RotateCcw className="size-4" />
                                     </button>
                                 )}
-                                <div className="mx-2 h-5 w-px bg-white/20" />
+                                <div className="mx-2 h-5 w-px bg-border" />
                                 <button
                                     onClick={handleCloseFullscreen}
-                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                                     title="Close (Esc)"
                                 >
                                     <X className="size-4" />
@@ -553,7 +553,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                         </div>
 
                         {/* Hint */}
-                        <div className="text-center py-2 text-white/40 text-xs">Scroll to zoom • Drag to pan • Press Esc to close</div>
+                        <div className="text-center py-2 text-muted-foreground/60 text-xs">Scroll to zoom • Drag to pan • Press Esc to close</div>
                     </div>,
                     document.body
                 )}
