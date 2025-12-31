@@ -1165,6 +1165,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         isStreaming={reasoningPart.state === 'streaming'}
                                         duration={message.metadata.reasoningDuration}
                                         autoSelectedTools={showToolsMemories ? autoSelectedTools : undefined}
+                                        autoSelectedSkills={showToolsMemories ? autoSelectedSkills : undefined}
                                         memories={showToolsMemories ? displayMemories : undefined}
                                     >
                                         <ReasoningTrigger />
