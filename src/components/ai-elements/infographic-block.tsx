@@ -165,8 +165,12 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     </button>
                 </div>
             </div>
-            <div className="p-4 overflow-x-auto" data-streamdown="infographic-block-body">
-                {error ? <div className="text-destructive text-sm">{error}</div> : <div id={containerId} ref={containerRef} className="min-h-[200px] w-full" />}
+            <div className="p-4 overflow-x-auto flex justify-center" data-streamdown="infographic-block-body">
+                {error ? (
+                    <div className="text-destructive text-sm">{error}</div>
+                ) : (
+                    <div id={containerId} ref={containerRef} className="min-h-[200px] w-full max-w-[500px]" />
+                )}
             </div>
         </div>
     );
