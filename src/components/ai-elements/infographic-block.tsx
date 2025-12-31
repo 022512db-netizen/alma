@@ -277,7 +277,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                 </div>
             </div>
             <div
-                className="p-4 overflow-hidden flex justify-center"
+                className="overflow-hidden flex justify-center"
                 data-streamdown="infographic-block-body"
                 ref={wrapperRef}
                 onWheel={handleWheel}
