@@ -119,12 +119,34 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             }
         }
 
-        // Inject dark theme if in dark mode and no theme is specified
-        if (isDark && !finalCode.includes('theme ')) {
+        // Inject custom Alma theme if no theme is specified
+        if (!finalCode.includes('theme ')) {
             const updatedLines = finalCode.split('\n');
             const infographicLineIndex = updatedLines.findIndex(line => line.trim().startsWith('infographic '));
             if (infographicLineIndex !== -1) {
-                updatedLines.splice(infographicLineIndex + 1, 0, 'theme dark');
+                // Use Alma's color palette with correct DSL syntax
+                // Dark: background #282c34, foreground #dcdfe4, primary #61afef
+                // Light: background #f8fafc, foreground #1a1a1a, primary #7299a0
+                const themeLines = isDark
+                    ? [
+                          'theme',
+                          '  colorBg #282c34',
+                          '  colorPrimary #61afef',
+                          '  palette #61afef #98c379 #c678dd #e06c75 #d19a66',
+                          '  base',
+                          '    text',
+                          '      fill #dcdfe4',
+                      ]
+                    : [
+                          'theme',
+                          '  colorBg #f8fafc',
+                          '  colorPrimary #7299a0',
+                          '  palette #7299a0 #50a14f #a626a4 #e45649 #c18401',
+                          '  base',
+                          '    text',
+                          '      fill #1a1a1a',
+                      ];
+                updatedLines.splice(infographicLineIndex + 1, 0, ...themeLines);
                 finalCode = updatedLines.join('\n');
             }
         }
@@ -169,7 +191,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                 {error ? (
                     <div className="text-destructive text-sm">{error}</div>
                 ) : (
-                    <div id={containerId} ref={containerRef} className="min-h-[200px] w-full max-w-[500px]" />
+                    <div id={containerId} ref={containerRef} className="min-h-[200px] w-full max-w-[500px] [&_svg]:rounded-lg" />
                 )}
             </div>
         </div>
