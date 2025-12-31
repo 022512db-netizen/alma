@@ -87,7 +87,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             const dataUrl = await infographicRef.current.toDataURL({ type: 'png', pixelRatio: 2 });
 
             // Use Electron's clipboard API
-            await window.clipboard.writeImage(dataUrl);
+            await window.electronClipboard.writeImage(dataUrl);
             setCopiedPng(true);
             setTimeout(() => setCopiedPng(false), 2000);
         } catch (err) {
