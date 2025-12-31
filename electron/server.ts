@@ -6279,7 +6279,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                         // Use default if parsing fails
                     }
                 }
-                const useAutoSkillSelection = threadSkillIds === AUTO_SKILL_SELECTION || (threadSkillIds === undefined && defaultSkillSelection === 'auto');
+                const useAutoSkillSelection =
+                    threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
 
                 console.log(
                     '[AutoSkillSelection] useAutoSkillSelection:',
