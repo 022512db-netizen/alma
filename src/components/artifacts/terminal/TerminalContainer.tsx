@@ -8,6 +8,7 @@ import { useTheme, useSettings } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { Button } from '@/components/ui/button';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { cn } from '@/lib/utils';
 import '@xterm/xterm/css/xterm.css';
 
 const TERMINAL_THEMES = {
@@ -59,197 +60,210 @@ const TERMINAL_THEMES = {
     },
 };
 
+interface TerminalInstance {
+    xterm: XTerm;
+    fitAddon: FitAddon;
+    ws: WebSocket | null;
+    isConnected: boolean;
+    isConnecting: boolean;
+}
+
 interface TerminalContainerProps {
     isVisible?: boolean;
 }
 
 export const TerminalContainer = memo(function TerminalContainer({ isVisible = true }: TerminalContainerProps) {
-    const { terminalSessionId, createTerminal, killTerminal, workspaceId } = useArtifactWorkspaceContext();
+    const { terminalSessions, activeTerminalId, createTerminal, killTerminal, setActiveTerminal, workspaceId } = useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
     const { settings } = useSettings();
-    const terminalRef = useRef<HTMLDivElement>(null);
-    const xtermRef = useRef<XTerm | null>(null);
-    const fitAddonRef = useRef<FitAddon | null>(null);
-    const wsRef = useRef<WebSocket | null>(null);
-    const [isConnected, setIsConnected] = useState(false);
-    const [isConnecting, setIsConnecting] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const terminalsRef = useRef<Map<string, TerminalInstance>>(new Map());
+    const [connectionStates, setConnectionStates] = useState<Map<string, { isConnected: boolean; isConnecting: boolean }>>(new Map());
 
     const isDark = effectiveTheme === 'dark';
     const terminalFontFamily = settings?.terminal?.fontFamily || 'Menlo, Monaco, "Courier New", monospace';
     const terminalFontSize = settings?.terminal?.fontSize || 13;
 
-    // Create terminal instance
-    const initTerminal = useCallback(() => {
-        if (!terminalRef.current || xtermRef.current) return;
-
-        const xterm = new XTerm({
-            cursorBlink: true,
-            fontSize: terminalFontSize,
-            fontFamily: terminalFontFamily,
-            theme: isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light,
-            allowProposedApi: true,
-        });
-
-        const fitAddon = new FitAddon();
-        const webLinksAddon = new WebLinksAddon();
-        const unicode11Addon = new Unicode11Addon();
-
-        xterm.loadAddon(fitAddon);
-        xterm.loadAddon(webLinksAddon);
-        xterm.loadAddon(unicode11Addon);
-
-        // Enable Unicode 11 support for proper CJK character display
-        xterm.unicode.activeVersion = '11';
-
-        xterm.open(terminalRef.current);
-        fitAddon.fit();
-
-        xtermRef.current = xterm;
-        fitAddonRef.current = fitAddon;
-    }, [isDark, terminalFontFamily, terminalFontSize]);
-
-    // Connect to WebSocket
-    const connectWebSocket = useCallback(async (sessionId: string) => {
-        if (wsRef.current) {
-            wsRef.current.close();
+    // Connect WebSocket for a terminal instance
+    const connectWebSocket = useCallback(async (sessionId: string, instance: TerminalInstance) => {
+        if (instance.ws) {
+            instance.ws.close();
         }
 
-        setIsConnecting(true);
+        setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: true }));
+
         const wsBaseUrl = await workspaceApiClient.getWsBaseUrl();
         const ws = new WebSocket(`${wsBaseUrl}/ws/terminal/${sessionId}`);
 
         ws.onopen = () => {
-            setIsConnected(true);
-            setIsConnecting(false);
+            instance.isConnected = true;
+            instance.isConnecting = false;
+            setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: true, isConnecting: false }));
 
             // Send initial resize
-            if (xtermRef.current && fitAddonRef.current) {
-                fitAddonRef.current.fit();
-                ws.send(
-                    JSON.stringify({
-                        type: 'resize',
-                        cols: xtermRef.current.cols,
-                        rows: xtermRef.current.rows,
-                    })
-                );
-            }
+            instance.fitAddon.fit();
+            ws.send(
+                JSON.stringify({
+                    type: 'resize',
+                    cols: instance.xterm.cols,
+                    rows: instance.xterm.rows,
+                })
+            );
         };
 
         ws.onmessage = event => {
             const data = JSON.parse(event.data);
-            if (data.type === 'terminal_output' && xtermRef.current) {
-                xtermRef.current.write(data.data);
+            if (data.type === 'terminal_output') {
+                instance.xterm.write(data.data);
             } else if (data.type === 'terminal_exit') {
-                setIsConnected(false);
-                if (xtermRef.current) {
-                    xtermRef.current.write('\r\n\x1b[90mTerminal process exited.\x1b[0m\r\n');
-                }
+                instance.isConnected = false;
+                setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: false }));
+                instance.xterm.write('\r\n\x1b[90mTerminal process exited.\x1b[0m\r\n');
             } else if (data.type === 'terminal_killed') {
-                setIsConnected(false);
+                instance.isConnected = false;
+                setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: false }));
             }
         };
 
-        ws.onerror = error => {
-            console.error('Terminal WebSocket error:', error);
-            setIsConnected(false);
-            setIsConnecting(false);
+        ws.onerror = () => {
+            instance.isConnected = false;
+            instance.isConnecting = false;
+            setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: false }));
         };
 
         ws.onclose = () => {
-            setIsConnected(false);
-            setIsConnecting(false);
+            instance.isConnected = false;
+            instance.isConnecting = false;
+            setConnectionStates(prev => new Map(prev).set(sessionId, { isConnected: false, isConnecting: false }));
         };
 
-        wsRef.current = ws;
+        instance.ws = ws;
 
         // Handle terminal input
-        if (xtermRef.current) {
-            xtermRef.current.onData(data => {
-                if (ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({ type: 'input', data }));
-                }
+        instance.xterm.onData(data => {
+            if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'input', data }));
+            }
+        });
+    }, []);
+
+    // Create terminal instance for a session
+    const createTerminalInstance = useCallback(
+        (sessionId: string, containerElement: HTMLDivElement) => {
+            if (terminalsRef.current.has(sessionId)) return;
+
+            const xterm = new XTerm({
+                cursorBlink: true,
+                fontSize: terminalFontSize,
+                fontFamily: terminalFontFamily,
+                theme: isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light,
+                allowProposedApi: true,
+            });
+
+            const fitAddon = new FitAddon();
+            const webLinksAddon = new WebLinksAddon();
+            const unicode11Addon = new Unicode11Addon();
+
+            xterm.loadAddon(fitAddon);
+            xterm.loadAddon(webLinksAddon);
+            xterm.loadAddon(unicode11Addon);
+            xterm.unicode.activeVersion = '11';
+
+            xterm.open(containerElement);
+            fitAddon.fit();
+
+            const instance: TerminalInstance = {
+                xterm,
+                fitAddon,
+                ws: null,
+                isConnected: false,
+                isConnecting: false,
+            };
+
+            terminalsRef.current.set(sessionId, instance);
+
+            // Connect WebSocket
+            connectWebSocket(sessionId, instance);
+        },
+        [connectWebSocket, isDark, terminalFontFamily, terminalFontSize]
+    );
+
+    // Cleanup terminal instance
+    const cleanupTerminalInstance = useCallback((sessionId: string) => {
+        const instance = terminalsRef.current.get(sessionId);
+        if (instance) {
+            instance.ws?.close();
+            instance.xterm.dispose();
+            terminalsRef.current.delete(sessionId);
+            setConnectionStates(prev => {
+                const newMap = new Map(prev);
+                newMap.delete(sessionId);
+                return newMap;
             });
         }
     }, []);
 
-    // Initialize terminal on mount
+    // Cleanup removed sessions
     useEffect(() => {
-        initTerminal();
-
-        return () => {
-            if (xtermRef.current) {
-                xtermRef.current.dispose();
-                xtermRef.current = null;
+        const currentSessionIds = new Set(terminalSessions.map(s => s.id));
+        for (const sessionId of terminalsRef.current.keys()) {
+            if (!currentSessionIds.has(sessionId)) {
+                cleanupTerminalInstance(sessionId);
             }
-            if (wsRef.current) {
-                wsRef.current.close();
-                wsRef.current = null;
-            }
-        };
-    }, [initTerminal]);
-
-    // Connect WebSocket when session ID changes
-    useEffect(() => {
-        if (terminalSessionId && xtermRef.current) {
-            connectWebSocket(terminalSessionId);
         }
-    }, [terminalSessionId, connectWebSocket]);
+    }, [terminalSessions, cleanupTerminalInstance]);
 
-    // Update theme when it changes
+    // Update theme for all terminals
     useEffect(() => {
-        if (xtermRef.current) {
-            xtermRef.current.options.theme = isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light;
+        const theme = isDark ? TERMINAL_THEMES.dark : TERMINAL_THEMES.light;
+        for (const instance of terminalsRef.current.values()) {
+            instance.xterm.options.theme = theme;
         }
     }, [isDark]);
 
-    // Update font settings when they change
+    // Update font settings for all terminals
     useEffect(() => {
-        if (xtermRef.current) {
-            xtermRef.current.options.fontFamily = terminalFontFamily;
-            xtermRef.current.options.fontSize = terminalFontSize;
-            // Refit after font change
-            if (fitAddonRef.current) {
-                fitAddonRef.current.fit();
-            }
+        for (const instance of terminalsRef.current.values()) {
+            instance.xterm.options.fontFamily = terminalFontFamily;
+            instance.xterm.options.fontSize = terminalFontSize;
+            instance.fitAddon.fit();
         }
     }, [terminalFontFamily, terminalFontSize]);
 
-    // Refit terminal and focus when visibility changes
+    // Fit and focus active terminal when visibility changes
     useEffect(() => {
-        if (isVisible && fitAddonRef.current && xtermRef.current) {
-            // Small delay to ensure container dimensions are settled
-            const timer = setTimeout(() => {
-                fitAddonRef.current?.fit();
-                // Send resize to server
-                if (wsRef.current?.readyState === WebSocket.OPEN && xtermRef.current) {
-                    wsRef.current.send(
-                        JSON.stringify({
-                            type: 'resize',
-                            cols: xtermRef.current.cols,
-                            rows: xtermRef.current.rows,
-                        })
-                    );
-                }
-                // Focus terminal for immediate keyboard input
-                xtermRef.current?.focus();
-            }, 50);
-            return () => clearTimeout(timer);
+        if (isVisible && activeTerminalId) {
+            const instance = terminalsRef.current.get(activeTerminalId);
+            if (instance) {
+                const timer = setTimeout(() => {
+                    instance.fitAddon.fit();
+                    if (instance.ws?.readyState === WebSocket.OPEN) {
+                        instance.ws.send(
+                            JSON.stringify({
+                                type: 'resize',
+                                cols: instance.xterm.cols,
+                                rows: instance.xterm.rows,
+                            })
+                        );
+                    }
+                    instance.xterm.focus();
+                }, 50);
+                return () => clearTimeout(timer);
+            }
         }
-    }, [isVisible]);
+    }, [isVisible, activeTerminalId]);
 
-    // Handle resize
+    // Handle resize for all terminals
     useEffect(() => {
         const handleResize = () => {
-            if (fitAddonRef.current && xtermRef.current) {
-                fitAddonRef.current.fit();
-
-                // Send resize to server
-                if (wsRef.current?.readyState === WebSocket.OPEN) {
-                    wsRef.current.send(
+            for (const instance of terminalsRef.current.values()) {
+                instance.fitAddon.fit();
+                if (instance.ws?.readyState === WebSocket.OPEN) {
+                    instance.ws.send(
                         JSON.stringify({
                             type: 'resize',
-                            cols: xtermRef.current.cols,
-                            rows: xtermRef.current.rows,
+                            cols: instance.xterm.cols,
+                            rows: instance.xterm.rows,
                         })
                     );
                 }
@@ -258,13 +272,9 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
 
         window.addEventListener('resize', handleResize);
 
-        // Also fit on interval for sidebar resize
-        const resizeObserver = new ResizeObserver(() => {
-            handleResize();
-        });
-
-        if (terminalRef.current) {
-            resizeObserver.observe(terminalRef.current);
+        const resizeObserver = new ResizeObserver(handleResize);
+        if (containerRef.current) {
+            resizeObserver.observe(containerRef.current);
         }
 
         return () => {
@@ -273,80 +283,135 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
         };
     }, []);
 
+    // Cleanup on unmount
+    useEffect(() => {
+        const terminals = terminalsRef.current;
+        return () => {
+            for (const sessionId of terminals.keys()) {
+                cleanupTerminalInstance(sessionId);
+            }
+        };
+    }, [cleanupTerminalInstance]);
+
     const handleCreateTerminal = useCallback(async () => {
-        if (xtermRef.current) {
-            xtermRef.current.clear();
-        }
         await createTerminal();
     }, [createTerminal]);
 
-    const handleKillTerminal = useCallback(async () => {
-        if (wsRef.current) {
-            wsRef.current.close();
-            wsRef.current = null;
-        }
-        await killTerminal();
-        if (xtermRef.current) {
-            xtermRef.current.clear();
-            xtermRef.current.write('\r\n\x1b[90mTerminal session ended.\x1b[0m\r\n');
-        }
-    }, [killTerminal]);
+    const handleKillTerminal = useCallback(
+        async (sessionId: string) => {
+            cleanupTerminalInstance(sessionId);
+            await killTerminal(sessionId);
+        },
+        [killTerminal, cleanupTerminalInstance]
+    );
 
-    const handleRestart = useCallback(async () => {
-        await handleKillTerminal();
-        await handleCreateTerminal();
-    }, [handleKillTerminal, handleCreateTerminal]);
+    const handleRestartTerminal = useCallback(
+        async (sessionId: string) => {
+            const instance = terminalsRef.current.get(sessionId);
+            if (instance) {
+                instance.xterm.clear();
+                instance.ws?.close();
+                await connectWebSocket(sessionId, instance);
+            }
+        },
+        [connectWebSocket]
+    );
+
+    const activeSession = terminalSessions.find(s => s.id === activeTerminalId);
+    const activeConnectionState = activeTerminalId ? connectionStates.get(activeTerminalId) : null;
 
     return (
         <div className="h-full flex flex-col">
-            {/* Terminal toolbar */}
-            <div className="flex items-center justify-between px-2 h-9 border-b border-border bg-muted/30">
-                <div className="flex items-center gap-1">
-                    {!terminalSessionId ? (
-                        <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={handleCreateTerminal} disabled={!workspaceId || isConnecting}>
-                            <Plus className="size-3 mr-1" />
-                            New Terminal
-                        </Button>
-                    ) : (
-                        <>
-                            <span className="text-xs text-muted-foreground px-2">
-                                {isConnected ? (
-                                    <span className="flex items-center gap-1">
-                                        <span className="size-1.5 bg-green-500 rounded-full" />
-                                        Connected
-                                    </span>
-                                ) : isConnecting ? (
-                                    'Connecting...'
-                                ) : (
-                                    <span className="flex items-center gap-1">
-                                        <span className="size-1.5 bg-red-500 rounded-full" />
-                                        Disconnected
-                                    </span>
+            {/* Combined tab bar and toolbar */}
+            <div className="flex items-center justify-between px-1 h-9 border-b border-border bg-muted/30">
+                {/* Left: Tabs + New button */}
+                <div className="flex items-center gap-0.5 overflow-x-auto flex-1 min-w-0">
+                    {terminalSessions.map(session => (
+                        <button
+                            key={session.id}
+                            className={cn(
+                                'group flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors min-w-0 max-w-[120px]',
+                                session.id === activeTerminalId
+                                    ? 'bg-background text-foreground'
+                                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                            )}
+                            onClick={() => setActiveTerminal(session.id)}
+                        >
+                            <span className="truncate">{session.name}</span>
+                            <button
+                                className={cn(
+                                    'p-0.5 rounded hover:bg-muted transition-opacity',
+                                    session.id === activeTerminalId ? 'opacity-60 hover:opacity-100' : 'opacity-0 group-hover:opacity-60 hover:!opacity-100'
                                 )}
-                            </span>
-                        </>
-                    )}
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    handleKillTerminal(session.id);
+                                }}
+                                title="Close terminal"
+                            >
+                                <X className="size-3" />
+                            </button>
+                        </button>
+                    ))}
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 w-6 p-0 flex-shrink-0"
+                        onClick={handleCreateTerminal}
+                        disabled={!workspaceId}
+                        title="New Terminal"
+                    >
+                        <Plus className="size-3" />
+                    </Button>
                 </div>
-                {terminalSessionId && (
-                    <div className="flex items-center gap-1">
-                        <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleRestart} title="Restart">
+
+                {/* Right: Connection status + controls */}
+                {activeSession && (
+                    <div className="flex items-center gap-1 flex-shrink-0 ml-2">
+                        <span className="text-xs text-muted-foreground">
+                            {activeConnectionState?.isConnected ? (
+                                <span className="flex items-center gap-1">
+                                    <span className="size-1.5 bg-green-500 rounded-full" />
+                                    Connected
+                                </span>
+                            ) : activeConnectionState?.isConnecting ? (
+                                'Connecting...'
+                            ) : (
+                                <span className="flex items-center gap-1">
+                                    <span className="size-1.5 bg-red-500 rounded-full" />
+                                    Disconnected
+                                </span>
+                            )}
+                        </span>
+                        <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleRestartTerminal(activeSession.id)} title="Restart">
                             <RefreshCw className="size-3" />
-                        </Button>
-                        <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleKillTerminal} title="Kill Terminal">
-                            <X className="size-3" />
                         </Button>
                     </div>
                 )}
             </div>
 
             {/* Terminal area */}
-            <div className="flex-1 relative overflow-hidden p-2">
-                <div ref={terminalRef} className="h-full w-full overflow-hidden" />
-                {!terminalSessionId && (
+            <div
+                ref={containerRef}
+                className="flex-1 relative overflow-hidden"
+                style={{ backgroundColor: isDark ? TERMINAL_THEMES.dark.background : TERMINAL_THEMES.light.background }}
+            >
+                {terminalSessions.map(session => (
+                    <div
+                        key={session.id}
+                        className={cn('absolute inset-0', session.id !== activeTerminalId && 'invisible')}
+                        ref={el => {
+                            if (el && !terminalsRef.current.has(session.id)) {
+                                createTerminalInstance(session.id, el);
+                            }
+                        }}
+                    />
+                ))}
+                {terminalSessions.length === 0 && (
                     <div className="absolute inset-0 flex items-center justify-center bg-background/80">
                         <div className="text-center text-muted-foreground">
                             <p className="text-sm mb-2">No active terminal</p>
-                            <Button variant="outline" size="sm" onClick={handleCreateTerminal} disabled={!workspaceId || isConnecting}>
+                            <Button variant="outline" size="sm" onClick={handleCreateTerminal} disabled={!workspaceId}>
                                 <Plus className="size-3 mr-1" />
                                 Create Terminal
                             </Button>

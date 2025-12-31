@@ -1,6 +1,6 @@
 import { ReactNode, useState, useCallback, useEffect, useRef } from 'react';
 import { useSettings } from '@/hooks';
-import { ArtifactWorkspaceContext, type ArtifactSidebarTab, type StreamingFile } from './artifactWorkspaceContextDef';
+import { ArtifactWorkspaceContext, type ArtifactSidebarTab, type StreamingFile, type TerminalSession } from './artifactWorkspaceContextDef';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@/services/workspaceApiClient';
 
@@ -74,8 +74,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     // Preview server state
     const [previewServer, setPreviewServer] = useState<PreviewServerInfo | null>(null);
 
-    // Terminal state
-    const [terminalSessionId, setTerminalSessionId] = useState<string | null>(null);
+    // Terminal state (multi-tab support)
+    const [terminalSessions, setTerminalSessions] = useState<TerminalSession[]>([]);
+    const [activeTerminalId, setActiveTerminalId] = useState<string | null>(null);
+    const terminalCounterRef = useRef(0);
 
     // WebSocket ref for workspace file watching
     const wsRef = useRef<WebSocket | null>(null);
@@ -351,28 +353,49 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         }
     }, [workspaceId]);
 
-    // Terminal management
+    // Terminal management (multi-tab support)
     const createTerminal = useCallback(async () => {
         if (!workspaceId) return;
 
         try {
             const data = await workspaceApiClient.createTerminal(workspaceId);
-            setTerminalSessionId(data.sessionId);
+            terminalCounterRef.current += 1;
+            const newSession: TerminalSession = {
+                id: data.sessionId,
+                name: `Terminal ${terminalCounterRef.current}`,
+                createdAt: new Date().toISOString(),
+            };
+            setTerminalSessions(prev => [...prev, newSession]);
+            setActiveTerminalId(data.sessionId);
         } catch (error) {
             console.error('Failed to create terminal:', error);
         }
     }, [workspaceId]);
 
-    const killTerminal = useCallback(async () => {
-        if (!terminalSessionId) return;
+    const killTerminal = useCallback(
+        async (sessionId: string) => {
+            try {
+                await workspaceApiClient.killTerminal(sessionId);
+                setTerminalSessions(prev => prev.filter(s => s.id !== sessionId));
+                // If we killed the active terminal, switch to another one or null
+                setActiveTerminalId(prev => {
+                    if (prev === sessionId) {
+                        // Find another terminal to activate
+                        const remaining = terminalSessions.filter(s => s.id !== sessionId);
+                        return remaining.length > 0 ? remaining[remaining.length - 1].id : null;
+                    }
+                    return prev;
+                });
+            } catch (error) {
+                console.error('Failed to kill terminal:', error);
+            }
+        },
+        [terminalSessions]
+    );
 
-        try {
-            await workspaceApiClient.killTerminal(terminalSessionId);
-            setTerminalSessionId(null);
-        } catch (error) {
-            console.error('Failed to kill terminal:', error);
-        }
-    }, [terminalSessionId]);
+    const setActiveTerminal = useCallback((sessionId: string | null) => {
+        setActiveTerminalId(sessionId);
+    }, []);
 
     // Initialize workspace
     const initWorkspace = useCallback(
@@ -413,7 +436,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setSelectedFileLanguage(null);
             setStreamingFiles([]);
             setPreviewServer(null);
-            setTerminalSessionId(null);
+            setTerminalSessions([]);
+            setActiveTerminalId(null);
+            terminalCounterRef.current = 0;
 
             // Connect WebSocket for any workspace (artifact mode or regular)
             if (newWorkspaceId) {
@@ -521,9 +546,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         globalInitializedWorkspaceId = null;
         globalInitializing = false;
 
-        // Kill terminal if running
-        if (terminalSessionId) {
-            workspaceApiClient.killTerminal(terminalSessionId).catch(() => {});
+        // Kill all terminal sessions
+        for (const session of terminalSessions) {
+            workspaceApiClient.killTerminal(session.id).catch(() => {});
         }
 
         // Stop preview if running
@@ -542,9 +567,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setSelectedFileLanguage(null);
         setStreamingFiles([]);
         setPreviewServer(null);
-        setTerminalSessionId(null);
+        setTerminalSessions([]);
+        setActiveTerminalId(null);
+        terminalCounterRef.current = 0;
         setIsOpenState(false);
-    }, [terminalSessionId, workspaceId, previewServer?.status]);
+    }, [terminalSessions, workspaceId, previewServer?.status]);
 
     // Cleanup on unmount
     useEffect(() => {
@@ -585,9 +612,11 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 getHtmlFiles,
                 startPreview,
                 stopPreview,
-                terminalSessionId,
+                terminalSessions,
+                activeTerminalId,
                 createTerminal,
                 killTerminal,
+                setActiveTerminal,
                 initWorkspace,
                 cleanup,
             }}

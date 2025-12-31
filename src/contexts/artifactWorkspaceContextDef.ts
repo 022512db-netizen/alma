@@ -12,6 +12,13 @@ export interface StreamingFile {
     isStreaming: boolean; // true while input is still streaming
 }
 
+// Represents a terminal session
+export interface TerminalSession {
+    id: string;
+    name: string;
+    createdAt: string;
+}
+
 export interface ArtifactWorkspaceContextValue {
     // Workspace
     workspaceId: string | null;
@@ -52,10 +59,12 @@ export interface ArtifactWorkspaceContextValue {
     startPreview: (entryFile?: string) => Promise<void>;
     stopPreview: () => Promise<void>;
 
-    // Terminal
-    terminalSessionId: string | null;
+    // Terminal (multi-tab support)
+    terminalSessions: TerminalSession[];
+    activeTerminalId: string | null;
     createTerminal: () => Promise<void>;
-    killTerminal: () => Promise<void>;
+    killTerminal: (sessionId: string) => Promise<void>;
+    setActiveTerminal: (sessionId: string | null) => void;
 
     // Initialize/cleanup
     initWorkspace: (workspaceId: string, workspacePath: string, enableArtifacts: boolean) => Promise<void>;
