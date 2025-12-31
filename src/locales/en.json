@@ -439,7 +439,10 @@
                 "unsupported": "Auto-update not supported on this build."
             },
             "feedback": "Send Feedback",
-            "feedbackDesc": "Help us improve Alma by sharing your thoughts, reporting bugs, or requesting features."
+            "feedbackDesc": "Help us improve Alma by sharing your thoughts, reporting bugs, or requesting features.",
+            "discord": "Discord Community",
+            "discordDesc": "Join our Discord server to connect with other users, get help, and stay updated.",
+            "joinDiscord": "Join Discord"
         },
         "memory": {
             "title": "Memory",

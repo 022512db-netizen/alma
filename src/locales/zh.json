@@ -439,7 +439,10 @@
                 "unsupported": "当前构建不支持自动更新。"
             },
             "feedback": "发送反馈",
-            "feedbackDesc": "分享您的想法、报告问题或提出功能建议，帮助我们改进 Alma。"
+            "feedbackDesc": "分享您的想法、报告问题或提出功能建议，帮助我们改进 Alma。",
+            "discord": "Discord 社区",
+            "discordDesc": "加入我们的 Discord 服务器，与其他用户交流、获取帮助并了解最新动态。",
+            "joinDiscord": "加入 Discord"
         },
         "memory": {
             "title": "记忆",
