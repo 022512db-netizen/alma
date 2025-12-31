@@ -540,7 +540,8 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                                     transition: isFullscreenDragging ? 'none' : 'transform 0.1s ease-out',
                                 }}
                                 dangerouslySetInnerHTML={{
-                                    __html: containerRef.current?.innerHTML || '',
+                                    // Only extract the SVG element to avoid copying library toolbars
+                                    __html: containerRef.current?.querySelector('svg')?.outerHTML || '',
                                 }}
                             />
                         </div>
