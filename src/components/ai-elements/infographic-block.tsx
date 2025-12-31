@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { memo, useEffect, useRef, useState, useCallback, useId, useLayoutEffect } from 'react';
 import { Infographic } from '@antv/infographic';
 import { useTheme } from '@/hooks';
-import { Check, Copy, Download } from 'lucide-react';
+import { Check, Copy, Download, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface InfographicBlockProps {
     code: string;
@@ -29,6 +29,14 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
 
     // Track the last rendered code to avoid duplicate renders
     const lastRenderedCodeRef = useRef<string>('');
+
+    // Zoom and pan state
+    const [scale, setScale] = useState(1);
+    const [translate, setTranslate] = useState({ x: 0, y: 0 });
+    const [isDragging, setIsDragging] = useState(false);
+    const dragStartRef = useRef({ x: 0, y: 0 });
+    const translateStartRef = useRef({ x: 0, y: 0 });
+    const wrapperRef = useRef<HTMLDivElement>(null);
 
     const handleCopyCode = useCallback(async () => {
         try {
@@ -66,6 +74,63 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             console.error('Failed to download SVG:', err);
         }
     }, []);
+
+    // Zoom handlers
+    const handleZoomIn = useCallback(() => {
+        setScale(s => Math.min(s * 1.2, 5));
+    }, []);
+
+    const handleZoomOut = useCallback(() => {
+        setScale(s => Math.max(s / 1.2, 0.2));
+    }, []);
+
+    const handleResetZoom = useCallback(() => {
+        setScale(1);
+        setTranslate({ x: 0, y: 0 });
+    }, []);
+
+    // Mouse wheel zoom (with Ctrl/Cmd)
+    const handleWheel = useCallback((e: React.WheelEvent) => {
+        if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const delta = e.deltaY > 0 ? 0.9 : 1.1;
+            setScale(s => Math.min(Math.max(s * delta, 0.2), 5));
+        }
+    }, []);
+
+    // Pan handlers
+    const handleMouseDown = useCallback(
+        (e: React.MouseEvent) => {
+            if (e.button !== 0) return; // Only left click
+            setIsDragging(true);
+            dragStartRef.current = { x: e.clientX, y: e.clientY };
+            translateStartRef.current = { ...translate };
+        },
+        [translate]
+    );
+
+    const handleMouseMove = useCallback(
+        (e: React.MouseEvent) => {
+            if (!isDragging) return;
+            const dx = e.clientX - dragStartRef.current.x;
+            const dy = e.clientY - dragStartRef.current.y;
+            setTranslate({
+                x: translateStartRef.current.x + dx,
+                y: translateStartRef.current.y + dy,
+            });
+        },
+        [isDragging]
+    );
+
+    const handleMouseUp = useCallback(() => {
+        setIsDragging(false);
+    }, []);
+
+    const handleMouseLeave = useCallback(() => {
+        setIsDragging(false);
+    }, []);
+
+    const isZoomed = scale !== 1 || translate.x !== 0 || translate.y !== 0;
 
     // Initialize infographic instance synchronously using useLayoutEffect
     // This ensures the instance is ready before any render effects run
@@ -172,6 +237,30 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                 <span className="ml-1 font-mono lowercase">infographic</span>
                 <div className="flex items-center gap-1">
                     <button
+                        onClick={handleZoomOut}
+                        className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
+                        title="Zoom out"
+                    >
+                        <ZoomOut className="size-3.5" />
+                    </button>
+                    <button
+                        onClick={handleZoomIn}
+                        className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
+                        title="Zoom in"
+                    >
+                        <ZoomIn className="size-3.5" />
+                    </button>
+                    {isZoomed && (
+                        <button
+                            onClick={handleResetZoom}
+                            className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
+                            title="Reset zoom"
+                        >
+                            <RotateCcw className="size-3.5" />
+                        </button>
+                    )}
+                    <div className="mx-1 h-4 w-px bg-border" />
+                    <button
                         onClick={handleCopyCode}
                         className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
                         title={copiedCode ? 'Copied!' : 'Copy source code'}
@@ -187,11 +276,30 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     </button>
                 </div>
             </div>
-            <div className="p-4 overflow-x-auto flex justify-center" data-streamdown="infographic-block-body">
+            <div
+                className="p-4 overflow-hidden flex justify-center"
+                data-streamdown="infographic-block-body"
+                ref={wrapperRef}
+                onWheel={handleWheel}
+                onMouseDown={handleMouseDown}
+                onMouseMove={handleMouseMove}
+                onMouseUp={handleMouseUp}
+                onMouseLeave={handleMouseLeave}
+                style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
+            >
                 {error ? (
                     <div className="text-destructive text-sm">{error}</div>
                 ) : (
-                    <div id={containerId} ref={containerRef} className="min-h-[200px] w-full max-w-[500px] [&_svg]:rounded-lg" />
+                    <div
+                        id={containerId}
+                        ref={containerRef}
+                        className="min-h-[200px] w-full max-w-[500px] [&_svg]:rounded-lg select-none"
+                        style={{
+                            transform: `translate(${translate.x}px, ${translate.y}px) scale(${scale})`,
+                            transformOrigin: 'center center',
+                            transition: isDragging ? 'none' : 'transform 0.1s ease-out',
+                        }}
+                    />
                 )}
             </div>
         </div>
