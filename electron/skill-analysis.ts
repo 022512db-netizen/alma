@@ -110,8 +110,12 @@ export async function analyzeSkillsForMessage(
         message: 'Analyzing your request for relevant skills...',
     });
 
-    // Build skill ID set for validation
+    // Build skill ID set and maps for validation
     const skillIdSet = new Set(skills.map(s => s.id));
+    // Map from skill name (lowercase) to skill ID for fuzzy matching
+    const skillNameToId = new Map(skills.map(s => [s.name.toLowerCase(), s.id]));
+    // Map from skill ID suffix (part after colon) to full skill ID
+    const skillSuffixToId = new Map(skills.filter(s => s.id.includes(':')).map(s => [s.id.split(':').pop()!.toLowerCase(), s.id]));
 
     try {
         // Type assertion needed for providers that haven't upgraded to AI SDK v3 types yet
@@ -175,8 +179,25 @@ Analyze this message and return the appropriate skills as JSON.`;
             return { skillIds: [], reasoning: 'Failed to parse response' };
         }
 
-        // Validate and filter skill IDs
-        const validSkillIds = (parsed.skillIds || []).filter(id => skillIdSet.has(id));
+        // Validate and resolve skill IDs (with fuzzy matching support)
+        const validSkillIds: string[] = [];
+        for (const id of parsed.skillIds || []) {
+            const idLower = id.toLowerCase();
+            if (skillIdSet.has(id)) {
+                // Exact match
+                validSkillIds.push(id);
+            } else if (skillSuffixToId.has(idLower)) {
+                // Match by suffix (e.g., "algorithmic-art" -> "document-skills:algorithmic-art")
+                validSkillIds.push(skillSuffixToId.get(idLower)!);
+                console.log(`[SkillAnalysis] Resolved "${id}" to "${skillSuffixToId.get(idLower)}" via suffix match`);
+            } else if (skillNameToId.has(idLower)) {
+                // Match by name
+                validSkillIds.push(skillNameToId.get(idLower)!);
+                console.log(`[SkillAnalysis] Resolved "${id}" to "${skillNameToId.get(idLower)}" via name match`);
+            } else {
+                console.log(`[SkillAnalysis] Could not resolve skill ID: "${id}"`);
+            }
+        }
         console.log('[SkillAnalysis] Valid skill IDs after filtering:', validSkillIds);
 
         // Report ready stage with selected skills
