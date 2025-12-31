@@ -1766,10 +1766,11 @@ export function Chat({
                 {/* Message list */}
                 <div ref={messagesContentRef} className="space-y-4 pb-4">
                     {visibleMessages.map((message, index) => {
-                        // Pass autoSelectedTools and retrievedMemories to the last assistant message
+                        // Pass autoSelectedTools, autoSelectedSkills, and retrievedMemories to the last assistant message
                         const isLastMessage = index === visibleMessages.length - 1;
                         const isLastAssistant = isLastMessage && message.message.role === 'assistant';
                         const showAutoTools = isLastAssistant && toolAnalysisSelectedTools.length > 0;
+                        const showAutoSkills = isLastAssistant && skillAnalysisSelectedSkills.length > 0;
                         const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
 
                         return (
@@ -1783,6 +1784,7 @@ export function Chat({
                                 selectedMCPServers={selectedMCPServers}
                                 reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
                                 autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
+                                autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
                                 retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
                                 pendingPermissionRequests={pendingPermissionRequests}
                                 isDeleting={Boolean(deletingMessageIds?.has(message.id))}

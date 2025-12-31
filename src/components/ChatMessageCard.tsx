@@ -34,6 +34,7 @@ import {
     Info,
     Brain,
     Wrench,
+    Wand2,
 } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -41,7 +42,7 @@ import { createPortal } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { DynamicToolUIPart, FileUIPart, ReasoningUIPart, TextUIPart, ToolUIPart, isToolUIPart } from 'ai';
-import { useI18n, useAnalytics, AnalyticsEvents } from '@/hooks';
+import { useI18n, useAnalytics, AnalyticsEvents, useSkills } from '@/hooks';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import type { ExtendedToolSelectionMode } from '@/constants/tools';
 import { AUTO_TOOL_SELECTION } from '@/constants/tools';
@@ -702,6 +703,7 @@ interface ChatMessageContentProps {
     animateUserEntry?: boolean;
     enableArtifacts?: boolean;
     autoSelectedTools?: string[];
+    autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
     pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
@@ -713,6 +715,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     animateUserEntry = false,
     enableArtifacts = false,
     autoSelectedTools: streamingAutoSelectedTools,
+    autoSelectedSkills: streamingAutoSelectedSkills,
     retrievedMemories: streamingRetrievedMemories,
     pendingPermissionRequests,
     onPermissionDecision,
@@ -727,10 +730,14 @@ const ChatMessageContent = memo(function ChatMessageContent({
     // Note: streamingAutoSelectedTools/streamingRetrievedMemories may still be set briefly after streaming ends
     // but before metadata is updated, so we prioritize them over empty metadata
     const autoSelectedTools = streamingAutoSelectedTools?.length ? streamingAutoSelectedTools : message.metadata.autoSelectedTools;
+    // autoSelectedSkills from streaming or persisted metadata
+    const autoSelectedSkills = streamingAutoSelectedSkills?.length ? streamingAutoSelectedSkills : message.metadata.autoSelectedSkills;
     // usedMemories from persisted metadata (after generation completes)
     const usedMemories = message.metadata.usedMemories;
     // retrievedMemories from WebSocket (during streaming), fall back to persisted usedMemories
     const displayMemories = streamingRetrievedMemories?.length ? streamingRetrievedMemories : usedMemories;
+    // Get enabled skills to resolve skill names from IDs
+    const { enabledSkills } = useSkills();
     const [imageMenuState, setImageMenuState] = useState<ImageContextMenuState | null>(null);
     const imageMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -1028,11 +1035,22 @@ const ChatMessageContent = memo(function ChatMessageContent({
         return groupPartsForRendering(originalParts);
     }, [message.message.parts, cleanedTextParts]);
 
-    // Show tools/memories indicator for assistant messages without reasoning
+    // Show tools/memories/skills indicator for assistant messages without reasoning
     const showToolsMemoriesIndicator =
         message.message.role === 'assistant' &&
         !hasReasoningPart &&
-        ((autoSelectedTools && autoSelectedTools.length > 0) || (displayMemories && displayMemories.length > 0));
+        ((autoSelectedTools && autoSelectedTools.length > 0) ||
+            (autoSelectedSkills && autoSelectedSkills.length > 0) ||
+            (displayMemories && displayMemories.length > 0));
+
+    // Resolve skill names from IDs
+    const selectedSkillNames = useMemo(() => {
+        if (!autoSelectedSkills || autoSelectedSkills.length === 0) return [];
+        return autoSelectedSkills.map(id => {
+            const skill = enabledSkills.find(s => s.id === id);
+            return skill?.name || id;
+        });
+    }, [autoSelectedSkills, enabledSkills]);
 
     return (
         <>
@@ -1093,6 +1111,29 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                             <ul className="list-disc list-inside space-y-0.5">
                                                 {autoSelectedTools.map(tool => (
                                                     <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    </TooltipContent>
+                                </Tooltip>
+                            )}
+                            {autoSelectedSkills && autoSelectedSkills.length > 0 && (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span
+                                            className="inline-flex items-center gap-1 text-primary cursor-help underline decoration-dotted underline-offset-2"
+                                            onClick={e => e.stopPropagation()}
+                                        >
+                                            <Wand2 className="size-3" />
+                                            {t('chat.skills.selectedCount', { count: autoSelectedSkills.length })}
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top" className="max-w-xs">
+                                        <div className="text-xs">
+                                            <p className="font-medium mb-1">{t('chat.skills.autoSelectedSkills')}</p>
+                                            <ul className="list-disc list-inside space-y-0.5">
+                                                {selectedSkillNames.map(name => (
+                                                    <li key={name}>{name}</li>
                                                 ))}
                                             </ul>
                                         </div>
@@ -1290,6 +1331,7 @@ interface ChatMessageProps {
     selectedMCPServers?: string[];
     reasoningEffort?: ReasoningEffort;
     autoSelectedTools?: string[];
+    autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
     pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
@@ -1308,6 +1350,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     selectedMCPServers = [],
     reasoningEffort,
     autoSelectedTools,
+    autoSelectedSkills,
     retrievedMemories,
     pendingPermissionRequests,
     onEditRequest,
@@ -1952,6 +1995,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 animateUserEntry={!isDeleting && animateUserEntry}
                 enableArtifacts={currentThread.enableArtifacts}
                 autoSelectedTools={autoSelectedTools}
+                autoSelectedSkills={autoSelectedSkills}
                 retrievedMemories={retrievedMemories}
                 pendingPermissionRequests={pendingPermissionRequests}
                 onPermissionDecision={onPermissionDecision}
