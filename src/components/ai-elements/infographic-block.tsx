@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { memo, useEffect, useRef, useState, useCallback, useId, useLayoutEffect } from 'react';
 import { Infographic } from '@antv/infographic';
 import { useTheme } from '@/hooks';
-import { Check, Copy, Download, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, Copy, Download, Image, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface InfographicBlockProps {
     code: string;
@@ -24,6 +24,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
     const infographicRef = useRef<Infographic | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [copiedCode, setCopiedCode] = useState(false);
+    const [copiedPng, setCopiedPng] = useState(false);
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
 
@@ -72,6 +73,65 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             URL.revokeObjectURL(url);
         } catch (err) {
             console.error('Failed to download SVG:', err);
+        }
+    }, []);
+
+    const handleCopyPng = useCallback(async () => {
+        try {
+            const svgElement = containerRef.current?.querySelector('svg');
+            if (!svgElement) {
+                console.error('No SVG element found');
+                return;
+            }
+
+            // Clone and prepare SVG
+            const clonedSvg = svgElement.cloneNode(true) as SVGElement;
+            if (!clonedSvg.getAttribute('xmlns')) {
+                clonedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            }
+
+            // Get SVG dimensions
+            const bbox = svgElement.getBBox();
+            const width = Math.ceil(bbox.width + bbox.x * 2) || 500;
+            const height = Math.ceil(bbox.height + bbox.y * 2) || 300;
+
+            // Create canvas
+            const canvas = document.createElement('canvas');
+            const scale = 2; // Higher resolution
+            canvas.width = width * scale;
+            canvas.height = height * scale;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            ctx.scale(scale, scale);
+
+            // Convert SVG to data URL
+            const svgString = new XMLSerializer().serializeToString(clonedSvg);
+            const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+            const svgUrl = URL.createObjectURL(svgBlob);
+
+            // Draw to canvas
+            const img = new window.Image();
+            img.onload = async () => {
+                ctx.drawImage(img, 0, 0, width, height);
+                URL.revokeObjectURL(svgUrl);
+
+                // Convert canvas to blob and copy to clipboard
+                canvas.toBlob(async blob => {
+                    if (blob) {
+                        try {
+                            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+                            setCopiedPng(true);
+                            setTimeout(() => setCopiedPng(false), 2000);
+                        } catch (err) {
+                            console.error('Failed to copy PNG to clipboard:', err);
+                        }
+                    }
+                }, 'image/png');
+            };
+            img.src = svgUrl;
+        } catch (err) {
+            console.error('Failed to copy PNG:', err);
         }
     }, []);
 
@@ -273,6 +333,13 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                         title="Download as SVG"
                     >
                         <Download className="size-3.5" />
+                    </button>
+                    <button
+                        onClick={handleCopyPng}
+                        className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
+                        title={copiedPng ? 'Copied!' : 'Copy as PNG'}
+                    >
+                        {copiedPng ? <Check className="size-3.5" /> : <Image className="size-3.5" />}
                     </button>
                 </div>
             </div>
