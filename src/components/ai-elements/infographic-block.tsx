@@ -4,7 +4,8 @@ import { cn } from '@/lib/utils';
 import { memo, useEffect, useRef, useState, useCallback, useId, useLayoutEffect } from 'react';
 import { Infographic } from '@antv/infographic';
 import { useTheme } from '@/hooks';
-import { Check, Copy, Download, Image, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, Copy, Download, Image, RotateCcw, ZoomIn, ZoomOut, Maximize2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 
 interface InfographicBlockProps {
     code: string;
@@ -38,6 +39,14 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
     const dragStartRef = useRef({ x: 0, y: 0 });
     const translateStartRef = useRef({ x: 0, y: 0 });
     const wrapperRef = useRef<HTMLDivElement>(null);
+
+    // Fullscreen preview state
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [fullscreenScale, setFullscreenScale] = useState(1);
+    const [fullscreenTranslate, setFullscreenTranslate] = useState({ x: 0, y: 0 });
+    const [isFullscreenDragging, setIsFullscreenDragging] = useState(false);
+    const fullscreenDragStartRef = useRef({ x: 0, y: 0 });
+    const fullscreenTranslateStartRef = useRef({ x: 0, y: 0 });
 
     const handleCopyCode = useCallback(async () => {
         try {
@@ -151,6 +160,81 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
     }, []);
 
     const isZoomed = scale !== 1 || translate.x !== 0 || translate.y !== 0;
+
+    // Fullscreen handlers
+    const handleOpenFullscreen = useCallback(() => {
+        setIsFullscreen(true);
+        setFullscreenScale(1);
+        setFullscreenTranslate({ x: 0, y: 0 });
+    }, []);
+
+    const handleCloseFullscreen = useCallback(() => {
+        setIsFullscreen(false);
+    }, []);
+
+    const handleFullscreenZoomIn = useCallback(() => {
+        setFullscreenScale(s => Math.min(s * 1.2, 5));
+    }, []);
+
+    const handleFullscreenZoomOut = useCallback(() => {
+        setFullscreenScale(s => Math.max(s / 1.2, 0.2));
+    }, []);
+
+    const handleFullscreenResetZoom = useCallback(() => {
+        setFullscreenScale(1);
+        setFullscreenTranslate({ x: 0, y: 0 });
+    }, []);
+
+    const handleFullscreenWheel = useCallback((e: React.WheelEvent) => {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? 0.95 : 1.05;
+        setFullscreenScale(s => Math.min(Math.max(s * delta, 0.2), 5));
+    }, []);
+
+    const handleFullscreenMouseDown = useCallback(
+        (e: React.MouseEvent) => {
+            if (e.button !== 0) return;
+            setIsFullscreenDragging(true);
+            fullscreenDragStartRef.current = { x: e.clientX, y: e.clientY };
+            fullscreenTranslateStartRef.current = { ...fullscreenTranslate };
+        },
+        [fullscreenTranslate]
+    );
+
+    const handleFullscreenMouseMove = useCallback(
+        (e: React.MouseEvent) => {
+            if (!isFullscreenDragging) return;
+            const dx = e.clientX - fullscreenDragStartRef.current.x;
+            const dy = e.clientY - fullscreenDragStartRef.current.y;
+            setFullscreenTranslate({
+                x: fullscreenTranslateStartRef.current.x + dx,
+                y: fullscreenTranslateStartRef.current.y + dy,
+            });
+        },
+        [isFullscreenDragging]
+    );
+
+    const handleFullscreenMouseUp = useCallback(() => {
+        setIsFullscreenDragging(false);
+    }, []);
+
+    const isFullscreenZoomed = fullscreenScale !== 1 || fullscreenTranslate.x !== 0 || fullscreenTranslate.y !== 0;
+
+    // Handle escape key for fullscreen
+    useEffect(() => {
+        if (!isFullscreen) return;
+        const handleEscape = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                handleCloseFullscreen();
+            }
+        };
+        document.addEventListener('keydown', handleEscape);
+        document.body.style.overflow = 'hidden';
+        return () => {
+            document.removeEventListener('keydown', handleEscape);
+            document.body.style.overflow = '';
+        };
+    }, [isFullscreen, handleCloseFullscreen]);
 
     // Initialize infographic instance synchronously using useLayoutEffect
     // This ensures the instance is ready before any render effects run
@@ -359,6 +443,14 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     >
                         {copiedPng ? <Check className="size-3.5" /> : <Image className="size-3.5" />}
                     </button>
+                    <div className="mx-1 h-4 w-px bg-border" />
+                    <button
+                        onClick={handleOpenFullscreen}
+                        className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
+                        title="View fullscreen"
+                    >
+                        <Maximize2 className="size-3.5" />
+                    </button>
                 </div>
             </div>
             <div
@@ -387,6 +479,78 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                     />
                 )}
             </div>
+
+            {/* Fullscreen Preview Modal */}
+            {isFullscreen &&
+                createPortal(
+                    <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm">
+                        {/* Header with controls */}
+                        <div className="flex items-center justify-between px-4 py-3 bg-black/50">
+                            <span className="text-white/70 text-sm font-mono">infographic</span>
+                            <div className="flex items-center gap-1">
+                                <button
+                                    onClick={handleFullscreenZoomOut}
+                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                    title="Zoom out"
+                                >
+                                    <ZoomOut className="size-4" />
+                                </button>
+                                <span className="text-white/50 text-xs min-w-[3rem] text-center">{Math.round(fullscreenScale * 100)}%</span>
+                                <button
+                                    onClick={handleFullscreenZoomIn}
+                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                    title="Zoom in"
+                                >
+                                    <ZoomIn className="size-4" />
+                                </button>
+                                {isFullscreenZoomed && (
+                                    <button
+                                        onClick={handleFullscreenResetZoom}
+                                        className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                        title="Reset zoom"
+                                    >
+                                        <RotateCcw className="size-4" />
+                                    </button>
+                                )}
+                                <div className="mx-2 h-5 w-px bg-white/20" />
+                                <button
+                                    onClick={handleCloseFullscreen}
+                                    className="flex items-center gap-1 rounded px-2 py-1.5 text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+                                    title="Close (Esc)"
+                                >
+                                    <X className="size-4" />
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Image container */}
+                        <div
+                            className="flex-1 overflow-hidden flex items-center justify-center"
+                            onWheel={handleFullscreenWheel}
+                            onMouseDown={handleFullscreenMouseDown}
+                            onMouseMove={handleFullscreenMouseMove}
+                            onMouseUp={handleFullscreenMouseUp}
+                            onMouseLeave={handleFullscreenMouseUp}
+                            style={{ cursor: isFullscreenDragging ? 'grabbing' : 'grab' }}
+                        >
+                            <div
+                                className="[&_svg]:rounded-lg select-none"
+                                style={{
+                                    transform: `translate(${fullscreenTranslate.x}px, ${fullscreenTranslate.y}px) scale(${fullscreenScale})`,
+                                    transformOrigin: 'center center',
+                                    transition: isFullscreenDragging ? 'none' : 'transform 0.1s ease-out',
+                                }}
+                                dangerouslySetInnerHTML={{
+                                    __html: containerRef.current?.innerHTML || '',
+                                }}
+                            />
+                        </div>
+
+                        {/* Hint */}
+                        <div className="text-center py-2 text-white/40 text-xs">Scroll to zoom • Drag to pan • Press Esc to close</div>
+                    </div>,
+                    document.body
+                )}
         </div>
     );
 });
