@@ -200,7 +200,9 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
     try {
         // Load URL with timeout
         const loadTimeout = setTimeout(() => {
-            window.webContents.stop();
+            if (!window.isDestroyed()) {
+                window.webContents.stop();
+            }
         }, MAX_VISIT_TIMEOUT_MS);
 
         try {
@@ -343,7 +345,9 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
 
         return { html, contentType };
     } finally {
-        window.destroy();
+        if (!window.isDestroyed()) {
+            window.destroy();
+        }
     }
 };
 

@@ -878,6 +878,14 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
         let captchaDetected = false;
 
         const checkInterval = setInterval(async () => {
+            // Check if window is destroyed before accessing it
+            if (window.isDestroyed()) {
+                clearInterval(checkInterval);
+                if (timeoutId) clearTimeout(timeoutId);
+                resolve(false);
+                return;
+            }
+
             try {
                 // Check if results are found
                 const found = await window.webContents.executeJavaScript(`!!document.querySelector('${selector}')`);
@@ -890,9 +898,9 @@ const waitForSelector = (window: BrowserWindow, selector: string, timeout: numbe
                 }
 
                 // Check for CAPTCHA - if found, bring window to front and disable timeout
-                if (!captchaDetected) {
+                if (!captchaDetected && !window.isDestroyed()) {
                     const hasCaptcha = await detectCaptcha(window);
-                    if (hasCaptcha) {
+                    if (hasCaptcha && !window.isDestroyed()) {
                         captchaDetected = true;
                         if (timeoutId) {
                             clearTimeout(timeoutId);
@@ -1012,7 +1020,9 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
 
     // Use deepchat's timeout pattern: setTimeout + stop() instead of Promise.race
     const loadTimeout = setTimeout(() => {
-        searchWindow.webContents.stop();
+        if (!searchWindow.isDestroyed()) {
+            searchWindow.webContents.stop();
+        }
     }, MAX_SERP_TIMEOUT_MS);
 
     try {
@@ -1088,7 +1098,10 @@ const collectSerpResults = async (url: string, extractorSource: string, waitSele
         return results;
     } finally {
         // Clean up
-        searchWindow.destroy();
+        clearTimeout(loadTimeout);
+        if (!searchWindow.isDestroyed()) {
+            searchWindow.destroy();
+        }
     }
 };
 
