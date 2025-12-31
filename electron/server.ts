@@ -7125,9 +7125,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     postGenMetadata.autoSelectedTools = effectiveToolKeys;
                 }
 
-                // Add auto-selected skills if any
-                if (effectiveSkillIds && effectiveSkillIds.length > 0 && useAutoSkillSelection) {
+                // Add auto-selected skills if any (save if effectiveSkillIds has values, regardless of selection mode)
+                if (effectiveSkillIds && effectiveSkillIds.length > 0) {
                     postGenMetadata.autoSelectedSkills = effectiveSkillIds;
+                    console.log('[Skills] Saving autoSelectedSkills to metadata:', effectiveSkillIds);
                 }
 
                 // Add used memories if any

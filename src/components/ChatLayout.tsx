@@ -532,11 +532,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 deltaAccumulator.syncMessage(messageData);
 
                 // For message_updated after delta streaming, check if metadata has important updates
-                // that need immediate UI refresh (usedMemories, autoSelectedTools, etc.)
+                // that need immediate UI refresh (usedMemories, autoSelectedTools, autoSelectedSkills, etc.)
                 if (message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id)) {
                     const hasImportantMetadata =
                         messageData.metadata?.usedMemories?.length ||
                         messageData.metadata?.autoSelectedTools?.length ||
+                        messageData.metadata?.autoSelectedSkills?.length ||
                         messageData.metadata?.createdMemories?.length ||
                         messageData.metadata?.deletedMemories?.length;
                     // Skip update only if no important metadata changes
