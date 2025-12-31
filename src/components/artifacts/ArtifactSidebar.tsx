@@ -31,7 +31,7 @@ const EXPLORER_DEFAULT_WIDTH = 200;
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
     const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, selectedFilePath, previewServer } =
         useArtifactWorkspaceContext();
-    const { collapsed: sidebarCollapsed } = useSidebarContext();
+    const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 
     // Fetch git status to show badge on Commit tab
     const { data: gitStatus } = useSWR<GitStatus>(workspaceId ? ['git-status-badge', workspaceId] : null, () => workspaceApiClient.getGitStatus(workspaceId!), {
@@ -87,22 +87,27 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
     useEffect(() => {
         if (!isResizing) return;
 
+        // Calculate available width considering left sidebar
+        // +10 accounts for the marginLeft spacing in Layout.tsx
+        const leftSidebarSpace = sidebarCollapsed ? 0 : mainSidebarWidth + 10;
+        const availableWidth = window.innerWidth - leftSidebarSpace;
+
         // Track if we started at full width (to allow shrinking past threshold)
-        const startedAtMax = width >= window.innerWidth - 10; // 10px tolerance
+        const startedAtMax = width >= availableWidth - 10; // 10px tolerance
 
         let isSnapping = false;
 
         const handleMouseMove = (e: MouseEvent) => {
-            // Allow resizing to any width, only enforce minimum
-            let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, window.innerWidth - e.clientX);
+            // Allow resizing to any width, only enforce minimum, but cap at available width
+            let newWidth = Math.max(ARTIFACT_PANEL_DEFAULTS.minWidth, Math.min(availableWidth, window.innerWidth - e.clientX));
 
-            // Auto-maximize when sidebar takes 4/5 of window, snap to full width
+            // Auto-maximize when sidebar takes 4/5 of available width, snap to full available width
             // Only snap when expanding, not when shrinking from max width
-            const snapThreshold = (4 / 5) * window.innerWidth;
+            const snapThreshold = (4 / 5) * availableWidth;
             const shouldSnap = !startedAtMax && newWidth >= snapThreshold;
 
             if (shouldSnap) {
-                newWidth = window.innerWidth;
+                newWidth = availableWidth;
             }
 
             pendingWidthRef.current = newWidth;
@@ -148,7 +153,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 cancelAnimationFrame(rafRef.current);
             }
         };
-    }, [isResizing, setIsResizing, setWidth, width]);
+    }, [isResizing, setIsResizing, setWidth, width, sidebarCollapsed, mainSidebarWidth]);
 
     // Handle explorer panel resize
     const handleExplorerResizeStart = useCallback(
@@ -275,13 +280,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                 {/* Content wrapper - maintains width during animation */}
                 {/* pt-1 to align with toolbar buttons which have top-1 */}
                 {isContentVisible && (
-                    <div
-                        className="h-full flex flex-col pt-1"
-                        style={{
-                            width,
-                            minWidth: ARTIFACT_PANEL_DEFAULTS.minWidth,
-                        }}
-                    >
+                    <div className="h-full flex flex-col pt-1 overflow-hidden">
                         {/* Header with tabs - add left padding when sidebar is wide to avoid traffic lights and toolbar buttons */}
                         {/* WebkitAppRegion: drag allows dragging the window from this area */}
                         <div
@@ -331,7 +330,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                         </div>
 
                         {/* Content area */}
-                        <div className="flex-1 overflow-hidden min-h-0 min-w-0">
+                        <div className="flex-1 flex flex-col overflow-hidden min-h-0 min-w-0">
                             {activeTab === 'files' && (
                                 <div className={cn('h-full w-full flex', isExplorerResizing && 'select-none')}>
                                     {/* File explorer panel */}
@@ -367,7 +366,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                             {activeTab === 'commit' && <GitPanel />}
 
                             {/* Terminal is always mounted to preserve state across tab switches */}
-                            <div className={cn('h-full', activeTab !== 'terminal' && 'hidden')}>
+                            <div className={cn('flex-1 min-h-0', activeTab !== 'terminal' && 'hidden')}>
                                 <TerminalContainer isVisible={activeTab === 'terminal'} />
                             </div>
 
