@@ -327,10 +327,10 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                 {/* Left: Tabs + New button */}
                 <div className="flex items-center gap-0.5 overflow-x-auto flex-1 min-w-0">
                     {terminalSessions.map(session => (
-                        <button
+                        <div
                             key={session.id}
                             className={cn(
-                                'group flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors min-w-0 max-w-[120px]',
+                                'group flex items-center gap-1 px-2 py-1 text-xs rounded-md transition-colors min-w-0 max-w-[120px] cursor-pointer',
                                 session.id === activeTerminalId
                                     ? 'bg-background text-foreground'
                                     : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
@@ -351,12 +351,12 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                             >
                                 <X className="size-3" />
                             </button>
-                        </button>
+                        </div>
                     ))}
                     <Button
                         variant="ghost"
-                        size="sm"
-                        className="h-6 w-6 p-0 flex-shrink-0"
+                        size="icon"
+                        className="size-6 flex-shrink-0"
                         onClick={handleCreateTerminal}
                         disabled={!workspaceId}
                         title="New Terminal"
@@ -383,7 +383,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                                 </span>
                             )}
                         </span>
-                        <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => handleRestartTerminal(activeSession.id)} title="Restart">
+                        <Button variant="ghost" size="icon" className="size-6" onClick={() => handleRestartTerminal(activeSession.id)} title="Restart">
                             <RefreshCw className="size-3" />
                         </Button>
                     </div>
@@ -399,7 +399,7 @@ export const TerminalContainer = memo(function TerminalContainer({ isVisible = t
                 {terminalSessions.map(session => (
                     <div
                         key={session.id}
-                        className={cn('absolute inset-0', session.id !== activeTerminalId && 'invisible')}
+                        className={cn('absolute inset-1', session.id !== activeTerminalId && 'invisible')}
                         ref={el => {
                             if (el && !terminalsRef.current.has(session.id)) {
                                 createTerminalInstance(session.id, el);

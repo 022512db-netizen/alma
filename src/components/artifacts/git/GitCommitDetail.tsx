@@ -332,7 +332,7 @@ export const GitCommitDetail = memo(function GitCommitDetail({ workspaceId, hash
                     <code className="text-xs font-mono text-primary">{data.shortHash}</code>
                     <span className="text-xs text-muted-foreground">{timeAgo}</span>
                 </div>
-                <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={onClose}>
+                <Button variant="ghost" size="icon" className="size-6" onClick={onClose}>
                     <X className="size-4" />
                 </Button>
             </div>

@@ -279,7 +279,7 @@ export const GitFileDiff = memo(function GitFileDiff({ workspaceId, filePath, st
                         <span className="text-red-500">-{parsedDiff.deletions}</span>
                     </div>
                 </div>
-                <Button variant="ghost" size="sm" className="h-6 w-6 p-0 shrink-0" onClick={onClose}>
+                <Button variant="ghost" size="icon" className="size-6 shrink-0" onClick={onClose}>
                     <X className="size-4" />
                 </Button>
             </div>

@@ -284,10 +284,13 @@ export const PreviewContainer = memo(function PreviewContainer() {
                         </span>
                     ) : (
                         <>
-                            <Button variant="ghost" size="sm" className="h-6 text-xs text-destructive" onClick={stopPreview}>
-                                <Square className="size-3 mr-1" />
+                            <button
+                                className="inline-flex items-center justify-center h-6 px-1.5 text-xs text-destructive rounded-md hover:bg-destructive/10 transition-colors"
+                                onClick={stopPreview}
+                            >
+                                <Square className="size-2.5 mr-1" />
                                 Stop
-                            </Button>
+                            </button>
                             {previewServer?.projectType && (
                                 <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">{previewServer.projectType}</span>
                             )}
@@ -299,13 +302,13 @@ export const PreviewContainer = memo(function PreviewContainer() {
 
                 {/* Navigation Buttons */}
                 <div className="flex items-center gap-0.5">
-                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleGoBack} disabled={!canGoBack} title="Go back">
+                    <Button variant="ghost" size="icon" className="size-6" onClick={handleGoBack} disabled={!canGoBack} title="Go back">
                         <ArrowLeft className="size-3.5" />
                     </Button>
-                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleGoForward} disabled={!canGoForward} title="Go forward">
+                    <Button variant="ghost" size="icon" className="size-6" onClick={handleGoForward} disabled={!canGoForward} title="Go forward">
                         <ArrowRight className="size-3.5" />
                     </Button>
-                    <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleRefresh} title="Refresh" disabled={!currentUrl}>
+                    <Button variant="ghost" size="icon" className="size-6" onClick={handleRefresh} title="Refresh" disabled={!currentUrl}>
                         <RefreshCw className="size-3.5" />
                     </Button>
                 </div>
@@ -342,7 +345,7 @@ export const PreviewContainer = memo(function PreviewContainer() {
                 </form>
 
                 {/* External Link */}
-                <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleOpenExternal} title="Open in Browser" disabled={!currentUrl}>
+                <Button variant="ghost" size="icon" className="size-6" onClick={handleOpenExternal} title="Open in Browser" disabled={!currentUrl}>
                     <ExternalLink className="size-3.5" />
                 </Button>
             </div>

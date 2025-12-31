@@ -207,13 +207,13 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
 
             {/* Remote actions */}
             <div className="flex items-center gap-0.5">
-                <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={handleFetch} disabled={isFetching} title="Fetch">
+                <Button variant="ghost" size="icon" className="size-6" onClick={handleFetch} disabled={isFetching} title="Fetch">
                     {isFetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
                 </Button>
                 <Button
                     variant="ghost"
-                    size="sm"
-                    className="h-6 w-6 p-0"
+                    size="icon"
+                    className="size-6"
                     onClick={handlePull}
                     disabled={isPulling || !upstream}
                     title={upstream ? 'Pull' : 'No upstream set'}
@@ -222,8 +222,8 @@ export const GitBranchSection = memo(function GitBranchSection({ workspaceId, br
                 </Button>
                 <Button
                     variant="ghost"
-                    size="sm"
-                    className="h-6 w-6 p-0"
+                    size="icon"
+                    className="size-6"
                     onClick={handlePush}
                     disabled={isPushing}
                     title={upstream ? 'Push' : 'Push and set upstream'}
