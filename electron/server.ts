@@ -6392,6 +6392,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                             }
                         }
                         console.log('[Skills] Auto-injected all built-in tools because skills are selected');
+                        // Re-resolve tool selection with the updated effectiveToolKeys
+                        selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
+                        console.log('[Skills] Re-resolved selectedTools after injecting built-in tools:', Object.keys(selectedTools || {}));
                     }
                 }
 
