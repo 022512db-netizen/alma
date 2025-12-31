@@ -2,18 +2,8 @@ import { useEffect, useState, useCallback } from 'react';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { useI18n } from '@/hooks';
-import { Download, CheckCircle2, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
+import { Download, CheckCircle2, AlertCircle, Loader2, ArrowRight, RotateCcw } from 'lucide-react';
 import type { AutoUpdateStatusPayload, UpdateInfoPayload } from '@/types';
 import Markdown from 'react-markdown';
 
@@ -29,7 +19,6 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
     const [updateInfo, setUpdateInfo] = useState<UpdateInfoPayload | null>(null);
     const [isDownloading, setIsDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
-    const [showRestartConfirm, setShowRestartConfirm] = useState(false);
 
     // Fetch app info and update status on mount
     useEffect(() => {
@@ -55,7 +44,6 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                         setDownloadError(null);
                     } else if (payload.status === 'update-downloaded') {
                         setIsDownloading(false);
-                        setShowRestartConfirm(true);
                     } else if (payload.status === 'error') {
                         setIsDownloading(false);
                         setDownloadError(payload.detail || t('updater.downloadFailed'));
@@ -116,11 +104,6 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
         }
     }, []);
 
-    const handleRestartLater = useCallback(() => {
-        setShowRestartConfirm(false);
-        onOpenChange(false);
-    }, [onOpenChange]);
-
     const newVersion = status?.version || updateInfo?.version;
     const downloadPercent = status?.percent ?? 0;
     const isUpdateAvailable = status?.status === 'update-available';
@@ -149,126 +132,111 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
     const releaseNotes = formatReleaseNotes(updateInfo?.releaseNotes || null);
 
     return (
-        <>
-            <Dialog open={open && !showRestartConfirm} onOpenChange={onOpenChange}>
-                <DialogContent className="max-w-sm p-0 gap-0 overflow-hidden">
-                    {/* Header */}
-                    <div className="px-5 pt-5 pb-4">
-                        <h2 className="text-base font-semibold text-foreground">{t('updater.title')}</h2>
-                        <p className="text-sm text-muted-foreground mt-0.5">{t('updater.description')}</p>
-                    </div>
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="max-w-sm p-0 gap-0 overflow-hidden">
+                {/* Header */}
+                <div className="px-5 pt-5 pb-4">
+                    <h2 className="text-base font-semibold text-foreground">{t('updater.title')}</h2>
+                    <p className="text-sm text-muted-foreground mt-0.5">{t('updater.description')}</p>
+                </div>
 
-                    {/* Version Info */}
+                {/* Version Info */}
+                <div className="px-5 pb-4">
+                    <div className="flex items-center gap-3">
+                        <span className="font-mono text-sm text-muted-foreground">{currentVersion || '—'}</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50" />
+                        <span className="font-mono text-sm font-medium text-foreground">{newVersion || '—'}</span>
+                    </div>
+                </div>
+
+                {/* Changelog */}
+                {releaseNotes && (
                     <div className="px-5 pb-4">
-                        <div className="flex items-center gap-3">
-                            <span className="font-mono text-sm text-muted-foreground">{currentVersion || '—'}</span>
-                            <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50" />
-                            <span className="font-mono text-sm font-medium text-foreground">{newVersion || '—'}</span>
+                        <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">{t('updater.changelog')}</div>
+                        <div className="max-h-40 overflow-y-auto text-sm text-foreground/80 leading-relaxed">
+                            <Markdown
+                                components={{
+                                    h1: () => null,
+                                    h2: () => null,
+                                    h3: () => null,
+                                    p: ({ children }) => <p className="py-0.5">{children}</p>,
+                                    ul: ({ children }) => <ul className="list-none space-y-0.5">{children}</ul>,
+                                    li: ({ children }) => (
+                                        <li className="flex gap-2">
+                                            <span className="text-muted-foreground/60">•</span>
+                                            <span>{children}</span>
+                                        </li>
+                                    ),
+                                    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                                }}
+                            >
+                                {releaseNotes}
+                            </Markdown>
                         </div>
                     </div>
+                )}
 
-                    {/* Changelog */}
-                    {releaseNotes && (
-                        <div className="px-5 pb-4">
-                            <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">{t('updater.changelog')}</div>
-                            <div className="max-h-40 overflow-y-auto text-sm text-foreground/80 leading-relaxed">
-                                <Markdown
-                                    components={{
-                                        h1: () => null,
-                                        h2: () => null,
-                                        h3: () => null,
-                                        p: ({ children }) => <p className="py-0.5">{children}</p>,
-                                        ul: ({ children }) => <ul className="list-none space-y-0.5">{children}</ul>,
-                                        li: ({ children }) => (
-                                            <li className="flex gap-2">
-                                                <span className="text-muted-foreground/60">•</span>
-                                                <span>{children}</span>
-                                            </li>
-                                        ),
-                                        strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-                                    }}
-                                >
-                                    {releaseNotes}
-                                </Markdown>
-                            </div>
+                {/* Download Progress */}
+                {isDownloading && status?.status === 'downloading' && (
+                    <div className="px-5 pb-4">
+                        <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
+                            <span>{t('updater.downloading')}</span>
+                            <span className="font-mono">
+                                {status.transferred && status.total
+                                    ? `${formatBytes(status.transferred)} / ${formatBytes(status.total)}`
+                                    : `${downloadPercent.toFixed(0)}%`}
+                            </span>
                         </div>
-                    )}
+                        <Progress value={downloadPercent} className="h-1.5" />
+                    </div>
+                )}
 
-                    {/* Download Progress */}
-                    {isDownloading && status?.status === 'downloading' && (
-                        <div className="px-5 pb-4">
-                            <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
-                                <span>{t('updater.downloading')}</span>
-                                <span className="font-mono">
-                                    {status.transferred && status.total
-                                        ? `${formatBytes(status.transferred)} / ${formatBytes(status.total)}`
-                                        : `${downloadPercent.toFixed(0)}%`}
-                                </span>
-                            </div>
-                            <Progress value={downloadPercent} className="h-1.5" />
-                        </div>
-                    )}
+                {/* Downloaded State */}
+                {isDownloaded && (
+                    <div className="mx-5 mb-4 flex items-center gap-2 rounded-md bg-emerald-500/10 px-3 py-2.5 text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="h-4 w-4" />
+                        <span className="text-sm">{t('updater.downloadComplete')}</span>
+                    </div>
+                )}
 
-                    {/* Downloaded State */}
-                    {isDownloaded && (
-                        <div className="mx-5 mb-4 flex items-center gap-2 rounded-md bg-emerald-500/10 px-3 py-2.5 text-emerald-600 dark:text-emerald-400">
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span className="text-sm">{t('updater.downloadComplete')}</span>
-                        </div>
-                    )}
+                {/* Error State */}
+                {downloadError && (
+                    <div className="mx-5 mb-4 flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2.5 text-destructive">
+                        <AlertCircle className="h-4 w-4" />
+                        <span className="text-sm">{downloadError}</span>
+                    </div>
+                )}
 
-                    {/* Error State */}
-                    {downloadError && (
-                        <div className="mx-5 mb-4 flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2.5 text-destructive">
-                            <AlertCircle className="h-4 w-4" />
-                            <span className="text-sm">{downloadError}</span>
-                        </div>
-                    )}
-
-                    {/* Footer */}
-                    <DialogFooter className="px-5 py-4 bg-muted/30 border-t border-border/50">
-                        <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-                            {t('common.cancel')}
+                {/* Footer */}
+                <DialogFooter className="px-5 py-4 bg-muted/30 border-t border-border/50">
+                    <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+                        {isDownloaded ? t('updater.restartConfirm.later') : t('common.cancel')}
+                    </Button>
+                    {isUpdateAvailable && !isDownloading && !isDownloaded && (
+                        <Button size="sm" onClick={handleDownload} className="gap-1.5">
+                            <Download className="h-3.5 w-3.5" />
+                            {t('updater.downloadNow')}
                         </Button>
-                        {isUpdateAvailable && !isDownloading && !isDownloaded && (
-                            <Button size="sm" onClick={handleDownload} className="gap-1.5">
-                                <Download className="h-3.5 w-3.5" />
-                                {t('updater.downloadNow')}
-                            </Button>
-                        )}
-                        {isDownloading && (
-                            <Button size="sm" disabled className="gap-1.5">
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                {t('updater.downloading')}
-                            </Button>
-                        )}
-                        {isDownloaded && (
-                            <Button size="sm" onClick={() => setShowRestartConfirm(true)}>
-                                {t('updater.restartNow')}
-                            </Button>
-                        )}
-                        {downloadError && (
-                            <Button size="sm" variant="outline" onClick={handleDownload}>
-                                {t('updater.retry')}
-                            </Button>
-                        )}
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            {/* Restart Confirmation Dialog */}
-            <AlertDialog open={showRestartConfirm} onOpenChange={setShowRestartConfirm}>
-                <AlertDialogContent>
-                    <AlertDialogHeader>
-                        <AlertDialogTitle>{t('updater.restartConfirm.title')}</AlertDialogTitle>
-                        <AlertDialogDescription>{t('updater.restartConfirm.description')}</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                        <AlertDialogCancel onClick={handleRestartLater}>{t('updater.restartConfirm.later')}</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleRestart}>{t('updater.restartConfirm.restart')}</AlertDialogAction>
-                    </AlertDialogFooter>
-                </AlertDialogContent>
-            </AlertDialog>
-        </>
+                    )}
+                    {isDownloading && (
+                        <Button size="sm" disabled className="gap-1.5">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            {t('updater.downloading')}
+                        </Button>
+                    )}
+                    {isDownloaded && (
+                        <Button size="sm" onClick={handleRestart} className="gap-1.5">
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            {t('updater.restartNow')}
+                        </Button>
+                    )}
+                    {downloadError && (
+                        <Button size="sm" variant="outline" onClick={handleDownload}>
+                            {t('updater.retry')}
+                        </Button>
+                    )}
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
