@@ -2,6 +2,7 @@ import { memo, useCallback, useRef, useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
@@ -219,29 +220,32 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
                     const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
                     return (
-                        <button
-                            key={tab.id}
-                            className={cn(
-                                'relative p-1.5 rounded-md text-muted-foreground transition-all duration-200',
-                                'hover:text-foreground hover:bg-muted/70',
-                                'active:scale-95'
-                            )}
-                            onClick={() => {
-                                setActiveTab(tab.id);
-                                setIsOpen(true);
-                            }}
-                            title={tab.label}
-                        >
-                            <Icon className="size-4" />
-                            {isPreviewRunning && (
-                                <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
-                            )}
-                            {hasUncommittedChanges && (
-                                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-medium">
-                                    {uncommittedCount > 99 ? '99+' : uncommittedCount}
-                                </span>
-                            )}
-                        </button>
+                        <Tooltip key={tab.id}>
+                            <TooltipTrigger asChild>
+                                <button
+                                    className={cn(
+                                        'relative p-1.5 rounded-md text-muted-foreground transition-all duration-200',
+                                        'hover:text-foreground hover:bg-muted/70',
+                                        'active:scale-95'
+                                    )}
+                                    onClick={() => {
+                                        setActiveTab(tab.id);
+                                        setIsOpen(true);
+                                    }}
+                                >
+                                    <Icon className="size-4" />
+                                    {isPreviewRunning && (
+                                        <span className="absolute top-1 right-1 size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]" />
+                                    )}
+                                    {hasUncommittedChanges && (
+                                        <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-medium">
+                                            {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                                        </span>
+                                    )}
+                                </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="left">{tab.label}</TooltipContent>
+                        </Tooltip>
                     );
                 })}
             </div>
