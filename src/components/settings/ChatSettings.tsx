@@ -130,7 +130,7 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
 
                             <label className="flex items-center gap-3 ml-4">
                                 <Checkbox
-                                    checked={settings.chat.infographicEnabled ?? true}
+                                    checked={settings.chat.infographicEnabled ?? false}
                                     onCheckedChange={checked => handleChatUpdate('infographicEnabled', checked)}
                                 />
                                 <span className="text-sm font-medium">{t('settings.chat.infographicEnabled')}</span>

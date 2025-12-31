@@ -6208,8 +6208,8 @@ SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEast
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
                 const infographicParsedSettings = infographicSettingsResult ? JSON.parse(infographicSettingsResult.settingsData) : null;
-                // Default to true if setting is not defined (backwards compatible)
-                const infographicEnabled = infographicParsedSettings?.chat?.infographicEnabled ?? true;
+                // Default to false since LLMs often generate incorrect Infographic DSL syntax
+                const infographicEnabled = infographicParsedSettings?.chat?.infographicEnabled ?? false;
 
                 // Add Infographic visualization guidance (if enabled)
                 if (infographicEnabled) {
