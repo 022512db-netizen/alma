@@ -110,46 +110,6 @@ type ToolCallTimingTracker = {
 
 type UIPart = NonNullable<UIMessage['parts']>[number];
 
-type UsageField = keyof Pick<LanguageModelUsage, 'inputTokens' | 'outputTokens' | 'totalTokens' | 'reasoningTokens' | 'cachedInputTokens'>;
-
-const USAGE_FIELDS: UsageField[] = ['inputTokens', 'outputTokens', 'totalTokens', 'reasoningTokens', 'cachedInputTokens'];
-
-const normalizeUsageValue = (value?: number): number | undefined => {
-    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-};
-
-const sumUsageFieldValues = (first?: number, second?: number): number | undefined => {
-    const normalizedFirst = normalizeUsageValue(first);
-    const normalizedSecond = normalizeUsageValue(second);
-    if (normalizedFirst == null && normalizedSecond == null) {
-        return undefined;
-    }
-    return (normalizedFirst ?? 0) + (normalizedSecond ?? 0);
-};
-
-const mergeUsageMetrics = (base?: LanguageModelUsage, addition?: LanguageModelUsage): LanguageModelUsage | undefined => {
-    if (!base && !addition) {
-        return undefined;
-    }
-
-    const merged: Partial<LanguageModelUsage> = {};
-    let hasValue = false;
-
-    for (const field of USAGE_FIELDS) {
-        const value = sumUsageFieldValues(base?.[field], addition?.[field]);
-        if (typeof value === 'number') {
-            merged[field] = value;
-            hasValue = true;
-        }
-    }
-
-    return hasValue ? (merged as LanguageModelUsage) : undefined;
-};
-
-const aggregateUsageFromSteps = (steps: Array<{ usage?: LanguageModelUsage }>): LanguageModelUsage | undefined => {
-    return steps.reduce<LanguageModelUsage | undefined>((acc, step) => mergeUsageMetrics(acc, step.usage), undefined);
-};
-
 /**
  * Race a promise against a timeout. Returns undefined if timeout expires.
  */
@@ -7217,8 +7177,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 let totalUsage: LanguageModelUsage | undefined;
                 try {
                     const steps = await withTimeout(result.steps, USAGE_METRICS_TIMEOUT_MS);
-                    if (steps) {
-                        totalUsage = aggregateUsageFromSteps(steps);
+                    if (steps && steps.length > 0) {
+                        // Use the last step's usage for context calculation
+                        // The last step's inputTokens already includes all previous content (messages, tool calls, tool results)
+                        // So it represents the actual context size, not the cumulative API cost
+                        totalUsage = steps[steps.length - 1].usage;
                     }
                 } catch (stepUsageError) {
                     console.warn('Failed to capture step usage metrics:', stepUsageError);
@@ -7226,6 +7189,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 if (!totalUsage) {
                     try {
+                        // Fallback to totalUsage (cumulative) if steps not available
                         totalUsage = await withTimeout(result.totalUsage, USAGE_METRICS_TIMEOUT_MS);
                     } catch (usageError) {
                         console.warn('Failed to capture usage metrics:', usageError);
