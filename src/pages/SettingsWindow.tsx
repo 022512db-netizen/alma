@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings } from '@/hooks';
+import { WindowControls } from '@/components/WindowControls';
 
 type SettingsTab = {
     id: string;
@@ -370,12 +371,15 @@ export function SettingsWindow() {
                                 {activeTabConfig?.name}
                             </h2>
                         </div>
-                        {hasUnsavedChanges && (
-                            <div className="flex items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                                <span className="text-sm text-orange-600">{t('settings.unsavedChanges')}</span>
-                                <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
-                            </div>
-                        )}
+                        <div className="flex items-center gap-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                            {hasUnsavedChanges && (
+                                <div className="flex items-center gap-2">
+                                    <span className="text-sm text-orange-600">{t('settings.unsavedChanges')}</span>
+                                    <div className="w-2 h-2 bg-orange-500 rounded-full"></div>
+                                </div>
+                            )}
+                            {!isMac && <WindowControls />}
+                        </div>
                     </div>
                 </div>
 

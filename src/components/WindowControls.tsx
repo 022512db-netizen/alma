@@ -163,6 +163,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
             </div>
         );
     } else {
+        // Windows/Linux style controls
         return (
             <div className="flex items-center">
                 {onSidebarToggle && (
@@ -170,6 +171,27 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                         <PanelLeftDashed size={14} />
                     </Button>
                 )}
+                <button
+                    onClick={handleMinimize}
+                    className="flex items-center justify-center w-8 h-8 hover:bg-muted rounded transition-colors"
+                    title={t('windowControls.minimize')}
+                >
+                    <Minus size={14} className="text-muted-foreground" />
+                </button>
+                <button
+                    onClick={handleMaximize}
+                    className="flex items-center justify-center w-8 h-8 hover:bg-muted rounded transition-colors"
+                    title={isMaximized ? t('windowControls.restore') : t('windowControls.maximize')}
+                >
+                    {isMaximized ? <Square size={12} className="text-muted-foreground" /> : <Maximize2 size={12} className="text-muted-foreground" />}
+                </button>
+                <button
+                    onClick={handleClose}
+                    className="flex items-center justify-center w-8 h-8 hover:bg-red-500 hover:text-white rounded transition-colors"
+                    title={t('windowControls.close')}
+                >
+                    <X size={14} className="text-muted-foreground hover:text-white" />
+                </button>
             </div>
         );
     }

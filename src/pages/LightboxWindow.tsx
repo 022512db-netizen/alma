@@ -3,6 +3,7 @@ import { X, ChevronLeft, ChevronRight, ExternalLink, Download, Copy, Check } fro
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
+import { WindowControls } from '@/components/WindowControls';
 
 interface GalleryImage {
     id: string;
@@ -407,9 +408,13 @@ export function LightboxWindow() {
                     >
                         <Download className="w-4 h-4" />
                     </Button>
-                    <Button size="icon" variant="ghost" className="text-white/70 hover:text-white hover:bg-white/10" onClick={handleClose}>
-                        <X className="w-4 h-4" />
-                    </Button>
+                    {isMac ? (
+                        <Button size="icon" variant="ghost" className="text-white/70 hover:text-white hover:bg-white/10" onClick={handleClose}>
+                            <X className="w-4 h-4" />
+                        </Button>
+                    ) : (
+                        <WindowControls />
+                    )}
                 </div>
             </div>
 

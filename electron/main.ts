@@ -217,6 +217,7 @@ function createWindow() {
         transparent: isMac, // Only macOS uses transparent window for vibrancy effects
         backgroundColor: isMac ? undefined : '#1a1a2e', // Solid background for Windows/Linux (enables native shadow)
         frame: false,
+        roundedCorners: true, // Ensure rounded corners on Windows 11
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
         trafficLightPosition: isMac ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
@@ -309,46 +310,51 @@ app.on('activate', () => {
     }
 });
 
-// Window control IPC handlers
-ipcMain.handle('window-minimize', () => {
-    if (win) {
-        win.minimize();
+// Window control IPC handlers - use sender's window so they work for all windows
+ipcMain.handle('window-minimize', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow) {
+        senderWindow.minimize();
     }
 });
 
-ipcMain.handle('window-maximize', () => {
-    if (win) {
-        if (win.isMaximized()) {
-            win.unmaximize();
+ipcMain.handle('window-maximize', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow) {
+        if (senderWindow.isMaximized()) {
+            senderWindow.unmaximize();
             return false;
         } else {
-            win.maximize();
+            senderWindow.maximize();
             return true;
         }
     }
     return false;
 });
 
-ipcMain.handle('window-close', () => {
-    if (win) {
-        // On macOS, hide window instead of closing (standard macOS behavior)
-        // The app stays in dock and can be re-activated
-        if (process.platform === 'darwin') {
-            win.hide();
+ipcMain.handle('window-close', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow) {
+        // On macOS, hide main window instead of closing (standard macOS behavior)
+        // Other windows (settings, gallery, etc.) should close normally
+        if (process.platform === 'darwin' && senderWindow === win) {
+            senderWindow.hide();
         } else {
-            win.close();
+            senderWindow.close();
         }
     }
 });
 
-ipcMain.handle('window-hide', () => {
-    if (win) {
-        win.hide();
+ipcMain.handle('window-hide', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow) {
+        senderWindow.hide();
     }
 });
 
-ipcMain.handle('window-is-maximized', () => {
-    return win ? win.isMaximized() : false;
+ipcMain.handle('window-is-maximized', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    return senderWindow && !senderWindow.isDestroyed() ? senderWindow.isMaximized() : false;
 });
 
 // Platform information IPC handler
@@ -357,8 +363,9 @@ ipcMain.handle('platform-get', () => {
 });
 
 // Window focus state IPC handler
-ipcMain.handle('window-is-focused', () => {
-    return win ? win.isFocused() : false;
+ipcMain.handle('window-is-focused', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    return senderWindow && !senderWindow.isDestroyed() ? senderWindow.isFocused() : false;
 });
 
 // API server information IPC handler

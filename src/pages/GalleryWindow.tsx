@@ -3,6 +3,7 @@ import { Masonry } from 'masonic';
 import { X, ImageIcon, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
+import { WindowControls } from '@/components/WindowControls';
 
 interface GalleryImage {
     id: string;
@@ -273,15 +274,15 @@ export function GalleryWindow() {
                     <h1 className="text-lg font-semibold">{t('gallery.title')}</h1>
                     {!isLoading && totalCount > 0 && <span className="text-sm text-muted-foreground">({totalCount})</span>}
                 </div>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleCloseWindow}
-                    className="text-muted-foreground hover:text-foreground"
-                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-                >
-                    <X className="w-4 h-4" />
-                </Button>
+                <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    {isMac ? (
+                        <Button variant="ghost" size="icon" onClick={handleCloseWindow} className="text-muted-foreground hover:text-foreground">
+                            <X className="w-4 h-4" />
+                        </Button>
+                    ) : (
+                        <WindowControls />
+                    )}
+                </div>
             </div>
 
             {/* Content */}
