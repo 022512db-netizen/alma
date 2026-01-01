@@ -224,19 +224,21 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             {/* Right panel (e.g., Artifacts) - renders from top of window */}
             <div className="relative z-10 h-screen flex">{rightPanel}</div>
 
-            {/* Window controls fixed at top-left corner, highest z-level */}
-            <div
-                className={cn(
-                    'fixed top-1 left-2 h-12 flex items-center px-3 z-[100] pointer-events-none ease-out',
-                    !immediate && 'transition-opacity',
-                    buttonsVisible ? 'opacity-100' : 'opacity-0'
-                )}
-                style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
-            >
-                <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <WindowControls />
+            {/* Window controls fixed at top-left corner - macOS only (Windows/Linux has controls in TitleBar) */}
+            {isMac && (
+                <div
+                    className={cn(
+                        'fixed top-1 left-2 h-12 flex items-center px-3 z-[100] pointer-events-none ease-out',
+                        !immediate && 'transition-opacity',
+                        buttonsVisible ? 'opacity-100' : 'opacity-0'
+                    )}
+                    style={{ transitionDuration: immediate ? '0ms' : `${fadeDuration}ms` }}
+                >
+                    <div className="pointer-events-auto" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                        <WindowControls />
+                    </div>
                 </div>
-            </div>
+            )}
 
             {/* Independent collapse and compose buttons, can transition smoothly between two positions */}
             <div
