@@ -187,6 +187,8 @@ export type PromptInputTextareaProps = ComponentProps<typeof Textarea> & {
     onHeightChange?: (height: number) => void;
     /** The key binding that triggers form submission (e.g., 'Enter', 'Cmd+Enter'). Defaults to 'Enter'. */
     submitKey?: string;
+    /** Use native system caret instead of custom animated caret. Defaults to false. */
+    useSystemCaret?: boolean;
 };
 
 export type PromptInputTextareaRef = HTMLTextAreaElement & {
@@ -211,6 +213,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
             defaultHeight = DEFAULT_HEIGHT,
             onHeightChange,
             submitKey = 'Enter',
+            useSystemCaret = false,
             ...props
         },
         ref
@@ -674,7 +677,9 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                         'w-full resize-none rounded-none border-none p-3 shadow-none outline-none ring-0',
                         !hasCustomHeight && 'field-sizing-content max-h-[6lh]',
                         'bg-transparent dark:bg-transparent',
-                        'focus-visible:ring-0 caret-transparent',
+                        'focus-visible:ring-0',
+                        // Hide native caret when using custom caret
+                        !useSystemCaret && 'caret-transparent',
                         // Add smooth height transition during reset animation
                         isAnimatingReset && 'transition-[height] duration-200 ease-out',
                         className
@@ -727,7 +732,7 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                     placeholder={placeholder}
                     {...props}
                 />
-                <div ref={caretRef} className={cn('prompt-custom-caret', !isFocused && 'invisible')} />
+                {!useSystemCaret && <div ref={caretRef} className={cn('prompt-custom-caret', !isFocused && 'invisible')} />}
             </div>
         );
     }

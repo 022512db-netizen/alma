@@ -52,6 +52,7 @@ export interface AppSettings {
         showLineNumbers: boolean;
         wordWrap: boolean;
         showMinimap: boolean;
+        useSystemCaret: boolean; // Use system caret instead of custom animated caret in prompt input
     };
 
     // Network settings

@@ -680,6 +680,8 @@
             "wordWrapDesc": "Automatically wrap long text to avoid horizontal scrolling",
             "showMinimap": "Show Minimap",
             "showMinimapDesc": "Display minimap navigation on the right side of long code blocks",
+            "useSystemCaret": "Use System Caret",
+            "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "terminalSettings": "Terminal Settings",
             "terminalFontFamily": "Font Family",
             "terminalFontFamilyDesc": "Select a font from your system for the terminal",

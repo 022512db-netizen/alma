@@ -53,6 +53,7 @@ const defaultSettings: AppSettings = {
         showLineNumbers: false,
         wordWrap: true,
         showMinimap: false,
+        useSystemCaret: false,
     },
     network: {
         proxy: {

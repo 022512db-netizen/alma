@@ -838,6 +838,7 @@ export function QuickChat() {
                             disabled={!selectedModel || models.length === 0}
                             className="min-h-[3rem] max-h-[4rem] text-sm resize-none"
                             submitKey={settings?.keybindings?.sendMessage}
+                            useSystemCaret={settings?.ui?.useSystemCaret}
                         />
                         <PromptInputToolbar className="px-2 py-1">
                             <PromptInputTools className="gap-1">

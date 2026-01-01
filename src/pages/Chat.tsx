@@ -1970,6 +1970,7 @@ export function Chat({
                             disabled={!selectedModel}
                             resizable
                             submitKey={settings?.keybindings?.sendMessage}
+                            useSystemCaret={settings?.ui?.useSystemCaret}
                         />
                         <PromptInputToolbar>
                             <PromptInputTools>

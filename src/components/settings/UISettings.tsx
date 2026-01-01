@@ -236,6 +236,12 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                         <span className="text-sm font-medium">{t('settings.ui.showMinimap')}</span>
                     </label>
                     <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.showMinimapDesc')}</p>
+
+                    <label className="flex items-center gap-3">
+                        <Checkbox checked={settings.ui.useSystemCaret} onCheckedChange={checked => handleUIUpdate('useSystemCaret', checked)} />
+                        <span className="text-sm font-medium">{t('settings.ui.useSystemCaret')}</span>
+                    </label>
+                    <p className="text-xs text-muted-foreground ml-7">{t('settings.ui.useSystemCaretDesc')}</p>
                 </div>
             </Card>
 

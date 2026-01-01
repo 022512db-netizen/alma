@@ -680,6 +680,8 @@
             "wordWrapDesc": "自动换行长文本以避免水平滚动",
             "showMinimap": "显示代码缩略图",
             "showMinimapDesc": "在长代码块右侧显示缩略图导航",
+            "useSystemCaret": "使用系统光标",
+            "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
             "terminalSettings": "终端设置",
             "terminalFontFamily": "字体",
             "terminalFontFamilyDesc": "从系统中选择终端字体",
