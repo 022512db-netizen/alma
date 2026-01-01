@@ -1,5 +1,6 @@
 import * as pty from 'node-pty';
 import { WebSocket } from 'ws';
+import { getInteractiveShell } from './shellDetector';
 
 export interface TerminalSession {
     id: string;
@@ -18,7 +19,7 @@ class TerminalManager {
 
     createSession(workspaceId: string, workspacePath: string): string {
         const sessionId = this.generateId();
-        const shell = process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || 'bash';
+        const shell = getInteractiveShell();
 
         const ptyProcess = pty.spawn(shell, [], {
             name: 'xterm-256color',
