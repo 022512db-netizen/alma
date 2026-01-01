@@ -217,7 +217,6 @@ function createWindow() {
         transparent: isMac, // Only macOS uses transparent window for vibrancy effects
         backgroundColor: isMac ? undefined : '#1a1a2e', // Solid background for Windows/Linux (enables native shadow)
         frame: false,
-        roundedCorners: true, // Ensure rounded corners on Windows 11
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
         trafficLightPosition: isMac ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
