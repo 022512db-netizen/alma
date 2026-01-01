@@ -49,6 +49,15 @@ type SettingsTab = {
 
 export function SettingsWindow() {
     const { t } = useI18n();
+    const [platform, setPlatform] = useState<string>('win32');
+
+    useEffect(() => {
+        if (window.platform) {
+            window.platform.get().then(p => setPlatform(p));
+        }
+    }, []);
+
+    const isMac = platform === 'darwin';
 
     const settingsTabs: SettingsTab[] = [
         {
@@ -278,15 +287,16 @@ export function SettingsWindow() {
     const ActiveComponent = activeTabConfig?.component;
 
     return (
-        <div className="settings-shell h-screen bg-slate-100 dark:bg-background flex relative rounded-[26px] overflow-hidden">
+        <div className={`settings-shell h-screen bg-transparent flex relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
+            {/* Background layer for transparent windows */}
+            <div className={`absolute inset-0 bg-slate-100 dark:bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
+
             {/* Sidebar (match main window visual style) */}
             <div
-                className="m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative overflow-hidden h-[calc(100vh-1rem)]
-                bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm rounded-[18px] shadow-lg
+                className={`m-2 w-64 min-w-[200px] max-w-[200px] flex flex-col shrink-0 relative z-10 overflow-hidden h-[calc(100vh-1rem)]
+                bg-white/80 dark:bg-sidebar/80 backdrop-blur-sm shadow-lg
                 border border-white/30 dark:border-white/20
-                before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden
-                after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none
-                dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]"
+                ${isMac ? 'rounded-[18px] before:absolute before:inset-0 before:rounded-[18px] before:bg-gradient-to-r before:from-white/20 before:via-transparent before:to-transparent before:pointer-events-none dark:before:hidden after:absolute after:left-0 after:w-[1px] after:top-[1px] after:h-[calc(100%-2px)] after:bg-gradient-to-b after:from-white/40 after:via-white/10 after:to-transparent after:pointer-events-none dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]' : 'rounded-md'}`}
             >
                 {/* Drag region */}
                 <div className="h-12" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
@@ -350,7 +360,7 @@ export function SettingsWindow() {
             </div>
 
             {/* Main content area (same background as main) */}
-            <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+            <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative z-10">
                 {/* Content header */}
                 <div className="border-b border-border px-6 py-4" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                     <div className="flex items-center justify-between">

@@ -214,8 +214,8 @@ function createWindow() {
         y: savedState?.y,
         minWidth: 800,
         minHeight: 600,
-        transparent: isMac, // Only macOS supports transparent windows well (for liquid glass effect)
-        backgroundColor: isMac ? undefined : '#1a1a2e', // Fallback background for Windows/Linux
+        transparent: isMac, // Only macOS uses transparent window for vibrancy effects
+        backgroundColor: isMac ? undefined : '#1a1a2e', // Solid background for Windows/Linux (enables native shadow)
         frame: false,
         icon: getAppIconPath(),
         titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
@@ -433,7 +433,7 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: isMacSettings ? 'hiddenInset' : 'default',
+        titleBarStyle: isMacSettings ? 'hiddenInset' : 'hidden',
         trafficLightPosition: isMacSettings ? { x: 20, y: 20 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
@@ -780,7 +780,7 @@ ipcMain.handle('gallery-window-open', (_, imageId?: string) => {
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: isMacGallery ? 'hiddenInset' : 'default',
+        titleBarStyle: isMacGallery ? 'hiddenInset' : 'hidden',
         trafficLightPosition: isMacGallery ? { x: -100, y: -100 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
@@ -882,7 +882,7 @@ ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[];
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: isMacLightbox ? 'hiddenInset' : 'default',
+        titleBarStyle: isMacLightbox ? 'hiddenInset' : 'hidden',
         trafficLightPosition: isMacLightbox ? { x: -100, y: -100 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),

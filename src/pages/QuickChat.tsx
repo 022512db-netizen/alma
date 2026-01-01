@@ -67,6 +67,7 @@ export function QuickChat() {
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
+    const [platform, setPlatform] = useState<string>('win32');
     const { recordModelUsage } = useModelUsage();
     const { models } = useModelsWithSync();
     const { settings } = useSettings();
@@ -241,6 +242,15 @@ export function QuickChat() {
     useEffect(() => {
         track(AnalyticsEvents.QUICK_CHAT_OPENED);
     }, [track]);
+
+    // Detect platform
+    useEffect(() => {
+        if (window.platform) {
+            window.platform.get().then(p => setPlatform(p));
+        }
+    }, []);
+
+    const isMac = platform === 'darwin';
 
     const handleModelSelect = useCallback(
         (modelId: string) => {
@@ -695,12 +705,15 @@ export function QuickChat() {
 
     return (
         <div
-            className="h-screen w-screen bg-background/80 border border-border rounded-xl shadow-2xl overflow-hidden flex flex-col relative"
+            className={`h-screen w-screen bg-transparent border border-border overflow-hidden flex flex-col relative ${isMac ? 'rounded-[26px] shadow-2xl' : ''}`}
             style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
         >
+            {/* Background layer for transparent windows */}
+            <div className={`absolute inset-0 bg-background/80 ${isMac ? 'rounded-[26px]' : ''}`} />
+
             {/* Header with controls - Fixed at top */}
             <div
-                className="flex items-center justify-between px-3 py-2 bg-background/80 flex-shrink-0"
+                className="flex items-center justify-between px-3 py-2 bg-background/80 flex-shrink-0 relative z-10"
                 style={{ WebkitAppRegion: isModelSelectOpen ? 'no-drag' : 'drag' } as React.CSSProperties}
             >
                 <span className="text-sm font-medium text-muted-foreground">Quick Chat</span>
@@ -718,7 +731,7 @@ export function QuickChat() {
             </div>
 
             {/* Messages area - Scrollable middle section */}
-            <div className="flex-1 min-h-0 overflow-hidden bg-background/80">
+            <div className="flex-1 min-h-0 overflow-hidden bg-background/80 relative z-10">
                 {currentThread && currentThread.messages && currentThread.messages.length > 0 ? (
                     <div className="h-full overflow-y-auto overflow-x-hidden px-2 py-2" ref={messagesContainerRef}>
                         <div ref={messagesContentRef} className="space-y-2 pb-4">
@@ -792,7 +805,7 @@ export function QuickChat() {
             )}
 
             {/* Input area - Always fixed at bottom */}
-            <div className="flex-shrink-0 bg-background/80" ref={inputContainerRef}>
+            <div className="flex-shrink-0 bg-background/80 relative z-10" ref={inputContainerRef}>
                 {sanitizedGenerationError && (
                     <div className="px-2 pt-2">
                         <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">

@@ -192,10 +192,13 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const isMac = platform === 'darwin';
 
     return (
-        <div className="h-screen bg-slate-100 dark:bg-background flex relative rounded-[26px] overflow-hidden">
+        <div className={cn('h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>
+            {/* Background layer for transparent windows */}
+            <div className={cn('absolute inset-0 bg-slate-100 dark:bg-background', isMac && 'rounded-[26px]')} />
+
             {/* Main content area: titlebar above (without control buttons), content below */}
             <div
-                className="flex-1 flex flex-col transition-all duration-500 ease-in-out min-w-0"
+                className="flex-1 flex flex-col transition-all duration-500 ease-in-out min-w-0 relative z-10"
                 style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 10 }}
             >
                 <div
@@ -219,7 +222,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             </div>
 
             {/* Right panel (e.g., Artifacts) - renders from top of window */}
-            {rightPanel}
+            <div className="relative z-10 h-screen flex">{rightPanel}</div>
 
             {/* Window controls fixed at top-left corner, highest z-level */}
             <div

@@ -44,6 +44,15 @@ export function LightboxWindow() {
     const isLoadingMoreRef = useRef(false);
     const pendingAdvanceRef = useRef(false); // Track if user wants to advance after load more
     const prevImagesLengthRef = useRef(0); // Track previous images length to detect new images
+    const [platform, setPlatform] = useState<string>('win32');
+
+    useEffect(() => {
+        if (window.platform) {
+            window.platform.get().then(p => setPlatform(p));
+        }
+    }, []);
+
+    const isMac = platform === 'darwin';
 
     // Current image metadata from array
     const imageMetadata = images[currentIndex] || null;
@@ -359,9 +368,12 @@ export function LightboxWindow() {
     };
 
     return (
-        <div className="lightbox-shell h-screen bg-black/95 flex flex-col relative rounded-[26px] overflow-hidden">
+        <div className={`lightbox-shell h-screen bg-transparent flex flex-col relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
+            {/* Background layer for transparent windows */}
+            <div className={`absolute inset-0 bg-black/95 ${isMac ? 'rounded-[26px]' : ''}`} />
+
             {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 bg-black/50" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
+            <div className="flex items-center justify-between px-4 py-3 bg-black/50 relative z-10" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}>
                 <div className="flex items-center gap-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     <span className="text-white/70 text-sm">
                         {images.length > 0 ? `${currentIndex + 1} / ${totalCount || images.length}` : '-'}
@@ -404,7 +416,7 @@ export function LightboxWindow() {
             {/* Image container */}
             <div
                 ref={imageContainerRef}
-                className="flex-1 min-h-0 flex items-center justify-center p-4 relative overflow-hidden"
+                className="flex-1 min-h-0 flex items-center justify-center p-4 relative z-10 overflow-hidden"
                 onWheel={handleWheel}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
@@ -467,7 +479,7 @@ export function LightboxWindow() {
 
             {/* Footer info */}
             {imageMetadata?.createdAt && (
-                <div className="px-4 py-2 bg-black/50 text-center">
+                <div className="px-4 py-2 bg-black/50 text-center relative z-10">
                     <span className="text-white/50 text-xs">{new Date(imageMetadata.createdAt).toLocaleString()}</span>
                 </div>
             )}

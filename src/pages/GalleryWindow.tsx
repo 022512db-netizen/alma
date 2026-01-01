@@ -138,6 +138,15 @@ export function GalleryWindow() {
     const [baseURL, setBaseURL] = useState<string>('');
     const [hasMore, setHasMore] = useState(true);
     const isLoadingRef = useRef(false);
+    const [platform, setPlatform] = useState<string>('win32');
+
+    useEffect(() => {
+        if (window.platform) {
+            window.platform.get().then(p => setPlatform(p));
+        }
+    }, []);
+
+    const isMac = platform === 'darwin';
 
     // Fetch images with pagination
     const fetchImages = useCallback(async (url: string, offset: number, append: boolean) => {
@@ -250,10 +259,13 @@ export function GalleryWindow() {
     }, []);
 
     return (
-        <div className="gallery-shell min-h-screen bg-slate-100 dark:bg-background relative rounded-[26px]">
+        <div className={`gallery-shell min-h-screen bg-transparent relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
+            {/* Background layer for transparent windows */}
+            <div className={`absolute inset-0 bg-slate-100 dark:bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
+
             {/* Header - sticky at top */}
             <div
-                className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
+                className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
             >
                 <div className="flex items-center gap-3">
@@ -273,7 +285,7 @@ export function GalleryWindow() {
             </div>
 
             {/* Content */}
-            <div>
+            <div className="relative z-10">
                 {isLoading ? (
                     <div className="flex items-center justify-center" style={{ height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
                         <div className="text-center">
