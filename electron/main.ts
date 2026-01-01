@@ -205,6 +205,8 @@ function createWindow() {
     const defaultWidth = 1200;
     const defaultHeight = 800;
 
+    const isMac = process.platform === 'darwin';
+
     win = new BrowserWindow({
         width: savedState?.width || defaultWidth,
         height: savedState?.height || defaultHeight,
@@ -212,19 +214,12 @@ function createWindow() {
         y: savedState?.y,
         minWidth: 800,
         minHeight: 600,
-        transparent: true,
+        transparent: isMac, // Only macOS supports transparent windows well (for liquid glass effect)
+        backgroundColor: isMac ? undefined : '#1a1a2e', // Fallback background for Windows/Linux
         frame: false,
         icon: getAppIconPath(),
-        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset to completely hide native controls
-        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
-        titleBarOverlay:
-            process.platform === 'win32'
-                ? {
-                      color: '#1e293b', // Windows title bar overlay color
-                      symbolColor: '#ffffff', // Windows title bar button color
-                      height: 40,
-                  }
-                : undefined,
+        titleBarStyle: isMac ? 'hiddenInset' : 'hidden', // macOS uses hiddenInset, Windows/Linux use hidden with custom controls
+        trafficLightPosition: isMac ? { x: -100, y: -100 } : undefined, // Move macOS native traffic lights to invisible position
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -422,6 +417,8 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         y = Math.round(display.bounds.y + (display.bounds.height - settingsHeight) / 2);
     }
 
+    const isMacSettings = process.platform === 'darwin';
+
     settingsWin = new BrowserWindow({
         width: settingsWidth,
         height: settingsHeight,
@@ -431,12 +428,13 @@ ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
         minHeight: 640,
         title: 'Settings',
         // parent: win || undefined,
-        transparent: true,
+        transparent: isMacSettings,
+        backgroundColor: isMacSettings ? undefined : '#1a1a2e',
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-        trafficLightPosition: process.platform === 'darwin' ? { x: 20, y: 20 } : undefined,
+        titleBarStyle: isMacSettings ? 'hiddenInset' : 'default',
+        trafficLightPosition: isMacSettings ? { x: 20, y: 20 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -516,17 +514,20 @@ ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
     const windowWidth = appData.windowWidth || 520;
     const windowHeight = appData.windowHeight || 680;
 
+    const isMacPromptApp = process.platform === 'darwin';
+
     const promptAppWin = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
         minWidth: 400,
         minHeight: 500,
         title: appData.name || 'Prompt App',
-        transparent: true,
+        transparent: isMacPromptApp,
+        backgroundColor: isMacPromptApp ? undefined : '#1a1a2e',
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
+        titleBarStyle: isMacPromptApp ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: isMacPromptApp ? { x: -100, y: -100 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -621,6 +622,8 @@ function createQuickChatWindow() {
     const x = Math.round((screenWidth - windowWidth) / 2);
     const y = Math.round(screenHeight * 0.7); // 70% down from top
 
+    const isMacQuickChat = process.platform === 'darwin';
+
     quickChatWin = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
@@ -634,11 +637,12 @@ function createQuickChatWindow() {
         alwaysOnTop: true,
         skipTaskbar: true,
         frame: false,
-        transparent: true,
+        transparent: isMacQuickChat,
+        backgroundColor: isMacQuickChat ? undefined : '#1a1a2e',
         hasShadow: true,
         roundedCorners: true,
         fullscreenable: false,
-        type: process.platform === 'darwin' ? 'panel' : undefined,
+        type: isMacQuickChat ? 'panel' : undefined,
         // Prevents focus stealing on macOS and Windows
         focusable: true,
         show: false, // Don't show immediately
@@ -763,18 +767,21 @@ ipcMain.handle('gallery-window-open', (_, imageId?: string) => {
         return 'focused';
     }
 
+    const isMacGallery = process.platform === 'darwin';
+
     galleryWin = new BrowserWindow({
         width: 1200,
         height: 800,
         minWidth: 800,
         minHeight: 600,
         title: 'Gallery',
-        transparent: true,
+        transparent: isMacGallery,
+        backgroundColor: isMacGallery ? undefined : '#1a1a2e',
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
+        titleBarStyle: isMacGallery ? 'hiddenInset' : 'default',
+        trafficLightPosition: isMacGallery ? { x: -100, y: -100 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -862,18 +869,21 @@ ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[];
     // Store data to send after window loads
     pendingLightboxData = { images, currentIndex, totalCount, hasMore };
 
+    const isMacLightbox = process.platform === 'darwin';
+
     lightboxWin = new BrowserWindow({
         width: 1000,
         height: 700,
         minWidth: 600,
         minHeight: 400,
         title: 'Image Viewer',
-        transparent: true,
+        transparent: isMacLightbox,
+        backgroundColor: isMacLightbox ? undefined : '#1a1a2e',
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
+        titleBarStyle: isMacLightbox ? 'hiddenInset' : 'default',
+        trafficLightPosition: isMacLightbox ? { x: -100, y: -100 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -1062,17 +1072,20 @@ function openPromptAppRunnerFromShortcut(promptAppId: string, name: string) {
     const windowWidth = promptApp.windowWidth || 520;
     const windowHeight = promptApp.windowHeight || 680;
 
+    const isMacPromptAppShortcut = process.platform === 'darwin';
+
     const promptAppWin = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
         minWidth: 400,
         minHeight: 500,
         title: name || 'Prompt App',
-        transparent: true,
+        transparent: isMacPromptAppShortcut,
+        backgroundColor: isMacPromptAppShortcut ? undefined : '#1a1a2e',
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
-        trafficLightPosition: process.platform === 'darwin' ? { x: -100, y: -100 } : undefined,
+        titleBarStyle: isMacPromptAppShortcut ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: isMacPromptAppShortcut ? { x: -100, y: -100 } : undefined,
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
@@ -1372,6 +1385,18 @@ ipcMain.handle('request-microphone-permission', async () => {
 ipcMain.handle('open-microphone-settings', async () => {
     if (process.platform === 'darwin') {
         await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone');
+    } else if (process.platform === 'win32') {
+        // Open Windows 10/11 Privacy Settings for microphone
+        await shell.openExternal('ms-settings:privacy-microphone');
+    } else if (process.platform === 'linux') {
+        // On Linux, try to open the default sound settings (GNOME)
+        // This may not work on all desktop environments
+        try {
+            await shell.openExternal('gnome-control-center sound');
+        } catch {
+            // Fallback: try to open system settings
+            console.log('[Permissions] Could not open sound settings on Linux');
+        }
     }
 });
 

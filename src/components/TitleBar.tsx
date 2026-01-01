@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Minus, X, Maximize2, EyeOff, FolderOpen } from 'lucide-react';
+import { Minus, X, Maximize2, Square, EyeOff, FolderOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -39,6 +39,7 @@ interface TitleBarProps {
 export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarCollapsed = false }: TitleBarProps) {
     const { t } = useI18n();
     const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
+    const [isMaximized, setIsMaximized] = useState(false);
 
     useEffect(() => {
         const initializePlatform = async () => {
@@ -46,12 +47,43 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                 const platformName = await window.platform.get();
                 setPlatform(platformName as 'darwin' | 'win32' | 'linux');
             }
+            if (window.windowControls) {
+                setIsMaximized(await window.windowControls.isMaximized());
+            }
         };
 
         initializePlatform();
+
+        // Poll for maximize state changes (for Linux where we use custom buttons)
+        const interval = setInterval(async () => {
+            if (window.windowControls) {
+                setIsMaximized(await window.windowControls.isMaximized());
+            }
+        }, 1000);
+
+        return () => clearInterval(interval);
     }, []);
 
     const isMac = platform === 'darwin';
+
+    const handleMinimize = async () => {
+        if (window.windowControls) {
+            await window.windowControls.minimize();
+        }
+    };
+
+    const handleMaximize = async () => {
+        if (window.windowControls) {
+            const maximized = await window.windowControls.maximize();
+            setIsMaximized(maximized);
+        }
+    };
+
+    const handleClose = async () => {
+        if (window.windowControls) {
+            await window.windowControls.close();
+        }
+    };
 
     const handleOpenWorkspaceFolder = () => {
         if (chatThreadInfo?.workspacePath && window.systemFile?.openExternal) {
@@ -191,20 +223,30 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                         )}
                     </div>
 
+                    {/* Windows/Linux: show custom window controls */}
                     <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                        <button className="flex items-center justify-center w-12 h-12 hover:bg-muted/60 transition-colors" title={t('titlebar.minimize')}>
-                            <Minus size={16} className="text-muted-foreground hover:text-foreground transition-colors" />
-                        </button>
-
-                        <button className="flex items-center justify-center w-12 h-12 hover:bg-muted/60 transition-colors" title={t('titlebar.maximize')}>
-                            <Maximize2 size={14} className="text-muted-foreground hover:text-foreground transition-colors" />
+                        <button
+                            onClick={handleMinimize}
+                            className="flex items-center justify-center w-11 h-10 hover:bg-muted/60 transition-colors rounded-md"
+                            title={t('titlebar.minimize')}
+                        >
+                            <Minus size={15} className="text-muted-foreground" />
                         </button>
 
                         <button
-                            className="flex items-center justify-center w-12 h-12 hover:bg-destructive/90 hover:text-destructive-foreground transition-colors"
+                            onClick={handleMaximize}
+                            className="flex items-center justify-center w-11 h-10 hover:bg-muted/60 transition-colors rounded-md"
+                            title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
+                        >
+                            {isMaximized ? <Square size={12} className="text-muted-foreground" /> : <Maximize2 size={13} className="text-muted-foreground" />}
+                        </button>
+
+                        <button
+                            onClick={handleClose}
+                            className="flex items-center justify-center w-11 h-10 hover:bg-destructive hover:text-destructive-foreground transition-colors rounded-md"
                             title={t('titlebar.close')}
                         >
-                            <X size={16} />
+                            <X size={15} />
                         </button>
                     </div>
                 </>
