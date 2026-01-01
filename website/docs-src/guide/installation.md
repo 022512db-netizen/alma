@@ -22,7 +22,9 @@ On first launch, macOS may show a security warning. Right-click (or Control-clic
 
 ### Windows
 
-Coming soon. Windows support is in development.
+1. Download the `.exe` installer from the [Download page](/#download)
+2. Run the installer and follow the prompts
+3. Launch Alma from your Start menu or desktop shortcut
 
 ### Linux
 

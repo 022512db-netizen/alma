@@ -29,7 +29,7 @@ A modern, clean interface with customizable themes, keyboard shortcuts, and atte
 - 4GB RAM minimum (8GB recommended)
 
 ### Windows
-- Windows 11 (coming soon)
+- Windows 10 or Windows 11
 
 ### Linux
 - Ubuntu 20.04 or equivalent (coming soon)
