@@ -227,26 +227,26 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
                     <div className="flex" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                         <button
                             onClick={handleMinimize}
-                            className="flex items-center justify-center w-11 h-10 hover:bg-muted/60 transition-colors rounded-md"
+                            className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
                             title={t('titlebar.minimize')}
                         >
-                            <Minus size={15} className="text-muted-foreground" />
+                            <Minus size={14} className="text-muted-foreground" />
                         </button>
 
                         <button
                             onClick={handleMaximize}
-                            className="flex items-center justify-center w-11 h-10 hover:bg-muted/60 transition-colors rounded-md"
+                            className="flex items-center justify-center w-9 h-8 hover:bg-muted/60 transition-colors rounded"
                             title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
                         >
-                            {isMaximized ? <Square size={12} className="text-muted-foreground" /> : <Maximize2 size={13} className="text-muted-foreground" />}
+                            {isMaximized ? <Square size={11} className="text-muted-foreground" /> : <Maximize2 size={12} className="text-muted-foreground" />}
                         </button>
 
                         <button
                             onClick={handleClose}
-                            className="flex items-center justify-center w-11 h-10 hover:bg-destructive hover:text-destructive-foreground transition-colors rounded-md"
+                            className="flex items-center justify-center w-9 h-8 hover:bg-destructive hover:text-destructive-foreground transition-colors rounded"
                             title={t('titlebar.close')}
                         >
-                            <X size={15} />
+                            <X size={14} />
                         </button>
                     </div>
                 </>
