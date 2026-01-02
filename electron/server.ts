@@ -58,6 +58,7 @@ import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelR
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType } from './streaming-delta-types';
 import { runWithWorkspaceAsync } from './tools/utils';
+import { resolveWindowsAcpCommand } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
 import fontList from 'font-list';
@@ -1534,9 +1535,10 @@ export class APIServer {
             // ACP providers need special handling - test by initializing a session
             if (provider.type === 'acp') {
                 try {
-                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand})`);
+                    const resolvedCommand = resolveWindowsAcpCommand(provider.acpCommand!);
+                    console.log(`[TestProvider] ACP - Testing provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedCommand})`);
                     const acpOptions: Parameters<typeof createACPProvider>[0] = {
-                        command: provider.acpCommand!,
+                        command: resolvedCommand,
                         args: provider.acpArgs || [],
                         session: { cwd: process.cwd(), mcpServers: [] },
                     };
@@ -1753,7 +1755,7 @@ export class APIServer {
                 // Claude Code ACP handles auth externally via `claude /login` - don't pass authMethodId
                 const shouldSkipAuth = provider.acpCommand === 'claude-code-acp';
                 const acpConfig: ACPSessionConfig = {
-                    command: provider.acpCommand,
+                    command: resolveWindowsAcpCommand(provider.acpCommand),
                     args: provider.acpArgs || [],
                     cwd: workspacePath || process.cwd(),
                     mcpServers,
@@ -2601,10 +2603,11 @@ export class APIServer {
                     }
 
                     try {
-                        console.log(`[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand})`);
+                        const resolvedCommand = resolveWindowsAcpCommand(provider.acpCommand);
+                        console.log(`[ACP] Discovering models for provider ${provider.name} (command: ${provider.acpCommand}, resolved: ${resolvedCommand})`);
                         // Create a temporary provider to discover models
                         const acpDiscoverOptions: Parameters<typeof createACPProvider>[0] = {
-                            command: provider.acpCommand,
+                            command: resolvedCommand,
                             args: provider.acpArgs || [],
                             session: { cwd: process.cwd(), mcpServers: [] },
                         };
@@ -3252,7 +3255,7 @@ export class APIServer {
                 }
 
                 const acpConfig: ACPSessionConfig = {
-                    command: provider.acpCommand,
+                    command: resolveWindowsAcpCommand(provider.acpCommand),
                     args: provider.acpArgs || [],
                     cwd: options.workspacePath || process.cwd(),
                     mcpServers,
