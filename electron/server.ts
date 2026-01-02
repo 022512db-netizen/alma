@@ -10672,6 +10672,17 @@ Rules:
 
             // Create ZIP archive
             const archive = archiver('zip', { zlib: { level: 9 } });
+
+            // Add error handling for archive
+            archive.on('error', err => {
+                console.error('[Export] Archive error:', err);
+                throw err;
+            });
+
+            archive.on('warning', err => {
+                console.warn('[Export] Archive warning:', err);
+            });
+
             archive.pipe(res);
 
             // Add manifest file
@@ -10687,7 +10698,7 @@ Rules:
                 const data = providers.map(p => ({ ...p }));
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] providers: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'providers.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'providers.json' });
                 manifest.includedData.push('providers');
             }
 
@@ -10703,7 +10714,7 @@ Rules:
                 });
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] threads: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'threads.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'threads.json' });
                 manifest.includedData.push('threads');
             }
 
@@ -10712,7 +10723,7 @@ Rules:
                 const data = databaseService.getAllPromptApps() || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] promptApps: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'promptApps.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'promptApps.json' });
                 manifest.includedData.push('promptApps');
             }
 
@@ -10721,7 +10732,7 @@ Rules:
                 const data = databaseService.getAllPrompts() || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] prompts: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'prompts.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'prompts.json' });
                 manifest.includedData.push('prompts');
             }
 
@@ -10730,7 +10741,7 @@ Rules:
                 const data = databaseService.getAllWorkspaces({ includeHiddenTemporary: true }) || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] workspaces: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'workspaces.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'workspaces.json' });
                 manifest.includedData.push('workspaces');
             }
 
@@ -10744,7 +10755,7 @@ Rules:
                 }));
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] mcpServers: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'mcpServers.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'mcpServers.json' });
                 manifest.includedData.push('mcpServers');
             }
 
@@ -10753,7 +10764,7 @@ Rules:
                 const data = databaseService.getAllCustomThemes() || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] customThemes: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'customThemes.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'customThemes.json' });
                 manifest.includedData.push('customThemes');
             }
 
@@ -10778,7 +10789,7 @@ Rules:
                 }
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] memories: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'memories.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'memories.json' });
                 manifest.includedData.push('memories');
             }
 
@@ -10795,14 +10806,14 @@ Rules:
                 }
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] settings: ${jsonStr.length} bytes`);
-                archive.append(jsonStr, { name: 'settings.json' });
+                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'settings.json' });
                 manifest.includedData.push('settings');
             }
 
             // Add manifest as the last file
             const manifestStr = JSON.stringify(manifest, null, 2);
             console.log(`[Export] manifest: ${manifestStr.length} bytes, included: ${manifest.includedData.join(', ')}`);
-            archive.append(manifestStr, { name: 'manifest.json' });
+            archive.append(Buffer.from(manifestStr, 'utf8'), { name: 'manifest.json' });
 
             // Finalize the archive
             console.log('[Export] Finalizing archive...');
