@@ -361,6 +361,7 @@ function createWindow() {
         y: savedState?.y,
         minWidth: 800,
         minHeight: 600,
+        title: 'Alma',
         transparent: isMac, // Only macOS uses transparent window for vibrancy effects
         backgroundColor: isMac ? undefined : '#1a1a2e', // Solid background for Windows/Linux (enables native shadow)
         frame: false,

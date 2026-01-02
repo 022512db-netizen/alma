@@ -153,8 +153,11 @@ class SkillsManager {
      * Parse SKILL.md file content
      */
     private parseSkillMd(content: string): { metadata: SkillMetadata; content: string } | null {
+        // Normalize CRLF to LF for cross-platform compatibility (Windows Git often uses CRLF)
+        const normalizedContent = content.replace(/\r\n/g, '\n');
+
         // Check for YAML frontmatter
-        const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+        const frontmatterMatch = normalizedContent.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
 
         if (!frontmatterMatch) {
             console.warn('[Skills] SKILL.md does not have valid YAML frontmatter');
