@@ -6470,8 +6470,9 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                                 // Merge with previously accumulated skills from this thread's messages
                                 const accumulatedSkillIds = new Set<string>(analysisResult.skillIds);
 
-                                const threadMessages = databaseService.getMessagesByThreadId(threadId);
-                                for (const msg of threadMessages) {
+                                // Use lightweight metadata query to avoid loading full message content (including base64 images)
+                                const threadMessageMetadata = databaseService.getMessageMetadataByThreadId(threadId);
+                                for (const msg of threadMessageMetadata) {
                                     const metadata = msg.metadata as { autoSelectedSkills?: string[] } | undefined;
                                     if (metadata?.autoSelectedSkills) {
                                         for (const skillId of metadata.autoSelectedSkills) {

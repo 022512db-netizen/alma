@@ -1715,6 +1715,24 @@ export class DatabaseService {
             .all();
     }
 
+    // Lightweight metadata query - only fetches id and metadata (no message content)
+    // Used for accumulating autoSelectedSkills without loading full message data
+    getMessageMetadataByThreadId(threadId: string): Array<{ id: string; metadata: any }> {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select({
+                id: chatMessages.id,
+                metadata: chatMessages.metadata,
+            })
+            .from(chatMessages)
+            .where(eq(chatMessages.threadId, threadId))
+            .orderBy(asc(chatMessages.timestamp))
+            .all();
+    }
+
     // Get assistant messages with thread info for gallery (with pagination support)
     // Returns messages that contain image parts
     getAssistantMessagesWithImages(options?: { limit?: number; offset?: number }): {
