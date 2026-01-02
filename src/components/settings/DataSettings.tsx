@@ -73,13 +73,13 @@ export function DataSettings() {
         setIsExporting(true);
         setShowExportDialog(false);
         try {
-            // Build query params for selective export (comma-separated)
-            const selectedKeys = Object.entries(exportOptions)
-                .filter(([, value]) => value)
-                .map(([key]) => key);
-            const includeParam = selectedKeys.join(',');
+            // Build query params for selective export
+            const params = new URLSearchParams();
+            Object.entries(exportOptions).forEach(([key, value]) => {
+                if (value) params.append('include', key);
+            });
 
-            const response = await fetch(`${API_BASE_URL}/api/data/export?include=${encodeURIComponent(includeParam)}`);
+            const response = await fetch(`${API_BASE_URL}/api/data/export?${params.toString()}`);
             if (!response.ok) {
                 throw new Error(`HTTP error! status: ${response.status}`);
             }
