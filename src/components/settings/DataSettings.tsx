@@ -289,7 +289,7 @@ export function DataSettings() {
                         </div>
 
                         {/* Options grid */}
-                        <div className="grid grid-cols-1 gap-2 max-h-[360px] overflow-y-auto">
+                        <div className="grid grid-cols-1 gap-2 max-h-[360px] overflow-y-auto -mx-4 px-4">
                             {exportOptionItems.map(item => {
                                 const isSelected = exportOptions[item.key];
                                 return (
