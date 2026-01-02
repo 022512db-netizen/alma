@@ -2370,38 +2370,58 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     );
 }, chatMessageCardPropsAreEqual);
 
-// Helper function to compare Map objects correctly
-// fast-deep-equal doesn't handle Map comparison properly
-function mapsAreEqual(map1?: Map<unknown, unknown>, map2?: Map<unknown, unknown>): boolean {
-    if (map1 === map2) return true; // Same reference or both undefined
-    if (!map1 || !map2) return map1 === map2; // One is undefined
-    if (map1.size !== map2.size) return false;
+// Extract all tool call IDs from a ChatMessage
+function getToolCallIdsFromMessage(message: ChatMessage): Set<string> {
+    const ids = new Set<string>();
+    const parts = message.message.parts;
+    if (Array.isArray(parts)) {
+        for (const part of parts) {
+            if (isToolUIPart(part) || isDynamicToolPart(part)) {
+                ids.add(part.toolCallId);
+            }
+        }
+    }
+    return ids;
+}
 
-    for (const [key, value] of map1) {
-        if (!map2.has(key) || map2.get(key) !== value) {
+// Compare only the relevant entries from two Maps based on a set of keys
+function mapsEqualForKeys<K, V>(map1: Map<K, V> | undefined, map2: Map<K, V> | undefined, keys: Set<K>): boolean {
+    // If both are undefined or empty and no relevant keys, they're equal
+    if (keys.size === 0) {
+        return true;
+    }
+
+    for (const key of keys) {
+        const val1 = map1?.get(key);
+        const val2 = map2?.get(key);
+        // Compare by reference first, then by deep equality
+        if (val1 !== val2 && !isEqual(val1, val2)) {
             return false;
         }
     }
     return true;
 }
 
-// Deep equal that properly handles Map objects (unlike fast-deep-equal)
-function deepEqualWithMaps(a: unknown, b: unknown): boolean {
-    // Handle Map specially
-    if (a instanceof Map && b instanceof Map) {
-        return mapsAreEqual(a, b);
-    }
-    if (a instanceof Map || b instanceof Map) {
-        return false; // One is Map, other is not
-    }
-
-    // For non-Map values, use fast-deep-equal
-    return isEqual(a, b);
-}
-
 // Custom comparison function for ChatMessageCard memo
-// This properly handles Map objects which fast-deep-equal doesn't compare correctly
+// This properly handles Map objects and only compares relevant entries for permission requests
 function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
+    // Get tool call IDs from the message (use next message as it's the current state)
+    const toolCallIds = getToolCallIdsFromMessage(nextProps.message);
+
+    // For pendingPermissionRequests: only compare entries relevant to this message's tool calls
+    // This prevents re-renders when other messages' permission requests change
+    if (!mapsEqualForKeys(prevProps.pendingPermissionRequests, nextProps.pendingPermissionRequests, toolCallIds)) {
+        return false;
+    }
+
+    // For subagentMessages: compare by tool call IDs too (subagents are linked to Task tool calls)
+    if (!mapsEqualForKeys(prevProps.subagentMessages, nextProps.subagentMessages, toolCallIds)) {
+        return false;
+    }
+
+    // Compare all other props
+    const propsToSkip = new Set(['pendingPermissionRequests', 'subagentMessages']);
+
     const prevObj = prevProps as unknown as Record<string, unknown>;
     const nextObj = nextProps as unknown as Record<string, unknown>;
 
@@ -2409,6 +2429,11 @@ function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: Ch
     const allKeys = new Set([...Object.keys(prevObj), ...Object.keys(nextObj)]);
 
     for (const key of allKeys) {
+        // Skip the Maps we already compared
+        if (propsToSkip.has(key)) {
+            continue;
+        }
+
         const prevValue = prevObj[key];
         const nextValue = nextObj[key];
 
@@ -2417,8 +2442,8 @@ function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: Ch
             continue;
         }
 
-        // Use our custom comparison that handles Maps
-        if (!deepEqualWithMaps(prevValue, nextValue)) {
+        // Use fast-deep-equal for non-Map values
+        if (!isEqual(prevValue, nextValue)) {
             return false;
         }
     }
