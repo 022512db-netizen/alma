@@ -16,7 +16,25 @@ import { SkillsSettings } from '@/components/settings/SkillsSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
-import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic, Search, Wand2, Brush } from 'lucide-react';
+import { DataSettings } from '@/components/settings/DataSettings';
+import {
+    Bot,
+    Cog,
+    Globe,
+    MessageCircleMore,
+    Palette,
+    Keyboard,
+    Info,
+    Brain,
+    Plug,
+    FolderOpen,
+    Sparkles,
+    Mic,
+    Search,
+    Wand2,
+    Brush,
+    HardDrive,
+} from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
 
@@ -123,6 +141,12 @@ export function SettingsWindow() {
             name: t('settings.keybindings.title'),
             icon: <Keyboard size={18} strokeWidth={1.6} />,
             component: KeybindingSettings,
+        },
+        {
+            id: 'data',
+            name: t('settings.data.title'),
+            icon: <HardDrive size={18} strokeWidth={1.6} />,
+            component: DataSettings,
         },
         {
             id: 'about',
