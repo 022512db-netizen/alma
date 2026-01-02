@@ -10685,16 +10685,62 @@ Rules:
                 manifest.includedData.push('providers');
             }
 
-            // Export threads with messages
+            // Export threads with messages (strip large base64 content to avoid memory issues)
             if (shouldInclude('threads')) {
                 const threads = databaseService.getAllThreads() || [];
+
+                // Helper to strip large data from a message
+                const stripLargeData = (message: any): any => {
+                    try {
+                        const msg = { ...message };
+                        if (msg.parts && Array.isArray(msg.parts)) {
+                            msg.parts = msg.parts.map((part: any) => {
+                                // Strip base64 image data from image parts
+                                if (part.type === 'image' && part.image) {
+                                    if (typeof part.image === 'string' && part.image.startsWith('data:')) {
+                                        return { ...part, image: '[BASE64_IMAGE_STRIPPED]' };
+                                    }
+                                }
+                                // Strip base64 from file parts
+                                if (part.type === 'file' && part.data) {
+                                    if (typeof part.data === 'string' && part.data.length > 10000) {
+                                        return { ...part, data: '[LARGE_DATA_STRIPPED]' };
+                                    }
+                                }
+                                return part;
+                            });
+                        }
+                        // Also check content array for user messages
+                        if (msg.content && Array.isArray(msg.content)) {
+                            msg.content = msg.content.map((item: any) => {
+                                if (item.type === 'image' && item.image) {
+                                    if (typeof item.image === 'string' && item.image.startsWith('data:')) {
+                                        return { ...item, image: '[BASE64_IMAGE_STRIPPED]' };
+                                    }
+                                }
+                                if (item.type === 'file' && item.data) {
+                                    if (typeof item.data === 'string' && item.data.length > 10000) {
+                                        return { ...item, data: '[LARGE_DATA_STRIPPED]' };
+                                    }
+                                }
+                                return item;
+                            });
+                        }
+                        return msg;
+                    } catch (e) {
+                        console.warn('[Export] Failed to process message:', e);
+                        return { error: 'Failed to export message', role: message?.role };
+                    }
+                };
+
                 const data = threads.map(thread => {
                     const messages = databaseService.getMessagesByThreadId(thread.id) || [];
                     return {
                         ...thread,
-                        messages: messages.map(m => m.message),
+                        messages: messages.map(m => stripLargeData(m.message)),
                     };
                 });
+
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] threads: ${data.length} items, ${jsonStr.length} bytes`);
                 zip.file('threads.json', jsonStr);
