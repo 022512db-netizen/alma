@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, systemPreferences, session, clipboard, nativeImage } from 'electron';
+import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, systemPreferences, session, clipboard, nativeImage, Tray, Menu } from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
@@ -147,6 +147,7 @@ let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
+let tray: Tray | null = null;
 const promptAppRunnerWindows: Map<string, BrowserWindow> = new Map();
 const pendingPromptApps: Map<number, unknown> = new Map(); // webContentsId -> promptApp
 let apiServer: APIServer;
@@ -197,6 +198,141 @@ function saveWindowState(window: BrowserWindow): void {
     } catch (error) {
         console.error('Failed to save window state:', error);
     }
+}
+
+function openSettingsWindow(initialTab?: string): string {
+    if (settingsWin && !settingsWin.isDestroyed()) {
+        settingsWin.focus();
+        if (initialTab) {
+            settingsWin.webContents.send('settings-change-tab', initialTab);
+        }
+        return 'focused';
+    }
+
+    pendingSettingsTab = initialTab || null;
+
+    const settingsWidth = 980;
+    const settingsHeight = 740;
+    let x: number | undefined;
+    let y: number | undefined;
+
+    if (win && !win.isDestroyed()) {
+        const winBounds = win.getBounds();
+        const display = screen.getDisplayMatching(winBounds);
+        x = Math.round(display.bounds.x + (display.bounds.width - settingsWidth) / 2);
+        y = Math.round(display.bounds.y + (display.bounds.height - settingsHeight) / 2);
+    }
+
+    const isMacSettings = process.platform === 'darwin';
+
+    settingsWin = new BrowserWindow({
+        width: settingsWidth,
+        height: settingsHeight,
+        x,
+        y,
+        minWidth: 600,
+        minHeight: 640,
+        title: 'Settings',
+        transparent: isMacSettings,
+        backgroundColor: isMacSettings ? undefined : '#1a1a2e',
+        modal: false,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: isMacSettings ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: isMacSettings ? { x: 20, y: 20 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    if (VITE_DEV_SERVER_URL) {
+        settingsWin.loadURL(VITE_DEV_SERVER_URL + '/settings.html');
+    } else {
+        settingsWin.loadFile(path.join(RENDERER_DIST, 'settings.html'));
+    }
+
+    settingsWin.webContents.once('did-finish-load', () => {
+        if (settingsWin && !settingsWin.isDestroyed()) {
+            applyLiquidGlassEffect(settingsWin);
+        }
+    });
+
+    settingsWin.on('closed', () => {
+        settingsWin = null;
+        pendingSettingsTab = null;
+    });
+
+    return 'opened';
+}
+
+function createTray() {
+    const iconPath = getAppIconPath();
+    const trayIcon = nativeImage.createFromPath(iconPath);
+
+    // Resize icon for tray (16x16 on Windows, 22x22 on macOS with @2x support)
+    const resizedIcon = trayIcon.resize({ width: 16, height: 16 });
+
+    tray = new Tray(resizedIcon);
+    tray.setToolTip('Alma');
+
+    const contextMenu = Menu.buildFromTemplate([
+        {
+            label: 'Show Alma',
+            click: () => {
+                if (win && !win.isDestroyed()) {
+                    win.show();
+                    win.focus();
+                } else {
+                    createWindow();
+                }
+            },
+        },
+        {
+            label: 'Quick Chat',
+            click: () => {
+                if (quickChatWin && !quickChatWin.isDestroyed()) {
+                    quickChatWin.show();
+                    quickChatWin.focus();
+                    quickChatWin.webContents.send('quick-chat-focus-input');
+                } else {
+                    createQuickChatWindow();
+                }
+            },
+        },
+        { type: 'separator' },
+        {
+            label: 'Settings',
+            click: () => {
+                openSettingsWindow();
+            },
+        },
+        { type: 'separator' },
+        {
+            label: 'Quit Alma',
+            click: () => {
+                // Force quit - close all windows and quit app
+                if (win && !win.isDestroyed()) {
+                    win.destroy();
+                }
+                app.quit();
+            },
+        },
+    ]);
+
+    tray.setContextMenu(contextMenu);
+
+    // Double-click on tray icon shows main window (Windows behavior)
+    tray.on('double-click', () => {
+        if (win && !win.isDestroyed()) {
+            win.show();
+            win.focus();
+        } else {
+            createWindow();
+        }
+    });
 }
 
 function createWindow() {
@@ -334,9 +470,9 @@ ipcMain.handle('window-maximize', event => {
 ipcMain.handle('window-close', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     if (senderWindow) {
-        // On macOS, hide main window instead of closing (standard macOS behavior)
+        // Hide main window instead of closing (standard behavior on macOS and Windows)
         // Other windows (settings, gallery, etc.) should close normally
-        if (process.platform === 'darwin' && senderWindow === win) {
+        if (senderWindow === win) {
             senderWindow.hide();
         } else {
             senderWindow.close();
@@ -397,84 +533,7 @@ ipcMain.handle('app-quit-and-install', () => {
 
 // Settings window management IPC handlers
 ipcMain.handle('settings-window-open', (_, initialTab?: string) => {
-    if (settingsWin && !settingsWin.isDestroyed()) {
-        settingsWin.focus();
-        // If initial tab is specified, send message to change tab
-        if (initialTab) {
-            settingsWin.webContents.send('settings-change-tab', initialTab);
-        }
-        return 'focused';
-    }
-
-    // Store the initial tab for the renderer to fetch when ready
-    pendingSettingsTab = initialTab || null;
-
-    // Get the display where the main window is located
-    const settingsWidth = 980;
-    const settingsHeight = 740;
-    let x: number | undefined;
-    let y: number | undefined;
-
-    if (win && !win.isDestroyed()) {
-        const winBounds = win.getBounds();
-        const display = screen.getDisplayMatching(winBounds);
-        // Center the settings window on the same display as the main window
-        x = Math.round(display.bounds.x + (display.bounds.width - settingsWidth) / 2);
-        y = Math.round(display.bounds.y + (display.bounds.height - settingsHeight) / 2);
-    }
-
-    const isMacSettings = process.platform === 'darwin';
-
-    settingsWin = new BrowserWindow({
-        width: settingsWidth,
-        height: settingsHeight,
-        x,
-        y,
-        minWidth: 600,
-        minHeight: 640,
-        title: 'Settings',
-        // parent: win || undefined,
-        transparent: isMacSettings,
-        backgroundColor: isMacSettings ? undefined : '#1a1a2e',
-        modal: false,
-        resizable: true,
-        autoHideMenuBar: true,
-        titleBarStyle: isMacSettings ? 'hiddenInset' : 'hidden',
-        trafficLightPosition: isMacSettings ? { x: 20, y: 20 } : undefined,
-        webPreferences: {
-            preload: path.join(__dirname, '../preload/index.js'),
-            nodeIntegration: false,
-            contextIsolation: true,
-            devTools: !app.isPackaged,
-        },
-    });
-
-    // Load settings page
-    if (VITE_DEV_SERVER_URL) {
-        settingsWin.loadURL(VITE_DEV_SERVER_URL + '/settings.html');
-    } else {
-        settingsWin.loadFile(path.join(RENDERER_DIST, 'settings.html'));
-    }
-
-    // Apply liquid glass effect after page loads
-    settingsWin.webContents.once('did-finish-load', () => {
-        if (settingsWin && !settingsWin.isDestroyed()) {
-            applyLiquidGlassEffect(settingsWin);
-        }
-    });
-
-    // Open DevTools in development mode
-    // if (VITE_DEV_SERVER_URL) {
-    //     settingsWin.webContents.openDevTools();
-    // }
-
-    // Clean up reference when window is closed
-    settingsWin.on('closed', () => {
-        settingsWin = null;
-        pendingSettingsTab = null;
-    });
-
-    return 'opened';
+    return openSettingsWindow(initialTab);
 });
 
 // Allow renderer to fetch the initial tab when React is ready
@@ -1614,6 +1673,10 @@ app.whenReady().then(async () => {
     createWindow();
     logStartup('Window created');
 
+    // Create system tray
+    createTray();
+    logStartup('Tray created');
+
     // Fix PATH after window is shown (deferred to not block UI)
     // This is needed for Bash tool to find executables in /opt/homebrew/bin, etc.
     setImmediate(() => {
@@ -1649,6 +1712,12 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
     // Unregister all global shortcuts
     globalShortcut.unregisterAll();
+
+    // Destroy tray
+    if (tray) {
+        tray.destroy();
+        tray = null;
+    }
 
     // Stop periodic OAuth token refresh
     mcpOAuthManager.stopPeriodicRefresh();
