@@ -10644,6 +10644,10 @@ Rules:
     private async exportAllData(req: express.Request, res: express.Response) {
         try {
             // Parse include options from query params
+            // Debug: log raw query string and parsed params
+            console.log('[Export] Raw URL:', req.url);
+            console.log('[Export] Query params:', JSON.stringify(req.query));
+
             const includeParams = req.query.include;
             const includeSet = new Set<string>();
 
@@ -10651,9 +10655,12 @@ Rules:
                 if (Array.isArray(includeParams)) {
                     includeParams.forEach(p => typeof p === 'string' && includeSet.add(p));
                 } else if (typeof includeParams === 'string') {
-                    includeSet.add(includeParams);
+                    // Handle comma-separated values as well
+                    includeParams.split(',').forEach(p => p.trim() && includeSet.add(p.trim()));
                 }
             }
+
+            console.log('[Export] Include set:', Array.from(includeSet));
 
             // If no include params, export everything
             const exportAll = includeSet.size === 0;
