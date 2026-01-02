@@ -683,9 +683,9 @@ function createQuickChatWindow() {
     const windowWidth = 600;
     const windowHeight = 400;
 
-    // Position in center-bottom of screen
+    // Position near bottom of screen (50px from bottom)
     const x = Math.round((screenWidth - windowWidth) / 2);
-    const y = Math.round(screenHeight * 0.7); // 70% down from top
+    const y = screenHeight - windowHeight - 50;
 
     const isMacQuickChat = process.platform === 'darwin';
 
