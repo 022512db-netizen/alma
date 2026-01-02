@@ -2,7 +2,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import archiver from 'archiver';
+import JSZip from 'jszip';
 import { app } from 'electron';
 import cors from 'cors';
 import mammoth from 'mammoth';
@@ -10644,7 +10644,6 @@ Rules:
     private async exportAllData(req: express.Request, res: express.Response) {
         try {
             // Parse include options from query params
-            // Debug: log raw query string and parsed params
             console.log('[Export] Raw URL:', req.url);
             console.log('[Export] Query params:', JSON.stringify(req.query));
 
@@ -10666,24 +10665,8 @@ Rules:
             const exportAll = includeSet.size === 0;
             const shouldInclude = (key: string) => exportAll || includeSet.has(key);
 
-            // Set response headers for ZIP download
-            res.setHeader('Content-Type', 'application/zip');
-            res.setHeader('Content-Disposition', `attachment; filename="alma-backup-${new Date().toISOString().slice(0, 10)}.zip"`);
-
-            // Create ZIP archive
-            const archive = archiver('zip', { zlib: { level: 9 } });
-
-            // Add error handling for archive
-            archive.on('error', err => {
-                console.error('[Export] Archive error:', err);
-                throw err;
-            });
-
-            archive.on('warning', err => {
-                console.warn('[Export] Archive warning:', err);
-            });
-
-            archive.pipe(res);
+            // Create ZIP using JSZip (more reliable than archiver for in-memory generation)
+            const zip = new JSZip();
 
             // Add manifest file
             const manifest = {
@@ -10698,7 +10681,7 @@ Rules:
                 const data = providers.map(p => ({ ...p }));
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] providers: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'providers.json' });
+                zip.file('providers.json', jsonStr);
                 manifest.includedData.push('providers');
             }
 
@@ -10714,7 +10697,7 @@ Rules:
                 });
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] threads: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'threads.json' });
+                zip.file('threads.json', jsonStr);
                 manifest.includedData.push('threads');
             }
 
@@ -10723,7 +10706,7 @@ Rules:
                 const data = databaseService.getAllPromptApps() || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] promptApps: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'promptApps.json' });
+                zip.file('promptApps.json', jsonStr);
                 manifest.includedData.push('promptApps');
             }
 
@@ -10732,7 +10715,7 @@ Rules:
                 const data = databaseService.getAllPrompts() || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] prompts: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'prompts.json' });
+                zip.file('prompts.json', jsonStr);
                 manifest.includedData.push('prompts');
             }
 
@@ -10741,7 +10724,7 @@ Rules:
                 const data = databaseService.getAllWorkspaces({ includeHiddenTemporary: true }) || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] workspaces: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'workspaces.json' });
+                zip.file('workspaces.json', jsonStr);
                 manifest.includedData.push('workspaces');
             }
 
@@ -10755,7 +10738,7 @@ Rules:
                 }));
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] mcpServers: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'mcpServers.json' });
+                zip.file('mcpServers.json', jsonStr);
                 manifest.includedData.push('mcpServers');
             }
 
@@ -10764,7 +10747,7 @@ Rules:
                 const data = databaseService.getAllCustomThemes() || [];
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] customThemes: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'customThemes.json' });
+                zip.file('customThemes.json', jsonStr);
                 manifest.includedData.push('customThemes');
             }
 
@@ -10789,7 +10772,7 @@ Rules:
                 }
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] memories: ${data.length} items, ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'memories.json' });
+                zip.file('memories.json', jsonStr);
                 manifest.includedData.push('memories');
             }
 
@@ -10806,19 +10789,26 @@ Rules:
                 }
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] settings: ${jsonStr.length} bytes`);
-                archive.append(Buffer.from(jsonStr, 'utf8'), { name: 'settings.json' });
+                zip.file('settings.json', jsonStr);
                 manifest.includedData.push('settings');
             }
 
             // Add manifest as the last file
             const manifestStr = JSON.stringify(manifest, null, 2);
             console.log(`[Export] manifest: ${manifestStr.length} bytes, included: ${manifest.includedData.join(', ')}`);
-            archive.append(Buffer.from(manifestStr, 'utf8'), { name: 'manifest.json' });
+            zip.file('manifest.json', manifestStr);
 
-            // Finalize the archive
-            console.log('[Export] Finalizing archive...');
-            await archive.finalize();
-            console.log('[Export] Archive finalized successfully');
+            // Generate ZIP buffer and send
+            console.log('[Export] Generating ZIP buffer...');
+            const zipBuffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+            console.log(`[Export] ZIP generated: ${zipBuffer.length} bytes`);
+
+            // Set response headers and send
+            res.setHeader('Content-Type', 'application/zip');
+            res.setHeader('Content-Disposition', `attachment; filename="alma-backup-${new Date().toISOString().slice(0, 10)}.zip"`);
+            res.setHeader('Content-Length', zipBuffer.length);
+            res.send(zipBuffer);
+            console.log('[Export] ZIP sent successfully');
         } catch (error) {
             console.error('Error exporting data:', error);
             if (!res.headersSent) {
