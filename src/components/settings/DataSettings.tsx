@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useI18n } from '@/hooks';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Settings, Bot, MessageSquare, Sparkles, FileText, FolderOpen, Plug, Palette, Brain, Check, Download, Upload } from 'lucide-react';
 import JSZip from 'jszip';
+import { cn } from '@/lib/utils';
 
 const API_BASE_URL = `http://localhost:${import.meta.env.VITE_API_PORT || 23001}`;
 
@@ -33,6 +33,13 @@ const defaultExportOptions: ExportOptions = {
     memories: true,
 };
 
+interface ExportOptionItem {
+    key: keyof ExportOptions;
+    label: string;
+    icon: React.ReactNode;
+    description: string;
+}
+
 export function DataSettings() {
     const { t } = useI18n();
     const [isExporting, setIsExporting] = useState(false);
@@ -40,8 +47,8 @@ export function DataSettings() {
     const [showExportDialog, setShowExportDialog] = useState(false);
     const [exportOptions, setExportOptions] = useState<ExportOptions>(defaultExportOptions);
 
-    const handleExportOptionChange = (key: keyof ExportOptions, checked: boolean) => {
-        setExportOptions(prev => ({ ...prev, [key]: checked }));
+    const handleExportOptionChange = (key: keyof ExportOptions) => {
+        setExportOptions(prev => ({ ...prev, [key]: !prev[key] }));
     };
 
     const handleSelectAll = () => {
@@ -195,51 +202,139 @@ export function DataSettings() {
         }
     };
 
-    const exportOptionItems: { key: keyof ExportOptions; label: string }[] = [
-        { key: 'settings', label: t('settings.data.exportOption.settings') },
-        { key: 'providers', label: t('settings.data.exportOption.providers') },
-        { key: 'threads', label: t('settings.data.exportOption.threads') },
-        { key: 'promptApps', label: t('settings.data.exportOption.promptApps') },
-        { key: 'prompts', label: t('settings.data.exportOption.prompts') },
-        { key: 'workspaces', label: t('settings.data.exportOption.workspaces') },
-        { key: 'mcpServers', label: t('settings.data.exportOption.mcpServers') },
-        { key: 'customThemes', label: t('settings.data.exportOption.customThemes') },
-        { key: 'memories', label: t('settings.data.exportOption.memories') },
+    const exportOptionItems: ExportOptionItem[] = [
+        {
+            key: 'settings',
+            label: t('settings.data.exportOption.settings'),
+            icon: <Settings className="size-4" />,
+            description: t('settings.data.exportOptionDesc.settings'),
+        },
+        {
+            key: 'providers',
+            label: t('settings.data.exportOption.providers'),
+            icon: <Bot className="size-4" />,
+            description: t('settings.data.exportOptionDesc.providers'),
+        },
+        {
+            key: 'threads',
+            label: t('settings.data.exportOption.threads'),
+            icon: <MessageSquare className="size-4" />,
+            description: t('settings.data.exportOptionDesc.threads'),
+        },
+        {
+            key: 'promptApps',
+            label: t('settings.data.exportOption.promptApps'),
+            icon: <Sparkles className="size-4" />,
+            description: t('settings.data.exportOptionDesc.promptApps'),
+        },
+        {
+            key: 'prompts',
+            label: t('settings.data.exportOption.prompts'),
+            icon: <FileText className="size-4" />,
+            description: t('settings.data.exportOptionDesc.prompts'),
+        },
+        {
+            key: 'workspaces',
+            label: t('settings.data.exportOption.workspaces'),
+            icon: <FolderOpen className="size-4" />,
+            description: t('settings.data.exportOptionDesc.workspaces'),
+        },
+        {
+            key: 'mcpServers',
+            label: t('settings.data.exportOption.mcpServers'),
+            icon: <Plug className="size-4" />,
+            description: t('settings.data.exportOptionDesc.mcpServers'),
+        },
+        {
+            key: 'customThemes',
+            label: t('settings.data.exportOption.customThemes'),
+            icon: <Palette className="size-4" />,
+            description: t('settings.data.exportOptionDesc.customThemes'),
+        },
+        {
+            key: 'memories',
+            label: t('settings.data.exportOption.memories'),
+            icon: <Brain className="size-4" />,
+            description: t('settings.data.exportOptionDesc.memories'),
+        },
     ];
 
-    const hasAnySelected = Object.values(exportOptions).some(v => v);
+    const selectedCount = Object.values(exportOptions).filter(Boolean).length;
+    const totalCount = Object.keys(exportOptions).length;
 
     return (
         <div className="space-y-6">
             {/* Export Options Dialog */}
             <Dialog open={showExportDialog} onOpenChange={setShowExportDialog}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-lg">
                     <DialogHeader>
-                        <DialogTitle>{t('settings.data.selectExportData')}</DialogTitle>
+                        <DialogTitle className="text-xl">{t('settings.data.selectExportData')}</DialogTitle>
+                        <DialogDescription>{t('settings.data.selectExportDataDesc')}</DialogDescription>
                     </DialogHeader>
-                    <div className="py-4">
-                        <div className="flex gap-2 mb-4">
-                            <Button variant="outline" size="sm" onClick={handleSelectAll}>
-                                {t('settings.data.selectAll')}
-                            </Button>
-                            <Button variant="outline" size="sm" onClick={handleSelectNone}>
-                                {t('settings.data.selectNone')}
-                            </Button>
+
+                    <div className="py-2">
+                        {/* Quick actions */}
+                        <div className="flex items-center justify-between mb-4">
+                            <span className="text-sm text-muted-foreground">
+                                {selectedCount} / {totalCount} {t('settings.data.selected')}
+                            </span>
+                            <div className="flex gap-2">
+                                <Button variant="ghost" size="sm" onClick={handleSelectAll} className="h-7 text-xs">
+                                    {t('settings.data.selectAll')}
+                                </Button>
+                                <Button variant="ghost" size="sm" onClick={handleSelectNone} className="h-7 text-xs">
+                                    {t('settings.data.selectNone')}
+                                </Button>
+                            </div>
                         </div>
-                        <div className="space-y-3">
-                            {exportOptionItems.map(item => (
-                                <label key={item.key} className="flex items-center gap-3 cursor-pointer">
-                                    <Checkbox checked={exportOptions[item.key]} onCheckedChange={checked => handleExportOptionChange(item.key, !!checked)} />
-                                    <span className="text-sm">{item.label}</span>
-                                </label>
-                            ))}
+
+                        {/* Options grid */}
+                        <div className="grid grid-cols-1 gap-2 max-h-[360px] overflow-y-auto pr-1">
+                            {exportOptionItems.map(item => {
+                                const isSelected = exportOptions[item.key];
+                                return (
+                                    <button
+                                        key={item.key}
+                                        type="button"
+                                        onClick={() => handleExportOptionChange(item.key)}
+                                        className={cn(
+                                            'flex items-center gap-3 p-3 rounded-lg border text-left transition-all',
+                                            'hover:bg-muted/50',
+                                            isSelected ? 'border-primary bg-primary/5 dark:bg-primary/10' : 'border-border bg-background'
+                                        )}
+                                    >
+                                        <div
+                                            className={cn(
+                                                'flex items-center justify-center size-8 rounded-md transition-colors',
+                                                isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
+                                            )}
+                                        >
+                                            {item.icon}
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <div className="font-medium text-sm">{item.label}</div>
+                                            <div className="text-xs text-muted-foreground truncate">{item.description}</div>
+                                        </div>
+                                        <div
+                                            className={cn(
+                                                'flex items-center justify-center size-5 rounded-full border-2 transition-all',
+                                                isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/30'
+                                            )}
+                                        >
+                                            {isSelected && <Check className="size-3" strokeWidth={3} />}
+                                        </div>
+                                    </button>
+                                );
+                            })}
                         </div>
                     </div>
-                    <DialogFooter>
+
+                    <DialogFooter className="gap-2 sm:gap-0">
                         <Button variant="outline" onClick={() => setShowExportDialog(false)}>
                             {t('common.cancel')}
                         </Button>
-                        <Button onClick={handleExportData} disabled={!hasAnySelected}>
+                        <Button onClick={handleExportData} disabled={selectedCount === 0} className="gap-2">
+                            <Download className="size-4" />
                             {t('settings.data.export')}
                         </Button>
                     </DialogFooter>
@@ -250,13 +345,13 @@ export function DataSettings() {
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.data.dataManagement')}</h3>
                 <div className="grid grid-cols-2 gap-4">
-                    <Button variant="outline" onClick={() => setShowExportDialog(true)} disabled={isExporting}>
-                        {isExporting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        {t('settings.data.exportData')}
+                    <Button variant="outline" onClick={() => setShowExportDialog(true)} disabled={isExporting} className="h-auto py-4 flex-col gap-2">
+                        {isExporting ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />}
+                        <span>{t('settings.data.exportData')}</span>
                     </Button>
-                    <Button variant="outline" onClick={handleImportData} disabled={isImporting}>
-                        {isImporting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                        {t('settings.data.importData')}
+                    <Button variant="outline" onClick={handleImportData} disabled={isImporting} className="h-auto py-4 flex-col gap-2">
+                        {isImporting ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
+                        <span>{t('settings.data.importData')}</span>
                     </Button>
                 </div>
             </Card>

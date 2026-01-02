@@ -752,6 +752,8 @@
             "selectAll": "すべて選択",
             "selectNone": "すべて解除",
             "export": "エクスポート",
+            "selectExportDataDesc": "バックアップファイルに含めるデータを選択してください",
+            "selected": "選択済み",
             "exportOption": {
                 "settings": "設定",
                 "providers": "AIプロバイダー",
@@ -762,6 +764,17 @@
                 "mcpServers": "MCPサーバー",
                 "customThemes": "カスタムテーマ",
                 "memories": "メモリ"
+            },
+            "exportOptionDesc": {
+                "settings": "アプリの設定、外観、動作の構成",
+                "providers": "APIキーとプロバイダー設定",
+                "threads": "すべての会話スレッドとメッセージ",
+                "promptApps": "カスタムプロンプトアプリの設定",
+                "prompts": "クイックスラッシュコマンドプロンプト",
+                "workspaces": "ワークスペースディレクトリと設定",
+                "mcpServers": "MCPサーバー設定",
+                "customThemes": "ユーザー作成のカラースキーム",
+                "memories": "AIメモリエントリとコンテキスト"
             },
             "dangerousOperations": "危険な操作",
             "clearAllLocalData": "すべてのローカルデータをクリア",

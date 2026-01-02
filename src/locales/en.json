@@ -757,6 +757,8 @@
             "selectAll": "Select All",
             "selectNone": "Select None",
             "export": "Export",
+            "selectExportDataDesc": "Choose which data to include in your backup file",
+            "selected": "selected",
             "exportOption": {
                 "settings": "Settings",
                 "providers": "AI Providers",
@@ -767,6 +769,17 @@
                 "mcpServers": "MCP Servers",
                 "customThemes": "Custom Themes",
                 "memories": "Memories"
+            },
+            "exportOptionDesc": {
+                "settings": "App preferences, appearance, and behavior settings",
+                "providers": "API keys and provider configurations",
+                "threads": "All conversation threads and messages",
+                "promptApps": "Custom prompt application configurations",
+                "prompts": "Quick slash command prompts",
+                "workspaces": "Workspace directories and preferences",
+                "mcpServers": "MCP server configurations",
+                "customThemes": "User-created color schemes",
+                "memories": "AI memory entries and context"
             },
             "dangerousOperations": "Dangerous Operations",
             "clearAllLocalData": "Clear All Local Data",

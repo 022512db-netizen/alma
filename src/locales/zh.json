@@ -757,6 +757,8 @@
             "selectAll": "全选",
             "selectNone": "取消全选",
             "export": "导出",
+            "selectExportDataDesc": "选择要包含在备份文件中的数据",
+            "selected": "已选择",
             "exportOption": {
                 "settings": "设置",
                 "providers": "AI 提供商",
@@ -767,6 +769,17 @@
                 "mcpServers": "MCP 服务器",
                 "customThemes": "自定义主题",
                 "memories": "记忆"
+            },
+            "exportOptionDesc": {
+                "settings": "应用偏好设置、外观和行为配置",
+                "providers": "API 密钥和提供商配置",
+                "threads": "所有对话线程和消息",
+                "promptApps": "自定义提示词应用配置",
+                "prompts": "快捷斜杠命令提示词",
+                "workspaces": "工作区目录和偏好设置",
+                "mcpServers": "MCP 服务器配置",
+                "customThemes": "用户创建的配色方案",
+                "memories": "AI 记忆条目和上下文"
             },
             "dangerousOperations": "危险操作",
             "clearAllLocalData": "清除所有本地数据",
