@@ -272,8 +272,14 @@ function createTray() {
     const iconPath = getAppIconPath();
     const trayIcon = nativeImage.createFromPath(iconPath);
 
-    // Resize icon for tray (16x16 on Windows, 22x22 on macOS with @2x support)
-    const resizedIcon = trayIcon.resize({ width: 16, height: 16 });
+    if (trayIcon.isEmpty()) {
+        console.error('[Tray] Failed to load tray icon from:', iconPath);
+        return;
+    }
+
+    // Tray icon sizes: macOS menu bar = 22x22, Windows system tray = 24x24
+    const traySize = process.platform === 'darwin' ? 22 : 24;
+    const resizedIcon = trayIcon.resize({ width: traySize, height: traySize });
 
     tray = new Tray(resizedIcon);
     tray.setToolTip('Alma');
