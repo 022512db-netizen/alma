@@ -16,24 +16,7 @@ import { SkillsSettings } from '@/components/settings/SkillsSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
-import {
-    Bot,
-    Cog,
-    Globe,
-    MessageCircleMore,
-    Palette,
-    Keyboard,
-    Info,
-    Brain,
-    Plug,
-    FolderOpen,
-    Sparkles,
-    Mic,
-    Search,
-    Wand2,
-    Brush,
-    RotateCcw,
-} from 'lucide-react';
+import { Bot, Cog, Globe, MessageCircleMore, Palette, Keyboard, Info, Brain, Plug, FolderOpen, Sparkles, Mic, Search, Wand2, Brush } from 'lucide-react';
 import { useI18n, useSettings } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
 
@@ -154,7 +137,7 @@ export function SettingsWindow() {
     const [isSaving, setIsSaving] = useState(false);
 
     // Use the new jotai + SWR settings hook
-    const { settings, isLoading, updateSettings: saveSettings, resetSettings: performReset } = useSettings();
+    const { settings, isLoading, updateSettings: saveSettings } = useSettings();
 
     // Sync settings when loaded
     useEffect(() => {
@@ -206,18 +189,6 @@ export function SettingsWindow() {
             alert(t('settings.saveFailed') + ': ' + (error instanceof Error ? error.message : t('common.unknown')));
         } finally {
             setIsSaving(false);
-        }
-    };
-
-    const handleReset = async () => {
-        if (confirm(t('settings.resetConfirm'))) {
-            try {
-                await performReset();
-                setHasUnsavedChanges(false);
-            } catch (error) {
-                console.error('Failed to reset settings:', error);
-                alert(t('settings.resetFailed') + ': ' + (error instanceof Error ? error.message : t('common.unknown')));
-            }
         }
     };
 
@@ -276,19 +247,6 @@ export function SettingsWindow() {
                             </button>
                         );
                     })}
-                </div>
-
-                {/* Bottom action menu */}
-                <div className="border-t border-border p-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        className="w-full gap-2 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950 border-red-200"
-                        onClick={handleReset}
-                    >
-                        <RotateCcw size={16} />
-                        {t('settings.resetSettings')}
-                    </Button>
                 </div>
             </div>
 
