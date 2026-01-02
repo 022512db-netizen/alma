@@ -10677,11 +10677,7 @@ Rules:
             // Export providers
             if (shouldInclude('providers')) {
                 const providers = databaseService.getAllProviders() || [];
-                const data = providers.map(p => ({
-                    ...p,
-                    // Don't export API keys for security
-                    apiKey: p.apiKey ? '***REDACTED***' : null,
-                }));
+                const data = providers.map(p => ({ ...p }));
                 const jsonStr = JSON.stringify(data, null, 2);
                 console.log(`[Export] providers: ${data.length} items, ${jsonStr.length} bytes`);
                 archive.append(jsonStr, { name: 'providers.json' });
