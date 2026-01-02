@@ -15,6 +15,29 @@ const ToolOpenContext = createContext<boolean>(false);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => Object.prototype.toString.call(value) === '[object Object]';
 
+// ACP Diff content type (from https://agentclientprotocol.com/protocol/tool-calls#diffs)
+interface ACPDiffContent {
+    type: 'diff';
+    path: string;
+    oldText: string | null;
+    newText: string;
+}
+
+const isACPDiffContent = (value: unknown): value is ACPDiffContent => {
+    return isPlainObject(value) && value.type === 'diff' && typeof value.path === 'string' && typeof value.newText === 'string';
+};
+
+// Extract diff contents from output (can be a single diff or array of diffs)
+const extractDiffContents = (output: unknown): ACPDiffContent[] => {
+    if (Array.isArray(output)) {
+        return output.filter(isACPDiffContent);
+    }
+    if (isACPDiffContent(output)) {
+        return [output];
+    }
+    return [];
+};
+
 const formatPrimitive = (value: unknown): string => {
     if (typeof value === 'string') {
         return `"${value}"`;
@@ -221,9 +244,21 @@ const isWriteToolInput = (input: unknown): input is WriteToolInput => {
     return isPlainObject(input) && typeof input.file_path === 'string' && typeof input.content === 'string';
 };
 
-export const ToolInput = ({ className, input, output, toolName, ...props }: ToolInputProps) => {
+// ACP Provider may wrap tool input in {toolCallId, toolName, args} format
+// This function extracts the actual args if wrapped
+const unwrapACPInput = (input: unknown): unknown => {
+    if (isPlainObject(input) && 'args' in input && isPlainObject(input.args)) {
+        return input.args;
+    }
+    return input;
+};
+
+export const ToolInput = ({ className, input: rawInput, output, toolName, ...props }: ToolInputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
+
+    // Unwrap ACP input format if needed
+    const input = useMemo(() => unwrapACPInput(rawInput), [rawInput]);
 
     // Track if the tool has been opened at least once (for lazy rendering)
     useEffect(() => {
@@ -322,6 +357,10 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
         }
     }, [isToolOpen, hasBeenOpened]);
 
+    // Check for ACP diff content in output
+    const diffContents = useMemo(() => extractDiffContents(output), [output]);
+    const hasDiffContent = diffContents.length > 0;
+
     // Only compute formatted output when tool has been opened (lazy)
     const formattedOutput = useMemo(() => {
         if (!hasOutput) return '';
@@ -365,6 +404,21 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
                 <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
                     <span className="italic">Expand to view output ({formatBytes(outputSizeBytes)})</span>
                 </div>
+            </div>
+        );
+    }
+
+    // Render ACP diff content if present
+    if (hasDiffContent && hasBeenOpened) {
+        return (
+            <div className={cn('space-y-2 overflow-hidden p-4', className)} {...props}>
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">File Changes</h4>
+                {diffContents.map((diff, index) => (
+                    <div key={`${diff.path}-${index}`} className="space-y-1">
+                        <div className="truncate font-mono text-xs text-muted-foreground">{diff.path}</div>
+                        <EditToolDiff oldString={diff.oldText || ''} newString={diff.newText} filePath={diff.path} />
+                    </div>
+                ))}
             </div>
         );
     }

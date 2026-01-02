@@ -263,6 +263,7 @@ async function* processACPFullStream(
             toolCallId: string;
             toolName: string;
             args: any;
+            argsText: string; // Accumulated JSON text for streaming tool input
             state: 'input-streaming' | 'input-available' | 'output-available' | 'output-error';
             output?: any;
             error?: string;
@@ -476,6 +477,7 @@ async function* processACPFullStream(
                         toolCallId: toolCallId,
                         toolName: part.toolName,
                         args: {},
+                        argsText: '', // Initialize for accumulating JSON text
                         state: 'input-streaming',
                         partIndex: toolPartIndex,
                         providerExecuted: part.providerExecuted,
@@ -489,14 +491,31 @@ async function* processACPFullStream(
                     const tool = findToolById(part.id);
                     if (tool) {
                         tool.state = 'input-streaming';
-                        // Parse delta as JSON and merge with existing args
-                        try {
-                            // Tool input comes as JSON string chunks, we need to accumulate
-                            // For now, just update state
-                        } catch {
-                            // Ignore parse errors during streaming
+
+                        // Accumulate JSON text from delta
+                        const delta = (part as any).delta as string;
+                        if (delta) {
+                            tool.argsText += delta;
+
+                            // Try to parse accumulated JSON text using best-effort parser
+                            try {
+                                const partialArgs = bestEffortJsonParse(tool.argsText);
+                                if (partialArgs && typeof partialArgs === 'object') {
+                                    // ACP may wrap args in {toolCallId, toolName, args} format
+                                    // Extract the actual args if wrapped
+                                    const actualArgs = partialArgs.args && typeof partialArgs.args === 'object' ? partialArgs.args : partialArgs;
+                                    tool.args = actualArgs;
+                                    // Update the input in parts array for StreamingDeltaTracker
+                                    if (parts[tool.partIndex]) {
+                                        (parts[tool.partIndex] as any).input = actualArgs;
+                                    }
+                                }
+                            } catch {
+                                // Ignore parse errors during streaming, continue accumulating
+                            }
                         }
-                        // Update the part in parts array
+
+                        // Update the part state in parts array
                         if (parts[tool.partIndex]) {
                             (parts[tool.partIndex] as any).state = 'input-streaming';
                         }
@@ -521,7 +540,10 @@ async function* processACPFullStream(
                     const tool = findToolById(part.toolCallId);
                     if (tool) {
                         // AI SDK uses 'input' for tool arguments
-                        const toolInput = (part as any).input ?? (part as any).args ?? {};
+                        const rawInput = (part as any).input ?? (part as any).args ?? {};
+                        // ACP may wrap args in {toolCallId, toolName, args} format
+                        // Extract the actual args if wrapped
+                        const toolInput = rawInput.args && typeof rawInput.args === 'object' ? rawInput.args : rawInput;
                         tool.args = toolInput;
                         tool.state = 'input-available';
                         if (parts[tool.partIndex]) {
