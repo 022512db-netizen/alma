@@ -445,14 +445,20 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
     for (const msg of messagesToConvert) {
         if (msg.role === 'user') {
             if (typeof msg.content === 'string') {
-                messages.push({ role: 'user', content: msg.content });
+                // Only add user message if there's actual content
+                if (msg.content && msg.content.trim().length > 0) {
+                    messages.push({ role: 'user', content: msg.content });
+                }
             } else {
                 const contentParts: ChatCompletionContentPart[] = [];
                 const toolResults: Array<{ tool_use_id: string; content: string }> = [];
 
                 for (const block of msg.content) {
                     if (block.type === 'text') {
-                        contentParts.push({ type: 'text', text: block.text });
+                        // Skip empty text blocks to avoid "text content blocks must be non-empty" error
+                        if (block.text && block.text.trim().length > 0) {
+                            contentParts.push({ type: 'text', text: block.text });
+                        }
                     } else if (block.type === 'image') {
                         contentParts.push({
                             type: 'image_url',
@@ -494,7 +500,10 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
             }
         } else if (msg.role === 'assistant') {
             if (typeof msg.content === 'string') {
-                messages.push({ role: 'assistant', content: msg.content });
+                // Only add assistant message if there's actual content
+                if (msg.content && msg.content.trim().length > 0) {
+                    messages.push({ role: 'assistant', content: msg.content });
+                }
             } else {
                 // Extract text content and tool calls
                 const textParts: string[] = [];
@@ -506,7 +515,10 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
 
                 for (const block of msg.content) {
                     if (block.type === 'text') {
-                        textParts.push(block.text);
+                        // Skip empty text blocks to avoid "text content blocks must be non-empty" error
+                        if (block.text && block.text.trim().length > 0) {
+                            textParts.push(block.text);
+                        }
                     } else if (block.type === 'tool_use') {
                         toolCalls.push({
                             id: block.id,
@@ -525,7 +537,8 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                         content: textParts.length > 0 ? textParts.join('\n') : null,
                         tool_calls: toolCalls,
                     });
-                } else {
+                } else if (textParts.length > 0) {
+                    // Only add assistant message if there's actual content
                     messages.push({
                         role: 'assistant',
                         content: textParts.join('\n'),
@@ -892,16 +905,22 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
     for (const msg of body.messages) {
         if (msg.role === 'user') {
             if (typeof msg.content === 'string') {
-                input.push({
-                    type: 'message',
-                    role: 'user',
-                    content: [{ type: 'input_text', text: msg.content }],
-                });
+                // Only add user message if there's actual content
+                if (msg.content && msg.content.trim().length > 0) {
+                    input.push({
+                        type: 'message',
+                        role: 'user',
+                        content: [{ type: 'input_text', text: msg.content }],
+                    });
+                }
             } else {
                 const contentParts: Array<Record<string, unknown>> = [];
                 for (const block of msg.content) {
                     if (block.type === 'text') {
-                        contentParts.push({ type: 'input_text', text: block.text });
+                        // Skip empty text blocks to avoid "text content blocks must be non-empty" error
+                        if (block.text && block.text.trim().length > 0) {
+                            contentParts.push({ type: 'input_text', text: block.text });
+                        }
                     } else if (block.type === 'image') {
                         contentParts.push({
                             type: 'input_image',
@@ -935,16 +954,22 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
             }
         } else if (msg.role === 'assistant') {
             if (typeof msg.content === 'string') {
-                input.push({
-                    type: 'message',
-                    role: 'assistant',
-                    content: [{ type: 'output_text', text: msg.content }],
-                });
+                // Only add assistant message if there's actual content
+                if (msg.content && msg.content.trim().length > 0) {
+                    input.push({
+                        type: 'message',
+                        role: 'assistant',
+                        content: [{ type: 'output_text', text: msg.content }],
+                    });
+                }
             } else {
                 const textParts: string[] = [];
                 for (const block of msg.content) {
                     if (block.type === 'text') {
-                        textParts.push(block.text);
+                        // Skip empty text blocks to avoid "text content blocks must be non-empty" error
+                        if (block.text && block.text.trim().length > 0) {
+                            textParts.push(block.text);
+                        }
                     } else if (block.type === 'tool_use') {
                         // Add tool call as function_call
                         input.push({
