@@ -4,6 +4,7 @@ import { X, ImageIcon, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 
 interface GalleryImage {
     id: string;
@@ -139,15 +140,8 @@ export function GalleryWindow() {
     const [baseURL, setBaseURL] = useState<string>('');
     const [hasMore, setHasMore] = useState(true);
     const isLoadingRef = useRef(false);
-    const [platform, setPlatform] = useState<string>('win32');
-
-    useEffect(() => {
-        if (window.platform) {
-            window.platform.get().then(p => setPlatform(p));
-        }
-    }, []);
-
-    const isMac = platform === 'darwin';
+    const contentRef = useRef<HTMLDivElement>(null);
+    const { isMac } = usePlatformContext();
 
     // Fetch images with pagination
     const fetchImages = useCallback(async (url: string, offset: number, append: boolean) => {
@@ -222,23 +216,24 @@ export function GalleryWindow() {
         }
     }, [baseURL, hasMore, images.length, fetchImages]);
 
-    // Window scroll listener for infinite loading
+    // Content scroll listener for infinite loading
     useEffect(() => {
         if (isLoading || !hasMore) return;
 
+        const container = contentRef.current;
+        if (!container) return;
+
         const handleScroll = () => {
             // Check if scrolled near bottom (within 300px)
-            const scrollTop = window.scrollY;
-            const windowHeight = window.innerHeight;
-            const documentHeight = document.documentElement.scrollHeight;
+            const { scrollTop, scrollHeight, clientHeight } = container;
 
-            if (documentHeight - scrollTop - windowHeight < 300) {
+            if (scrollHeight - scrollTop - clientHeight < 300) {
                 loadMore();
             }
         };
 
-        window.addEventListener('scroll', handleScroll, { passive: true });
-        return () => window.removeEventListener('scroll', handleScroll);
+        container.addEventListener('scroll', handleScroll, { passive: true });
+        return () => container.removeEventListener('scroll', handleScroll);
     }, [isLoading, hasMore, loadMore]);
 
     // Handle image click - open lightbox in new window
@@ -260,13 +255,13 @@ export function GalleryWindow() {
     }, []);
 
     return (
-        <div className={`gallery-shell min-h-screen bg-transparent relative overflow-hidden ${isMac ? 'rounded-[26px]' : ''}`}>
+        <div className={`gallery-shell h-screen bg-transparent relative flex flex-col ${isMac ? 'rounded-[26px]' : ''}`}>
             {/* Background layer for transparent windows */}
             <div className={`absolute inset-0 bg-slate-100 dark:bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
 
-            {/* Header - sticky at top */}
+            {/* Header - fixed at top */}
             <div
-                className="sticky top-0 z-20 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
+                className="flex-shrink-0 z-20 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
             >
                 <div className="flex items-center gap-3">
@@ -285,8 +280,8 @@ export function GalleryWindow() {
                 </div>
             </div>
 
-            {/* Content */}
-            <div className="relative z-10">
+            {/* Content - scrollable area */}
+            <div ref={contentRef} className="relative z-10 flex-1 overflow-auto">
                 {isLoading ? (
                     <div className="flex items-center justify-center" style={{ height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
                         <div className="text-center">
