@@ -272,9 +272,9 @@ export function DataSettings() {
                         <DialogDescription>{t('settings.data.selectExportDataDesc')}</DialogDescription>
                     </DialogHeader>
 
-                    <div className="py-2">
+                    <div className="py-2 px-5">
                         {/* Quick actions */}
-                        <div className="flex items-center justify-between mb-4 px-4">
+                        <div className="flex items-center justify-between mb-4">
                             <span className="text-sm text-muted-foreground">
                                 {selectedCount} / {totalCount} {t('settings.data.selected')}
                             </span>
@@ -289,7 +289,7 @@ export function DataSettings() {
                         </div>
 
                         {/* Options grid */}
-                        <div className="grid grid-cols-1 gap-2 max-h-[360px] overflow-y-auto px-4">
+                        <div className="grid grid-cols-1 gap-2 max-h-[360px] overflow-y-auto">
                             {exportOptionItems.map(item => {
                                 const isSelected = exportOptions[item.key];
                                 return (
