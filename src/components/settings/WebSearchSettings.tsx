@@ -42,6 +42,7 @@ export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps
                                 <SelectItem value="xiaohongshu">{t('settings.webSearch.xiaohongshu')}</SelectItem>
                             </SelectContent>
                         </Select>
+                        {currentEngine === 'xiaohongshu' && <p className="text-xs text-destructive mt-2">{t('settings.webSearch.xiaohongshuWarning')}</p>}
                         <p className="text-xs text-muted-foreground mt-2">{t('settings.webSearch.engineDescription')}</p>
                     </div>
                 </div>

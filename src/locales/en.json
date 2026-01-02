@@ -718,6 +718,7 @@
             "searchEngine": "Search Engine",
             "selectEngine": "Select Search Engine",
             "xiaohongshu": "Xiaohongshu (RED)",
+            "xiaohongshuWarning": "Using Xiaohongshu search may result in account suspension, use at your own risk",
             "engineDescription": "Choose which search engine to use for web searches. Google is recommended for general searches, while Xiaohongshu is useful for Chinese lifestyle and shopping content.",
             "googleSettings": "Google Search Settings",
             "googleSettingsDesc": "Open a browser window to configure Google search settings (language, region, SafeSearch, etc.). These settings will be used when WebSearch retrieves results.",
