@@ -3,6 +3,7 @@ import { Minus, X, Maximize2, Square, EyeOff, FolderOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 
 declare global {
     interface Window {
@@ -38,21 +39,17 @@ interface TitleBarProps {
 
 export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarCollapsed = false }: TitleBarProps) {
     const { t } = useI18n();
-    const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
+    const { isMac } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
 
     useEffect(() => {
-        const initializePlatform = async () => {
-            if (window.platform) {
-                const platformName = await window.platform.get();
-                setPlatform(platformName as 'darwin' | 'win32' | 'linux');
-            }
+        const initializeWindow = async () => {
             if (window.windowControls) {
                 setIsMaximized(await window.windowControls.isMaximized());
             }
         };
 
-        initializePlatform();
+        initializeWindow();
 
         // Poll for maximize state changes (for Linux where we use custom buttons)
         const interval = setInterval(async () => {
@@ -63,8 +60,6 @@ export function TitleBar({ chatThreadInfo, showBottomShadow = false, sidebarColl
 
         return () => clearInterval(interval);
     }, []);
-
-    const isMac = platform === 'darwin';
 
     const handleMinimize = async () => {
         if (window.windowControls) {

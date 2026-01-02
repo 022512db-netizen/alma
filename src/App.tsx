@@ -20,6 +20,7 @@ import { SidebarProvider } from '@/contexts/SidebarContext';
 import { ArtifactPanelProvider } from '@/contexts/ArtifactPanelContext';
 import { ArtifactWorkspaceProvider } from '@/contexts/ArtifactWorkspaceContext';
 import { ChristmasProvider } from '@/contexts/ChristmasContext';
+import { PlatformProvider } from '@/contexts/PlatformContext';
 import { PromptAppsModals } from '@/components/prompt-apps/PromptAppsModals';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
@@ -215,26 +216,28 @@ function AppContent() {
 function AppWithProviders() {
     // Initial revealed state is false; AppContent will update it after loading settings from DB
     return (
-        <SWRConfig value={swrConfig}>
-            <ThemeProvider>
-                <TooltipProvider delayDuration={300}>
-                    <RevealProvider initialRevealed={false}>
-                        <PromptAppsProvider>
-                            <SidebarProvider>
-                                <ArtifactPanelProvider>
-                                    <ArtifactWorkspaceProvider>
-                                        <ChristmasProvider>
-                                            <AppContent />
-                                            <Toaster richColors position="top-center" />
-                                        </ChristmasProvider>
-                                    </ArtifactWorkspaceProvider>
-                                </ArtifactPanelProvider>
-                            </SidebarProvider>
-                        </PromptAppsProvider>
-                    </RevealProvider>
-                </TooltipProvider>
-            </ThemeProvider>
-        </SWRConfig>
+        <PlatformProvider>
+            <SWRConfig value={swrConfig}>
+                <ThemeProvider>
+                    <TooltipProvider delayDuration={300}>
+                        <RevealProvider initialRevealed={false}>
+                            <PromptAppsProvider>
+                                <SidebarProvider>
+                                    <ArtifactPanelProvider>
+                                        <ArtifactWorkspaceProvider>
+                                            <ChristmasProvider>
+                                                <AppContent />
+                                                <Toaster richColors position="top-center" />
+                                            </ChristmasProvider>
+                                        </ArtifactWorkspaceProvider>
+                                    </ArtifactPanelProvider>
+                                </SidebarProvider>
+                            </PromptAppsProvider>
+                        </RevealProvider>
+                    </TooltipProvider>
+                </ThemeProvider>
+            </SWRConfig>
+        </PlatformProvider>
     );
 }
 

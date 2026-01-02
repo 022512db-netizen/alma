@@ -105,7 +105,10 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
     description: taskDescription,
     inputSchema: zodSchema(taskInputSchema),
     outputSchema: zodSchema(taskOutputSchema),
-    execute: async ({ description, prompt, subagent_type, model, resume, run_in_background }) => {
+    execute: async ({ description, prompt, subagent_type, model, resume, run_in_background }, options) => {
+        // Extract toolCallId from AI SDK options for parent-child linking
+        const parentToolCallId = (options as { toolCallId?: string })?.toolCallId;
+
         let task;
 
         if (resume) {
@@ -139,6 +142,7 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
         const result = await executeAgentWithCurrentModel(task, {
             threadId: subagentInfo?.threadId,
             parentMessageId: subagentInfo?.parentMessageId,
+            parentToolCallId,
             onStreamProgress: subagentInfo?.onStreamProgress,
         });
 

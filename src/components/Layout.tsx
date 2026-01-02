@@ -15,6 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ThreadSearchModal } from '@/components/ThreadSearchModal';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { cn } from '@/lib/utils';
 import { ToolModelReminder } from '@/components/ToolModelReminder';
 import { Snowfall } from '@/components/ChristmasEffects';
@@ -108,38 +109,29 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
         }
     }, [navigate, t, mutate]);
 
-    const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
+    const { platform, isMac } = usePlatformContext();
 
     useEffect(() => {
-        const initializePlatform = async () => {
-            if (window.platform) {
-                const platformName = await window.platform.get();
-                setPlatform(platformName as 'darwin' | 'win32' | 'linux');
+        // On macOS, convert any Ctrl+ keybindings to Cmd+ (except for keybindings without modifiers like 'Enter')
+        if (platform === 'darwin' && settings?.keybindings) {
+            const platformDefaults = getPlatformDefaultKeybindings(platform);
+            const updatedKeybindings = { ...settings.keybindings };
+            let needsUpdate = false;
 
-                // On macOS, convert any Ctrl+ keybindings to Cmd+ (except for keybindings without modifiers like 'Enter')
-                if (platformName === 'darwin' && settings?.keybindings) {
-                    const platformDefaults = getPlatformDefaultKeybindings(platformName);
-                    const updatedKeybindings = { ...settings.keybindings };
-                    let needsUpdate = false;
-
-                    for (const key of Object.keys(platformDefaults) as Array<keyof typeof platformDefaults>) {
-                        const currentValue = settings.keybindings[key];
-                        // If current value uses Ctrl+ and platform default uses Cmd+, update it
-                        if (currentValue?.startsWith('Ctrl+') && platformDefaults[key]?.startsWith('Cmd+')) {
-                            updatedKeybindings[key] = currentValue.replace('Ctrl+', 'Cmd+');
-                            needsUpdate = true;
-                        }
-                    }
-
-                    if (needsUpdate) {
-                        updateSettings({ keybindings: updatedKeybindings });
-                    }
+            for (const key of Object.keys(platformDefaults) as Array<keyof typeof platformDefaults>) {
+                const currentValue = settings.keybindings[key];
+                // If current value uses Ctrl+ and platform default uses Cmd+, update it
+                if (currentValue?.startsWith('Ctrl+') && platformDefaults[key]?.startsWith('Cmd+')) {
+                    updatedKeybindings[key] = currentValue.replace('Ctrl+', 'Cmd+');
+                    needsUpdate = true;
                 }
             }
-        };
 
-        initializePlatform();
-    }, [settings?.keybindings, updateSettings]);
+            if (needsUpdate) {
+                updateSettings({ keybindings: updatedKeybindings });
+            }
+        }
+    }, [platform, settings?.keybindings, updateSettings]);
 
     useEffect(() => {
         // Listen for new chat thread shortcut
@@ -188,8 +180,6 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             }
         }
     }, [settings?.keybindings]);
-
-    const isMac = platform === 'darwin';
 
     return (
         <div className={cn('h-screen bg-transparent flex relative overflow-hidden', isMac && 'rounded-[26px]')}>

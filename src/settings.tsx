@@ -7,6 +7,7 @@ import '@/lib/i18n';
 import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { SettingsWindow } from '@/pages/SettingsWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { PlatformProvider } from '@/contexts/PlatformContext';
 import { swrConfig } from '@/lib/swr-config';
 
 // Initialize observability (Sentry)
@@ -31,12 +32,14 @@ function SettingsPageView() {
 // eslint-disable-next-line react-refresh/only-export-components
 function SettingsApp() {
     return (
-        <SWRConfig value={swrConfig}>
-            <ThemeProvider>
-                <SettingsPageView />
-                <SettingsWindow />
-            </ThemeProvider>
-        </SWRConfig>
+        <PlatformProvider>
+            <SWRConfig value={swrConfig}>
+                <ThemeProvider>
+                    <SettingsPageView />
+                    <SettingsWindow />
+                </ThemeProvider>
+            </SWRConfig>
+        </PlatformProvider>
     );
 }
 

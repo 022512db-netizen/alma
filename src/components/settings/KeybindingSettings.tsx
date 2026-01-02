@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { AppSettings } from '@/types';
 import { RotateCcw } from 'lucide-react';
 import { useI18n } from '@/hooks';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 
 interface KeybindingSettingsProps {
     settings: AppSettings;
@@ -21,18 +22,7 @@ interface KeybindingConfig {
 export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsProps) {
     const { t } = useI18n();
     const [recordingKey, setRecordingKey] = useState<string | null>(null);
-    const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
-
-    // Get platform information
-    React.useEffect(() => {
-        const initializePlatform = async () => {
-            if (window.platform) {
-                const platformName = await window.platform.get();
-                setPlatform(platformName as 'darwin' | 'win32' | 'linux');
-            }
-        };
-        initializePlatform();
-    }, []);
+    const { platform } = usePlatformContext();
 
     const keybindingConfigs: KeybindingConfig[] = [
         {

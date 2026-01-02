@@ -180,6 +180,7 @@ export interface ChatMessage {
     metadata: ChatMessageMetadata;
     createdAt: string;
     updatedAt: string;
+    parentToolCallId?: string | null; // For subagent messages, links to parent tool-Task part
 }
 
 export interface ChatThread {

@@ -15,6 +15,7 @@ export interface SubagentExecutionOptions {
     maxSteps?: number;
     threadId?: string;
     parentMessageId?: string;
+    parentToolCallId?: string;
     onStreamProgress?: SubagentStreamCallback;
 }
 

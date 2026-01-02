@@ -13,6 +13,7 @@ import {
     FolderOpen as RevealIcon,
     Trash2,
 } from 'lucide-react';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -483,11 +484,7 @@ export const FileExplorer = memo(function FileExplorer() {
     const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
 
     // Platform detection
-    const [platform, setPlatform] = useState<string>('darwin');
-
-    useEffect(() => {
-        window.platform?.get().then(p => setPlatform(p));
-    }, []);
+    const { platform } = usePlatformContext();
 
     // Merge streaming files with file tree
     const { mergedTree, streamingPaths, foldersToExpand } = useMemo(

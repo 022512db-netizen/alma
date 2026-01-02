@@ -6,6 +6,7 @@ import '@/lib/i18n';
 import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { GalleryWindow } from '@/pages/GalleryWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { PlatformProvider } from '@/contexts/PlatformContext';
 import { swrConfig } from '@/lib/swr-config';
 
 // Initialize observability (Sentry)
@@ -14,11 +15,13 @@ initObservability();
 // eslint-disable-next-line react-refresh/only-export-components
 function GalleryApp() {
     return (
-        <SWRConfig value={swrConfig}>
-            <ThemeProvider>
-                <GalleryWindow />
-            </ThemeProvider>
-        </SWRConfig>
+        <PlatformProvider>
+            <SWRConfig value={swrConfig}>
+                <ThemeProvider>
+                    <GalleryWindow />
+                </ThemeProvider>
+            </SWRConfig>
+        </PlatformProvider>
     );
 }
 

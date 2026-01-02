@@ -6,7 +6,7 @@ import fs from 'fs';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, desc, asc, isNull, inArray } from 'drizzle-orm';
+import { eq, desc, asc, isNull, isNotNull, inArray, and } from 'drizzle-orm';
 import imageSize from 'image-size';
 import {
     chatThreads,
@@ -483,6 +483,10 @@ export class DatabaseService {
         } catch {}
         try {
             this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN depth INTEGER NOT NULL DEFAULT 0');
+        } catch {}
+        // Migration: Add parent_tool_call_id for subagent message linking
+        try {
+            this.sqlite.exec('ALTER TABLE chat_messages ADD COLUMN parent_tool_call_id TEXT');
         } catch {}
         try {
             this.sqlite.exec("ALTER TABLE chat_threads ADD COLUMN reasoning_effort TEXT DEFAULT 'medium'");
@@ -1857,6 +1861,22 @@ export class DatabaseService {
         }
 
         return this.db.select().from(chatMessages).where(eq(chatMessages.parentToolCallId, parentToolCallId)).orderBy(chatMessages.timestamp).all();
+    }
+
+    /**
+     * Get all subagent messages for a thread (messages with non-null parentToolCallId)
+     */
+    getSubagentMessagesByThreadId(threadId: string): ChatMessage[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db
+            .select()
+            .from(chatMessages)
+            .where(and(eq(chatMessages.threadId, threadId), isNotNull(chatMessages.parentToolCallId)))
+            .orderBy(chatMessages.timestamp)
+            .all();
     }
 
     addTextMessage(threadId: string, role: 'user' | 'assistant', content: string): ChatMessage {

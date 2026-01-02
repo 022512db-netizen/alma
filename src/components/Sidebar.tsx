@@ -8,6 +8,7 @@ import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings, useThreads } from '@/hooks';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { UpdaterDialog } from '@/components/UpdaterDialog';
 import type { AutoUpdateStatusPayload } from '@/types';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -68,13 +69,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const isRenameFocusedRef = useRef(false);
 
     // Platform detection for conditional styling
-    const [platform, setPlatform] = useState<string>('win32');
-    useEffect(() => {
-        if (window.platform) {
-            window.platform.get().then(p => setPlatform(p));
-        }
-    }, []);
-    const isMac = platform === 'darwin';
+    const { isMac } = usePlatformContext();
 
     // Delete confirmation state
     const [deleteConfirmThread, setDeleteConfirmThread] = useState<{ thread: ChatThread; isActive: boolean } | null>(null);

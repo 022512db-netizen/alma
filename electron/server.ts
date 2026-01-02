@@ -1103,6 +1103,7 @@ export class APIServer {
 
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
+        this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
@@ -4176,6 +4177,17 @@ export class APIServer {
         }
     }
 
+    private getSubagentMessages(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const messages = databaseService.getSubagentMessagesByThreadId(threadId);
+            res.json(messages);
+        } catch (error) {
+            console.error('Error getting subagent messages:', error);
+            res.status(500).json({ error: 'Failed to get subagent messages' });
+        }
+    }
+
     private async getThreadContextUsage(req: express.Request, res: express.Response) {
         try {
             const { threadId } = req.params;
@@ -6986,6 +6998,29 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     currentMessageId: messageStorageId,
                     broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
                         this.broadcastThreadSync(eventType, payload);
+
+                        // Persist subagent message when completed
+                        if (eventType === 'subagent_message_completed') {
+                            const completedPayload = payload as SubagentStreamPayload;
+                            if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
+                                try {
+                                    // Save subagent message to database with parentToolCallId
+                                    databaseService.addMessage(
+                                        threadId,
+                                        {
+                                            id: completedPayload.context.subagentMessageId,
+                                            role: 'assistant',
+                                            parts: completedPayload.finalMessage.parts || [],
+                                        },
+                                        {
+                                            parentToolCallId: completedPayload.context.parentToolCallId,
+                                        }
+                                    );
+                                } catch (error) {
+                                    console.error('[Server] Failed to save subagent message:', error);
+                                }
+                            }
+                        }
                     },
                 };
                 setSubagentContextForThread(threadId, subagentRuntimeContext);

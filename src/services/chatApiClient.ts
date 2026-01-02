@@ -164,6 +164,10 @@ class ChatAPIClient {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/messages`);
     }
 
+    async getSubagentMessages(threadId: string): Promise<ChatMessage[]> {
+        return this.request<ChatMessage[]>(`/api/threads/${threadId}/subagent-messages`);
+    }
+
     async deleteMessage(messageId: string): Promise<void> {
         await this.request(`/api/messages/${messageId}`, {
             method: 'DELETE',

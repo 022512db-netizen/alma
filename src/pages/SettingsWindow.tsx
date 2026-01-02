@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { AppSettings } from '@/types';
 import { GeneralSettings } from '@/components/settings/GeneralSettings';
 import { ChatSettings } from '@/components/settings/ChatSettings';
@@ -47,15 +48,7 @@ type SettingsTab = {
 
 export function SettingsWindow() {
     const { t } = useI18n();
-    const [platform, setPlatform] = useState<string>('win32');
-
-    useEffect(() => {
-        if (window.platform) {
-            window.platform.get().then(p => setPlatform(p));
-        }
-    }, []);
-
-    const isMac = platform === 'darwin';
+    const { isMac } = usePlatformContext();
 
     const settingsTabs: SettingsTab[] = [
         {

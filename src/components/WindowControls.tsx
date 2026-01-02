@@ -3,6 +3,7 @@ import { Minus, Square, X, Maximize2, PanelLeftDashed } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 
 declare global {
     interface Window {
@@ -26,8 +27,8 @@ interface WindowControlsProps {
 
 export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
     const { t } = useI18n();
+    const { isMac } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
-    const [platform, setPlatform] = useState<'darwin' | 'win32' | 'linux'>('win32');
     const [isFocused, setIsFocused] = useState(true);
 
     useEffect(() => {
@@ -35,11 +36,6 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
             if (window.windowControls) {
                 setIsMaximized(await window.windowControls.isMaximized());
                 setIsFocused(await window.windowControls.isFocused());
-            }
-
-            if (window.platform) {
-                const platformName = await window.platform.get();
-                setPlatform(platformName as 'darwin' | 'win32' | 'linux');
             }
         };
 
@@ -84,8 +80,6 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
             await window.windowControls.close();
         }
     };
-
-    const isMac = platform === 'darwin';
 
     if (isMac) {
         return (

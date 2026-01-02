@@ -5,7 +5,9 @@ import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
+import { TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { ToolPermission } from '@/components/ai-elements/tool-permission';
+import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
 import type { ToolPermissionRequest, PermissionDecisionAction, WebSearchResultItem } from '@/types/chat';
 import { collectWebSearchResults } from '@/lib/webSearchUtils';
@@ -706,6 +708,7 @@ interface ChatMessageContentProps {
     autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
     pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
+    subagentMessages?: Map<string, SubagentMessage>;
     onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
 }
 
@@ -718,6 +721,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
     autoSelectedSkills: streamingAutoSelectedSkills,
     retrievedMemories: streamingRetrievedMemories,
     pendingPermissionRequests,
+    subagentMessages,
     onPermissionDecision,
 }: ChatMessageContentProps) {
     // Check if this is the last message and if it's streaming
@@ -1197,6 +1201,46 @@ const ChatMessageContent = memo(function ChatMessageContent({
                             if (isToolUIPart(part) || isDynamicToolPart(part)) {
                                 // Show streaming cursor after the last tool call if it's the last group
                                 const showCursor = isStreaming && isLastGroup && message.message.role === 'assistant';
+
+                                // Check if this is a Task tool
+                                const rawToolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+                                if (rawToolName === 'Task') {
+                                    // Find subagent message by taskId from tool output, or by parentToolCallId during streaming
+                                    const toolOutput = 'output' in part ? part.output : undefined;
+                                    const taskId =
+                                        toolOutput && typeof toolOutput === 'object' && 'taskId' in toolOutput
+                                            ? (toolOutput as { taskId: string }).taskId
+                                            : undefined;
+
+                                    // Try to find by taskId first, then search by parentToolCallId
+                                    let subagentMessage = taskId ? subagentMessages?.get(taskId) : undefined;
+                                    if (!subagentMessage && subagentMessages) {
+                                        // Search by parentToolCallId during streaming when taskId isn't available yet
+                                        for (const msg of subagentMessages.values()) {
+                                            if (msg.parentToolCallId === part.toolCallId) {
+                                                subagentMessage = msg;
+                                                break;
+                                            }
+                                        }
+                                    }
+
+                                    // Debug logging
+                                    console.log('[TaskTool] Lookup:', {
+                                        toolCallId: part.toolCallId,
+                                        taskId,
+                                        subagentMessagesSize: subagentMessages?.size,
+                                        subagentMessagesKeys: subagentMessages ? Array.from(subagentMessages.keys()) : [],
+                                        foundSubagentMessage: !!subagentMessage,
+                                        subagentPartsCount: subagentMessage?.message?.parts?.length,
+                                    });
+
+                                    return (
+                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                            <TaskToolBlock part={part as ToolUIPart} subagentMessage={subagentMessage} />
+                                        </div>
+                                    );
+                                }
+
                                 return (
                                     <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                         <ToolCallBlock
@@ -1335,6 +1379,7 @@ interface ChatMessageProps {
     autoSelectedSkills?: string[];
     retrievedMemories?: Array<{ id: string; content: string }>;
     pendingPermissionRequests?: Map<string, ToolPermissionRequest>;
+    subagentMessages?: Map<string, SubagentMessage>;
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
@@ -1354,6 +1399,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     autoSelectedSkills,
     retrievedMemories,
     pendingPermissionRequests,
+    subagentMessages,
     onEditRequest,
     onBranchRequest,
     onRetryStart,
@@ -1999,6 +2045,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                 autoSelectedSkills={autoSelectedSkills}
                 retrievedMemories={retrievedMemories}
                 pendingPermissionRequests={pendingPermissionRequests}
+                subagentMessages={subagentMessages}
                 onPermissionDecision={onPermissionDecision}
             />
 

@@ -6,6 +6,7 @@ import '@/lib/i18n';
 import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { LightboxWindow } from '@/pages/LightboxWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
+import { PlatformProvider } from '@/contexts/PlatformContext';
 import { swrConfig } from '@/lib/swr-config';
 
 // Initialize observability (Sentry)
@@ -14,11 +15,13 @@ initObservability();
 // eslint-disable-next-line react-refresh/only-export-components
 function LightboxApp() {
     return (
-        <SWRConfig value={swrConfig}>
-            <ThemeProvider>
-                <LightboxWindow />
-            </ThemeProvider>
-        </SWRConfig>
+        <PlatformProvider>
+            <SWRConfig value={swrConfig}>
+                <ThemeProvider>
+                    <LightboxWindow />
+                </ThemeProvider>
+            </SWRConfig>
+        </PlatformProvider>
     );
 }
 

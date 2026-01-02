@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useI18n } from '@/hooks';
 import { copyImageFromUrlToClipboard } from '@/lib/clipboard';
 import { WindowControls } from '@/components/WindowControls';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 
 interface GalleryImage {
     id: string;
@@ -45,15 +46,7 @@ export function LightboxWindow() {
     const isLoadingMoreRef = useRef(false);
     const pendingAdvanceRef = useRef(false); // Track if user wants to advance after load more
     const prevImagesLengthRef = useRef(0); // Track previous images length to detect new images
-    const [platform, setPlatform] = useState<string>('win32');
-
-    useEffect(() => {
-        if (window.platform) {
-            window.platform.get().then(p => setPlatform(p));
-        }
-    }, []);
-
-    const isMac = platform === 'darwin';
+    const { isMac } = usePlatformContext();
 
     // Current image metadata from array
     const imageMetadata = images[currentIndex] || null;

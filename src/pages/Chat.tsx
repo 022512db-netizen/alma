@@ -159,6 +159,7 @@ interface ChatProps {
     onShowShadowChange?: (showShadow: boolean) => void;
     updateThread?: (updater: (thread: ChatThreadWithMessages) => ChatThreadWithMessages) => void;
     deletingMessageIds?: Set<string>;
+    subagentMessages?: Map<string, import('@/types/streaming').SubagentMessage>;
 }
 
 export function Chat({
@@ -170,6 +171,7 @@ export function Chat({
     onShowShadowChange,
     updateThread,
     deletingMessageIds,
+    subagentMessages,
 }: ChatProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
@@ -1787,6 +1789,7 @@ export function Chat({
                                 autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
                                 retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
                                 pendingPermissionRequests={pendingPermissionRequests}
+                                subagentMessages={subagentMessages}
                                 isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                 onEditRequest={handleEditRequest}
                                 onBranchRequest={handleBranchRequest}

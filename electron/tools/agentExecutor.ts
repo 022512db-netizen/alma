@@ -1,4 +1,4 @@
-import { streamText, stepCountIs, readUIMessageStream, type LanguageModel } from 'ai';
+import { streamText, stepCountIs, readUIMessageStream, type LanguageModel, type UIMessage } from 'ai';
 import type { SubagentType, TaskRecord } from './taskManager';
 import { updateTaskResult, updateTaskStatus } from './taskManager';
 import { builtInTools } from './builtInTools';
@@ -132,6 +132,15 @@ class SubagentDeltaTracker {
     private lastParts: UIPart[] = [];
     private lastPartsJson: string[] = [];
 
+    /**
+     * Initialize the tracker with existing parts (from the first message)
+     * This prevents duplicate part_add deltas for parts already sent in message_added
+     */
+    initializeWithParts(parts: UIPart[]): void {
+        this.lastParts = parts.map(p => JSON.parse(JSON.stringify(p)));
+        this.lastPartsJson = parts.map(p => JSON.stringify(p));
+    }
+
     computeDeltas(threadId: string, messageId: string, currentParts: UIPart[]): MessageDelta[] {
         const deltas: MessageDelta[] = [];
 
@@ -255,7 +264,7 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
-    const { maxSteps = 10, onStreamProgress, threadId, parentMessageId } = options || {};
+    const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId } = options || {};
 
     try {
         // Update task status to running
@@ -268,8 +277,7 @@ export async function executeAgent(
         // Create streaming context if we have all the required info
         let context: SubagentStreamContext | null = null;
         if (threadId && parentMessageId && onStreamProgress) {
-            // parentToolCallId will be set later when we detect the tool-Task part in the stream
-            context = createSubagentContext(task.id, threadId, parentMessageId);
+            context = createSubagentContext(task.id, threadId, parentMessageId, parentToolCallId);
         }
 
         // Execute the agent using streamText
@@ -290,6 +298,7 @@ export async function executeAgent(
         if (context && onStreamProgress) {
             const deltaTracker = new SubagentDeltaTracker();
             let firstMessage = true;
+            let lastMessage: UIMessage | null = null;
 
             const messageStream = readUIMessageStream({
                 stream: result.toUIMessageStream(),
@@ -300,13 +309,18 @@ export async function executeAgent(
             });
 
             for await (const uiMessage of messageStream) {
+                lastMessage = uiMessage; // Track the latest message for persistence
+
                 if (firstMessage) {
                     // Send initial message_added event
                     onStreamProgress('subagent_message_added', {
                         context,
                         message: uiMessage,
                     });
+                    // Initialize delta tracker with the first message's parts to avoid duplicate part_add
+                    deltaTracker.initializeWithParts(uiMessage.parts || []);
                     firstMessage = false;
+                    continue; // Skip delta computation for first message since parts are already in message_added
                 }
 
                 // Compute and send deltas
@@ -320,10 +334,11 @@ export async function executeAgent(
                 }
             }
 
-            // Send completion event
+            // Send completion event with final message for persistence
             onStreamProgress('subagent_message_completed', {
                 context,
                 deltas: [],
+                finalMessage: lastMessage ?? undefined, // Include final message for database persistence
             });
         }
 

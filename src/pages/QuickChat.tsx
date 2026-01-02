@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useI18n, useModelsWithSync, useModelUsage, useSettings, useAnalytics, AnalyticsEvents } from '@/hooks';
+import { usePlatformContext } from '@/contexts/usePlatformContext';
 import {
     PromptInput,
     PromptInputAttachments,
@@ -67,7 +68,7 @@ export function QuickChat() {
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [generationError, setGenerationError] = useState<string | null>(null);
-    const [platform, setPlatform] = useState<string>('win32');
+    const { isMac } = usePlatformContext();
     const { recordModelUsage } = useModelUsage();
     const { models } = useModelsWithSync();
     const { settings } = useSettings();
@@ -242,15 +243,6 @@ export function QuickChat() {
     useEffect(() => {
         track(AnalyticsEvents.QUICK_CHAT_OPENED);
     }, [track]);
-
-    // Detect platform
-    useEffect(() => {
-        if (window.platform) {
-            window.platform.get().then(p => setPlatform(p));
-        }
-    }, []);
-
-    const isMac = platform === 'darwin';
 
     const handleModelSelect = useCallback(
         (modelId: string) => {

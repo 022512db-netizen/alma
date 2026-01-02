@@ -139,6 +139,7 @@ export interface SubagentStreamContext {
 export interface SubagentStreamPayload {
     context: SubagentStreamContext;
     deltas: MessageDelta[]; // Reuse existing delta types
+    finalMessage?: UIMessage; // Included in subagent_message_completed for persistence
 }
 
 /**

@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
-import { BroadcastMessage, workspaceApiClient } from '@/services';
+import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
 import { subagentAccumulator } from '@/lib/subagentAccumulator';
 import type { MessageDeltaPayload, SubagentMessage, SubagentMessageAddedPayload, SubagentStreamPayload } from '@/types/streaming';
@@ -190,6 +190,8 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (prevThreadIdRef.current !== threadId) {
             console.log('[ChatLayout] Thread changed from', prevThreadIdRef.current, 'to', threadId, '- cleaning up workspace');
             cleanupWorkspace();
+            // Clear subagent messages when thread changes
+            setSubagentMessages(new Map());
             prevThreadIdRef.current = threadId;
         }
 
@@ -310,6 +312,50 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             setCurrentThread(null);
         }
     }, [swrThread, applyPendingDeletions]);
+
+    // Load persisted subagent messages when thread is loaded
+    useEffect(() => {
+        if (!threadId) return;
+
+        const loadSubagentMessages = async () => {
+            try {
+                const messages = await chatApiClient.getSubagentMessages(threadId);
+                if (messages.length === 0) return;
+
+                // Convert persisted messages to SubagentMessage format
+                const subagentMap = new Map<string, SubagentMessage>();
+                for (const msg of messages) {
+                    const parentToolCallId = msg.parentToolCallId;
+                    if (!parentToolCallId) continue;
+
+                    subagentMap.set(msg.id, {
+                        taskId: msg.id, // Use message ID as taskId for persisted messages
+                        message: msg.message,
+                        isStreaming: false,
+                        parentMessageId: '', // Not needed for persisted messages
+                        parentToolCallId,
+                    });
+                }
+
+                if (subagentMap.size > 0) {
+                    setSubagentMessages(prev => {
+                        const merged = new Map(prev);
+                        for (const [key, value] of subagentMap) {
+                            // Only add if not already present (streaming takes precedence)
+                            if (!merged.has(key)) {
+                                merged.set(key, value);
+                            }
+                        }
+                        return merged;
+                    });
+                }
+            } catch (error) {
+                console.error('[ChatLayout] Failed to load subagent messages:', error);
+            }
+        };
+
+        loadSubagentMessages();
+    }, [threadId]);
 
     // Track thread changes (animation disabled - handled by Chat component's threadContentReady state)
     useEffect(() => {
