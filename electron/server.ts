@@ -90,7 +90,7 @@ import * as gitService from './gitService';
 import { acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens } from './token-counter';
-import { compactContext, fallbackCompaction, type CompactionResult } from './context-compactor';
+import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
 import { getModelCapabilities } from './model-capabilities';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -6575,16 +6575,35 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 let messagesWithMemory = messages;
                 console.log('System prompt:', systemPrompt);
 
-                // === AUTO COMPACT: Check if context needs compaction ===
+                // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
                 const settingsResult = databaseService.getSettings();
                 const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
                 const autoCompactSettings = parsedSettings?.chat?.autoCompact;
                 let compactionResult: CompactionResult | null = null;
 
+                // Hoist these for prepareStep access
+                let contextWindow: number | undefined;
+                let summaryAiModel: LanguageModel | undefined;
+
                 if (autoCompactSettings?.enabled) {
                     // Get model's context window size
                     const modelCapabilities = await getModelCapabilities(modelId, provider.type);
-                    const contextWindow = modelCapabilities.contextWindow;
+                    contextWindow = modelCapabilities.contextWindow;
+
+                    // Pre-initialize summary model for potential use in prepareStep
+                    if (contextWindow && contextWindow > 0) {
+                        let summaryModelString = autoCompactSettings.summaryModel;
+                        if (!summaryModelString) {
+                            summaryModelString = parsedSettings?.toolModel?.model || model;
+                        }
+                        const parsedSummaryModel = parseModelString(summaryModelString);
+                        if (parsedSummaryModel) {
+                            const summaryProvider = databaseService.getProviderById(parsedSummaryModel.providerId);
+                            if (summaryProvider && summaryProvider.enabled) {
+                                summaryAiModel = await this.getAIModel(summaryProvider, parsedSummaryModel.modelId);
+                            }
+                        }
+                    }
 
                     if (contextWindow && contextWindow > 0) {
                         const threshold = autoCompactSettings.threshold || 80;
@@ -6625,38 +6644,25 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             });
 
                             try {
-                                // Determine which model to use for summarization
-                                let summaryModelString = autoCompactSettings.summaryModel;
-                                if (!summaryModelString) {
-                                    // Try to use toolModel, fall back to current model
-                                    summaryModelString = parsedSettings?.toolModel?.model || model;
-                                }
+                                if (summaryAiModel) {
+                                    // Calculate target token limit (60% of context window)
+                                    const targetTokenLimit = Math.floor(contextWindow * 0.6);
 
-                                const parsedSummaryModel = parseModelString(summaryModelString);
-                                if (parsedSummaryModel) {
-                                    const summaryProvider = databaseService.getProviderById(parsedSummaryModel.providerId);
-                                    if (summaryProvider && summaryProvider.enabled) {
-                                        const summaryAiModel = await this.getAIModel(summaryProvider, parsedSummaryModel.modelId);
+                                    compactionResult = await compactContext(messagesWithMemory, systemPrompt, {
+                                        targetTokenLimit,
+                                        keepRecentMessages,
+                                        model: summaryAiModel,
+                                        onProgress: (stage, message) => {
+                                            console.log(`[AutoCompact] ${stage}: ${message}`);
+                                        },
+                                    });
 
-                                        // Calculate target token limit (60% of context window)
-                                        const targetTokenLimit = Math.floor(contextWindow * 0.6);
-
-                                        compactionResult = await compactContext(messagesWithMemory, systemPrompt, {
-                                            targetTokenLimit,
-                                            keepRecentMessages,
-                                            model: summaryAiModel,
-                                            onProgress: (stage, message) => {
-                                                console.log(`[AutoCompact] ${stage}: ${message}`);
-                                            },
-                                        });
-
-                                        if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                                            messagesWithMemory = compactionResult.compactedMessages;
-                                            console.log(
-                                                `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
-                                                    `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
-                                            );
-                                        }
+                                    if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
+                                        messagesWithMemory = compactionResult.compactedMessages;
+                                        console.log(
+                                            `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
+                                                `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
+                                        );
                                     }
                                 }
                             } catch (compactError) {
@@ -6952,6 +6958,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     `[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (enabledModel: ${enabledModel.capabilities?.maxOutputTokens}, availableModel: ${availableModel?.capabilities?.maxOutputTokens})`
                 );
 
+                // Capture broadcastThreadSync for use in prepareStep callback
+                const broadcastThreadSync = this.broadcastThreadSync.bind(this);
+
                 const streamTextOptions = {
                     model: aiModel,
                     system: systemPrompt,
@@ -6968,6 +6977,83 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     // Capture the original error which contains detailed info like responseBody
                     onError: ({ error }: any) => {
                         capturedStreamError = error;
+                    },
+                    // prepareStep hook for multi-turn auto compaction
+                    prepareStep: async ({ steps, stepNumber, messages }: { steps: any[]; stepNumber: number; messages: ModelMessage[] }) => {
+                        // Skip step 0 (already checked before streamText call)
+                        if (stepNumber === 0) {
+                            return {};
+                        }
+
+                        // Check if auto compact is enabled and we have required context
+                        if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
+                            return {};
+                        }
+
+                        // Get last step's total tokens (inputTokens + outputTokens)
+                        const lastStep = steps[steps.length - 1];
+                        const usage = lastStep?.usage;
+                        if (!usage?.inputTokens) {
+                            return {};
+                        }
+                        const totalTokens = usage.inputTokens + (usage.outputTokens || 0);
+
+                        // Check if we exceed threshold
+                        const threshold = autoCompactSettings.threshold || 80;
+                        const usagePercent = (totalTokens / contextWindow) * 100;
+
+                        if (usagePercent < threshold) {
+                            return {};
+                        }
+
+                        console.log(
+                            `[AutoCompact:prepareStep] Step ${stepNumber}: Usage ${usagePercent.toFixed(1)}% >= ${threshold}%, initiating compaction...`
+                        );
+
+                        // Broadcast compaction start via websocket
+                        broadcastThreadSync('context_compaction_started', {
+                            threadId,
+                            messageCount: messages.length,
+                            duringMultiTurn: true,
+                        });
+
+                        try {
+                            const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
+
+                            // Use compactModelMessages to directly handle ModelMessage[]
+                            const result = await compactModelMessages(messages, systemPrompt, {
+                                targetTokenLimit: Math.floor(contextWindow * 0.6),
+                                keepRecentMessages,
+                                model: summaryAiModel,
+                                onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
+                            });
+
+                            if (result) {
+                                console.log(`[AutoCompact:prepareStep] Compacted ${result.compactedCount} messages`);
+
+                                // Broadcast compaction result via websocket
+                                broadcastThreadSync('context_compacted', {
+                                    threadId,
+                                    compactedMessageCount: result.compactedCount,
+                                    success: true,
+                                    duringMultiTurn: true,
+                                });
+
+                                return { messages: result.messages };
+                            }
+                        } catch (error) {
+                            console.error('[AutoCompact:prepareStep] Compaction failed:', error);
+
+                            // Fallback: simple truncation (keep recent ModelMessages)
+                            const keepCount = autoCompactSettings.keepRecentMessages || 4;
+                            if (messages.length > keepCount + 1) {
+                                const truncatedMessages = messages.slice(-keepCount);
+                                console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
+                                return { messages: truncatedMessages };
+                            }
+                        }
+
+                        return {};
                     },
                 };
                 console.log(

@@ -6,7 +6,7 @@
  * concise summary of older messages while preserving recent ones.
  */
 
-import type { UIMessage, LanguageModel } from 'ai';
+import type { UIMessage, LanguageModel, ModelMessage } from 'ai';
 import { generateText } from 'ai';
 import { estimateTokensFromText, estimateMessagesTokens } from './token-counter';
 
@@ -304,4 +304,119 @@ export function fallbackCompaction(messages: UIMessage[], systemPrompt: string, 
         summaryMessage: noticeMessage,
         success: true,
     };
+}
+
+/**
+ * Result of a ModelMessage compaction operation
+ */
+export interface ModelMessageCompactionResult {
+    /** Compacted messages including summary */
+    messages: ModelMessage[];
+    /** Number of messages that were compacted */
+    compactedCount: number;
+}
+
+/**
+ * Format ModelMessages for summary generation
+ */
+function formatModelMessagesForSummary(messages: ModelMessage[]): string {
+    const formatted: string[] = [];
+
+    for (const msg of messages) {
+        const role = msg.role.toUpperCase();
+        const parts: string[] = [];
+
+        if (typeof msg.content === 'string') {
+            parts.push(msg.content);
+        } else if (Array.isArray(msg.content)) {
+            for (const part of msg.content) {
+                // Use any casting for complex union types
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const partAny = part as any;
+
+                if (part.type === 'text') {
+                    parts.push(partAny.text);
+                } else if (part.type === 'tool-call') {
+                    parts.push(`[Tool Call: ${partAny.toolName}]`);
+                } else if (part.type === 'tool-result') {
+                    const result = partAny.result || partAny.content || '';
+                    const resultStr = typeof result === 'string' ? result : JSON.stringify(result);
+                    const truncated = resultStr.length > 500 ? resultStr.slice(0, 500) + '...' : resultStr;
+                    parts.push(`[Tool Result: ${truncated}]`);
+                }
+            }
+        }
+
+        if (parts.length > 0) {
+            formatted.push(`${role}:\n${parts.join('\n')}`);
+        }
+    }
+
+    return formatted.join('\n\n---\n\n');
+}
+
+/**
+ * Create a summary message in ModelMessage format
+ */
+function createSummaryModelMessage(summary: string): ModelMessage {
+    return {
+        role: 'assistant',
+        content: `<context_summary>\n${summary}\n</context_summary>\n\n*[Auto-generated summary of earlier conversation.]*`,
+    };
+}
+
+/**
+ * Compact ModelMessages directly for use in prepareStep hook
+ * This function handles ModelMessage[] format without needing UIMessage conversion
+ */
+export async function compactModelMessages(
+    messages: ModelMessage[],
+    _systemPrompt: string,
+    options: CompactionOptions
+): Promise<ModelMessageCompactionResult | null> {
+    const { keepRecentMessages, model, onProgress } = options;
+
+    // If we have too few messages, don't compact
+    if (messages.length <= keepRecentMessages + 2) {
+        return null;
+    }
+
+    const messagesToKeep = messages.slice(-keepRecentMessages);
+    const messagesToCompact = messages.slice(0, -keepRecentMessages);
+
+    // If nothing to compact, return null
+    if (messagesToCompact.length === 0) {
+        return null;
+    }
+
+    onProgress?.('preparing', 'Preparing messages for summarization...');
+
+    try {
+        const formattedMessages = formatModelMessagesForSummary(messagesToCompact);
+
+        const result = await generateText({
+            model,
+            system: COMPACTION_SYSTEM_PROMPT,
+            prompt: `Please summarize the following conversation:\n\n${formattedMessages}`,
+        });
+
+        if (!result.text || result.text.trim().length === 0) {
+            throw new Error('Generated summary is empty');
+        }
+
+        const summaryMessage = createSummaryModelMessage(result.text);
+        const compactedMessages = [summaryMessage, ...messagesToKeep];
+
+        onProgress?.('completed', `Compacted ${messagesToCompact.length} messages`);
+
+        return {
+            messages: compactedMessages,
+            compactedCount: messagesToCompact.length,
+        };
+    } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error during compaction';
+        console.error('[ContextCompactor] ModelMessage compaction failed:', errorMessage);
+        onProgress?.('error', `Compaction failed: ${errorMessage}`);
+        return null;
+    }
 }
