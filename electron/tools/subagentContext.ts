@@ -1,0 +1,78 @@
+import type { SubagentStreamCallback, SubagentMessageAddedPayload, SubagentStreamPayload } from './subagentStreaming';
+import { getCurrentThreadId } from './todoState';
+
+/**
+ * Runtime context for subagent execution.
+ * This is set by the server before streaming starts and read by the Task tool.
+ */
+export interface SubagentRuntimeContext {
+    threadId: string;
+    currentMessageId: string; // The assistant message being streamed (database ID)
+    broadcastSubagentEvent: (
+        eventType: 'subagent_message_added' | 'subagent_message_delta' | 'subagent_message_completed',
+        payload: SubagentStreamPayload | SubagentMessageAddedPayload
+    ) => void;
+}
+
+// Map of threadId to context (for concurrent generations)
+const threadContextMap = new Map<string, SubagentRuntimeContext>();
+
+/**
+ * Set the subagent context for a thread (called by server before streamText)
+ */
+export function setSubagentContextForThread(threadId: string, context: SubagentRuntimeContext): void {
+    threadContextMap.set(threadId, context);
+}
+
+/**
+ * Get the subagent context for a thread
+ */
+export function getSubagentContextForThread(threadId: string): SubagentRuntimeContext | null {
+    return threadContextMap.get(threadId) || null;
+}
+
+/**
+ * Clear the subagent context for a thread (called when generation completes)
+ */
+export function clearSubagentContextForThread(threadId: string): void {
+    threadContextMap.delete(threadId);
+}
+
+// ============================================================================
+// Subagent execution options provider for Task tool
+// ============================================================================
+
+export interface SubagentExecutionInfo {
+    threadId: string;
+    parentMessageId: string;
+    onStreamProgress: SubagentStreamCallback;
+}
+
+/**
+ * Get the subagent execution info for the current thread.
+ * Called by the Task tool to get streaming context.
+ * Uses getCurrentThreadId() from todoState to determine the active thread.
+ */
+export function getSubagentExecutionInfo(): SubagentExecutionInfo | null {
+    const threadId = getCurrentThreadId();
+    if (!threadId) {
+        console.warn('[SubagentContext] No current thread ID set');
+        return null;
+    }
+
+    const threadContext = getSubagentContextForThread(threadId);
+    if (!threadContext) {
+        console.warn('[SubagentContext] No thread context found for:', threadId);
+        return null;
+    }
+
+    const onStreamProgress: SubagentStreamCallback = (eventType, payload) => {
+        threadContext.broadcastSubagentEvent(eventType, payload);
+    };
+
+    return {
+        threadId,
+        parentMessageId: threadContext.currentMessageId,
+        onStreamProgress,
+    };
+}

@@ -1733,6 +1733,7 @@ export class DatabaseService {
                 parentId: chatMessages.parentId,
                 slotId: chatMessages.slotId,
                 depth: chatMessages.depth,
+                parentToolCallId: chatMessages.parentToolCallId,
                 createdAt: chatMessages.createdAt,
                 updatedAt: chatMessages.updatedAt,
                 threadTitle: chatThreads.title,
@@ -1783,7 +1784,14 @@ export class DatabaseService {
     addMessage(
         threadId: string,
         uiMesssage: UIMessage,
-        options?: { parentId?: string | null; slotId?: string | null; depth?: number | null; appendToActivePath?: boolean; metadata?: ChatMessageMetadata }
+        options?: {
+            parentId?: string | null;
+            slotId?: string | null;
+            depth?: number | null;
+            appendToActivePath?: boolean;
+            metadata?: ChatMessageMetadata;
+            parentToolCallId?: string | null;
+        }
     ): [ChatMessage, boolean] {
         if (!this.db) {
             throw new Error('Database not initialized');
@@ -1813,6 +1821,7 @@ export class DatabaseService {
             parentId: options?.parentId ?? null,
             slotId: options?.slotId ?? messageId,
             depth: options?.depth ?? 0,
+            parentToolCallId: options?.parentToolCallId ?? null,
         };
 
         const result = this.db.insert(chatMessages).values(newMessage).returning().get();
@@ -1837,6 +1846,17 @@ export class DatabaseService {
         }
 
         return [result, false];
+    }
+
+    /**
+     * Get all subagent messages associated with a parent tool call
+     */
+    getMessagesByToolCallId(parentToolCallId: string): ChatMessage[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        return this.db.select().from(chatMessages).where(eq(chatMessages.parentToolCallId, parentToolCallId)).orderBy(chatMessages.timestamp).all();
     }
 
     addTextMessage(threadId: string, role: 'user' | 'assistant', content: string): ChatMessage {
@@ -3417,6 +3437,197 @@ export class DatabaseService {
 
         const result = this.db.delete(customThemes).where(eq(customThemes.id, id)).run();
         return result.changes > 0;
+    }
+
+    // ==================== Import Methods (for backup restoration) ====================
+
+    importThread(data: {
+        id: string;
+        title: string;
+        model?: string | null;
+        workspaceId?: string | null;
+        enableArtifacts?: boolean;
+        metadata?: any;
+        createdAt?: string;
+        updatedAt?: string;
+    }): ChatThread {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newThread: NewChatThread = {
+            id: data.id,
+            title: data.title,
+            model: data.model || null,
+            workspaceId: data.workspaceId || null,
+            artifactWorkspaceId: null,
+            enableArtifacts: data.enableArtifacts || false,
+            isGenerating: false,
+            metadata: data.metadata || {},
+            createdAt: data.createdAt || now,
+            updatedAt: data.updatedAt || now,
+        };
+
+        return this.db.insert(chatThreads).values(newThread).returning().get();
+    }
+
+    importMessage(data: { id: string; threadId: string; message: any; metadata?: any; createdAt?: string }): ChatMessage {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newMessage: NewChatMessage = {
+            id: data.id,
+            threadId: data.threadId,
+            message: data.message,
+            createdAt: data.createdAt || now,
+            updatedAt: data.createdAt || now,
+            timestamp: data.createdAt || now,
+            parentId: null,
+            slotId: null,
+            depth: 0,
+            metadata: data.metadata || {},
+        };
+
+        return this.db.insert(chatMessages).values(newMessage).returning().get();
+    }
+
+    importPromptApp(data: {
+        id: string;
+        name: string;
+        description?: string | null;
+        icon?: string | null;
+        promptTemplate: string;
+        placeholders?: PlaceholderConfig[];
+        model?: string | null;
+        sortOrder?: number;
+        reasoningEffort?: ReasoningEffort | null;
+        shortcut?: string | null;
+        createdAt?: string;
+        updatedAt?: string;
+    }): PromptApp {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newPromptApp: NewPromptApp = {
+            id: data.id,
+            name: data.name,
+            description: data.description || null,
+            icon: data.icon || null,
+            promptTemplate: data.promptTemplate,
+            placeholders: data.placeholders || [],
+            model: data.model || null,
+            sortOrder: data.sortOrder ?? 0,
+            reasoningEffort: data.reasoningEffort || null,
+            shortcut: data.shortcut || null,
+            createdAt: data.createdAt || now,
+            updatedAt: data.updatedAt || now,
+        };
+
+        return this.db.insert(promptApps).values(newPromptApp).returning().get();
+    }
+
+    importPrompt(data: { id: string; name: string; content: string; sortOrder?: number; createdAt?: string; updatedAt?: string }): Prompt {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newPrompt: NewPrompt = {
+            id: data.id,
+            name: data.name,
+            content: data.content,
+            sortOrder: data.sortOrder ?? 0,
+            createdAt: data.createdAt || now,
+            updatedAt: data.updatedAt || now,
+        };
+
+        return this.db.insert(prompts).values(newPrompt).returning().get();
+    }
+
+    importWorkspace(data: { id: string; name: string; path: string; isHiddenTemporary?: boolean; createdAt?: string; updatedAt?: string }): Workspace {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newWorkspace: NewWorkspace = {
+            id: data.id,
+            name: data.name,
+            path: data.path,
+            showInList: !data.isHiddenTemporary,
+            isTemporary: data.isHiddenTemporary || false,
+            createdAt: data.createdAt || now,
+            updatedAt: data.updatedAt || now,
+        };
+
+        return this.db.insert(workspaces).values(newWorkspace).returning().get();
+    }
+
+    importMCPServer(data: {
+        id: string;
+        name: string;
+        description?: string | null;
+        registryId?: string | null;
+        config: MCPServerConfigData;
+        enabled?: boolean;
+        installedAt?: string;
+        updatedAt?: string;
+    }): MCPServer {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newMCPServer: NewMCPServer = {
+            id: data.id,
+            name: data.name,
+            description: data.description || null,
+            registryId: data.registryId || null,
+            config: data.config,
+            enabled: data.enabled ?? true,
+            status: 'disconnected' as MCPServerStatus,
+            lastError: null,
+            installedAt: data.installedAt || now,
+            updatedAt: data.updatedAt || now,
+        };
+
+        return this.db.insert(mcpServers).values(newMCPServer).returning().get();
+    }
+
+    importCustomTheme(data: {
+        id: string;
+        name: string;
+        displayName?: string;
+        type?: 'dark' | 'light';
+        base30: CustomThemeBase30;
+        base16: CustomThemeBase16;
+        basedOn?: string | null;
+        createdAt?: string;
+        updatedAt?: string;
+    }): CustomTheme {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const newCustomTheme: NewCustomTheme = {
+            id: data.id,
+            name: data.name,
+            displayName: data.displayName || data.name,
+            type: data.type || 'dark',
+            base30: data.base30,
+            base16: data.base16,
+            basedOn: data.basedOn || null,
+            createdAt: data.createdAt || now,
+            updatedAt: data.updatedAt || now,
+        };
+
+        return this.db.insert(customThemes).values(newCustomTheme).returning().get();
     }
 }
 

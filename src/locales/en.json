@@ -751,13 +751,31 @@
             "syncProvider": "Sync Service Provider",
             "selectSyncProvider": "Select Sync Service Provider",
             "dataManagement": "Data Management",
-            "exportAllData": "Export All Data",
+            "exportData": "Export Data",
             "importData": "Import Data",
+            "selectExportData": "Select Data to Export",
+            "selectAll": "Select All",
+            "selectNone": "Select None",
+            "export": "Export",
+            "exportOption": {
+                "settings": "Settings",
+                "providers": "AI Providers",
+                "threads": "Chat History",
+                "promptApps": "Prompt Apps",
+                "prompts": "Quick Prompts",
+                "workspaces": "Workspaces",
+                "mcpServers": "MCP Servers",
+                "customThemes": "Custom Themes",
+                "memories": "Memories"
+            },
             "dangerousOperations": "Dangerous Operations",
             "clearAllLocalData": "Clear All Local Data",
             "clearAllLocalDataDesc": "This will delete all chat history, provider configurations, and application settings. This action cannot be recovered",
             "clearDataConfirm": "Are you sure you want to clear all local data? This action cannot be recovered!\n\nThis will delete all chat history, provider configurations, and application settings.",
-            "clearDataNotImplemented": "Data clearing feature is pending implementation"
+            "clearDataNotImplemented": "Data clearing feature is pending implementation",
+            "exportFailed": "Failed to export data",
+            "importSuccess": "Data imported successfully",
+            "importFailed": "Failed to import data"
         },
         "security": {
             "title": "Security",

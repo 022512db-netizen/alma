@@ -1,0 +1,275 @@
+/**
+ * SubagentAccumulator handles incremental subagent message updates from the WebSocket.
+ * Subagent messages are tracked by taskId and associated with their parent tool call.
+ */
+
+import type { UIMessage } from 'ai';
+import type { MessageDelta, SubagentMessage, SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamContext, UIPart } from '@/types/streaming';
+
+interface SubagentAccumulatorState {
+    taskId: string;
+    message: UIMessage;
+    parentMessageId: string;
+    parentToolCallId?: string;
+    subagentMessageId: string;
+    lastSeq: number;
+    pendingDeltas: MessageDelta[];
+    isStreaming: boolean;
+}
+
+class SubagentAccumulatorClass {
+    private accumulators = new Map<string, SubagentAccumulatorState>();
+
+    // Callback for notifying React of state changes
+    private onChange?: (taskId: string, message: SubagentMessage) => void;
+
+    /**
+     * Set the callback for when a subagent message changes
+     */
+    setOnChange(callback: (taskId: string, message: SubagentMessage) => void): void {
+        this.onChange = callback;
+    }
+
+    /**
+     * Initialize accumulator with a full message (from subagent_message_added)
+     */
+    initMessage(payload: SubagentMessageAddedPayload): void {
+        const { context, message } = payload;
+
+        this.accumulators.set(context.taskId, {
+            taskId: context.taskId,
+            message: structuredClone(message),
+            parentMessageId: context.parentMessageId,
+            parentToolCallId: context.parentToolCallId,
+            subagentMessageId: context.subagentMessageId,
+            lastSeq: 0,
+            pendingDeltas: [],
+            isStreaming: true,
+        });
+
+        this.notifyChange(context.taskId);
+    }
+
+    /**
+     * Check if a subagent is being tracked
+     */
+    hasSubagent(taskId: string): boolean {
+        return this.accumulators.has(taskId);
+    }
+
+    /**
+     * Apply deltas to the accumulated subagent message
+     */
+    applyDeltas(payload: SubagentStreamPayload): void {
+        const { context, deltas } = payload;
+        const acc = this.accumulators.get(context.taskId);
+
+        if (!acc) {
+            console.warn(`[SubagentAccumulator] Task ${context.taskId} not found, cannot apply deltas`);
+            return;
+        }
+
+        // Sort deltas by sequence number
+        const sorted = [...deltas].sort((a, b) => a.seq - b.seq);
+
+        let hasChanges = false;
+        for (const delta of sorted) {
+            // Skip if already applied
+            if (delta.seq <= acc.lastSeq) {
+                continue;
+            }
+
+            // Handle out-of-order deltas
+            if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) {
+                acc.pendingDeltas.push(delta);
+                continue;
+            }
+
+            this.applyDelta(acc.message, delta);
+            acc.lastSeq = delta.seq;
+            hasChanges = true;
+
+            this.processPendingDeltas(acc);
+        }
+
+        if (hasChanges) {
+            // Clone message for React state detection
+            acc.message = this.cloneMessage(acc.message);
+            this.notifyChange(context.taskId);
+        }
+    }
+
+    /**
+     * Mark subagent as completed
+     */
+    completeSubagent(context: SubagentStreamContext): void {
+        const acc = this.accumulators.get(context.taskId);
+        if (acc) {
+            acc.isStreaming = false;
+            this.notifyChange(context.taskId);
+        }
+    }
+
+    /**
+     * Get all subagent messages for a parent message ID
+     */
+    getSubagentsByParent(parentMessageId: string): SubagentMessage[] {
+        const results: SubagentMessage[] = [];
+        for (const acc of this.accumulators.values()) {
+            if (acc.parentMessageId === parentMessageId) {
+                results.push({
+                    taskId: acc.taskId,
+                    message: acc.message,
+                    isStreaming: acc.isStreaming,
+                    parentMessageId: acc.parentMessageId,
+                    parentToolCallId: acc.parentToolCallId,
+                });
+            }
+        }
+        return results;
+    }
+
+    /**
+     * Get subagent message by taskId
+     */
+    getSubagent(taskId: string): SubagentMessage | null {
+        const acc = this.accumulators.get(taskId);
+        if (!acc) return null;
+
+        return {
+            taskId: acc.taskId,
+            message: acc.message,
+            isStreaming: acc.isStreaming,
+            parentMessageId: acc.parentMessageId,
+            parentToolCallId: acc.parentToolCallId,
+        };
+    }
+
+    /**
+     * Clean up accumulator for a completed subagent
+     */
+    cleanup(taskId: string): void {
+        this.accumulators.delete(taskId);
+    }
+
+    /**
+     * Clean up all subagents for a thread
+     */
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    cleanupByThread(_threadId: string): void {
+        for (const [taskId, acc] of this.accumulators.entries()) {
+            // We don't have threadId stored, but we can clean up when generation completes
+            // For now, just clean up all completed subagents
+            if (!acc.isStreaming) {
+                this.accumulators.delete(taskId);
+            }
+        }
+    }
+
+    private cloneMessage(message: UIMessage): UIMessage {
+        const clonedParts = (message.parts || []).map(part => {
+            const cloned = { ...part } as Record<string, unknown>;
+            if ('input' in part && part.input && typeof part.input === 'object') {
+                cloned.input = { ...part.input };
+            }
+            if ('output' in part && part.output && typeof part.output === 'object') {
+                cloned.output = Array.isArray(part.output) ? [...part.output] : { ...part.output };
+            }
+            return cloned as UIPart;
+        });
+
+        return {
+            ...message,
+            parts: clonedParts,
+        };
+    }
+
+    private applyDelta(message: UIMessage, delta: MessageDelta): void {
+        const parts = (message.parts || []) as UIPart[];
+
+        switch (delta.type) {
+            case 'text_append': {
+                const part = parts[delta.partIndex] as { type: string; text?: string };
+                if (part && (part.type === 'text' || part.type === 'reasoning')) {
+                    part.text = (part.text || '') + delta.text;
+                }
+                break;
+            }
+
+            case 'text_done': {
+                const part = parts[delta.partIndex] as { type: string; state?: string };
+                if (part) {
+                    part.state = 'done';
+                }
+                break;
+            }
+
+            case 'part_add': {
+                parts.push(structuredClone(delta.part));
+                break;
+            }
+
+            case 'part_update': {
+                const part = parts[delta.partIndex] as Record<string, unknown>;
+                if (part) {
+                    Object.assign(part, delta.updates);
+                }
+                break;
+            }
+
+            case 'tool_input_append': {
+                const part = parts[delta.partIndex] as { type: string; input?: Record<string, string> };
+                if (part && part.type?.startsWith('tool-')) {
+                    if (!part.input) part.input = {};
+                    part.input[delta.inputKey] = (part.input[delta.inputKey] || '') + delta.text;
+                }
+                break;
+            }
+
+            case 'tool_output_set': {
+                const part = parts[delta.partIndex] as { type: string; output?: unknown; state?: string; errorText?: string };
+                if (part && part.type?.startsWith('tool-')) {
+                    part.output = delta.output;
+                    part.state = delta.state;
+                    if (delta.errorText) {
+                        part.errorText = delta.errorText;
+                    }
+                }
+                break;
+            }
+
+            case 'metadata_update': {
+                // Subagent messages don't have metadata in the same way
+                break;
+            }
+        }
+
+        message.parts = parts;
+    }
+
+    private processPendingDeltas(acc: SubagentAccumulatorState): void {
+        let processed = true;
+        while (processed) {
+            processed = false;
+            const idx = acc.pendingDeltas.findIndex(d => d.seq === acc.lastSeq + 1);
+            if (idx !== -1) {
+                const delta = acc.pendingDeltas.splice(idx, 1)[0];
+                this.applyDelta(acc.message, delta);
+                acc.lastSeq = delta.seq;
+                processed = true;
+            }
+        }
+    }
+
+    private notifyChange(taskId: string): void {
+        if (this.onChange) {
+            const subagent = this.getSubagent(taskId);
+            if (subagent) {
+                this.onChange(taskId, subagent);
+            }
+        }
+    }
+}
+
+// Singleton instance
+export const subagentAccumulator = new SubagentAccumulatorClass();

@@ -140,7 +140,10 @@ export interface BroadcastMessage {
         | 'context_compaction_started'
         | 'context_compacted'
         | 'context_usage_update'
-        | 'todo_update';
+        | 'todo_update'
+        | 'subagent_message_added'
+        | 'subagent_message_delta'
+        | 'subagent_message_completed';
 
     data:
         | ChatThread

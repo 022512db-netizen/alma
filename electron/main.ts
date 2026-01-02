@@ -1336,6 +1336,31 @@ ipcMain.handle('select-directory', async () => {
     return result.canceled ? null : result.filePaths[0];
 });
 
+// File selection and read IPC handler (for importing settings, etc.)
+ipcMain.handle('select-and-read-file', async (_, options?: { filters?: { name: string; extensions: string[] }[] }) => {
+    const result = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        filters: options?.filters || [{ name: 'All Files', extensions: ['*'] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+        return null;
+    }
+    const filePath = result.filePaths[0];
+
+    // Check if file is binary (ZIP, etc.)
+    const isBinary = filePath.toLowerCase().endsWith('.zip');
+
+    if (isBinary) {
+        // Read as base64 for binary files
+        const buffer = fs.readFileSync(filePath);
+        return { filePath, content: buffer.toString('base64'), encoding: 'base64' };
+    } else {
+        // Read as UTF-8 for text files
+        const content = fs.readFileSync(filePath, 'utf-8');
+        return { filePath, content, encoding: 'utf-8' };
+    }
+});
+
 // GitHub Copilot OAuth IPC handlers
 ipcMain.handle('copilot-get-auth-message', async (_, headers?: Record<string, string>) => {
     return copilotService.getAuthMessage(headers);

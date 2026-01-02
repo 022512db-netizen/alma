@@ -179,6 +179,13 @@ contextBridge.exposeInMainWorld('playwright', {
 // Expose directory selection API
 contextBridge.exposeInMainWorld('selectDirectory', () => ipcRenderer.invoke('select-directory') as Promise<string | null>);
 
+// Expose file selection and read API
+contextBridge.exposeInMainWorld(
+    'selectAndReadFile',
+    (options?: { filters?: { name: string; extensions: string[] }[] }) =>
+        ipcRenderer.invoke('select-and-read-file', options) as Promise<{ filePath: string; content: string } | null>
+);
+
 // GitHub Copilot OAuth types
 export interface CopilotAuthResponse {
     device_code: string;

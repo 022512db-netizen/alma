@@ -2,6 +2,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import archiver from 'archiver';
 import { app } from 'electron';
 import cors from 'cors';
 import mammoth from 'mammoth';
@@ -54,6 +55,8 @@ import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
+import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
+import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType } from './streaming-delta-types';
 import { runWithWorkspaceAsync } from './tools/utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
@@ -1313,6 +1316,10 @@ export class APIServer {
         this.app.post('/api/bun/execute', this.executeBunCode.bind(this));
         this.app.get('/api/bun/executions/:id', this.getBunExecution.bind(this));
         this.app.delete('/api/bun/executions/:id', this.cancelBunExecution.bind(this));
+
+        // Data export/import routes
+        this.app.get('/api/data/export', this.exportAllData.bind(this));
+        this.app.post('/api/data/import', this.importAllData.bind(this));
 
         // 404 catch-all for unmatched routes (must be last)
         this.app.use('/api/{*path}', (req, res) => {
@@ -6972,6 +6979,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 // Set the current thread ID for todo management
                 setCurrentThreadId(threadId);
+
+                // Set up subagent context for Task tool streaming
+                const subagentRuntimeContext: SubagentRuntimeContext = {
+                    threadId,
+                    currentMessageId: messageStorageId,
+                    broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
+                        this.broadcastThreadSync(eventType, payload);
+                    },
+                };
+                setSubagentContextForThread(threadId, subagentRuntimeContext);
+
                 let prevIsReasoning = false;
                 let firstTokenTimestamp: number | null = null;
                 let lastStreamTimestamp: number | null = null;
@@ -7377,6 +7395,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
                 clearCurrentModelContext(threadId);
+                clearSubagentContextForThread(threadId);
                 databaseService.updateThread(threadId, { isGenerating: false });
                 this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
             } catch (error) {
@@ -7386,6 +7405,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
                 clearCurrentModelContext(threadId);
+                clearSubagentContextForThread(threadId);
                 toolPermissionManager.cancelRequestsByThread(threadId);
 
                 // Set thread as not generating
@@ -10618,5 +10638,445 @@ Rules:
     // Public method to get whisper models directory
     getWhisperModelsDir(): string {
         return this.whisperModelsDir;
+    }
+
+    // Export data for backup with selective options as ZIP
+    private async exportAllData(req: express.Request, res: express.Response) {
+        try {
+            // Parse include options from query params
+            const includeParams = req.query.include;
+            const includeSet = new Set<string>();
+
+            if (includeParams) {
+                if (Array.isArray(includeParams)) {
+                    includeParams.forEach(p => typeof p === 'string' && includeSet.add(p));
+                } else if (typeof includeParams === 'string') {
+                    includeSet.add(includeParams);
+                }
+            }
+
+            // If no include params, export everything
+            const exportAll = includeSet.size === 0;
+            const shouldInclude = (key: string) => exportAll || includeSet.has(key);
+
+            // Set response headers for ZIP download
+            res.setHeader('Content-Type', 'application/zip');
+            res.setHeader('Content-Disposition', `attachment; filename="alma-backup-${new Date().toISOString().slice(0, 10)}.zip"`);
+
+            // Create ZIP archive
+            const archive = archiver('zip', { zlib: { level: 9 } });
+            archive.pipe(res);
+
+            // Add manifest file
+            const manifest = {
+                version: 1,
+                exportedAt: new Date().toISOString(),
+                includedData: [] as string[],
+            };
+
+            // Export providers
+            if (shouldInclude('providers')) {
+                const providers = databaseService.getAllProviders();
+                const data = providers.map(p => ({
+                    ...p,
+                    // Don't export API keys for security
+                    apiKey: p.apiKey ? '***REDACTED***' : null,
+                }));
+                archive.append(JSON.stringify(data, null, 2), { name: 'providers.json' });
+                manifest.includedData.push('providers');
+            }
+
+            // Export threads with messages
+            if (shouldInclude('threads')) {
+                const threads = databaseService.getAllThreads();
+                const data = threads.map(thread => {
+                    const messages = databaseService.getMessagesByThreadId(thread.id);
+                    return {
+                        ...thread,
+                        messages: messages.map(m => m.message),
+                    };
+                });
+                archive.append(JSON.stringify(data, null, 2), { name: 'threads.json' });
+                manifest.includedData.push('threads');
+            }
+
+            // Export prompt apps
+            if (shouldInclude('promptApps')) {
+                const data = databaseService.getAllPromptApps();
+                archive.append(JSON.stringify(data, null, 2), { name: 'promptApps.json' });
+                manifest.includedData.push('promptApps');
+            }
+
+            // Export prompts
+            if (shouldInclude('prompts')) {
+                const data = databaseService.getAllPrompts();
+                archive.append(JSON.stringify(data, null, 2), { name: 'prompts.json' });
+                manifest.includedData.push('prompts');
+            }
+
+            // Export workspaces
+            if (shouldInclude('workspaces')) {
+                const data = databaseService.getAllWorkspaces({ includeHiddenTemporary: true });
+                archive.append(JSON.stringify(data, null, 2), { name: 'workspaces.json' });
+                manifest.includedData.push('workspaces');
+            }
+
+            // Export MCP servers
+            if (shouldInclude('mcpServers')) {
+                const mcpServers = databaseService.getAllMCPServers();
+                const data = mcpServers.map(s => ({
+                    ...s,
+                    // Don't export sensitive config data
+                    config: s.config ? { ...(s.config as any), env: undefined } : null,
+                }));
+                archive.append(JSON.stringify(data, null, 2), { name: 'mcpServers.json' });
+                manifest.includedData.push('mcpServers');
+            }
+
+            // Export custom themes
+            if (shouldInclude('customThemes')) {
+                const data = databaseService.getAllCustomThemes();
+                archive.append(JSON.stringify(data, null, 2), { name: 'customThemes.json' });
+                manifest.includedData.push('customThemes');
+            }
+
+            // Export memories
+            if (shouldInclude('memories')) {
+                let data: any[] = [];
+                try {
+                    if (memoryService.isReady()) {
+                        const memories = memoryService.getAllMemories({});
+                        data = memories.map(m => ({
+                            id: m.id,
+                            content: m.content,
+                            metadata: m.metadata,
+                            threadId: m.threadId,
+                            messageId: m.messageId,
+                            createdAt: m.createdAt,
+                            updatedAt: m.updatedAt,
+                        }));
+                    }
+                } catch (e) {
+                    console.warn('Could not export memories:', e);
+                }
+                archive.append(JSON.stringify(data, null, 2), { name: 'memories.json' });
+                manifest.includedData.push('memories');
+            }
+
+            // Export settings
+            if (shouldInclude('settings')) {
+                let data = null;
+                const settingsRecord = databaseService.getSettings();
+                if (settingsRecord?.settingsData) {
+                    try {
+                        data = JSON.parse(settingsRecord.settingsData);
+                    } catch (e) {
+                        console.warn('Could not parse settings:', e);
+                    }
+                }
+                archive.append(JSON.stringify(data, null, 2), { name: 'settings.json' });
+                manifest.includedData.push('settings');
+            }
+
+            // Add manifest as the last file
+            archive.append(JSON.stringify(manifest, null, 2), { name: 'manifest.json' });
+
+            // Finalize the archive
+            await archive.finalize();
+        } catch (error) {
+            console.error('Error exporting data:', error);
+            if (!res.headersSent) {
+                res.status(500).json({ error: 'Failed to export data' });
+            }
+        }
+    }
+
+    // Import all data from backup
+    private async importAllData(req: express.Request, res: express.Response) {
+        try {
+            const importData = req.body;
+
+            if (!importData || !importData.data) {
+                return res.status(400).json({ error: 'Invalid import data format' });
+            }
+
+            const { data } = importData;
+            const results = {
+                providers: { imported: 0, skipped: 0 },
+                threads: { imported: 0, skipped: 0 },
+                promptApps: { imported: 0, skipped: 0 },
+                prompts: { imported: 0, skipped: 0 },
+                workspaces: { imported: 0, skipped: 0 },
+                mcpServers: { imported: 0, skipped: 0 },
+                skills: { imported: 0, skipped: 0 },
+                customThemes: { imported: 0, skipped: 0 },
+                memories: { imported: 0, skipped: 0 },
+                settings: { imported: false },
+            };
+
+            // Import providers (skip if apiKey is redacted)
+            if (data.providers && Array.isArray(data.providers)) {
+                for (const provider of data.providers) {
+                    try {
+                        // Skip if API key is redacted (user needs to re-enter)
+                        if (provider.apiKey === '***REDACTED***') {
+                            provider.apiKey = '';
+                        }
+                        const existing = databaseService.getProviderById(provider.id);
+                        if (!existing) {
+                            // Use customId parameter to preserve original ID
+                            const newProvider = databaseService.createProvider(
+                                provider.name,
+                                provider.type,
+                                provider.apiKey || '',
+                                provider.baseURL,
+                                provider.id // customId
+                            );
+                            // Update with additional fields
+                            if (provider.models || provider.enabled !== undefined) {
+                                databaseService.updateProvider(newProvider.id, {
+                                    models: provider.models || [],
+                                    enabled: provider.enabled ?? true,
+                                });
+                            }
+                            results.providers.imported++;
+                        } else {
+                            results.providers.skipped++;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to import provider:', provider.id, e);
+                        results.providers.skipped++;
+                    }
+                }
+            }
+
+            // Import threads with messages
+            if (data.threads && Array.isArray(data.threads)) {
+                for (const thread of data.threads) {
+                    try {
+                        const existing = databaseService.getThreadById(thread.id);
+                        if (!existing) {
+                            // Create thread using import method to preserve ID
+                            databaseService.importThread({
+                                id: thread.id,
+                                title: thread.title,
+                                model: thread.model,
+                                workspaceId: thread.workspaceId,
+                                enableArtifacts: thread.enableArtifacts,
+                                metadata: thread.metadata,
+                                createdAt: thread.createdAt,
+                                updatedAt: thread.updatedAt,
+                            });
+
+                            // Import messages
+                            if (thread.messages && Array.isArray(thread.messages)) {
+                                for (const message of thread.messages) {
+                                    databaseService.importMessage({
+                                        id: message.id,
+                                        threadId: thread.id,
+                                        message,
+                                        createdAt: message.createdAt || new Date().toISOString(),
+                                    });
+                                }
+                            }
+                            results.threads.imported++;
+                        } else {
+                            results.threads.skipped++;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to import thread:', thread.id, e);
+                        results.threads.skipped++;
+                    }
+                }
+            }
+
+            // Import prompt apps
+            if (data.promptApps && Array.isArray(data.promptApps)) {
+                for (const app of data.promptApps) {
+                    try {
+                        const existing = databaseService.getPromptAppById(app.id);
+                        if (!existing) {
+                            databaseService.importPromptApp({
+                                id: app.id,
+                                name: app.name,
+                                description: app.description,
+                                promptTemplate: app.promptTemplate,
+                                placeholders: app.placeholders,
+                                model: app.model,
+                                sortOrder: app.sortOrder,
+                                icon: app.icon,
+                                reasoningEffort: app.reasoningEffort,
+                                shortcut: app.shortcut,
+                                createdAt: app.createdAt,
+                                updatedAt: app.updatedAt,
+                            });
+                            results.promptApps.imported++;
+                        } else {
+                            results.promptApps.skipped++;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to import prompt app:', app.id, e);
+                        results.promptApps.skipped++;
+                    }
+                }
+            }
+
+            // Import prompts
+            if (data.prompts && Array.isArray(data.prompts)) {
+                for (const prompt of data.prompts) {
+                    try {
+                        const existing = databaseService.getPromptById(prompt.id);
+                        if (!existing) {
+                            databaseService.importPrompt({
+                                id: prompt.id,
+                                name: prompt.name,
+                                content: prompt.content,
+                                sortOrder: prompt.sortOrder,
+                                createdAt: prompt.createdAt,
+                                updatedAt: prompt.updatedAt,
+                            });
+                            results.prompts.imported++;
+                        } else {
+                            results.prompts.skipped++;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to import prompt:', prompt.id, e);
+                        results.prompts.skipped++;
+                    }
+                }
+            }
+
+            // Import workspaces
+            if (data.workspaces && Array.isArray(data.workspaces)) {
+                for (const workspace of data.workspaces) {
+                    try {
+                        const existing = databaseService.getWorkspaceById(workspace.id);
+                        if (!existing) {
+                            databaseService.importWorkspace({
+                                id: workspace.id,
+                                name: workspace.name,
+                                path: workspace.path,
+                                isHiddenTemporary: workspace.isTemporary || !workspace.showInList,
+                                createdAt: workspace.createdAt,
+                                updatedAt: workspace.updatedAt,
+                            });
+                            results.workspaces.imported++;
+                        } else {
+                            results.workspaces.skipped++;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to import workspace:', workspace.id, e);
+                        results.workspaces.skipped++;
+                    }
+                }
+            }
+
+            // Import MCP servers
+            if (data.mcpServers && Array.isArray(data.mcpServers)) {
+                for (const server of data.mcpServers) {
+                    try {
+                        const existing = databaseService.getMCPServerById(server.id);
+                        if (!existing) {
+                            databaseService.importMCPServer({
+                                id: server.id,
+                                name: server.name,
+                                description: server.description,
+                                registryId: server.registryId,
+                                config: server.config,
+                                enabled: server.enabled ?? true,
+                                installedAt: server.installedAt,
+                                updatedAt: server.updatedAt,
+                            });
+                            results.mcpServers.imported++;
+                        } else {
+                            results.mcpServers.skipped++;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to import MCP server:', server.id, e);
+                        results.mcpServers.skipped++;
+                    }
+                }
+            }
+
+            // Import custom themes
+            if (data.customThemes && Array.isArray(data.customThemes)) {
+                for (const theme of data.customThemes) {
+                    try {
+                        const existing = databaseService.getCustomThemeById(theme.id);
+                        if (!existing) {
+                            databaseService.importCustomTheme({
+                                id: theme.id,
+                                name: theme.name,
+                                displayName: theme.displayName,
+                                type: theme.type,
+                                base30: theme.base30,
+                                base16: theme.base16,
+                                basedOn: theme.basedOn,
+                                createdAt: theme.createdAt,
+                                updatedAt: theme.updatedAt,
+                            });
+                            results.customThemes.imported++;
+                        } else {
+                            results.customThemes.skipped++;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to import custom theme:', theme.id, e);
+                        results.customThemes.skipped++;
+                    }
+                }
+            }
+
+            // Import memories (note: embeddings need to be regenerated)
+            if (data.memories && Array.isArray(data.memories) && memoryService.isReady()) {
+                const embeddingProvider = this.getEmbeddingProvider();
+                if (embeddingProvider) {
+                    for (const memory of data.memories) {
+                        try {
+                            // Check if memory already exists
+                            const existing = memoryService.getMemoryById(memory.id);
+                            if (!existing) {
+                                // Generate new embedding for the content
+                                const embedding = await memoryService.generateEmbedding(memory.content, embeddingProvider);
+                                await memoryService.addMemory(memory.content, embedding, memory.metadata || {});
+                                results.memories.imported++;
+                            } else {
+                                results.memories.skipped++;
+                            }
+                        } catch (e) {
+                            console.warn('Failed to import memory:', memory.id, e);
+                            results.memories.skipped++;
+                        }
+                    }
+                } else {
+                    console.warn('No embedding provider available for memory import, skipping memories');
+                }
+            }
+
+            // Import settings (merge with existing)
+            if (data.settings) {
+                try {
+                    const existingSettings = databaseService.getSettings();
+                    let currentSettings = {};
+                    if (existingSettings?.settingsData) {
+                        currentSettings = JSON.parse(existingSettings.settingsData);
+                    }
+                    // Merge imported settings with current (imported takes precedence)
+                    const mergedSettings = { ...currentSettings, ...data.settings };
+                    databaseService.saveSettings(JSON.stringify(mergedSettings));
+                    results.settings.imported = true;
+                } catch (e) {
+                    console.warn('Failed to import settings:', e);
+                }
+            }
+
+            res.json({
+                success: true,
+                message: 'Data imported successfully',
+                results,
+            });
+        } catch (error) {
+            console.error('Error importing data:', error);
+            res.status(500).json({ error: 'Failed to import data' });
+        }
     }
 }

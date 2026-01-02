@@ -2,6 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { createTask, resumeTask, getTask, type SubagentType } from './taskManager';
 import { executeAgentWithCurrentModel, executeAgentInBackgroundWithCurrentModel } from './agentExecutor';
+import { getSubagentExecutionInfo } from './subagentContext';
 
 const taskInputSchema = z.object({
     description: z.string().min(3).max(80).describe('A short (3-5 word) description of the task'),
@@ -131,8 +132,15 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
             };
         }
 
+        // Get streaming context if available
+        const subagentInfo = getSubagentExecutionInfo();
+
         // Execute the agent synchronously and wait for result
-        const result = await executeAgentWithCurrentModel(task);
+        const result = await executeAgentWithCurrentModel(task, {
+            threadId: subagentInfo?.threadId,
+            parentMessageId: subagentInfo?.parentMessageId,
+            onStreamProgress: subagentInfo?.onStreamProgress,
+        });
 
         // Refresh task to get updated status
         const updatedTask = getTask(task.id) || task;

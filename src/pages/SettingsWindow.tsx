@@ -32,12 +32,8 @@ import {
     Search,
     Wand2,
     Brush,
-    MoreHorizontal,
-    Download,
-    Upload,
     RotateCcw,
 } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useI18n, useSettings } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
 
@@ -158,7 +154,7 @@ export function SettingsWindow() {
     const [isSaving, setIsSaving] = useState(false);
 
     // Use the new jotai + SWR settings hook
-    const { settings, isLoading, updateSettings: saveSettings, resetSettings: performReset, exportSettings, importSettings } = useSettings();
+    const { settings, isLoading, updateSettings: saveSettings, resetSettings: performReset } = useSettings();
 
     // Sync settings when loaded
     useEffect(() => {
@@ -225,47 +221,6 @@ export function SettingsWindow() {
         }
     };
 
-    const handleExport = () => {
-        try {
-            const settingsJson = exportSettings();
-            const blob = new Blob([settingsJson], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `alma-settings-${new Date().toISOString().slice(0, 10)}.json`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        } catch (error) {
-            console.error('Failed to export settings:', error);
-            alert(t('settings.exportFailed') + ': ' + (error instanceof Error ? error.message : t('common.unknown')));
-        }
-    };
-
-    const handleImport = () => {
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = '.json';
-        input.onchange = async e => {
-            const file = (e.target as HTMLInputElement).files?.[0];
-            if (!file) return;
-
-            try {
-                const text = await file.text();
-                const importedSettings = await importSettings(text);
-                // Manually update localSettings to ensure UI updates immediately
-                setLocalSettings(importedSettings);
-                setHasUnsavedChanges(false);
-            } catch (error) {
-                console.error('Failed to import settings:', error);
-                alert(t('settings.importFailed') + ': ' + (error instanceof Error ? error.message : t('common.unknown')));
-            }
-        };
-        input.click();
-    };
-
     const handleCloseWindow = () => {
         if (hasUnsavedChanges) {
             if (confirm(t('settings.closeConfirm'))) {
@@ -325,38 +280,15 @@ export function SettingsWindow() {
 
                 {/* Bottom action menu */}
                 <div className="border-t border-border p-4" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
-                    <Popover>
-                        <PopoverTrigger asChild>
-                            <Button variant="outline" size="sm" className="w-full gap-2">
-                                <MoreHorizontal size={16} />
-                                {t('settings.more')}
-                            </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-48 p-1" align="start" side="top">
-                            <button
-                                onClick={handleImport}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted hover:text-foreground transition-colors text-left"
-                            >
-                                <Upload size={16} />
-                                {t('settings.importSettings')}
-                            </button>
-                            <button
-                                onClick={handleExport}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md hover:bg-muted hover:text-foreground transition-colors text-left"
-                            >
-                                <Download size={16} />
-                                {t('settings.exportSettings')}
-                            </button>
-                            <div className="h-px bg-border my-1" />
-                            <button
-                                onClick={handleReset}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-md text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950 transition-colors text-left"
-                            >
-                                <RotateCcw size={16} />
-                                {t('settings.resetSettings')}
-                            </button>
-                        </PopoverContent>
-                    </Popover>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full gap-2 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950 border-red-200"
+                        onClick={handleReset}
+                    >
+                        <RotateCcw size={16} />
+                        {t('settings.resetSettings')}
+                    </Button>
                 </div>
             </div>
 

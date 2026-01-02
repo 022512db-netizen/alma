@@ -751,13 +751,31 @@
             "syncProvider": "同步服务提供商",
             "selectSyncProvider": "选择同步服务提供商",
             "dataManagement": "数据管理",
-            "exportAllData": "导出所有数据",
+            "exportData": "导出数据",
             "importData": "导入数据",
+            "selectExportData": "选择要导出的数据",
+            "selectAll": "全选",
+            "selectNone": "取消全选",
+            "export": "导出",
+            "exportOption": {
+                "settings": "设置",
+                "providers": "AI 提供商",
+                "threads": "聊天历史",
+                "promptApps": "提示词应用",
+                "prompts": "快捷提示词",
+                "workspaces": "工作区",
+                "mcpServers": "MCP 服务器",
+                "customThemes": "自定义主题",
+                "memories": "记忆"
+            },
             "dangerousOperations": "危险操作",
             "clearAllLocalData": "清除所有本地数据",
             "clearAllLocalDataDesc": "这将删除所有聊天历史、提供商配置和应用程序设置。此操作无法恢复",
             "clearDataConfirm": "确定要清除所有本地数据吗？此操作无法恢复！\n\n这将删除所有聊天历史、提供商配置和应用程序设置。",
-            "clearDataNotImplemented": "数据清除功能待实现"
+            "clearDataNotImplemented": "数据清除功能待实现",
+            "exportFailed": "导出数据失败",
+            "importSuccess": "数据导入成功",
+            "importFailed": "导入数据失败"
         },
         "security": {
             "title": "安全",

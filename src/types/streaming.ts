@@ -78,3 +78,53 @@ export interface MessageDeltaPayload {
     threadId: string;
     deltas: MessageDelta[];
 }
+
+// ============================================================================
+// Subagent Streaming Types
+// ============================================================================
+
+/**
+ * Context for subagent streaming - links subagent messages to parent
+ */
+export interface SubagentStreamContext {
+    taskId: string; // Task ID for this subagent
+    threadId: string; // Parent thread ID
+    parentMessageId: string; // Parent assistant message ID (database ID)
+    parentToolCallId?: string; // The tool-Task part's toolCallId (set when available)
+    subagentMessageId: string; // Generated ID for subagent's response message
+}
+
+/**
+ * Payload for subagent streaming events
+ */
+export interface SubagentStreamPayload {
+    context: SubagentStreamContext;
+    deltas: MessageDelta[]; // Reuse existing delta types
+}
+
+/**
+ * Payload for subagent message added event
+ */
+export interface SubagentMessageAddedPayload {
+    context: SubagentStreamContext;
+    message: UIMessage;
+}
+
+/**
+ * Event types for subagent streaming
+ */
+export type SubagentStreamEventType =
+    | 'subagent_message_added' // Initial subagent message created
+    | 'subagent_message_delta' // Incremental update to subagent message
+    | 'subagent_message_completed'; // Subagent finished execution
+
+/**
+ * State for tracking subagent messages
+ */
+export interface SubagentMessage {
+    taskId: string;
+    message: UIMessage;
+    isStreaming: boolean;
+    parentMessageId: string;
+    parentToolCallId?: string;
+}

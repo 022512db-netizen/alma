@@ -5,7 +5,8 @@ import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient } from '@/services';
 import { deltaAccumulator } from '@/lib/deltaAccumulator';
-import type { MessageDeltaPayload } from '@/types/streaming';
+import { subagentAccumulator } from '@/lib/subagentAccumulator';
+import type { MessageDeltaPayload, SubagentMessage, SubagentMessageAddedPayload, SubagentStreamPayload } from '@/types/streaming';
 import { useProvidersWithSync } from '@/hooks/useProvidersWithSync';
 import { useModelsWithSync, useModelUsage, useSettings } from '@/hooks';
 import { MESSAGE_SMOKE_DURATION_MS } from '@/constants/animations';
@@ -42,6 +43,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
     const deletionTimersRef = useRef<Record<string, number>>({});
     const [workspaceName, setWorkspaceName] = useState<string | null>(null);
     const [workspacePath, setWorkspacePath] = useState<string | null>(null);
+
+    // Track subagent messages by taskId
+    const [subagentMessages, setSubagentMessages] = useState<Map<string, SubagentMessage>>(new Map());
 
     // Track previous threadId to only cleanup on actual thread changes
     const prevThreadIdRef = useRef<string | undefined>(threadId);
@@ -560,6 +564,73 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     });
                 });
             }
+
+            // Handle subagent streaming events
+            if (message.type === 'subagent_message_added') {
+                const payload = message.data as SubagentMessageAddedPayload;
+                if (payload.context.threadId !== threadId) return;
+
+                // Initialize subagent accumulator
+                subagentAccumulator.initMessage(payload);
+
+                // Update state
+                startTransition(() => {
+                    setSubagentMessages(prev => {
+                        const updated = new Map(prev);
+                        updated.set(payload.context.taskId, {
+                            taskId: payload.context.taskId,
+                            message: payload.message,
+                            isStreaming: true,
+                            parentMessageId: payload.context.parentMessageId,
+                            parentToolCallId: payload.context.parentToolCallId,
+                        });
+                        return updated;
+                    });
+                });
+                return;
+            }
+
+            if (message.type === 'subagent_message_delta') {
+                const payload = message.data as SubagentStreamPayload;
+                if (payload.context.threadId !== threadId) return;
+
+                // Apply deltas to accumulator
+                subagentAccumulator.applyDeltas(payload);
+
+                // Get updated message from accumulator
+                const updatedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
+                if (updatedSubagent) {
+                    startTransition(() => {
+                        setSubagentMessages(prev => {
+                            const updated = new Map(prev);
+                            updated.set(payload.context.taskId, updatedSubagent);
+                            return updated;
+                        });
+                    });
+                }
+                return;
+            }
+
+            if (message.type === 'subagent_message_completed') {
+                const payload = message.data as SubagentStreamPayload;
+                if (payload.context.threadId !== threadId) return;
+
+                // Mark subagent as completed
+                subagentAccumulator.completeSubagent(payload.context);
+
+                // Update state
+                const completedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
+                if (completedSubagent) {
+                    startTransition(() => {
+                        setSubagentMessages(prev => {
+                            const updated = new Map(prev);
+                            updated.set(payload.context.taskId, completedSubagent);
+                            return updated;
+                        });
+                    });
+                }
+                return;
+            }
         });
 
         return () => {
@@ -643,6 +714,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                           onShowShadowChange: handleShowShadowChange,
                           updateThread: applyThreadUpdate,
                           deletingMessageIds,
+                          subagentMessages,
                       })
                     : children}
             </div>

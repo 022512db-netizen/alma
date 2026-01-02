@@ -1,8 +1,11 @@
-import { generateText, stepCountIs, type LanguageModel } from 'ai';
+import { streamText, stepCountIs, readUIMessageStream, type LanguageModel } from 'ai';
 import type { SubagentType, TaskRecord } from './taskManager';
 import { updateTaskResult, updateTaskStatus } from './taskManager';
 import { builtInTools } from './builtInTools';
 import { getCurrentModel } from './modelRegistry';
+import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
+import { createSubagentContext } from './subagentStreaming';
+import type { MessageDelta, UIPart } from '../streaming-delta-types';
 
 // Tool sets for different subagent types
 const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
@@ -122,21 +125,137 @@ export function getSystemPromptForSubagent(subagentType: SubagentType): string {
 }
 
 /**
- * Execute an agent task
+ * Delta tracker for subagent streaming
+ */
+class SubagentDeltaTracker {
+    private lastSeq = 0;
+    private lastParts: UIPart[] = [];
+    private lastPartsJson: string[] = [];
+
+    computeDeltas(threadId: string, messageId: string, currentParts: UIPart[]): MessageDelta[] {
+        const deltas: MessageDelta[] = [];
+
+        // Detect new parts
+        for (let i = this.lastParts.length; i < currentParts.length; i++) {
+            this.lastSeq++;
+            deltas.push({
+                type: 'part_add',
+                messageId,
+                threadId,
+                seq: this.lastSeq,
+                part: currentParts[i],
+            });
+        }
+
+        // Detect changes in existing parts
+        const minLen = Math.min(this.lastParts.length, currentParts.length);
+        for (let i = 0; i < minLen; i++) {
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const prev = this.lastParts[i] as any;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const curr = currentParts[i] as any;
+            const currJson = JSON.stringify(curr);
+
+            if (this.lastPartsJson[i] === currJson) continue;
+
+            // Text or reasoning content append
+            if ((curr.type === 'text' || curr.type === 'reasoning') && prev.type === curr.type) {
+                const prevText = prev.text || '';
+                const currText = curr.text || '';
+
+                if (currText.length > prevText.length) {
+                    const appendedText = currText.slice(prevText.length);
+                    this.lastSeq++;
+                    deltas.push({
+                        type: 'text_append',
+                        messageId,
+                        threadId,
+                        seq: this.lastSeq,
+                        partIndex: i,
+                        partType: curr.type,
+                        text: appendedText,
+                    });
+                }
+
+                // State transition (streaming -> done)
+                if (prev.state === 'streaming' && curr.state !== 'streaming') {
+                    this.lastSeq++;
+                    deltas.push({
+                        type: 'text_done',
+                        messageId,
+                        threadId,
+                        seq: this.lastSeq,
+                        partIndex: i,
+                        partType: curr.type,
+                    });
+                }
+            }
+
+            // Tool input streaming
+            if (curr.type?.startsWith?.('tool-') && prev.type === curr.type) {
+                const prevInput = prev.input || {};
+                const currInput = curr.input || {};
+
+                // Check each input key for appends
+                for (const key of Object.keys(currInput)) {
+                    const prevVal = typeof prevInput[key] === 'string' ? prevInput[key] : '';
+                    const currVal = typeof currInput[key] === 'string' ? currInput[key] : '';
+
+                    if (currVal.length > prevVal.length) {
+                        const appendedText = currVal.slice(prevVal.length);
+                        this.lastSeq++;
+                        deltas.push({
+                            type: 'tool_input_append',
+                            messageId,
+                            threadId,
+                            seq: this.lastSeq,
+                            partIndex: i,
+                            inputKey: key,
+                            text: appendedText,
+                        });
+                    }
+                }
+
+                // Tool output/state change
+                const prevOutput = JSON.stringify(prev.output);
+                const currOutput = JSON.stringify(curr.output);
+                if (prev.state !== curr.state || (prevOutput !== currOutput && curr.output !== undefined)) {
+                    this.lastSeq++;
+                    deltas.push({
+                        type: 'tool_output_set',
+                        messageId,
+                        threadId,
+                        seq: this.lastSeq,
+                        partIndex: i,
+                        output: curr.output,
+                        state: curr.state,
+                        errorText: curr.errorText,
+                    });
+                }
+            }
+        }
+
+        // Update state
+        this.lastParts = currentParts.map(p => JSON.parse(JSON.stringify(p)));
+        this.lastPartsJson = currentParts.map(p => JSON.stringify(p));
+
+        return deltas;
+    }
+}
+
+/**
+ * Execute an agent task with streaming support
  */
 export async function executeAgent(
     task: TaskRecord,
     model: LanguageModel,
-    options?: {
-        maxSteps?: number;
-        onProgress?: (text: string) => void;
-    }
+    options?: SubagentExecutionOptions
 ): Promise<{
     success: boolean;
     result: string;
     error?: string;
 }> {
-    const { maxSteps = 10, onProgress } = options || {};
+    const { maxSteps = 10, onStreamProgress, threadId, parentMessageId } = options || {};
 
     try {
         // Update task status to running
@@ -146,8 +265,15 @@ export async function executeAgent(
         const tools = getToolsForSubagent(task.subagentType);
         const systemPrompt = getSystemPromptForSubagent(task.subagentType);
 
-        // Execute the agent using generateText with tool loop
-        const result = await generateText({
+        // Create streaming context if we have all the required info
+        let context: SubagentStreamContext | null = null;
+        if (threadId && parentMessageId && onStreamProgress) {
+            // parentToolCallId will be set later when we detect the tool-Task part in the stream
+            context = createSubagentContext(task.id, threadId, parentMessageId);
+        }
+
+        // Execute the agent using streamText
+        const result = streamText({
             model,
             system: systemPrompt,
             messages: [
@@ -158,15 +284,52 @@ export async function executeAgent(
             ],
             tools,
             stopWhen: stepCountIs(maxSteps),
-            onStepFinish: ({ text }) => {
-                if (text && onProgress) {
-                    onProgress(text);
-                }
-            },
         });
 
-        // Extract the final text result
-        const finalText = result.text || 'Task completed successfully.';
+        // If we have streaming context, process the stream
+        if (context && onStreamProgress) {
+            const deltaTracker = new SubagentDeltaTracker();
+            let firstMessage = true;
+
+            const messageStream = readUIMessageStream({
+                stream: result.toUIMessageStream(),
+                terminateOnError: true,
+                onError: error => {
+                    console.error('[Subagent] Stream error:', error);
+                },
+            });
+
+            for await (const uiMessage of messageStream) {
+                if (firstMessage) {
+                    // Send initial message_added event
+                    onStreamProgress('subagent_message_added', {
+                        context,
+                        message: uiMessage,
+                    });
+                    firstMessage = false;
+                }
+
+                // Compute and send deltas
+                const deltas = deltaTracker.computeDeltas(context.threadId, context.subagentMessageId, uiMessage.parts || []);
+
+                if (deltas.length > 0) {
+                    onStreamProgress('subagent_message_delta', {
+                        context,
+                        deltas,
+                    });
+                }
+            }
+
+            // Send completion event
+            onStreamProgress('subagent_message_completed', {
+                context,
+                deltas: [],
+            });
+        }
+
+        // Wait for the final result
+        const finalResult = await result;
+        const finalText = (await finalResult.text) || 'Task completed successfully.';
 
         // Update task with result
         updateTaskResult(task.id, {
@@ -204,13 +367,7 @@ const runningAgents = new Map<string, Promise<{ success: boolean; result: string
 /**
  * Execute an agent in the background
  */
-export function executeAgentInBackground(
-    task: TaskRecord,
-    model: LanguageModel,
-    options?: {
-        maxSteps?: number;
-    }
-): void {
+export function executeAgentInBackground(task: TaskRecord, model: LanguageModel, options?: SubagentExecutionOptions): void {
     const promise = executeAgent(task, model, options);
     runningAgents.set(task.id, promise);
 
@@ -249,10 +406,7 @@ export function isAgentRunning(taskId: string): boolean {
  */
 export async function executeAgentWithCurrentModel(
     task: TaskRecord,
-    options?: {
-        maxSteps?: number;
-        threadId?: string;
-    }
+    options?: SubagentExecutionOptions
 ): Promise<{
     success: boolean;
     result: string;
@@ -276,13 +430,7 @@ export async function executeAgentWithCurrentModel(
 /**
  * Execute an agent in the background using the current model
  */
-export function executeAgentInBackgroundWithCurrentModel(
-    task: TaskRecord,
-    options?: {
-        maxSteps?: number;
-        threadId?: string;
-    }
-): boolean {
+export function executeAgentInBackgroundWithCurrentModel(task: TaskRecord, options?: SubagentExecutionOptions): boolean {
     const model = getCurrentModel(options?.threadId);
     if (!model) {
         updateTaskResult(task.id, {

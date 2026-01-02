@@ -142,6 +142,8 @@ export const chatMessages = sqliteTable('chat_messages', {
     slotId: text('slot_id'),
     // Depth from the start of the conversation (root = 0)
     depth: integer('depth').default(0).notNull(),
+    // Subagent message fields - links to parent message's tool call
+    parentToolCallId: text('parent_tool_call_id'), // toolCallId of the parent tool-Task part
     message: text('message', { mode: 'json' }).$type<UIMessage>().notNull(),
     timestamp: text('timestamp').notNull(),
     metadata: text('metadata', { mode: 'json' }).$type<ChatMessageMetadata>().notNull(),

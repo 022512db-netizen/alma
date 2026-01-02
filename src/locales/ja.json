@@ -746,13 +746,31 @@
             "syncProvider": "同期サービスプロバイダー",
             "selectSyncProvider": "同期サービスプロバイダーを選択",
             "dataManagement": "データ管理",
-            "exportAllData": "すべてのデータをエクスポート",
+            "exportData": "データをエクスポート",
             "importData": "データをインポート",
+            "selectExportData": "エクスポートするデータを選択",
+            "selectAll": "すべて選択",
+            "selectNone": "すべて解除",
+            "export": "エクスポート",
+            "exportOption": {
+                "settings": "設定",
+                "providers": "AIプロバイダー",
+                "threads": "チャット履歴",
+                "promptApps": "プロンプトアプリ",
+                "prompts": "クイックプロンプト",
+                "workspaces": "ワークスペース",
+                "mcpServers": "MCPサーバー",
+                "customThemes": "カスタムテーマ",
+                "memories": "メモリ"
+            },
             "dangerousOperations": "危険な操作",
             "clearAllLocalData": "すべてのローカルデータをクリア",
             "clearAllLocalDataDesc": "すべてのチャット履歴、プロバイダー設定、アプリケーション設定が削除されます。この操作は復元できません",
             "clearDataConfirm": "すべてのローカルデータをクリアしますか？この操作は復元できません！\n\nすべてのチャット履歴、プロバイダー設定、アプリケーション設定が削除されます。",
-            "clearDataNotImplemented": "データクリア機能は実装待ちです"
+            "clearDataNotImplemented": "データクリア機能は実装待ちです",
+            "exportFailed": "データのエクスポートに失敗しました",
+            "importSuccess": "データのインポートに成功しました",
+            "importFailed": "データのインポートに失敗しました"
         },
         "security": {
             "title": "セキュリティ",
