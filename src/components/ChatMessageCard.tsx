@@ -1224,16 +1224,6 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                         }
                                     }
 
-                                    // Debug logging
-                                    console.log('[TaskTool] Lookup:', {
-                                        toolCallId: part.toolCallId,
-                                        taskId,
-                                        subagentMessagesSize: subagentMessages?.size,
-                                        subagentMessagesKeys: subagentMessages ? Array.from(subagentMessages.keys()) : [],
-                                        foundSubagentMessage: !!subagentMessage,
-                                        subagentPartsCount: subagentMessage?.message?.parts?.length,
-                                    });
-
                                     return (
                                         <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                             <TaskToolBlock part={part as ToolUIPart} subagentMessage={subagentMessage} />

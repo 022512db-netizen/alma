@@ -5,18 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
-import {
-    CheckCircleIcon,
-    ChevronDownIcon,
-    ChevronRightIcon,
-    CircleIcon,
-    ClockIcon,
-    PlayIcon,
-    WrenchIcon,
-    XCircleIcon,
-    BotIcon,
-    Loader2Icon,
-} from 'lucide-react';
+import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, PlayIcon, WrenchIcon, XCircleIcon, BotIcon, Loader2Icon } from 'lucide-react';
 import type { SubagentMessage } from '@/types/streaming';
 import { Response } from './response';
 
@@ -83,16 +72,6 @@ const getTaskResult = (output: unknown): string | null => {
     }
     return null;
 };
-
-// Type for subagent tool part
-interface SubagentToolPart {
-    type: string;
-    toolName: string;
-    state: string;
-    toolCallId?: string;
-    input?: Record<string, unknown>;
-    summary?: string; // Key parameter summary
-}
 
 // Extract tool name from part type (e.g., "tool-Read" -> "Read")
 const extractToolName = (partType: string): string => {
@@ -171,65 +150,105 @@ const getToolStateIcon = (state: string) => {
     }
 };
 
+// Render a single tool part inline
+const ToolPartInline = memo(function ToolPartInline({
+    part,
+    isStreaming,
+}: {
+    part: { type: string; state?: string; toolCallId?: string; input?: Record<string, unknown> };
+    isStreaming: boolean;
+}) {
+    let state = part.state || 'input-streaming';
+
+    // When subagent is done streaming, treat incomplete tool states as completed
+    if (!isStreaming && (state === 'input-streaming' || state === 'input-available')) {
+        state = 'output-available';
+    }
+
+    const toolName = extractToolName(part.type);
+    const summary = getToolInputSummary(toolName, part.input);
+
+    return (
+        <div className="flex items-center gap-2 text-sm py-1.5 px-2.5 rounded-md bg-muted/30">
+            <div className="shrink-0">{getToolStateIcon(state)}</div>
+            <span className="font-mono text-xs font-medium shrink-0">{toolName}</span>
+            {summary && (
+                <span className="text-xs text-muted-foreground truncate min-w-0 flex-1" title={summary}>
+                    {summary}
+                </span>
+            )}
+            <span
+                className={cn(
+                    'text-xs shrink-0 ml-auto',
+                    state === 'output-available' ? 'text-green-600' : state === 'output-error' ? 'text-red-600' : 'text-muted-foreground'
+                )}
+            >
+                {state === 'output-available' ? '✓' : state === 'output-error' ? '✗' : state === 'input-available' ? '…' : '○'}
+            </span>
+        </div>
+    );
+});
+
 export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage, durationLabel }: TaskToolBlockProps) {
     const isStreaming = subagentMessage?.isStreaming ?? false;
     const [isOpen, setIsOpen] = useState(false);
-    const [showSubagentDetails, setShowSubagentDetails] = useState(false);
 
-    // Auto-expand when streaming starts or when there are tool calls
+    // Auto-expand when streaming starts or when there are parts
     useEffect(() => {
-        if (isStreaming || (subagentMessage?.message?.parts && subagentMessage.message.parts.some(p => p.type.startsWith('tool-')))) {
+        if (isStreaming || (subagentMessage?.message?.parts && subagentMessage.message.parts.length > 0)) {
             setIsOpen(true);
         }
     }, [isStreaming, subagentMessage?.message?.parts]);
 
     const description = useMemo(() => getTaskDescription(part.input), [part.input]);
     const result = useMemo(() => getTaskResult(part.output), [part.output]);
-    const hasSubagentOutput = subagentMessage?.message?.parts && subagentMessage.message.parts.length > 0;
 
-    // Get text content from subagent message
-    const subagentTextContent = useMemo(() => {
-        if (!subagentMessage?.message?.parts) return null;
-        const textParts = subagentMessage.message.parts.filter(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (p): p is { type: 'text'; text: string } => p.type === 'text' && typeof (p as any).text === 'string'
-        );
-        if (textParts.length === 0) return null;
-        return textParts.map(p => p.text).join('\n');
+    // Count tool calls for badge
+    const subagentToolCount = useMemo(() => {
+        if (!subagentMessage?.message?.parts) return 0;
+        return subagentMessage.message.parts.filter(p => p.type.startsWith('tool-')).length;
     }, [subagentMessage?.message?.parts]);
 
-    // Extract tool parts from subagent message
-    const subagentToolParts = useMemo((): SubagentToolPart[] => {
-        if (!subagentMessage?.message?.parts) return [];
-        return subagentMessage.message.parts
-            .filter(p => p.type.startsWith('tool-'))
-            .map(p => {
-                const part = p as { type: string; state?: string; toolCallId?: string; input?: Record<string, unknown> };
-                let state = part.state || 'input-streaming';
+    // Render parts in original order
+    const renderParts = () => {
+        if (!subagentMessage?.message?.parts || subagentMessage.message.parts.length === 0) {
+            return null;
+        }
 
-                // When subagent is done streaming, treat incomplete tool states as completed
-                // This handles cases where tool_output_set deltas weren't received
-                if (!isStreaming && (state === 'input-streaming' || state === 'input-available')) {
-                    state = 'output-available';
-                }
+        return subagentMessage.message.parts.map((p, idx) => {
+            // Text part
+            if (p.type === 'text') {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const text = (p as any).text;
+                if (!text) return null;
+                return (
+                    <div key={`text-${idx}`} className="text-sm">
+                        <Response>{text}</Response>
+                    </div>
+                );
+            }
 
-                const toolName = extractToolName(part.type);
-                const input = part.input;
-                const summary = getToolInputSummary(toolName, input);
+            // Tool part
+            if (p.type.startsWith('tool-')) {
+                const toolPart = p as { type: string; state?: string; toolCallId?: string; input?: Record<string, unknown> };
+                return <ToolPartInline key={toolPart.toolCallId || `tool-${idx}`} part={toolPart} isStreaming={isStreaming} />;
+            }
 
-                return {
-                    type: part.type,
-                    toolName,
-                    state,
-                    toolCallId: part.toolCallId,
-                    input,
-                    summary,
-                };
-            });
-    }, [subagentMessage?.message?.parts, isStreaming]);
+            // Reasoning part (if any)
+            if (p.type === 'reasoning') {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const text = (p as any).text;
+                if (!text) return null;
+                return (
+                    <div key={`reasoning-${idx}`} className="text-sm text-muted-foreground italic border-l-2 border-muted pl-3">
+                        {text}
+                    </div>
+                );
+            }
 
-    // Count tool calls in subagent
-    const subagentToolCount = subagentToolParts.length;
+            return null;
+        });
+    };
 
     return (
         <div className="my-3 w-full max-w-xl rounded-md border">
@@ -260,84 +279,13 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
                 </CollapsibleTrigger>
 
                 <CollapsibleContent className="border-t">
-                    <div className="p-4 space-y-4">
-                        {/* Subagent tool calls - always visible when streaming */}
-                        {subagentToolParts.length > 0 && (
-                            <div className="space-y-2">
-                                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide flex items-center gap-2">
-                                    <WrenchIcon className="size-3.5" />
-                                    Tool Calls
-                                    {isStreaming && <span className="text-primary animate-pulse font-normal normal-case">running...</span>}
-                                </h4>
-                                <div className="space-y-1">
-                                    {subagentToolParts.map((toolPart, idx) => (
-                                        <div
-                                            key={toolPart.toolCallId || `tool-${idx}`}
-                                            className="flex items-center gap-2 text-sm py-1.5 px-2.5 rounded-md bg-muted/30"
-                                        >
-                                            <div className="shrink-0">{getToolStateIcon(toolPart.state)}</div>
-                                            <span className="font-mono text-xs font-medium shrink-0">{toolPart.toolName}</span>
-                                            {toolPart.summary && (
-                                                <span className="text-xs text-muted-foreground truncate min-w-0 flex-1" title={toolPart.summary}>
-                                                    {toolPart.summary}
-                                                </span>
-                                            )}
-                                            <span
-                                                className={cn(
-                                                    'text-xs shrink-0 ml-auto',
-                                                    toolPart.state === 'output-available'
-                                                        ? 'text-green-600'
-                                                        : toolPart.state === 'output-error'
-                                                          ? 'text-red-600'
-                                                          : 'text-muted-foreground'
-                                                )}
-                                            >
-                                                {toolPart.state === 'output-available'
-                                                    ? '✓'
-                                                    : toolPart.state === 'output-error'
-                                                      ? '✗'
-                                                      : toolPart.state === 'input-available'
-                                                        ? '…'
-                                                        : '○'}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Subagent text output */}
-                        {hasSubagentOutput && subagentTextContent && (
-                            <div className="space-y-2">
-                                <div
-                                    className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer hover:text-foreground transition-colors"
-                                    onClick={() => setShowSubagentDetails(!showSubagentDetails)}
-                                >
-                                    {showSubagentDetails ? <ChevronDownIcon className="size-3.5" /> : <ChevronRightIcon className="size-3.5" />}
-                                    <span className="font-medium uppercase tracking-wide">Agent Output</span>
-                                </div>
-
-                                {showSubagentDetails && (
-                                    <div className="rounded-md border border-border/60 bg-muted/20 p-3 max-h-[300px] overflow-auto">
-                                        <Response className="text-sm">{subagentTextContent}</Response>
-                                    </div>
-                                )}
-
-                                {!showSubagentDetails && (
-                                    <div className="rounded-md border border-border/60 bg-muted/20 p-3 max-h-24 overflow-hidden relative">
-                                        <div className="text-sm text-muted-foreground line-clamp-3">
-                                            {subagentTextContent.slice(0, 200)}
-                                            {subagentTextContent.length > 200 && '...'}
-                                        </div>
-                                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-muted/20 to-transparent" />
-                                    </div>
-                                )}
-                            </div>
-                        )}
+                    <div className="p-4 space-y-2">
+                        {/* Render parts in original order (text and tools interleaved) */}
+                        {renderParts()}
 
                         {/* Final result */}
                         {result && part.state === 'output-available' && (
-                            <div className="space-y-2">
+                            <div className="space-y-2 pt-2 border-t mt-3">
                                 <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Result</h4>
                                 <div className="rounded-md border border-muted bg-muted/40 p-3 text-sm">
                                     <Response>{result}</Response>
@@ -347,7 +295,7 @@ export const TaskToolBlock = memo(function TaskToolBlock({ part, subagentMessage
 
                         {/* Error output */}
                         {part.state === 'output-error' && part.errorText && (
-                            <div className="space-y-2">
+                            <div className="space-y-2 pt-2 border-t mt-3">
                                 <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Error</h4>
                                 <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{part.errorText}</div>
                             </div>
