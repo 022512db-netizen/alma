@@ -10676,67 +10676,81 @@ Rules:
 
             // Export providers
             if (shouldInclude('providers')) {
-                const providers = databaseService.getAllProviders();
+                const providers = databaseService.getAllProviders() || [];
                 const data = providers.map(p => ({
                     ...p,
                     // Don't export API keys for security
                     apiKey: p.apiKey ? '***REDACTED***' : null,
                 }));
-                archive.append(JSON.stringify(data, null, 2), { name: 'providers.json' });
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] providers: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'providers.json' });
                 manifest.includedData.push('providers');
             }
 
             // Export threads with messages
             if (shouldInclude('threads')) {
-                const threads = databaseService.getAllThreads();
+                const threads = databaseService.getAllThreads() || [];
                 const data = threads.map(thread => {
-                    const messages = databaseService.getMessagesByThreadId(thread.id);
+                    const messages = databaseService.getMessagesByThreadId(thread.id) || [];
                     return {
                         ...thread,
                         messages: messages.map(m => m.message),
                     };
                 });
-                archive.append(JSON.stringify(data, null, 2), { name: 'threads.json' });
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] threads: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'threads.json' });
                 manifest.includedData.push('threads');
             }
 
             // Export prompt apps
             if (shouldInclude('promptApps')) {
-                const data = databaseService.getAllPromptApps();
-                archive.append(JSON.stringify(data, null, 2), { name: 'promptApps.json' });
+                const data = databaseService.getAllPromptApps() || [];
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] promptApps: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'promptApps.json' });
                 manifest.includedData.push('promptApps');
             }
 
             // Export prompts
             if (shouldInclude('prompts')) {
-                const data = databaseService.getAllPrompts();
-                archive.append(JSON.stringify(data, null, 2), { name: 'prompts.json' });
+                const data = databaseService.getAllPrompts() || [];
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] prompts: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'prompts.json' });
                 manifest.includedData.push('prompts');
             }
 
             // Export workspaces
             if (shouldInclude('workspaces')) {
-                const data = databaseService.getAllWorkspaces({ includeHiddenTemporary: true });
-                archive.append(JSON.stringify(data, null, 2), { name: 'workspaces.json' });
+                const data = databaseService.getAllWorkspaces({ includeHiddenTemporary: true }) || [];
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] workspaces: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'workspaces.json' });
                 manifest.includedData.push('workspaces');
             }
 
             // Export MCP servers
             if (shouldInclude('mcpServers')) {
-                const mcpServers = databaseService.getAllMCPServers();
+                const mcpServers = databaseService.getAllMCPServers() || [];
                 const data = mcpServers.map(s => ({
                     ...s,
                     // Don't export sensitive config data
                     config: s.config ? { ...(s.config as any), env: undefined } : null,
                 }));
-                archive.append(JSON.stringify(data, null, 2), { name: 'mcpServers.json' });
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] mcpServers: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'mcpServers.json' });
                 manifest.includedData.push('mcpServers');
             }
 
             // Export custom themes
             if (shouldInclude('customThemes')) {
-                const data = databaseService.getAllCustomThemes();
-                archive.append(JSON.stringify(data, null, 2), { name: 'customThemes.json' });
+                const data = databaseService.getAllCustomThemes() || [];
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] customThemes: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'customThemes.json' });
                 manifest.includedData.push('customThemes');
             }
 
@@ -10745,7 +10759,7 @@ Rules:
                 let data: any[] = [];
                 try {
                     if (memoryService.isReady()) {
-                        const memories = memoryService.getAllMemories({});
+                        const memories = memoryService.getAllMemories({}) || [];
                         data = memories.map(m => ({
                             id: m.id,
                             content: m.content,
@@ -10759,13 +10773,15 @@ Rules:
                 } catch (e) {
                     console.warn('Could not export memories:', e);
                 }
-                archive.append(JSON.stringify(data, null, 2), { name: 'memories.json' });
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] memories: ${data.length} items, ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'memories.json' });
                 manifest.includedData.push('memories');
             }
 
             // Export settings
             if (shouldInclude('settings')) {
-                let data = null;
+                let data: any = {};
                 const settingsRecord = databaseService.getSettings();
                 if (settingsRecord?.settingsData) {
                     try {
@@ -10774,15 +10790,21 @@ Rules:
                         console.warn('Could not parse settings:', e);
                     }
                 }
-                archive.append(JSON.stringify(data, null, 2), { name: 'settings.json' });
+                const jsonStr = JSON.stringify(data, null, 2);
+                console.log(`[Export] settings: ${jsonStr.length} bytes`);
+                archive.append(jsonStr, { name: 'settings.json' });
                 manifest.includedData.push('settings');
             }
 
             // Add manifest as the last file
-            archive.append(JSON.stringify(manifest, null, 2), { name: 'manifest.json' });
+            const manifestStr = JSON.stringify(manifest, null, 2);
+            console.log(`[Export] manifest: ${manifestStr.length} bytes, included: ${manifest.includedData.join(', ')}`);
+            archive.append(manifestStr, { name: 'manifest.json' });
 
             // Finalize the archive
+            console.log('[Export] Finalizing archive...');
             await archive.finalize();
+            console.log('[Export] Archive finalized successfully');
         } catch (error) {
             console.error('Error exporting data:', error);
             if (!res.headersSent) {
