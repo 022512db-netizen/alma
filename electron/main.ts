@@ -202,6 +202,11 @@ function saveWindowState(window: BrowserWindow): void {
 
 function openSettingsWindow(initialTab?: string): string {
     if (settingsWin && !settingsWin.isDestroyed()) {
+        // Restore if minimized, then show and focus
+        if (settingsWin.isMinimized()) {
+            settingsWin.restore();
+        }
+        settingsWin.show();
         settingsWin.focus();
         if (initialTab) {
             settingsWin.webContents.send('settings-change-tab', initialTab);
