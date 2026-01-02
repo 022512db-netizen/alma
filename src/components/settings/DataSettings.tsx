@@ -274,7 +274,7 @@ export function DataSettings() {
 
                     <div className="py-2">
                         {/* Quick actions */}
-                        <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center justify-between mb-4 px-4">
                             <span className="text-sm text-muted-foreground">
                                 {selectedCount} / {totalCount} {t('settings.data.selected')}
                             </span>
