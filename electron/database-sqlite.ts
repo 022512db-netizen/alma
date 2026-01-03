@@ -129,6 +129,10 @@ export class DatabaseService {
         try {
             console.log('Connecting to SQLite database at:', this.dbPath);
             const sqlite = new DatabaseConstructor(this.dbPath);
+            // Enable WAL mode for better concurrency - allows concurrent reads during writes
+            sqlite.pragma('journal_mode = WAL');
+            // Set busy timeout to wait up to 5 seconds when database is locked
+            sqlite.pragma('busy_timeout = 5000');
             sqlite.pragma('foreign_keys = ON');
             this.sqlite = sqlite;
             this.db = drizzle(sqlite);
