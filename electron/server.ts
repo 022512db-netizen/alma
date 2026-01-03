@@ -3150,6 +3150,7 @@ export class APIServer {
                                 case 'openai':
                                 case 'deepseek':
                                 case 'azure':
+                                case 'zai-coding-plan':
                                 case 'custom':
                                     // OpenAI-compatible providers: use local Anthropic API proxy
                                     // The proxy converts Anthropic Messages API → OpenAI Chat Completions API
@@ -3160,7 +3161,7 @@ export class APIServer {
                             }
 
                             // Determine if we need model mapping and if using OpenAI-compatible proxy
-                            const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix'].includes(linkedProvider.type);
+                            const isOpenAICompatible = ['openai', 'deepseek', 'azure', 'custom', 'aihubmix', 'zai-coding-plan'].includes(linkedProvider.type);
                             const needsModelMapping = linkedProvider.type !== 'anthropic';
                             const modelMapping = provider.acpModelMapping;
 
@@ -3254,6 +3255,22 @@ export class APIServer {
                     authMethodId = provider.acpAuthMethodId || undefined;
                 }
 
+                // Determine the actual target model for the linked provider
+                // For Claude Code ACP with OpenAI-compatible providers, use model mapping
+                // For Codex ACP, use the selected modelId directly
+                let actualTargetModelId: string | undefined;
+                if (codexLinkedProviderId) {
+                    const linkedProvider = databaseService.getProviderById(provider.acpApiProviderId!);
+                    if (provider.acpCommand === 'claude-code-acp') {
+                        // Use model mapping for Claude Code ACP
+                        const modelMapping = provider.acpModelMapping;
+                        actualTargetModelId = modelMapping?.defaultModel || linkedProvider?.models?.[0]?.id || modelId;
+                    } else {
+                        // For Codex ACP, use modelId directly
+                        actualTargetModelId = modelId;
+                    }
+                }
+
                 const acpConfig: ACPSessionConfig = {
                     command: resolveWindowsAcpCommand(provider.acpCommand),
                     args: provider.acpArgs || [],
@@ -3261,9 +3278,9 @@ export class APIServer {
                     mcpServers,
                     authMethodId,
                     apiProviderEnv,
-                    // For Codex ACP: store linked provider ID and target model for Responses API proxy
+                    // Store linked provider ID and target model for proxy
                     linkedProviderId: codexLinkedProviderId,
-                    targetModelId: codexLinkedProviderId ? modelId : undefined,
+                    targetModelId: actualTargetModelId,
                 };
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
@@ -3906,6 +3923,9 @@ export class APIServer {
                     break;
                 case 'moonshot':
                     baseUrl = provider.baseURL || 'https://api.moonshot.cn/v1';
+                    break;
+                case 'zai-coding-plan':
+                    baseUrl = provider.baseURL || 'https://api.z.ai/api/coding/paas/v4';
                     break;
                 case 'custom':
                     baseUrl = provider.baseURL || '';

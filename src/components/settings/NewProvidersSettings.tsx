@@ -653,7 +653,10 @@ export function NewProvidersSettings() {
     const anthropicCompatibleProviders = useMemo(
         () =>
             providers.filter(
-                p => ['anthropic', 'openrouter', 'moonshot', 'aihubmix', 'openai', 'deepseek', 'azure', 'custom'].includes(p.type) && p.enabled && p.apiKey
+                p =>
+                    ['anthropic', 'openrouter', 'moonshot', 'aihubmix', 'openai', 'deepseek', 'azure', 'zai-coding-plan', 'custom'].includes(p.type) &&
+                    p.enabled &&
+                    p.apiKey
             ),
         [providers]
     );
