@@ -8,6 +8,7 @@
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
+import { toolPermissionManager } from './tools/permissionManager';
 
 // Type for the ACP provider instance returned by createACPProvider
 type ACPProviderInstance = ReturnType<typeof createACPProvider>;
@@ -32,6 +33,50 @@ interface ACPSessionUpdateNotification {
         sessionUpdate: string;
         availableCommands?: ACPAvailableCommand[];
         [key: string]: unknown;
+    };
+}
+
+/**
+ * ACP Permission Option kind
+ * @see https://agentclientprotocol.com/protocol/tool-calls#permission-options
+ */
+type ACPPermissionOptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
+
+/**
+ * ACP Permission Option structure
+ */
+interface ACPPermissionOption {
+    optionId: string;
+    name: string;
+    kind: ACPPermissionOptionKind;
+}
+
+/**
+ * ACP Tool Call Update (partial, for permission requests)
+ */
+interface ACPToolCallUpdate {
+    toolCallId: string;
+    toolName: string;
+    args?: Record<string, unknown>;
+}
+
+/**
+ * ACP Request Permission Request
+ * @see https://agentclientprotocol.com/protocol/tool-calls#requesting-permission
+ */
+interface ACPRequestPermissionRequest {
+    sessionId: string;
+    toolCall: ACPToolCallUpdate;
+    options: ACPPermissionOption[];
+}
+
+/**
+ * ACP Request Permission Response
+ */
+interface ACPRequestPermissionResponse {
+    outcome: {
+        outcome: 'selected' | 'cancelled';
+        optionId?: string;
     };
 }
 
@@ -217,6 +262,81 @@ class ACPSessionManager {
                     // The wrapper will handle this - this is just to register our interest
                     console.log(`[ACP] Received notification in initial handler:`, notification.update?.sessionUpdate);
                 });
+
+                // Set up permission request handler for ACP tool calls
+                if (typeof client.setPermissionRequestHandler === 'function') {
+                    client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
+                        console.log(`[ACP] Permission request for ${sessionKey}:`, params.toolCall.toolName);
+
+                        // Ensure context is set for permission manager
+                        // Context should already be set by server.ts before streaming starts,
+                        // but we verify and set a fallback if needed
+                        const existingContext = toolPermissionManager.getContext();
+                        if (!existingContext || existingContext.threadId !== session.threadId) {
+                            console.log(`[ACP] Setting permission context for thread ${session.threadId}`);
+                            toolPermissionManager.setContext({
+                                threadId: session.threadId,
+                                // Use tool call ID as message ID fallback if context not set
+                                messageId: existingContext?.messageId || `acp-${params.toolCall.toolCallId}`,
+                            });
+                        }
+
+                        // Generate description from tool args
+                        const argsStr = params.toolCall.args ? JSON.stringify(params.toolCall.args, null, 2) : '';
+                        const description = `Tool: ${params.toolCall.toolName}\n${argsStr}`;
+
+                        // Use toolPermissionManager to request permission
+                        // This will broadcast to the UI and wait for user decision
+                        const result = await toolPermissionManager.requestPermission(
+                            params.toolCall.toolName,
+                            params.toolCall.toolCallId,
+                            params.toolCall.args,
+                            `${params.toolCall.toolName} requires permission`,
+                            description
+                        );
+
+                        // Map Alma's decision to ACP option
+                        let selectedOptionId: string | undefined;
+
+                        if (result.approved) {
+                            // Check if auto-approve (approved_all) is enabled
+                            const isAutoApproved = toolPermissionManager.isAutoApproveEnabled(session.threadId);
+                            if (isAutoApproved) {
+                                // Find allow_always option
+                                const allowAlwaysOption = params.options.find(o => o.kind === 'allow_always');
+                                selectedOptionId = allowAlwaysOption?.optionId;
+                            }
+                            if (!selectedOptionId) {
+                                // Find allow_once option
+                                const allowOnceOption = params.options.find(o => o.kind === 'allow_once');
+                                selectedOptionId = allowOnceOption?.optionId;
+                            }
+                            // Fallback to first option if no matching kind found
+                            if (!selectedOptionId) {
+                                selectedOptionId = params.options[0]?.optionId;
+                            }
+                        } else {
+                            // Find reject option
+                            const rejectOnceOption = params.options.find(o => o.kind === 'reject_once');
+                            const rejectAlwaysOption = params.options.find(o => o.kind === 'reject_always');
+                            selectedOptionId = rejectOnceOption?.optionId || rejectAlwaysOption?.optionId;
+                            // Fallback to last option (usually reject) if no matching kind found
+                            if (!selectedOptionId) {
+                                selectedOptionId = params.options[params.options.length - 1]?.optionId;
+                            }
+                        }
+
+                        console.log(`[ACP] Permission decision for ${params.toolCall.toolName}: approved=${result.approved}, optionId=${selectedOptionId}`);
+
+                        return {
+                            outcome: {
+                                outcome: 'selected',
+                                optionId: selectedOptionId,
+                            },
+                        };
+                    });
+                    console.log(`[ACP] Set up permission request handler for ${sessionKey}`);
+                }
 
                 return true;
             } else {
