@@ -2405,17 +2405,23 @@ function mapsEqualForKeys<K, V>(map1: Map<K, V> | undefined, map2: Map<K, V> | u
 // Custom comparison function for ChatMessageCard memo
 // This properly handles Map objects and only compares relevant entries for permission requests
 function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
-    // Get tool call IDs from the message (use next message as it's the current state)
-    const toolCallIds = getToolCallIdsFromMessage(nextProps.message);
+    // Get tool call IDs from BOTH prev and next messages
+    // This ensures we catch permission changes when:
+    // 1. A new tool call is added (in next but not prev)
+    // 2. Permission request arrives for an existing tool call
+    // 3. Message reference hasn't changed but pendingPermissionRequests has
+    const prevToolCallIds = getToolCallIdsFromMessage(prevProps.message);
+    const nextToolCallIds = getToolCallIdsFromMessage(nextProps.message);
+    const allToolCallIds = new Set([...prevToolCallIds, ...nextToolCallIds]);
 
-    // For pendingPermissionRequests: only compare entries relevant to this message's tool calls
+    // For pendingPermissionRequests: compare entries relevant to this message's tool calls
     // This prevents re-renders when other messages' permission requests change
-    if (!mapsEqualForKeys(prevProps.pendingPermissionRequests, nextProps.pendingPermissionRequests, toolCallIds)) {
+    if (!mapsEqualForKeys(prevProps.pendingPermissionRequests, nextProps.pendingPermissionRequests, allToolCallIds)) {
         return false;
     }
 
     // For subagentMessages: compare by tool call IDs too (subagents are linked to Task tool calls)
-    if (!mapsEqualForKeys(prevProps.subagentMessages, nextProps.subagentMessages, toolCallIds)) {
+    if (!mapsEqualForKeys(prevProps.subagentMessages, nextProps.subagentMessages, allToolCallIds)) {
         return false;
     }
 
