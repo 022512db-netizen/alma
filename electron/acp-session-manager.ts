@@ -53,11 +53,13 @@ interface ACPPermissionOption {
 
 /**
  * ACP Tool Call Update (partial, for permission requests)
+ * @see https://agentclientprotocol.com/protocol/tool-calls#updating
  */
 interface ACPToolCallUpdate {
     toolCallId: string;
-    toolName: string;
-    args?: Record<string, unknown>;
+    title?: string | null; // Human-readable title
+    rawInput?: unknown; // Tool input arguments
+    kind?: string | null; // Tool kind (e.g., 'bash', 'file', etc.)
 }
 
 /**
@@ -266,7 +268,10 @@ class ACPSessionManager {
                 // Set up permission request handler for ACP tool calls
                 if (typeof client.setPermissionRequestHandler === 'function') {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
-                        console.log(`[ACP] Permission request for ${sessionKey}:`, params.toolCall.toolName);
+                        // Extract tool name from title or kind, with fallbacks
+                        const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
+                        console.log(`[ACP] Permission request for ${sessionKey}:`, toolName);
+                        console.log(`[ACP] Permission request params:`, JSON.stringify(params, null, 2));
 
                         // Ensure context is set for permission manager
                         // Context should already be set by server.ts before streaming starts,
@@ -281,17 +286,17 @@ class ACPSessionManager {
                             });
                         }
 
-                        // Generate description from tool args
-                        const argsStr = params.toolCall.args ? JSON.stringify(params.toolCall.args, null, 2) : '';
-                        const description = `Tool: ${params.toolCall.toolName}\n${argsStr}`;
+                        // Generate description from tool input
+                        const inputStr = params.toolCall.rawInput ? JSON.stringify(params.toolCall.rawInput, null, 2) : '';
+                        const description = inputStr ? `${toolName}\n${inputStr}` : toolName;
 
                         // Use toolPermissionManager to request permission
                         // This will broadcast to the UI and wait for user decision
                         const result = await toolPermissionManager.requestPermission(
-                            params.toolCall.toolName,
+                            toolName,
                             params.toolCall.toolCallId,
-                            params.toolCall.args,
-                            `${params.toolCall.toolName} requires permission`,
+                            params.toolCall.rawInput,
+                            `${toolName} requires permission`,
                             description
                         );
 
@@ -326,7 +331,7 @@ class ACPSessionManager {
                             }
                         }
 
-                        console.log(`[ACP] Permission decision for ${params.toolCall.toolName}: approved=${result.approved}, optionId=${selectedOptionId}`);
+                        console.log(`[ACP] Permission decision for ${toolName}: approved=${result.approved}, optionId=${selectedOptionId}`);
 
                         return {
                             outcome: {
