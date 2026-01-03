@@ -8,7 +8,7 @@ const taskInputSchema = z.object({
     description: z.string().min(3).max(80).describe('A short (3-5 word) description of the task'),
     prompt: z.string().min(1).describe('The task for the agent to perform. Should be clear and detailed so the agent can work autonomously.'),
     subagent_type: z
-        .enum(['general-purpose', 'statusline-setup', 'Explore', 'Plan', 'alma-guide'])
+        .enum(['general-purpose', 'statusline-setup', 'Explore', 'Plan', 'alma-guide', 'alma-operator'])
         .describe('The type of specialized agent to use for this task'),
     model: z
         .string()
@@ -40,6 +40,7 @@ Available agent types and the tools they have access to:
 - Explore: Fast agent specialized for exploring codebases. Use this when you need to quickly find files by patterns (eg. "src/components/**/*.tsx"), search code for keywords (eg. "API endpoints"), or answer questions about the codebase (eg. "how do API endpoints work?"). When calling this agent, specify the desired thoroughness level: "quick" for basic searches, "medium" for moderate exploration, or "very thorough" for comprehensive analysis across multiple locations and naming conventions. (Tools: All tools)
 - Plan: Software architect agent for designing implementation plans. Use this when you need to plan the implementation strategy for a task. Returns step-by-step plans, identifies critical files, and considers architectural trade-offs. (Tools: All tools)
 - alma-guide: Use this agent when the user asks questions ("Can Alma...", "Does Alma...", "How do I...") about: (1) Alma (the desktop app) - features, settings, providers, models, workspaces, chat threads; (2) How to configure or use Alma; (3) Alma's architecture and implementation details. **IMPORTANT:** Before spawning a new agent, check if there is already a running or recently completed alma-guide agent that you can resume using the "resume" parameter. (Tools: Glob, Grep, Read, WebFetch, WebSearch)
+- alma-operator: Use this agent to read or modify Alma's runtime configuration. This includes: (1) Reading current settings (language, theme, chat options, memory settings, etc.); (2) Updating settings; (3) Managing AI providers (list, create, update, delete, test connection); (4) Fetching available models from providers. The agent uses the Alma API running on localhost:23001. (Tools: Bash)
 
 When using the Task tool, you must specify a subagent_type parameter to select which agent type to use.
 
