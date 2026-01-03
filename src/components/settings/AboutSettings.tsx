@@ -199,20 +199,30 @@ export function AboutSettings(props: AboutSettingsProps) {
                     <div>
                         <p className="text-sm text-muted-foreground">{t('settings.about.statusLabel')}</p>
                         <p className="text-base font-medium">{statusMessage}</p>
-                        {(status.status === 'downloading' || isDownloading) && status.percent !== undefined && (
+                        {(status.status === 'downloading' || isDownloading) && status.status !== 'update-downloaded' && (
                             <div className="mt-2 space-y-1">
                                 <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                                    <div
-                                        className="h-full bg-primary transition-all duration-300"
-                                        style={{ width: `${Math.min(100, Math.max(0, status.percent))}%` }}
-                                    />
+                                    {status.percent !== undefined && status.percent > 0 ? (
+                                        <div
+                                            className="h-full bg-primary transition-all duration-300"
+                                            style={{ width: `${Math.min(100, Math.max(0, status.percent))}%` }}
+                                        />
+                                    ) : (
+                                        <div className="h-full w-1/3 bg-primary animate-[indeterminate_1.5s_ease-in-out_infinite]" />
+                                    )}
                                 </div>
                                 <p className="text-xs text-muted-foreground">
-                                    {status.percent.toFixed(1)}%
-                                    {status.transferred !== undefined && status.total !== undefined && (
-                                        <span className="ml-2">
-                                            ({formatBytes(status.transferred)} / {formatBytes(status.total)})
-                                        </span>
+                                    {status.percent !== undefined && status.percent > 0 ? (
+                                        <>
+                                            {status.percent.toFixed(1)}%
+                                            {status.transferred !== undefined && status.total !== undefined && (
+                                                <span className="ml-2">
+                                                    ({formatBytes(status.transferred)} / {formatBytes(status.total)})
+                                                </span>
+                                            )}
+                                        </>
+                                    ) : (
+                                        t('updater.downloading')
                                     )}
                                 </p>
                             </div>

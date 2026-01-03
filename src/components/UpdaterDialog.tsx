@@ -177,17 +177,25 @@ export function UpdaterDialog({ open, onOpenChange }: UpdaterDialogProps) {
                 )}
 
                 {/* Download Progress */}
-                {isDownloading && status?.status === 'downloading' && (
+                {isDownloading && !isDownloaded && (
                     <div className="px-5 pb-4">
                         <div className="flex items-center justify-between text-xs text-muted-foreground mb-2">
                             <span>{t('updater.downloading')}</span>
                             <span className="font-mono">
-                                {status.transferred && status.total
+                                {status?.status === 'downloading' && status.transferred && status.total
                                     ? `${formatBytes(status.transferred)} / ${formatBytes(status.total)}`
-                                    : `${downloadPercent.toFixed(0)}%`}
+                                    : status?.status === 'downloading' && downloadPercent > 0
+                                      ? `${downloadPercent.toFixed(0)}%`
+                                      : '…'}
                             </span>
                         </div>
-                        <Progress value={downloadPercent} className="h-1.5" />
+                        {status?.status === 'downloading' && downloadPercent > 0 ? (
+                            <Progress value={downloadPercent} className="h-1.5" />
+                        ) : (
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                                <div className="h-full w-1/3 bg-primary animate-[indeterminate_1.5s_ease-in-out_infinite]" />
+                            </div>
+                        )}
                     </div>
                 )}
 
