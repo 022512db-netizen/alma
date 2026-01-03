@@ -613,7 +613,9 @@ async function* processACPFullStream(
 
                 case 'error':
                     options?.onError?.(part.error);
-                    break;
+                    // Re-throw the error so it can be caught by the outer try-catch
+                    // and broadcasted to the frontend via WebSocket
+                    throw part.error;
 
                 case 'abort':
                     return;
@@ -7557,6 +7559,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     .catch(err => {
                         console.error('Background memory summarization failed:', err);
                     });
+
+                // Check if an error was captured during streaming but not thrown
+                // This can happen when the stream ends normally but onError was called
+                if (capturedStreamError) {
+                    console.error('Stream completed but error was captured:', capturedStreamError);
+                    const errorText = this.formatGenerationError(capturedStreamError);
+                    this.broadcastThreadSync('generation_error', {
+                        threadId,
+                        error: errorText,
+                    });
+                }
 
                 // Clean up and set thread as not generating
                 this.activeGenerations.delete(threadId);
