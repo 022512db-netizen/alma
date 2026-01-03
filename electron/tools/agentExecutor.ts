@@ -6,6 +6,7 @@ import { getCurrentModel } from './modelRegistry';
 import type { SubagentExecutionOptions, SubagentStreamContext } from './subagentStreaming';
 import { createSubagentContext } from './subagentStreaming';
 import type { MessageDelta, UIPart } from '../streaming-delta-types';
+import { toolPermissionManager } from './permissionManager';
 
 // Tool sets for different subagent types
 const SUBAGENT_TOOL_SETS: Record<SubagentType, (keyof typeof builtInTools)[]> = {
@@ -306,6 +307,11 @@ export async function executeAgent(
 }> {
     const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId } = options || {};
 
+    // Save and clear permission context so tools in subagent bypass permission checks
+    // When context is null, permissionManager auto-approves all requests
+    const savedPermissionContext = toolPermissionManager.getContext();
+    toolPermissionManager.setContext(null);
+
     try {
         // Update task status to running
         updateTaskStatus(task.id, 'running');
@@ -413,6 +419,9 @@ export async function executeAgent(
             result: '',
             error: errorMessage,
         };
+    } finally {
+        // Restore the saved permission context
+        toolPermissionManager.setContext(savedPermissionContext);
     }
 }
 
