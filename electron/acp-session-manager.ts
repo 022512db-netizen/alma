@@ -287,8 +287,27 @@ class ACPSessionManager {
                         }
 
                         // Generate description from tool input
-                        const inputStr = params.toolCall.rawInput ? JSON.stringify(params.toolCall.rawInput, null, 2) : '';
-                        const description = inputStr ? `${toolName}\n${inputStr}` : toolName;
+                        // - Terminal/Bash: show command
+                        // - Write/Edit: show file path only (content is too verbose)
+                        // - Others: just tool name
+                        const rawInput = params.toolCall.rawInput as Record<string, unknown> | undefined;
+                        let description = toolName;
+                        if (rawInput) {
+                            const toolNameLower = toolName.toLowerCase();
+                            if (toolNameLower.includes('terminal') || toolNameLower.includes('bash')) {
+                                // Show command for Terminal/Bash tools
+                                const command = rawInput.command || rawInput.cmd;
+                                if (command) {
+                                    description = `${toolName}\n${command}`;
+                                }
+                            } else if (toolNameLower.includes('write') || toolNameLower.includes('edit')) {
+                                // Show file path for Write/Edit tools
+                                const filePath = rawInput.file_path || rawInput.filePath || rawInput.path;
+                                if (filePath) {
+                                    description = `${toolName}: ${filePath}`;
+                                }
+                            }
+                        }
 
                         // Use toolPermissionManager to request permission
                         // This will broadcast to the UI and wait for user decision
