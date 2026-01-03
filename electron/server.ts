@@ -7233,8 +7233,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             // (JSON fields stream in order: file_path first, then content)
                             // We check content.length > 0 because during streaming, the parser may return
                             // an empty string for content while file_path is still being streamed
+                            // Skip for ACP providers - they execute their own tools internally
                             const writeInput = (part as { input?: { file_path?: string; content?: string } }).input;
                             if (
+                                !isAcpProvider &&
                                 part.type === 'tool-Write' &&
                                 workspacePath &&
                                 writeInput?.file_path &&
