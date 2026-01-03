@@ -93,6 +93,7 @@ import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens } from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
 import { getModelCapabilities } from './model-capabilities';
+import { generateApiSpec } from './api-spec-generator';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 const AUTO_SKILL_SELECTION = '__auto_skill__';
@@ -8188,6 +8189,15 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             this.server.listen(this.port, '127.0.0.1', () => {
                 console.log(`API server started on http://localhost:${this.port}`);
                 this.setupWebSocket();
+
+                // Generate API spec for alma-operator agent (after port is determined)
+                try {
+                    const specPath = generateApiSpec(this.port);
+                    console.log(`[APISpec] Generated at: ${specPath}`);
+                } catch (error) {
+                    console.error('[APISpec] Failed to generate API spec:', error);
+                }
+
                 resolve(this.port);
             });
 

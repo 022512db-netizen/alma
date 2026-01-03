@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatThreadWithMessages } from '@/services';
-import isEqual from 'fast-deep-equal';
+import isEqual from 'react-fast-compare';
 import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
@@ -2368,91 +2368,4 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             {memoryDetailPortal}
         </div>
     );
-}, chatMessageCardPropsAreEqual);
-
-// Extract all tool call IDs from a ChatMessage
-function getToolCallIdsFromMessage(message: ChatMessage): Set<string> {
-    const ids = new Set<string>();
-    const parts = message.message.parts;
-    if (Array.isArray(parts)) {
-        for (const part of parts) {
-            if (isToolUIPart(part) || isDynamicToolPart(part)) {
-                ids.add(part.toolCallId);
-            }
-        }
-    }
-    return ids;
-}
-
-// Compare only the relevant entries from two Maps based on a set of keys
-function mapsEqualForKeys<K, V>(map1: Map<K, V> | undefined, map2: Map<K, V> | undefined, keys: Set<K>): boolean {
-    // If both are undefined or empty and no relevant keys, they're equal
-    if (keys.size === 0) {
-        return true;
-    }
-
-    for (const key of keys) {
-        const val1 = map1?.get(key);
-        const val2 = map2?.get(key);
-        // Compare by reference first, then by deep equality
-        if (val1 !== val2 && !isEqual(val1, val2)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Custom comparison function for ChatMessageCard memo
-// This properly handles Map objects and only compares relevant entries for permission requests
-function chatMessageCardPropsAreEqual(prevProps: ChatMessageProps, nextProps: ChatMessageProps): boolean {
-    // Get tool call IDs from BOTH prev and next messages
-    // This ensures we catch permission changes when:
-    // 1. A new tool call is added (in next but not prev)
-    // 2. Permission request arrives for an existing tool call
-    // 3. Message reference hasn't changed but pendingPermissionRequests has
-    const prevToolCallIds = getToolCallIdsFromMessage(prevProps.message);
-    const nextToolCallIds = getToolCallIdsFromMessage(nextProps.message);
-    const allToolCallIds = new Set([...prevToolCallIds, ...nextToolCallIds]);
-
-    // For pendingPermissionRequests: compare entries relevant to this message's tool calls
-    // This prevents re-renders when other messages' permission requests change
-    if (!mapsEqualForKeys(prevProps.pendingPermissionRequests, nextProps.pendingPermissionRequests, allToolCallIds)) {
-        return false;
-    }
-
-    // For subagentMessages: compare by tool call IDs too (subagents are linked to Task tool calls)
-    if (!mapsEqualForKeys(prevProps.subagentMessages, nextProps.subagentMessages, allToolCallIds)) {
-        return false;
-    }
-
-    // Compare all other props
-    const propsToSkip = new Set(['pendingPermissionRequests', 'subagentMessages']);
-
-    const prevObj = prevProps as unknown as Record<string, unknown>;
-    const nextObj = nextProps as unknown as Record<string, unknown>;
-
-    // Get all unique keys from both objects
-    const allKeys = new Set([...Object.keys(prevObj), ...Object.keys(nextObj)]);
-
-    for (const key of allKeys) {
-        // Skip the Maps we already compared
-        if (propsToSkip.has(key)) {
-            continue;
-        }
-
-        const prevValue = prevObj[key];
-        const nextValue = nextObj[key];
-
-        // Skip function props (they should be stable via useCallback)
-        if (typeof prevValue === 'function' || typeof nextValue === 'function') {
-            continue;
-        }
-
-        // Use fast-deep-equal for non-Map values
-        if (!isEqual(prevValue, nextValue)) {
-            return false;
-        }
-    }
-
-    return true;
-}
+}, isEqual);

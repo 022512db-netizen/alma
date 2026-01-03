@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -44,22 +45,45 @@ export function ensureInsideWorkspace(resolved: string) {
     }
 }
 
+// Expand ~ to home directory
+function expandTilde(targetPath: string): string {
+    if (targetPath.startsWith('~/') || targetPath === '~') {
+        return path.join(os.homedir(), targetPath.slice(1));
+    }
+    return targetPath;
+}
+
+// Check if path is inside Alma's config directory (~/.config/alma/)
+function isInsideAlmaConfigDir(resolved: string): boolean {
+    const almaConfigDir = path.join(os.homedir(), '.config', 'alma');
+    const normalizedConfig = path.resolve(almaConfigDir);
+    const configWithSep = normalizedConfig.endsWith(path.sep) ? normalizedConfig : `${normalizedConfig}${path.sep}`;
+    return resolved === normalizedConfig || resolved.startsWith(configWithSep);
+}
+
 export function resolveWorkspacePath(targetPath: string): string {
     if (!targetPath || !targetPath.trim()) {
         throw new Error('Path is required.');
     }
 
+    // Expand ~ to home directory
+    const expandedPath = expandTilde(targetPath);
+
     // Check if the path is absolute and inside a skill directory
     // This allows tools to access files in skill directories when skills are being used
-    if (path.isAbsolute(targetPath)) {
-        const resolved = path.resolve(targetPath);
+    if (path.isAbsolute(expandedPath)) {
+        const resolved = path.resolve(expandedPath);
         if (skillsManager.isInsideSkillDirectory(resolved)) {
+            return resolved;
+        }
+        // Allow access to Alma's config directory (~/.config/alma/)
+        if (isInsideAlmaConfigDir(resolved)) {
             return resolved;
         }
     }
 
     const workspaceRoot = getWorkspaceRoot();
-    const resolved = path.resolve(workspaceRoot, targetPath);
+    const resolved = path.resolve(workspaceRoot, expandedPath);
     ensureInsideWorkspace(resolved);
     return resolved;
 }

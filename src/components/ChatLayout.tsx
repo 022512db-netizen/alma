@@ -619,19 +619,17 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Initialize subagent accumulator
                 subagentAccumulator.initMessage(payload);
 
-                // Update state
-                startTransition(() => {
-                    setSubagentMessages(prev => {
-                        const updated = new Map(prev);
-                        updated.set(payload.context.taskId, {
-                            taskId: payload.context.taskId,
-                            message: payload.message,
-                            isStreaming: true,
-                            parentMessageId: payload.context.parentMessageId,
-                            parentToolCallId: payload.context.parentToolCallId,
-                        });
-                        return updated;
+                // Update state immediately (no startTransition - we want real-time updates)
+                setSubagentMessages(prev => {
+                    const updated = new Map(prev);
+                    updated.set(payload.context.taskId, {
+                        taskId: payload.context.taskId,
+                        message: payload.message,
+                        isStreaming: true,
+                        parentMessageId: payload.context.parentMessageId,
+                        parentToolCallId: payload.context.parentToolCallId,
                     });
+                    return updated;
                 });
                 return;
             }
@@ -643,15 +641,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Apply deltas to accumulator
                 subagentAccumulator.applyDeltas(payload);
 
-                // Get updated message from accumulator
+                // Get updated message from accumulator and update state immediately
                 const updatedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
                 if (updatedSubagent) {
-                    startTransition(() => {
-                        setSubagentMessages(prev => {
-                            const updated = new Map(prev);
-                            updated.set(payload.context.taskId, updatedSubagent);
-                            return updated;
-                        });
+                    setSubagentMessages(prev => {
+                        const updated = new Map(prev);
+                        updated.set(payload.context.taskId, updatedSubagent);
+                        return updated;
                     });
                 }
                 return;
@@ -664,15 +660,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Mark subagent as completed
                 subagentAccumulator.completeSubagent(payload.context);
 
-                // Update state
+                // Update state immediately
                 const completedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
                 if (completedSubagent) {
-                    startTransition(() => {
-                        setSubagentMessages(prev => {
-                            const updated = new Map(prev);
-                            updated.set(payload.context.taskId, completedSubagent);
-                            return updated;
-                        });
+                    setSubagentMessages(prev => {
+                        const updated = new Map(prev);
+                        updated.set(payload.context.taskId, completedSubagent);
+                        return updated;
                     });
                 }
                 return;
