@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo, startTransition } from 'react';
 import { useParams } from 'react-router-dom';
-import useSWR from 'swr';
+import useSWR, { mutate } from 'swr';
 import { Layout } from '@/components/Layout';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
 import { BroadcastMessage, workspaceApiClient, chatApiClient } from '@/services';
@@ -14,6 +14,7 @@ import { ArtifactPanel } from '@/components/artifacts';
 import { ArtifactSidebar } from '@/components/artifacts/ArtifactSidebar';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+import { threadStates } from '@/lib/threadState';
 
 // SWR fetcher for thread data
 const fetchThread = async (id: string): Promise<ChatThreadWithMessages | null> => {
@@ -192,6 +193,29 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             cleanupWorkspace();
             // Clear subagent messages when thread changes
             setSubagentMessages(new Map());
+
+            // If switching to a thread that is currently generating, force refresh to get latest state
+            // This handles the case where user switches away from a generating thread and back
+            if (threadId) {
+                const targetThreadState = threadStates.get(threadId);
+                if (targetThreadState?.isLoading) {
+                    console.log('[ChatLayout] Target thread is generating, forcing refresh');
+                    // Force SWR to revalidate immediately by fetching fresh data
+                    // Use async IIFE to fetch and update the cache
+                    (async () => {
+                        try {
+                            const freshThread = await fetchThread(threadId);
+                            if (freshThread) {
+                                // Update SWR cache with fresh data
+                                mutate(`thread-${threadId}`, freshThread, { revalidate: false });
+                            }
+                        } catch (error) {
+                            console.error('[ChatLayout] Failed to refresh generating thread:', error);
+                        }
+                    })();
+                }
+            }
+
             prevThreadIdRef.current = threadId;
         }
 
