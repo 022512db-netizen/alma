@@ -831,6 +831,9 @@
             "title": "Keybindings",
             "shortcuts": "Shortcuts",
             "resetAll": "Reset All",
+            "none": "None",
+            "clear": "Clear shortcut",
+            "resetToDefault": "Reset to default",
             "newChatThread": {
                 "label": "New Chat Thread",
                 "description": "Create a new chat thread"
@@ -859,6 +862,7 @@
                 "clickField": "Click on a keybinding field and press the desired key combination",
                 "useModifiers": "Use Cmd (⌘) on macOS or Ctrl on Windows/Linux for system shortcuts",
                 "escapeToCancel": "Press Escape while recording to cancel",
+                "backspaceToClear": "Press Backspace or Delete while recording to clear the shortcut",
                 "systemShortcuts": "Some system shortcuts may not be available or may be overridden"
             }
         },

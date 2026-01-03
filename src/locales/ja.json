@@ -826,6 +826,9 @@
             "title": "キーバインド",
             "shortcuts": "ショートカット",
             "resetAll": "すべてリセット",
+            "none": "なし",
+            "clear": "ショートカットを削除",
+            "resetToDefault": "デフォルトにリセット",
             "newChatThread": {
                 "label": "新しいチャット",
                 "description": "新しいチャットスレッドを作成"
@@ -854,6 +857,7 @@
                 "clickField": "キーバインドフィールドをクリックして必要なキー組み合わせを押してください",
                 "useModifiers": "macOSではCmd (⌘)、Windows/LinuxではCtrlをシステムショートカットに使用",
                 "escapeToCancel": "記録中にEscapeを押すとキャンセル",
+                "backspaceToClear": "記録中にBackspaceまたはDeleteを押すとショートカットを削除",
                 "systemShortcuts": "一部のシステムショートカットは利用できないか上書きされる場合があります"
             }
         },

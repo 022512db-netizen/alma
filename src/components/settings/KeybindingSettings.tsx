@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { AppSettings } from '@/types';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import { useI18n } from '@/hooks';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 
@@ -103,6 +103,13 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             return;
         }
 
+        // Handle Backspace/Delete to clear the keybinding
+        if (event.key === 'Backspace' || event.key === 'Delete') {
+            handleKeybindingUpdate(keybindingId, '');
+            setRecordingKey(null);
+            return;
+        }
+
         const modifiers = [];
         if (event.metaKey) modifiers.push('Cmd');
         if (event.ctrlKey) modifiers.push('Ctrl');
@@ -121,6 +128,10 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
 
         handleKeybindingUpdate(keybindingId, keybinding);
         setRecordingKey(null);
+    };
+
+    const handleClear = (keybindingId: keyof AppSettings['keybindings']) => {
+        handleKeybindingUpdate(keybindingId, '');
     };
 
     const handleReset = (keybindingId: keyof AppSettings['keybindings']) => {
@@ -167,15 +178,36 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                             </div>
                             <div className="flex items-center gap-2">
                                 <Input
-                                    value={recordingKey === config.id ? t('settings.keybindings.pressKeys') : settings.keybindings[config.id]}
+                                    value={
+                                        recordingKey === config.id
+                                            ? t('settings.keybindings.pressKeys')
+                                            : settings.keybindings[config.id] || t('settings.keybindings.none')
+                                    }
                                     readOnly
                                     onClick={() => handleKeyRecord(config.id)}
                                     onKeyDown={e => handleKeyDown(e, config.id)}
                                     onBlur={() => setRecordingKey(null)}
-                                    className={`w-32 text-center cursor-pointer ${recordingKey === config.id ? 'border-blue-500 bg-blue-50' : ''}`}
+                                    className={`w-32 text-center cursor-pointer ${recordingKey === config.id ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/30' : ''} ${!settings.keybindings[config.id] && recordingKey !== config.id ? 'text-gray-400 dark:text-gray-500' : ''}`}
                                     placeholder={t('settings.keybindings.clickToRecord')}
                                 />
-                                <Button variant="ghost" size="sm" onClick={() => handleReset(config.id)} className="text-gray-500 hover:text-gray-700">
+                                {settings.keybindings[config.id] && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => handleClear(config.id)}
+                                        className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                                        title={t('settings.keybindings.clear')}
+                                    >
+                                        <X size={14} />
+                                    </Button>
+                                )}
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => handleReset(config.id)}
+                                    className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                                    title={t('settings.keybindings.resetToDefault')}
+                                >
                                     <RotateCcw size={14} />
                                 </Button>
                             </div>
@@ -191,6 +223,7 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                     <li>• {t('settings.keybindings.tips.clickField')}</li>
                     <li>• {t('settings.keybindings.tips.useModifiers')}</li>
                     <li>• {t('settings.keybindings.tips.escapeToCancel')}</li>
+                    <li>• {t('settings.keybindings.tips.backspaceToClear')}</li>
                     <li>• {t('settings.keybindings.tips.systemShortcuts')}</li>
                 </ul>
             </Card>

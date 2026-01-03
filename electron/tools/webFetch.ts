@@ -20,6 +20,8 @@ turndown.use(gfm);
 const MAX_MARKDOWN_CHARS = 60_000;
 const SELECTORS_TO_REMOVE: readonly string[] = ['script,noscript,style,link,svg,img,video,iframe,canvas', '.reflist'];
 const MAX_VISIT_TIMEOUT_MS = 20_000;
+// Use Chrome 124 User-Agent to match Electron 30's Chromium version
+const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const webFetchInputSchema = z.object({
     url: z.string().url(),
@@ -77,6 +79,15 @@ const createFetchWindow = (): BrowserWindow => {
             contextIsolation: true,
             session: session.defaultSession, // Explicitly use default session to share cookies
         },
+    });
+
+    // Session-level User-Agent spoofing to avoid anti-bot detection
+    fetchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+        const headers = {
+            ...details.requestHeaders,
+            'User-Agent': USER_AGENT,
+        };
+        callback({ requestHeaders: headers });
     });
 
     // Mute audio

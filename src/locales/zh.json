@@ -831,6 +831,9 @@
             "title": "快捷键",
             "shortcuts": "快捷键",
             "resetAll": "重置全部",
+            "none": "无",
+            "clear": "清除快捷键",
+            "resetToDefault": "重置为默认值",
             "newChatThread": {
                 "label": "新建聊天",
                 "description": "创建一个新的聊天会话"
@@ -859,6 +862,7 @@
                 "clickField": "点击快捷键输入框并按下所需的组合键",
                 "useModifiers": "在 macOS 上使用 Cmd (⌘)，在 Windows/Linux 上使用 Ctrl 作为系统快捷键",
                 "escapeToCancel": "录制时按 Escape 取消",
+                "backspaceToClear": "录制时按 Backspace 或 Delete 可清除快捷键",
                 "systemShortcuts": "某些系统快捷键可能不可用或被覆盖"
             }
         },
