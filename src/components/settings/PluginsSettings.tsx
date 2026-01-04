@@ -1,0 +1,350 @@
+import { useState } from 'react';
+import { usePlugins } from '@/hooks/usePlugins';
+import { useI18n } from '@/hooks';
+import { pluginsApiClient } from '@/services';
+import useSWR from 'swr';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Switch } from '@/components/ui/switch';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Puzzle, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, Globe, Folder, Package, Store, Shield, Settings2, AlertTriangle } from 'lucide-react';
+import type { PluginInfo, PluginSource } from '@/services/pluginsApiClient';
+
+const sourceIcons: Record<PluginSource, typeof Globe> = {
+    global: Globe,
+    local: Folder,
+    npm: Package,
+    url: Globe,
+    marketplace: Store,
+};
+
+export function PluginsSettings() {
+    const { t } = useI18n();
+    const { plugins, isLoading, enablePlugin, disablePlugin, uninstallPlugin, refreshPlugins } = usePlugins();
+    const { data: pluginsPath } = useSWR('plugins-path', () => pluginsApiClient.getPluginsPath());
+
+    const [pluginToDelete, setPluginToDelete] = useState<PluginInfo | null>(null);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [expandedPlugin, setExpandedPlugin] = useState<string | null>(null);
+    const [togglingPlugins, setTogglingPlugins] = useState<Set<string>>(new Set());
+
+    const handleToggle = async (plugin: PluginInfo, enabled: boolean) => {
+        setTogglingPlugins(prev => new Set(prev).add(plugin.id));
+        try {
+            if (enabled) {
+                await enablePlugin(plugin.id);
+            } else {
+                await disablePlugin(plugin.id);
+            }
+        } catch (err) {
+            console.error('Failed to toggle plugin:', err);
+        } finally {
+            setTogglingPlugins(prev => {
+                const next = new Set(prev);
+                next.delete(plugin.id);
+                return next;
+            });
+        }
+    };
+
+    const handleDelete = async () => {
+        if (!pluginToDelete) return;
+
+        setIsDeleting(true);
+        try {
+            await uninstallPlugin(pluginToDelete.id);
+        } catch (err) {
+            console.error('Failed to uninstall plugin:', err);
+        } finally {
+            setIsDeleting(false);
+            setPluginToDelete(null);
+        }
+    };
+
+    const handleOpenPluginsFolder = () => {
+        if (pluginsPath && window.systemFile?.openExternal) {
+            window.systemFile.openExternal(`file://${pluginsPath}`);
+        }
+    };
+
+    const handleRefresh = async () => {
+        setIsRefreshing(true);
+        try {
+            await refreshPlugins();
+        } catch (err) {
+            console.error('Failed to refresh plugins:', err);
+        } finally {
+            setIsRefreshing(false);
+        }
+    };
+
+    // Group plugins by source
+    const globalPlugins = plugins.filter(p => p.source === 'global');
+    const localPlugins = plugins.filter(p => p.source === 'local');
+    const npmPlugins = plugins.filter(p => p.source === 'npm');
+    const marketplacePlugins = plugins.filter(p => p.source === 'marketplace');
+
+    const getPluginTypes = (plugin: PluginInfo): string[] => {
+        const types = plugin.type;
+        return Array.isArray(types) ? types : [types];
+    };
+
+    const getAuthorName = (plugin: PluginInfo): string => {
+        if (typeof plugin.author === 'string') return plugin.author;
+        return plugin.author.name;
+    };
+
+    const renderPluginCard = (plugin: PluginInfo) => {
+        const SourceIcon = sourceIcons[plugin.source];
+        const isToggling = togglingPlugins.has(plugin.id);
+        const hasError = plugin.status === 'error';
+        const grantedPermissions = plugin.permissions.filter(p => p.status === 'granted').length;
+        const totalPermissions = plugin.manifest.permissions?.length ?? 0;
+
+        return (
+            <Card key={plugin.id} className={`gap-2 py-3 ${hasError ? 'border-destructive/50' : ''}`}>
+                <CardHeader className="pb-0 pt-0">
+                    <div className="flex items-start justify-between">
+                        <div className="space-y-1 flex-1 min-w-0">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                                <span className="truncate">{plugin.name}</span>
+                                <Badge variant="outline" className="text-xs shrink-0">
+                                    v{plugin.version}
+                                </Badge>
+                                {getPluginTypes(plugin).map(type => (
+                                    <Badge key={type} variant="secondary" className="text-xs shrink-0">
+                                        {type}
+                                    </Badge>
+                                ))}
+                                {hasError && (
+                                    <Badge variant="destructive" className="text-xs shrink-0">
+                                        <AlertTriangle size={10} className="mr-1" />
+                                        Error
+                                    </Badge>
+                                )}
+                            </CardTitle>
+                            <CardDescription className="text-xs line-clamp-2">{plugin.description}</CardDescription>
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <span>by {getAuthorName(plugin)}</span>
+                                {totalPermissions > 0 && (
+                                    <>
+                                        <span>•</span>
+                                        <span className="flex items-center gap-1">
+                                            <Shield size={10} />
+                                            {grantedPermissions}/{totalPermissions} permissions
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2 ml-2 shrink-0">
+                            {isToggling ? (
+                                <Loader2 size={16} className="animate-spin text-muted-foreground" />
+                            ) : (
+                                <Switch checked={plugin.enabled} onCheckedChange={checked => handleToggle(plugin, checked)} />
+                            )}
+                        </div>
+                    </div>
+                </CardHeader>
+                <CardContent className="pt-0 pb-0">
+                    <Collapsible open={expandedPlugin === plugin.id} onOpenChange={open => setExpandedPlugin(open ? plugin.id : null)}>
+                        <div className="flex items-center justify-between">
+                            <CollapsibleTrigger asChild>
+                                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground">
+                                    <ChevronDown size={12} className={`mr-1 transition-transform ${expandedPlugin === plugin.id ? 'rotate-180' : ''}`} />
+                                    {t('settings.plugins.viewDetails', 'View Details')}
+                                </Button>
+                            </CollapsibleTrigger>
+                            <div className="flex items-center gap-1">
+                                <SourceIcon size={12} className="text-muted-foreground" />
+                                <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-[200px]">{plugin.sourcePath}</code>
+                                {plugin.source === 'global' && (
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-6 w-6 text-muted-foreground hover:text-red-500"
+                                        onClick={() => setPluginToDelete(plugin)}
+                                    >
+                                        <Trash2 size={12} />
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                        <CollapsibleContent>
+                            <div className="mt-2 space-y-3">
+                                {/* Error message */}
+                                {hasError && plugin.error && (
+                                    <div className="p-2 bg-destructive/10 border border-destructive/20 rounded text-xs text-destructive">{plugin.error}</div>
+                                )}
+
+                                {/* Permissions */}
+                                {plugin.manifest.permissions && plugin.manifest.permissions.length > 0 && (
+                                    <div className="space-y-1">
+                                        <div className="text-xs font-medium flex items-center gap-1">
+                                            <Shield size={12} />
+                                            {t('settings.plugins.permissions', 'Permissions')}
+                                        </div>
+                                        <div className="flex flex-wrap gap-1">
+                                            {plugin.manifest.permissions.map(perm => {
+                                                const permRecord = plugin.permissions.find(p => p.permission === perm);
+                                                const isGranted = permRecord?.status === 'granted';
+                                                return (
+                                                    <Badge key={perm} variant={isGranted ? 'default' : 'outline'} className="text-xs">
+                                                        {perm}
+                                                    </Badge>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Configuration */}
+                                {plugin.manifest.contributes?.configuration && (
+                                    <div className="space-y-1">
+                                        <div className="text-xs font-medium flex items-center gap-1">
+                                            <Settings2 size={12} />
+                                            {t('settings.plugins.configuration', 'Configuration')}
+                                        </div>
+                                        <div className="text-xs text-muted-foreground">
+                                            {Object.keys(plugin.manifest.contributes.configuration.properties || {}).length} settings available
+                                        </div>
+                                    </div>
+                                )}
+
+                                {/* Manifest info */}
+                                <div className="p-2 bg-muted/50 rounded text-xs font-mono">
+                                    <div>
+                                        <span className="text-muted-foreground">ID:</span> {plugin.id}
+                                    </div>
+                                    <div>
+                                        <span className="text-muted-foreground">Main:</span> {plugin.manifest.main}
+                                    </div>
+                                    <div>
+                                        <span className="text-muted-foreground">Engine:</span> alma {plugin.manifest.engines.alma}
+                                    </div>
+                                    {plugin.manifest.homepage && (
+                                        <div>
+                                            <span className="text-muted-foreground">Homepage:</span>{' '}
+                                            <a
+                                                href="#"
+                                                onClick={e => {
+                                                    e.preventDefault();
+                                                    window.systemFile?.openExternal?.(plugin.manifest.homepage!);
+                                                }}
+                                                className="text-primary hover:underline"
+                                            >
+                                                {plugin.manifest.homepage}
+                                            </a>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </CollapsibleContent>
+                    </Collapsible>
+                </CardContent>
+            </Card>
+        );
+    };
+
+    const renderPluginGroup = (title: string, Icon: typeof Globe, groupPlugins: PluginInfo[]) => {
+        if (groupPlugins.length === 0) return null;
+
+        return (
+            <div className="space-y-2">
+                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                    <Icon size={14} />
+                    <span>{title}</span>
+                    <Badge variant="secondary" className="text-xs">
+                        {groupPlugins.length}
+                    </Badge>
+                </div>
+                <div className="space-y-2">{groupPlugins.map(renderPluginCard)}</div>
+            </div>
+        );
+    };
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center py-12">
+                <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-4">
+            {/* Header */}
+            <div className="flex items-center justify-between pr-4">
+                <div>
+                    <p className="text-sm text-muted-foreground">
+                        {plugins.length === 0
+                            ? t('settings.plugins.noPlugins', 'No plugins installed')
+                            : t('settings.plugins.pluginsCount', '{{count}} plugin(s) installed', { count: plugins.length })}
+                    </p>
+                </div>
+                <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" onClick={handleRefresh} disabled={isRefreshing}>
+                        <RefreshCw size={14} className={`mr-1 ${isRefreshing ? 'animate-spin' : ''}`} />
+                        {t('settings.plugins.refresh', 'Refresh')}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={handleOpenPluginsFolder} disabled={!pluginsPath}>
+                        <FolderOpen size={14} className="mr-1" />
+                        {t('settings.plugins.openFolder', 'Open Folder')}
+                    </Button>
+                </div>
+            </div>
+
+            {/* Plugins List */}
+            {plugins.length === 0 ? (
+                <div className="text-center py-12 text-muted-foreground">
+                    <Puzzle size={48} className="mx-auto mb-4 opacity-50" />
+                    <p className="mb-2">{t('settings.plugins.noPluginsHint', 'No plugins installed yet')}</p>
+                    <p className="text-xs">{t('settings.plugins.addPluginsHint', 'Add plugins to the plugins folder to get started')}</p>
+                </div>
+            ) : (
+                <ScrollArea className="h-[500px] pr-4">
+                    <div className="space-y-6">
+                        {renderPluginGroup(t('settings.plugins.globalPlugins', 'Global Plugins'), Globe, globalPlugins)}
+                        {renderPluginGroup(t('settings.plugins.localPlugins', 'Local Plugins'), Folder, localPlugins)}
+                        {renderPluginGroup(t('settings.plugins.npmPlugins', 'NPM Plugins'), Package, npmPlugins)}
+                        {renderPluginGroup(t('settings.plugins.marketplacePlugins', 'Marketplace Plugins'), Store, marketplacePlugins)}
+                    </div>
+                </ScrollArea>
+            )}
+
+            {/* Delete Confirmation Dialog */}
+            <AlertDialog open={!!pluginToDelete} onOpenChange={() => setPluginToDelete(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('settings.plugins.uninstallConfirmTitle', 'Uninstall Plugin')}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {t('settings.plugins.uninstallConfirmDesc', 'Are you sure you want to uninstall "{{name}}"? This action cannot be undone.', {
+                                name: pluginToDelete?.name,
+                            })}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={isDeleting}>{t('common.cancel', 'Cancel')}</AlertDialogCancel>
+                        <AlertDialogAction onClick={handleDelete} disabled={isDeleting} className="bg-red-500 hover:bg-red-600">
+                            {isDeleting ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Trash2 size={16} className="mr-2" />}
+                            {t('common.uninstall', 'Uninstall')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </div>
+    );
+}

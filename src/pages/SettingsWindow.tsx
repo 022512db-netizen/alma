@@ -14,6 +14,7 @@ import { WorkspaceSettings } from '@/components/settings/WorkspaceSettings';
 import { MCPSettings } from '@/components/mcp';
 import { PromptsSettings } from '@/components/settings/PromptsSettings';
 import { SkillsSettings } from '@/components/settings/SkillsSettings';
+import { PluginsSettings } from '@/components/settings/PluginsSettings';
 import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
@@ -35,6 +36,7 @@ import {
     Wand2,
     Brush,
     HardDrive,
+    Puzzle,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -93,6 +95,12 @@ export function SettingsWindow() {
             name: t('settings.skills.title'),
             icon: <Wand2 size={18} strokeWidth={1.6} />,
             component: SkillsSettings as unknown as SettingsTab['component'],
+        },
+        {
+            id: 'plugins',
+            name: t('settings.plugins.title', 'Plugins'),
+            icon: <Puzzle size={18} strokeWidth={1.6} />,
+            component: PluginsSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'workspace',

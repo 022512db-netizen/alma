@@ -1,0 +1,814 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { app } from 'electron';
+import { z } from 'zod';
+import type { Disposable, PluginInfo, PluginPermission } from './types';
+import { pluginHooks, type HookName, type HookHandler } from './hooks';
+
+// ============================================================================
+// Logger Interface
+// ============================================================================
+
+export interface Logger {
+    info(message: string, ...args: unknown[]): void;
+    warn(message: string, ...args: unknown[]): void;
+    error(message: string, ...args: unknown[]): void;
+    debug(message: string, ...args: unknown[]): void;
+}
+
+// ============================================================================
+// Storage Interface
+// ============================================================================
+
+export interface Storage {
+    get<T>(key: string): Promise<T | undefined>;
+    get<T>(key: string, defaultValue: T): Promise<T>;
+    set(key: string, value: unknown): Promise<void>;
+    delete(key: string): Promise<void>;
+    keys(): Promise<string[]>;
+    clear(): Promise<void>;
+}
+
+export interface SecretStorage {
+    get(key: string): Promise<string | undefined>;
+    set(key: string, value: string): Promise<void>;
+    delete(key: string): Promise<void>;
+}
+
+// ============================================================================
+// Event Types
+// ============================================================================
+
+export type EventCallback<T> = (data: T) => void;
+
+export interface Event<T> {
+    (listener: EventCallback<T>): Disposable;
+}
+
+// ============================================================================
+// UI Types
+// ============================================================================
+
+export interface NotificationOptions {
+    type?: 'info' | 'success' | 'warning' | 'error';
+    duration?: number;
+    action?: {
+        label: string;
+        callback: () => void;
+    };
+}
+
+export interface QuickPickItem<T = string> {
+    label: string;
+    description?: string;
+    detail?: string;
+    value: T;
+}
+
+export interface QuickPickOptions {
+    title?: string;
+    placeholder?: string;
+    canSelectMany?: boolean;
+}
+
+export interface InputBoxOptions {
+    title?: string;
+    prompt?: string;
+    placeholder?: string;
+    value?: string;
+    password?: boolean;
+    validateInput?: (value: string) => string | undefined;
+}
+
+export interface ConfirmOptions {
+    title?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    type?: 'info' | 'warning' | 'danger';
+}
+
+export interface ProgressOptions {
+    title: string;
+    cancellable?: boolean;
+}
+
+export interface ProgressReport {
+    increment?: number;
+    message?: string;
+}
+
+export type ProgressTask<T> = (progress: { report: (value: ProgressReport) => void }, token: { isCancellationRequested: boolean }) => Promise<T>;
+
+export interface StatusBarItem extends Disposable {
+    text: string;
+    tooltip?: string;
+    command?: string;
+    show(): void;
+    hide(): void;
+}
+
+export interface StatusBarItemOptions {
+    id: string;
+    alignment: 'left' | 'right';
+    priority?: number;
+}
+
+export interface Theme {
+    id: string;
+    name: string;
+    type: 'dark' | 'light';
+}
+
+// ============================================================================
+// Tool Types
+// ============================================================================
+
+export interface ToolDefinition<TParams extends z.ZodType = z.ZodType> {
+    description: string;
+    parameters: TParams;
+    execute: (params: z.infer<TParams>, context: ToolContext) => Promise<unknown>;
+}
+
+export interface ToolContext {
+    threadId: string;
+    messageId: string;
+    abortSignal?: AbortSignal;
+}
+
+// ============================================================================
+// Chat Types
+// ============================================================================
+
+export interface Message {
+    id: string;
+    role: 'user' | 'assistant' | 'system';
+    content: string;
+    createdAt: string;
+}
+
+export interface Thread {
+    id: string;
+    title: string;
+    model?: string;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface StreamOptions {
+    model: string;
+    messages: Message[];
+    temperature?: number;
+    maxTokens?: number;
+}
+
+export interface ResponseChunk {
+    type: 'text' | 'tool-call' | 'done';
+    content?: string;
+    toolCallId?: string;
+    toolName?: string;
+}
+
+// ============================================================================
+// Provider Types
+// ============================================================================
+
+export interface Provider {
+    id: string;
+    name: string;
+    type: string;
+    enabled: boolean;
+}
+
+export interface ProviderDefinition {
+    id: string;
+    name: string;
+    icon?: string;
+    getModels(): Promise<Array<{ id: string; name: string }>>;
+    createChatCompletion(request: { model: string; messages: Message[]; stream?: boolean }): Promise<ReadableStream | { content: string }>;
+}
+
+// ============================================================================
+// Settings Types
+// ============================================================================
+
+export interface SettingsChangeEvent {
+    key: string;
+    oldValue: unknown;
+    newValue: unknown;
+}
+
+// ============================================================================
+// File Types
+// ============================================================================
+
+export interface FileStat {
+    type: 'file' | 'directory' | 'symlink';
+    size: number;
+    mtime: number;
+    ctime: number;
+}
+
+export type FileType = 'file' | 'directory' | 'symlink' | 'unknown';
+
+export interface WorkspaceFolder {
+    id: string;
+    path: string;
+    name: string;
+}
+
+export interface FileSystemWatcher extends Disposable {
+    onDidCreate: Event<string>;
+    onDidChange: Event<string>;
+    onDidDelete: Event<string>;
+}
+
+// ============================================================================
+// Terminal Types
+// ============================================================================
+
+export interface Terminal extends Disposable {
+    name: string;
+    show(): void;
+    hide(): void;
+    sendText(text: string): void;
+    onDidClose: Event<void>;
+}
+
+export interface TerminalOptions {
+    name?: string;
+    cwd?: string;
+    env?: Record<string, string>;
+}
+
+// ============================================================================
+// Auth Types
+// ============================================================================
+
+export interface AuthSession {
+    id: string;
+    accessToken: string;
+    scopes: string[];
+    account: {
+        id: string;
+        label: string;
+    };
+}
+
+// ============================================================================
+// Plugin Context Interface
+// ============================================================================
+
+export interface PluginContext {
+    // Plugin info
+    readonly id: string;
+    readonly extensionPath: string;
+    readonly storagePath: string;
+    readonly globalStoragePath: string;
+
+    // Logging
+    readonly logger: Logger;
+
+    // Storage APIs
+    readonly storage: {
+        local: Storage;
+        workspace: Storage;
+        secrets: SecretStorage;
+    };
+
+    // Tool registration
+    readonly tools: {
+        register<TParams extends z.ZodType>(id: string, definition: ToolDefinition<TParams>): Disposable;
+        unregister(id: string): void;
+    };
+
+    // Command registration
+    readonly commands: {
+        register(id: string, handler: (...args: unknown[]) => Promise<unknown> | unknown): Disposable;
+        execute<T>(id: string, ...args: unknown[]): Promise<T>;
+    };
+
+    // Event system (hooks)
+    readonly events: {
+        on<T extends HookName>(hookName: T, handler: HookHandler<T>, options?: { priority?: number }): Disposable;
+        once<T extends HookName>(hookName: T, handler: HookHandler<T>): Disposable;
+    };
+
+    // UI APIs
+    readonly ui: {
+        showNotification(message: string, options?: NotificationOptions): void;
+        showError(message: string): void;
+        showWarning(message: string): void;
+        showQuickPick<T>(items: QuickPickItem<T>[], options?: QuickPickOptions): Promise<T | undefined>;
+        showInputBox(options?: InputBoxOptions): Promise<string | undefined>;
+        showConfirmDialog(message: string, options?: ConfirmOptions): Promise<boolean>;
+        withProgress<T>(options: ProgressOptions, task: ProgressTask<T>): Promise<T>;
+        createStatusBarItem(options: StatusBarItemOptions): StatusBarItem;
+        readonly theme: {
+            current: Theme;
+            onChange: Event<Theme>;
+        };
+    };
+
+    // Chat APIs
+    readonly chat: {
+        getThread(id: string): Promise<Thread | undefined>;
+        getActiveThread(): Promise<Thread | undefined>;
+        createThread(options?: { title?: string; model?: string }): Promise<Thread>;
+        getMessages(threadId: string): Promise<Message[]>;
+    };
+
+    // Provider APIs
+    readonly providers: {
+        list(): Promise<Provider[]>;
+        get(id: string): Promise<Provider | undefined>;
+        register(provider: ProviderDefinition): Disposable;
+    };
+
+    // Workspace APIs
+    readonly workspace: {
+        readonly rootPath: string | undefined;
+        readonly workspaceFolders: WorkspaceFolder[];
+        readFile(filePath: string): Promise<Uint8Array>;
+        writeFile(filePath: string, content: Uint8Array): Promise<void>;
+        stat(filePath: string): Promise<FileStat>;
+        readDirectory(dirPath: string): Promise<[string, FileType][]>;
+        createFileSystemWatcher(pattern: string): FileSystemWatcher;
+    };
+
+    // Settings APIs
+    readonly settings: {
+        get<T>(key: string): T | undefined;
+        get<T>(key: string, defaultValue: T): T;
+        update(key: string, value: unknown): Promise<void>;
+        onDidChange: Event<SettingsChangeEvent>;
+    };
+
+    // i18n
+    readonly i18n: {
+        t(key: string, params?: Record<string, unknown>): string;
+        locale: string;
+        onDidChangeLocale: Event<string>;
+    };
+}
+
+// ============================================================================
+// Plugin Context Implementation
+// ============================================================================
+
+interface PluginContextOptions {
+    plugin: PluginInfo;
+    checkPermission: (permission: PluginPermission) => boolean;
+    requestPermission?: (permission: PluginPermission) => Promise<boolean>;
+    getSettings: () => Record<string, unknown>;
+    saveSettings: (settings: Record<string, unknown>) => Promise<void>;
+    // Callbacks for integration with main app
+    showNotification?: (message: string, options?: NotificationOptions) => void;
+    getThread?: (id: string) => Promise<Thread | undefined>;
+    createThread?: (options?: { title?: string; model?: string }) => Promise<Thread>;
+    getProviders?: () => Promise<Provider[]>;
+}
+
+export function createPluginContext(options: PluginContextOptions): PluginContext {
+    const { plugin, checkPermission, getSettings, saveSettings } = options;
+
+    const pluginStoragePath = path.join(app.getPath('userData'), 'plugin-storage', plugin.id);
+    const globalStoragePath = path.join(app.getPath('userData'), 'plugin-global-storage', plugin.id);
+
+    // Ensure storage directories exist
+    fs.mkdirSync(pluginStoragePath, { recursive: true });
+    fs.mkdirSync(globalStoragePath, { recursive: true });
+
+    // Create logger
+    const logger: Logger = {
+        info: (message, ...args) => console.log(`[Plugin:${plugin.id}]`, message, ...args),
+        warn: (message, ...args) => console.warn(`[Plugin:${plugin.id}]`, message, ...args),
+        error: (message, ...args) => console.error(`[Plugin:${plugin.id}]`, message, ...args),
+        debug: (message, ...args) => console.debug(`[Plugin:${plugin.id}]`, message, ...args),
+    };
+
+    // Create file-based storage
+    const createFileStorage = (basePath: string): Storage => {
+        const dataFile = path.join(basePath, 'storage.json');
+        let cache: Record<string, unknown> = {};
+
+        // Load existing data
+        if (fs.existsSync(dataFile)) {
+            try {
+                cache = JSON.parse(fs.readFileSync(dataFile, 'utf-8'));
+            } catch {
+                cache = {};
+            }
+        }
+
+        const save = () => {
+            fs.writeFileSync(dataFile, JSON.stringify(cache, null, 2));
+        };
+
+        return {
+            async get<T>(key: string, defaultValue?: T): Promise<T | undefined> {
+                const value = cache[key];
+                return (value !== undefined ? value : defaultValue) as T;
+            },
+            async set(key: string, value: unknown): Promise<void> {
+                cache[key] = value;
+                save();
+            },
+            async delete(key: string): Promise<void> {
+                delete cache[key];
+                save();
+            },
+            async keys(): Promise<string[]> {
+                return Object.keys(cache);
+            },
+            async clear(): Promise<void> {
+                cache = {};
+                save();
+            },
+        };
+    };
+
+    // Create secret storage (using Electron's safeStorage would be ideal)
+    const createSecretStorage = (basePath: string): SecretStorage => {
+        const secretsFile = path.join(basePath, 'secrets.json');
+        let secrets: Record<string, string> = {};
+
+        if (fs.existsSync(secretsFile)) {
+            try {
+                secrets = JSON.parse(fs.readFileSync(secretsFile, 'utf-8'));
+            } catch {
+                secrets = {};
+            }
+        }
+
+        const save = () => {
+            fs.writeFileSync(secretsFile, JSON.stringify(secrets, null, 2));
+        };
+
+        return {
+            async get(key: string): Promise<string | undefined> {
+                return secrets[key];
+            },
+            async set(key: string, value: string): Promise<void> {
+                secrets[key] = value;
+                save();
+            },
+            async delete(key: string): Promise<void> {
+                delete secrets[key];
+                save();
+            },
+        };
+    };
+
+    // Tool registry
+    const registeredTools = new Map<string, ToolDefinition>();
+
+    // Command registry
+    const registeredCommands = new Map<string, (...args: unknown[]) => Promise<unknown> | unknown>();
+
+    // Event listeners for cleanup
+    const eventListeners: Disposable[] = [];
+
+    // Theme change listeners
+    const themeChangeListeners: EventCallback<Theme>[] = [];
+
+    // Settings change listeners
+    const settingsChangeListeners: EventCallback<SettingsChangeEvent>[] = [];
+
+    // Locale change listeners
+    const localeChangeListeners: EventCallback<string>[] = [];
+
+    const context: PluginContext = {
+        id: plugin.id,
+        extensionPath: plugin.sourcePath,
+        storagePath: pluginStoragePath,
+        globalStoragePath,
+
+        logger,
+
+        storage: {
+            local: createFileStorage(pluginStoragePath),
+            workspace: createFileStorage(path.join(pluginStoragePath, 'workspace')),
+            secrets: createSecretStorage(pluginStoragePath),
+        },
+
+        tools: {
+            register<TParams extends z.ZodType>(id: string, definition: ToolDefinition<TParams>): Disposable {
+                if (!checkPermission('tools:register')) {
+                    throw new Error(`Plugin ${plugin.id} does not have permission to register tools`);
+                }
+
+                const fullId = `${plugin.id}.${id}`;
+                registeredTools.set(fullId, definition as unknown as ToolDefinition);
+                logger.info(`Registered tool: ${fullId}`);
+
+                return {
+                    dispose: () => {
+                        registeredTools.delete(fullId);
+                        logger.info(`Unregistered tool: ${fullId}`);
+                    },
+                };
+            },
+            unregister(id: string): void {
+                const fullId = `${plugin.id}.${id}`;
+                registeredTools.delete(fullId);
+            },
+        },
+
+        commands: {
+            register(id: string, handler: (...args: unknown[]) => Promise<unknown> | unknown): Disposable {
+                const fullId = `${plugin.id}.${id}`;
+                registeredCommands.set(fullId, handler);
+                logger.info(`Registered command: ${fullId}`);
+
+                return {
+                    dispose: () => {
+                        registeredCommands.delete(fullId);
+                        logger.info(`Unregistered command: ${fullId}`);
+                    },
+                };
+            },
+            async execute<T>(id: string, ...args: unknown[]): Promise<T> {
+                const handler = registeredCommands.get(id);
+                if (!handler) {
+                    throw new Error(`Command not found: ${id}`);
+                }
+                return (await handler(...args)) as T;
+            },
+        },
+
+        events: {
+            on<T extends HookName>(hookName: T, handler: HookHandler<T>, opts?: { priority?: number }): Disposable {
+                const disposable = pluginHooks.register(plugin.id, hookName, handler, opts);
+                eventListeners.push(disposable);
+                return disposable;
+            },
+            once<T extends HookName>(hookName: T, handler: HookHandler<T>): Disposable {
+                const wrapper: HookHandler<T> = async (input, output) => {
+                    disposable.dispose();
+                    return handler(input, output);
+                };
+                const disposable = pluginHooks.register(plugin.id, hookName, wrapper);
+                eventListeners.push(disposable);
+                return disposable;
+            },
+        },
+
+        ui: {
+            showNotification(message: string, notificationOptions?: NotificationOptions): void {
+                if (!checkPermission('notifications')) {
+                    logger.warn('Missing notification permission');
+                    return;
+                }
+                options.showNotification?.(message, notificationOptions);
+            },
+            showError(message: string): void {
+                this.showNotification(message, { type: 'error' });
+            },
+            showWarning(message: string): void {
+                this.showNotification(message, { type: 'warning' });
+            },
+            async showQuickPick<T>(items: QuickPickItem<T>[], quickPickOptions?: QuickPickOptions): Promise<T | undefined> {
+                void items;
+                void quickPickOptions;
+                // TODO: Implement via IPC to renderer
+                logger.warn('showQuickPick not yet implemented');
+                return undefined;
+            },
+            async showInputBox(inputBoxOptions?: InputBoxOptions): Promise<string | undefined> {
+                void inputBoxOptions;
+                // TODO: Implement via IPC to renderer
+                logger.warn('showInputBox not yet implemented');
+                return undefined;
+            },
+            async showConfirmDialog(message: string, confirmOptions?: ConfirmOptions): Promise<boolean> {
+                void message;
+                void confirmOptions;
+                // TODO: Implement via IPC to renderer
+                logger.warn('showConfirmDialog not yet implemented');
+                return false;
+            },
+            async withProgress<T>(progressOptions: ProgressOptions, task: ProgressTask<T>): Promise<T> {
+                logger.info(`Progress: ${progressOptions.title}`);
+                const progress = {
+                    report: (value: ProgressReport) => {
+                        logger.info(`Progress update: ${value.message || ''} ${value.increment || ''}%`);
+                    },
+                };
+                const token = { isCancellationRequested: false };
+                return task(progress, token);
+            },
+            createStatusBarItem(statusBarOptions: StatusBarItemOptions): StatusBarItem {
+                void statusBarOptions;
+                // TODO: Implement via IPC to renderer
+                return {
+                    text: '',
+                    tooltip: undefined,
+                    command: undefined,
+                    show() {
+                        // TODO: Implement
+                    },
+                    hide() {
+                        // TODO: Implement
+                    },
+                    dispose() {
+                        // TODO: Implement
+                    },
+                };
+            },
+            theme: {
+                current: { id: 'default', name: 'Default', type: 'dark' },
+                onChange: (listener: EventCallback<Theme>): Disposable => {
+                    themeChangeListeners.push(listener);
+                    return {
+                        dispose: () => {
+                            const idx = themeChangeListeners.indexOf(listener);
+                            if (idx !== -1) themeChangeListeners.splice(idx, 1);
+                        },
+                    };
+                },
+            },
+        },
+
+        chat: {
+            async getThread(id: string): Promise<Thread | undefined> {
+                if (!checkPermission('chat:read')) {
+                    throw new Error('Missing chat:read permission');
+                }
+                return options.getThread?.(id);
+            },
+            async getActiveThread(): Promise<Thread | undefined> {
+                // TODO: Implement
+                return undefined;
+            },
+            async createThread(threadOptions?: { title?: string; model?: string }): Promise<Thread> {
+                if (!checkPermission('chat:write')) {
+                    throw new Error('Missing chat:write permission');
+                }
+                const thread = await options.createThread?.(threadOptions);
+                if (!thread) {
+                    throw new Error('Failed to create thread');
+                }
+                return thread;
+            },
+            async getMessages(threadId: string): Promise<Message[]> {
+                void threadId;
+                if (!checkPermission('chat:read')) {
+                    throw new Error('Missing chat:read permission');
+                }
+                // TODO: Implement
+                return [];
+            },
+        },
+
+        providers: {
+            async list(): Promise<Provider[]> {
+                return (await options.getProviders?.()) || [];
+            },
+            async get(id: string): Promise<Provider | undefined> {
+                const providers = await this.list();
+                return providers.find(p => p.id === id);
+            },
+            register(provider: ProviderDefinition): Disposable {
+                void provider;
+                if (!checkPermission('providers:manage')) {
+                    throw new Error('Missing providers:manage permission');
+                }
+                // TODO: Implement provider registration
+                logger.warn('Provider registration not yet implemented');
+                return { dispose: () => {} };
+            },
+        },
+
+        workspace: {
+            rootPath: undefined,
+            workspaceFolders: [],
+            async readFile(filePath: string): Promise<Uint8Array> {
+                if (!checkPermission('filesystem:read')) {
+                    throw new Error('Missing filesystem:read permission');
+                }
+                return fs.promises.readFile(filePath);
+            },
+            async writeFile(filePath: string, content: Uint8Array): Promise<void> {
+                if (!checkPermission('filesystem:write')) {
+                    throw new Error('Missing filesystem:write permission');
+                }
+                await fs.promises.writeFile(filePath, content);
+            },
+            async stat(filePath: string): Promise<FileStat> {
+                if (!checkPermission('filesystem:read')) {
+                    throw new Error('Missing filesystem:read permission');
+                }
+                const stats = await fs.promises.stat(filePath);
+                return {
+                    type: stats.isDirectory() ? 'directory' : stats.isSymbolicLink() ? 'symlink' : 'file',
+                    size: stats.size,
+                    mtime: stats.mtimeMs,
+                    ctime: stats.ctimeMs,
+                };
+            },
+            async readDirectory(dirPath: string): Promise<[string, FileType][]> {
+                if (!checkPermission('filesystem:read')) {
+                    throw new Error('Missing filesystem:read permission');
+                }
+                const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+                return entries.map(entry => [entry.name, entry.isDirectory() ? 'directory' : entry.isSymbolicLink() ? 'symlink' : 'file']);
+            },
+            createFileSystemWatcher(pattern: string): FileSystemWatcher {
+                void pattern;
+                // TODO: Implement file watcher
+                const listeners = {
+                    create: [] as EventCallback<string>[],
+                    change: [] as EventCallback<string>[],
+                    delete: [] as EventCallback<string>[],
+                };
+                return {
+                    onDidCreate: (listener: EventCallback<string>) => {
+                        listeners.create.push(listener);
+                        return {
+                            dispose: () => {
+                                const idx = listeners.create.indexOf(listener);
+                                if (idx !== -1) listeners.create.splice(idx, 1);
+                            },
+                        };
+                    },
+                    onDidChange: (listener: EventCallback<string>) => {
+                        listeners.change.push(listener);
+                        return {
+                            dispose: () => {
+                                const idx = listeners.change.indexOf(listener);
+                                if (idx !== -1) listeners.change.splice(idx, 1);
+                            },
+                        };
+                    },
+                    onDidDelete: (listener: EventCallback<string>) => {
+                        listeners.delete.push(listener);
+                        return {
+                            dispose: () => {
+                                const idx = listeners.delete.indexOf(listener);
+                                if (idx !== -1) listeners.delete.splice(idx, 1);
+                            },
+                        };
+                    },
+                    dispose: () => {
+                        listeners.create = [];
+                        listeners.change = [];
+                        listeners.delete = [];
+                    },
+                };
+            },
+        },
+
+        settings: {
+            get<T>(key: string, defaultValue?: T): T | undefined {
+                if (!checkPermission('settings:read')) {
+                    throw new Error('Missing settings:read permission');
+                }
+                const settings = getSettings();
+                const value = settings[key];
+                return (value !== undefined ? value : defaultValue) as T;
+            },
+            async update(key: string, value: unknown): Promise<void> {
+                if (!checkPermission('settings:write')) {
+                    throw new Error('Missing settings:write permission');
+                }
+                const settings = getSettings();
+                const oldValue = settings[key];
+                settings[key] = value;
+                await saveSettings(settings);
+                // Notify listeners
+                settingsChangeListeners.forEach(listener => {
+                    listener({ key, oldValue, newValue: value });
+                });
+            },
+            onDidChange: (listener: EventCallback<SettingsChangeEvent>): Disposable => {
+                settingsChangeListeners.push(listener);
+                return {
+                    dispose: () => {
+                        const idx = settingsChangeListeners.indexOf(listener);
+                        if (idx !== -1) settingsChangeListeners.splice(idx, 1);
+                    },
+                };
+            },
+        },
+
+        i18n: {
+            t(key: string, params?: Record<string, unknown>): string {
+                void params;
+                // TODO: Implement i18n
+                return key;
+            },
+            locale: 'en',
+            onDidChangeLocale: (listener: EventCallback<string>): Disposable => {
+                localeChangeListeners.push(listener);
+                return {
+                    dispose: () => {
+                        const idx = localeChangeListeners.indexOf(listener);
+                        if (idx !== -1) localeChangeListeners.splice(idx, 1);
+                    },
+                };
+            },
+        },
+    };
+
+    return context;
+}

@@ -561,3 +561,85 @@ export const customThemes = sqliteTable('custom_themes', {
 
 export type CustomTheme = InferSelectModel<typeof customThemes>;
 export type NewCustomTheme = InferInsertModel<typeof customThemes>;
+
+// ============================================================================
+// Plugin System Schema
+// ============================================================================
+
+export type PluginType = 'tool' | 'ui' | 'theme' | 'provider' | 'transform' | 'integration' | 'composite';
+export type PluginSource = 'local' | 'global' | 'npm' | 'url' | 'marketplace';
+export type PluginStatus = 'installed' | 'enabled' | 'disabled' | 'error' | 'updating';
+export type PluginPermissionStatus = 'granted' | 'denied' | 'pending';
+
+// Plugins table
+export const plugins = sqliteTable('plugins', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    version: text('version').notNull(),
+    description: text('description').notNull(),
+    author: text('author').notNull(),
+    icon: text('icon'),
+    source: text('source', { enum: ['local', 'global', 'npm', 'url', 'marketplace'] }).notNull(),
+    sourcePath: text('source_path').notNull(),
+    manifest: text('manifest').notNull(), // JSON stringified manifest
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    settings: text('settings').notNull().default('{}'), // JSON stringified plugin-specific settings
+    installedAt: text('installed_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type Plugin = InferSelectModel<typeof plugins>;
+export type NewPlugin = InferInsertModel<typeof plugins>;
+
+// Plugin permissions table
+export const pluginPermissions = sqliteTable('plugin_permissions', {
+    id: text('id').primaryKey(),
+    pluginId: text('plugin_id')
+        .notNull()
+        .references(() => plugins.id, { onDelete: 'cascade' }),
+    permission: text('permission').notNull(),
+    status: text('status', { enum: ['granted', 'denied', 'pending'] })
+        .notNull()
+        .default('pending'),
+    grantedAt: text('granted_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type PluginPermission = InferSelectModel<typeof pluginPermissions>;
+export type NewPluginPermission = InferInsertModel<typeof pluginPermissions>;
+
+// Plugin state table (for persistence across sessions)
+export const pluginState = sqliteTable('plugin_state', {
+    id: text('id').primaryKey(),
+    pluginId: text('plugin_id')
+        .notNull()
+        .references(() => plugins.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    value: text('value'), // JSON stringified value
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type PluginState = InferSelectModel<typeof pluginState>;
+export type NewPluginState = InferInsertModel<typeof pluginState>;
+
+// Plugin relations
+export const pluginsRelations = relations(plugins, ({ many }) => ({
+    permissions: many(pluginPermissions),
+    state: many(pluginState),
+}));
+
+export const pluginPermissionsRelations = relations(pluginPermissions, ({ one }) => ({
+    plugin: one(plugins, {
+        fields: [pluginPermissions.pluginId],
+        references: [plugins.id],
+    }),
+}));
+
+export const pluginStateRelations = relations(pluginState, ({ one }) => ({
+    plugin: one(plugins, {
+        fields: [pluginState.pluginId],
+        references: [plugins.id],
+    }),
+}));

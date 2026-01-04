@@ -12,6 +12,18 @@ export {
     type CreateCustomThemeInput,
     type UpdateCustomThemeInput,
 } from './customThemesApiClient';
+export {
+    pluginsApiClient,
+    type PluginInfo,
+    type PluginManifest,
+    type PluginAuthor,
+    type PluginPermissionRecord,
+    type PluginType,
+    type PluginSource,
+    type PluginStatus,
+    type InstallPluginInput,
+    type UpdatePermissionInput,
+} from './pluginsApiClient';
 
 // Re-export types from centralized location
 export type {

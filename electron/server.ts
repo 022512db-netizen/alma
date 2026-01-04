@@ -81,6 +81,7 @@ import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo 
 import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
+import { pluginManager } from './plugins';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
@@ -1274,6 +1275,20 @@ export class APIServer {
         this.app.delete('/api/skills/:id', this.deleteSkill.bind(this));
         this.app.post('/api/skills/refresh', this.refreshSkills.bind(this));
         this.app.get('/api/skills-path', this.getSkillsPath.bind(this));
+
+        // Plugin routes
+        this.app.get('/api/plugins', this.getPlugins.bind(this));
+        this.app.get('/api/plugins/:id', this.getPlugin.bind(this));
+        this.app.post('/api/plugins', this.installPlugin.bind(this));
+        this.app.delete('/api/plugins/:id', this.uninstallPlugin.bind(this));
+        this.app.post('/api/plugins/:id/enable', this.enablePlugin.bind(this));
+        this.app.post('/api/plugins/:id/disable', this.disablePlugin.bind(this));
+        this.app.get('/api/plugins/:id/settings', this.getPluginSettings.bind(this));
+        this.app.put('/api/plugins/:id/settings', this.updatePluginSettings.bind(this));
+        this.app.get('/api/plugins/:id/permissions', this.getPluginPermissions.bind(this));
+        this.app.put('/api/plugins/:id/permissions', this.updatePluginPermissions.bind(this));
+        this.app.post('/api/plugins/refresh', this.refreshPlugins.bind(this));
+        this.app.get('/api/plugins-path', this.getPluginsPath.bind(this));
 
         // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
@@ -10776,6 +10791,255 @@ Rules:
         } catch (error) {
             console.error('Error getting skills path:', error);
             res.status(500).json({ error: 'Failed to get skills path' });
+        }
+    }
+
+    // ========================================================================
+    // Plugin API Handlers
+    // ========================================================================
+
+    private async getPlugins(_req: express.Request, res: express.Response) {
+        try {
+            const plugins = pluginManager.getAllPlugins();
+            res.json(plugins);
+        } catch (error) {
+            console.error('Error getting plugins:', error);
+            res.status(500).json({ error: 'Failed to get plugins' });
+        }
+    }
+
+    private async getPlugin(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const plugin = pluginManager.getPluginById(id);
+            if (!plugin) {
+                res.status(404).json({ error: 'Plugin not found' });
+                return;
+            }
+            res.json(plugin);
+        } catch (error) {
+            console.error('Error getting plugin:', error);
+            res.status(500).json({ error: 'Failed to get plugin' });
+        }
+    }
+
+    private async installPlugin(req: express.Request, res: express.Response) {
+        try {
+            const { sourcePath, source = 'global' } = req.body;
+
+            if (!sourcePath) {
+                res.status(400).json({ error: 'sourcePath is required' });
+                return;
+            }
+
+            const plugin = await pluginManager.installPlugin(sourcePath, source);
+
+            if (!plugin) {
+                res.status(400).json({ error: 'Failed to install plugin' });
+                return;
+            }
+
+            // Broadcast plugin installation
+            this.broadcastPluginsSync('plugin_installed', plugin);
+
+            res.status(201).json(plugin);
+        } catch (error) {
+            console.error('Error installing plugin:', error);
+            res.status(500).json({ error: 'Failed to install plugin' });
+        }
+    }
+
+    private async uninstallPlugin(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = await pluginManager.uninstallPlugin(id);
+
+            if (!success) {
+                res.status(404).json({ error: 'Plugin not found' });
+                return;
+            }
+
+            // Broadcast plugin uninstallation
+            this.broadcastPluginsSync('plugin_uninstalled', { id });
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error uninstalling plugin:', error);
+            res.status(500).json({ error: 'Failed to uninstall plugin' });
+        }
+    }
+
+    private async enablePlugin(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = await pluginManager.enablePlugin(id);
+
+            if (!success) {
+                res.status(404).json({ error: 'Plugin not found or failed to enable' });
+                return;
+            }
+
+            const plugin = pluginManager.getPluginById(id);
+
+            // Broadcast plugin enabled
+            this.broadcastPluginsSync('plugin_enabled', plugin);
+
+            res.json(plugin);
+        } catch (error) {
+            console.error('Error enabling plugin:', error);
+            res.status(500).json({ error: 'Failed to enable plugin' });
+        }
+    }
+
+    private async disablePlugin(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = await pluginManager.disablePlugin(id);
+
+            if (!success) {
+                res.status(404).json({ error: 'Plugin not found' });
+                return;
+            }
+
+            const plugin = pluginManager.getPluginById(id);
+
+            // Broadcast plugin disabled
+            this.broadcastPluginsSync('plugin_disabled', plugin);
+
+            res.json(plugin);
+        } catch (error) {
+            console.error('Error disabling plugin:', error);
+            res.status(500).json({ error: 'Failed to disable plugin' });
+        }
+    }
+
+    private async getPluginSettings(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const settings = pluginManager.getPluginSettings(id);
+
+            if (settings === undefined) {
+                res.status(404).json({ error: 'Plugin not found' });
+                return;
+            }
+
+            res.json(settings);
+        } catch (error) {
+            console.error('Error getting plugin settings:', error);
+            res.status(500).json({ error: 'Failed to get plugin settings' });
+        }
+    }
+
+    private async updatePluginSettings(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const settings = req.body;
+
+            const success = await pluginManager.updatePluginSettings(id, settings);
+
+            if (!success) {
+                res.status(404).json({ error: 'Plugin not found' });
+                return;
+            }
+
+            const plugin = pluginManager.getPluginById(id);
+
+            // Broadcast settings update
+            this.broadcastPluginsSync('plugin_settings_updated', { id, settings: plugin?.settings });
+
+            res.json(plugin?.settings);
+        } catch (error) {
+            console.error('Error updating plugin settings:', error);
+            res.status(500).json({ error: 'Failed to update plugin settings' });
+        }
+    }
+
+    private async getPluginPermissions(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const plugin = pluginManager.getPluginById(id);
+
+            if (!plugin) {
+                res.status(404).json({ error: 'Plugin not found' });
+                return;
+            }
+
+            res.json(plugin.permissions);
+        } catch (error) {
+            console.error('Error getting plugin permissions:', error);
+            res.status(500).json({ error: 'Failed to get plugin permissions' });
+        }
+    }
+
+    private async updatePluginPermissions(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { permission, status } = req.body;
+
+            if (!permission || !status) {
+                res.status(400).json({ error: 'permission and status are required' });
+                return;
+            }
+
+            let success: boolean;
+            if (status === 'granted') {
+                success = await pluginManager.grantPermission(id, permission);
+            } else if (status === 'denied') {
+                success = await pluginManager.denyPermission(id, permission);
+            } else {
+                res.status(400).json({ error: 'Invalid status. Must be "granted" or "denied"' });
+                return;
+            }
+
+            if (!success) {
+                res.status(404).json({ error: 'Plugin not found' });
+                return;
+            }
+
+            const plugin = pluginManager.getPluginById(id);
+
+            // Broadcast permissions update
+            this.broadcastPluginsSync('plugin_permissions_updated', { id, permissions: plugin?.permissions });
+
+            res.json(plugin?.permissions);
+        } catch (error) {
+            console.error('Error updating plugin permissions:', error);
+            res.status(500).json({ error: 'Failed to update plugin permissions' });
+        }
+    }
+
+    private async refreshPlugins(_req: express.Request, res: express.Response) {
+        try {
+            const plugins = await pluginManager.refresh();
+
+            // Broadcast plugins refresh
+            this.broadcastPluginsSync('plugins_refreshed', plugins);
+
+            res.json({ plugins });
+        } catch (error) {
+            console.error('Error refreshing plugins:', error);
+            res.status(500).json({ error: 'Failed to refresh plugins' });
+        }
+    }
+
+    private getPluginsPath(_req: express.Request, res: express.Response) {
+        try {
+            const globalPath = pluginManager.getGlobalPluginsPath();
+            res.json({ globalPath });
+        } catch (error) {
+            console.error('Error getting plugins path:', error);
+            res.status(500).json({ error: 'Failed to get plugins path' });
+        }
+    }
+
+    private broadcastPluginsSync(type: string, data: unknown) {
+        const message = JSON.stringify({ type, data });
+        // Broadcast to all plugin sync clients (if we add a /ws/plugins endpoint)
+        // For now, broadcast on settings channel as plugins are settings-related
+        for (const client of this.settingsSyncClients) {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
         }
     }
 
