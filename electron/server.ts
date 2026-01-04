@@ -7330,9 +7330,30 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 }
                             }
                         } else if (eventType === 'subagent_message_completed') {
-                            // Clean up accumulator when subagent completes
+                            // Save final message and clean up accumulator
                             const completedPayload = payload as SubagentStreamPayload;
-                            this.subagentAccumulators.delete(completedPayload.context.subagentMessageId);
+                            const subagentMessageId = completedPayload.context.subagentMessageId;
+
+                            // Use finalMessage from payload (it contains the complete message)
+                            if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
+                                try {
+                                    databaseService.updateMessageContent(subagentMessageId, completedPayload.finalMessage);
+                                    console.log('[Server] Saved final subagent message:', subagentMessageId);
+                                } catch (error) {
+                                    console.error('[Server] Failed to save final subagent message:', error);
+                                    // Try to create the message if update failed
+                                    try {
+                                        databaseService.addMessage(threadId, completedPayload.finalMessage, {
+                                            parentToolCallId: completedPayload.context.parentToolCallId,
+                                        });
+                                    } catch {
+                                        // Ignore if message already exists
+                                    }
+                                }
+                            }
+
+                            // Clean up accumulator
+                            this.subagentAccumulators.delete(subagentMessageId);
                         }
                     },
                 };
