@@ -191,12 +191,23 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         if (prevThreadIdRef.current !== threadId) {
             console.log('[ChatLayout] Thread changed from', prevThreadIdRef.current, 'to', threadId, '- cleaning up workspace');
             cleanupWorkspace();
-            // Clear subagent messages when thread changes
-            setSubagentMessages(new Map());
 
-            // If switching to a thread that is currently generating, force refresh to get latest state
+            // Restore streaming subagents from accumulator when switching to a new thread
             // This handles the case where user switches away from a generating thread and back
             if (threadId) {
+                const streamingSubagents = subagentAccumulator.getStreamingSubagentsByThread(threadId);
+                if (streamingSubagents.length > 0) {
+                    console.log('[ChatLayout] Restoring', streamingSubagents.length, 'streaming subagents for thread', threadId);
+                    const restoredMap = new Map<string, SubagentMessage>();
+                    for (const subagent of streamingSubagents) {
+                        restoredMap.set(subagent.taskId, subagent);
+                    }
+                    setSubagentMessages(restoredMap);
+                } else {
+                    // Clear subagent messages when thread changes and no streaming subagents
+                    setSubagentMessages(new Map());
+                }
+
                 const targetThreadState = threadStates.get(threadId);
                 if (targetThreadState?.isLoading) {
                     console.log('[ChatLayout] Target thread is generating, forcing refresh');
@@ -214,6 +225,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         }
                     })();
                 }
+            } else {
+                // No threadId, just clear
+                setSubagentMessages(new Map());
             }
 
             prevThreadIdRef.current = threadId;
@@ -636,12 +650,16 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             }
 
             // Handle subagent streaming events
+            // Always update accumulator regardless of current thread (to preserve state when switching back)
+            // Only update React state if the event is for the current thread
             if (message.type === 'subagent_message_added') {
                 const payload = message.data as SubagentMessageAddedPayload;
-                if (payload.context.threadId !== threadId) return;
 
-                // Initialize subagent accumulator
+                // Always initialize accumulator (keeps state when user switches away and back)
                 subagentAccumulator.initMessage(payload);
+
+                // Only update React state for current thread
+                if (payload.context.threadId !== threadId) return;
 
                 // Update state immediately (no startTransition - we want real-time updates)
                 setSubagentMessages(prev => {
@@ -660,10 +678,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
             if (message.type === 'subagent_message_delta') {
                 const payload = message.data as SubagentStreamPayload;
-                if (payload.context.threadId !== threadId) return;
 
-                // Apply deltas to accumulator
+                // Always apply deltas to accumulator (keeps state current when user switches away and back)
                 subagentAccumulator.applyDeltas(payload);
+
+                // Only update React state for current thread
+                if (payload.context.threadId !== threadId) return;
 
                 // Get updated message from accumulator and update state immediately
                 const updatedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
@@ -679,10 +699,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
             if (message.type === 'subagent_message_completed') {
                 const payload = message.data as SubagentStreamPayload;
-                if (payload.context.threadId !== threadId) return;
 
-                // Mark subagent as completed
+                // Always mark as completed in accumulator
                 subagentAccumulator.completeSubagent(payload.context);
+
+                // Only update React state for current thread
+                if (payload.context.threadId !== threadId) return;
 
                 // Update state immediately
                 const completedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);

@@ -8,6 +8,7 @@ import type { MessageDelta, SubagentMessage, SubagentStreamPayload, SubagentMess
 
 interface SubagentAccumulatorState {
     taskId: string;
+    threadId: string;
     message: UIMessage;
     parentMessageId: string;
     parentToolCallId?: string;
@@ -38,6 +39,7 @@ class SubagentAccumulatorClass {
 
         this.accumulators.set(context.taskId, {
             taskId: context.taskId,
+            threadId: context.threadId,
             message: structuredClone(message),
             parentMessageId: context.parentMessageId,
             parentToolCallId: context.parentToolCallId,
@@ -69,6 +71,7 @@ class SubagentAccumulatorClass {
             console.log(`[SubagentAccumulator] Task ${context.taskId} not found, creating from delta context`);
             const newAcc: SubagentAccumulatorState = {
                 taskId: context.taskId,
+                threadId: context.threadId,
                 message: {
                     id: context.subagentMessageId,
                     role: 'assistant' as const,
@@ -162,6 +165,26 @@ class SubagentAccumulatorClass {
     }
 
     /**
+     * Get all streaming subagent messages for a thread
+     * Used to restore state when switching to a generating thread
+     */
+    getStreamingSubagentsByThread(threadId: string): SubagentMessage[] {
+        const results: SubagentMessage[] = [];
+        for (const acc of this.accumulators.values()) {
+            if (acc.threadId === threadId && acc.isStreaming) {
+                results.push({
+                    taskId: acc.taskId,
+                    message: acc.message,
+                    isStreaming: acc.isStreaming,
+                    parentMessageId: acc.parentMessageId,
+                    parentToolCallId: acc.parentToolCallId,
+                });
+            }
+        }
+        return results;
+    }
+
+    /**
      * Clean up accumulator for a completed subagent
      */
     cleanup(taskId: string): void {
@@ -171,12 +194,9 @@ class SubagentAccumulatorClass {
     /**
      * Clean up all subagents for a thread
      */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    cleanupByThread(_threadId: string): void {
+    cleanupByThread(threadId: string): void {
         for (const [taskId, acc] of this.accumulators.entries()) {
-            // We don't have threadId stored, but we can clean up when generation completes
-            // For now, just clean up all completed subagents
-            if (!acc.isStreaming) {
+            if (acc.threadId === threadId && !acc.isStreaming) {
                 this.accumulators.delete(taskId);
             }
         }
