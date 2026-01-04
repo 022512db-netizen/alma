@@ -181,10 +181,10 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                 </button>
                 <button
                     onClick={handleClose}
-                    className="flex items-center justify-center w-8 h-8 hover:bg-red-500 hover:text-white rounded transition-colors"
+                    className="flex items-center justify-center w-8 h-8 bg-transparent hover:bg-destructive hover:text-destructive-foreground rounded transition-colors group"
                     title={t('windowControls.close')}
                 >
-                    <X size={14} className="text-muted-foreground hover:text-white" />
+                    <X size={14} className="text-muted-foreground group-hover:text-destructive-foreground" />
                 </button>
             </div>
         );
