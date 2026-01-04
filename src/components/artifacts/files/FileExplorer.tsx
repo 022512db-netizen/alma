@@ -480,6 +480,9 @@ export const FileExplorer = memo(function FileExplorer() {
     // Track manually expanded/collapsed paths
     const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
 
+    // Track if user has manually collapsed any folder during streaming (to stop all auto-expand)
+    const [userCollapsedDuringStreaming, setUserCollapsedDuringStreaming] = useState(false);
+
     // Clipboard state for copy/cut/paste
     const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
 
@@ -492,6 +495,17 @@ export const FileExplorer = memo(function FileExplorer() {
         [fileTree, streamingFiles, workspacePath]
     );
 
+    // Reset user-collapsed flag when streaming ends
+    const isStreaming = streamingFiles.length > 0;
+    const wasStreamingRef = useRef(false);
+    useEffect(() => {
+        if (wasStreamingRef.current && !isStreaming) {
+            // Streaming just ended, reset flag
+            setUserCollapsedDuringStreaming(false);
+        }
+        wasStreamingRef.current = isStreaming;
+    }, [isStreaming]);
+
     // Auto-expand root level directories and folders containing streaming files
     useEffect(() => {
         setExpandedPaths(prev => {
@@ -503,9 +517,11 @@ export const FileExplorer = memo(function FileExplorer() {
                 newSet.add(dir);
             }
 
-            // Auto-expand folders containing streaming files
-            for (const folder of foldersToExpand) {
-                newSet.add(folder);
+            // Auto-expand folders containing streaming files (unless user has collapsed any folder)
+            if (!userCollapsedDuringStreaming) {
+                for (const folder of foldersToExpand) {
+                    newSet.add(folder);
+                }
             }
 
             // Only update if something changed
@@ -514,20 +530,27 @@ export const FileExplorer = memo(function FileExplorer() {
             }
             return prev;
         });
-    }, [mergedTree, foldersToExpand]);
+    }, [mergedTree, foldersToExpand, userCollapsedDuringStreaming]);
 
     // Toggle expand/collapse for a directory
-    const handleToggleExpand = useCallback((path: string) => {
-        setExpandedPaths(prev => {
-            const newSet = new Set(prev);
-            if (newSet.has(path)) {
-                newSet.delete(path);
-            } else {
-                newSet.add(path);
-            }
-            return newSet;
-        });
-    }, []);
+    const handleToggleExpand = useCallback(
+        (path: string) => {
+            setExpandedPaths(prev => {
+                const newSet = new Set(prev);
+                if (newSet.has(path)) {
+                    newSet.delete(path);
+                    // Mark that user has collapsed during streaming to stop all auto-expand
+                    if (isStreaming) {
+                        setUserCollapsedDuringStreaming(true);
+                    }
+                } else {
+                    newSet.add(path);
+                }
+                return newSet;
+            });
+        },
+        [isStreaming]
+    );
 
     // Check if a node is streaming
     const isNodeStreaming = useCallback(
