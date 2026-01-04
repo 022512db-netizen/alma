@@ -61,9 +61,13 @@ const getReadabilityBundle = (): string => {
  * Create a BrowserWindow for fetching web content
  * Window is positioned off-screen and transparent to avoid disturbing user
  * but still "shown" to avoid triggering anti-bot detection.
- * Uses the default session to share cookies with the debug window for authenticated content.
+ * Uses a dedicated session partition to avoid blocking the main app's network requests.
  */
 const createFetchWindow = async (): Promise<BrowserWindow> => {
+    // Use a dedicated session partition for WebFetch to avoid interfering with the main app's requests
+    // The persist: prefix ensures cookies are persisted across sessions
+    const webFetchSession = session.fromPartition('persist:webfetch');
+
     const fetchWindow = new BrowserWindow({
         width: 1280,
         height: 800,
@@ -77,15 +81,16 @@ const createFetchWindow = async (): Promise<BrowserWindow> => {
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
-            session: session.defaultSession, // Explicitly use default session to share cookies
+            session: webFetchSession,
         },
     });
 
-    // Apply proxy settings to the session
-    await applyProxyToSession(fetchWindow.webContents.session);
+    // Apply proxy settings to the WebFetch session
+    await applyProxyToSession(webFetchSession);
 
     // Session-level User-Agent spoofing to avoid anti-bot detection
-    fetchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+    // This only affects the WebFetch session, not the main app
+    webFetchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
         const headers = {
             ...details.requestHeaders,
             'User-Agent': USER_AGENT,

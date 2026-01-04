@@ -1,5 +1,5 @@
 import { tool, zodSchema } from 'ai';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, session } from 'electron';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
@@ -209,9 +209,14 @@ const ANTI_DETECTION_SCRIPT = `
 
 /**
  * Create an Electron BrowserWindow for web searching
+ * Uses a dedicated session partition to avoid blocking the main app's network requests
  * Uses session-level User-Agent spoofing like deepchat
  */
 const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> => {
+    // Use a dedicated session partition for WebSearch to avoid interfering with the main app's requests
+    // The persist: prefix ensures cookies are persisted across sessions
+    const webSearchSession = session.fromPartition('persist:websearch');
+
     const searchWindow = new BrowserWindow({
         width: 1280,
         height: 800,
@@ -225,15 +230,17 @@ const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> 
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
+            session: webSearchSession,
             // Note: don't set webSecurity - follow deepchat's approach
         },
     });
 
-    // Apply proxy settings to the session
-    await applyProxyToSession(searchWindow.webContents.session);
+    // Apply proxy settings to the WebSearch session
+    await applyProxyToSession(webSearchSession);
 
     // Session-level User-Agent spoofing (like deepchat)
-    searchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+    // This only affects the WebSearch session, not the main app
+    webSearchSession.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
         const headers = {
             ...details.requestHeaders,
             'User-Agent': USER_AGENT,
