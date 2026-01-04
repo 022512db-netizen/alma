@@ -638,7 +638,8 @@ export function NewProvidersSettings() {
     const { providers: rawProviders } = useProvidersWithSync();
     const { mcpServers } = useMCPServers();
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
-    const [activeTab, setActiveTab] = useState('openai');
+    const [activeTab, setActiveTab] = useState('');
+    const activeTabInitialized = useRef(false);
     const [showCustomDialog, setShowCustomDialog] = useState(false);
     const [customProvider, setCustomProvider] = useState<{
         name: string;
@@ -750,6 +751,21 @@ export function NewProvidersSettings() {
             });
             return transformedProviders;
         });
+    }, [rawProviders]);
+
+    // Initialize activeTab to the first enabled provider with API key, or fallback to 'openai'
+    useEffect(() => {
+        if (activeTabInitialized.current || rawProviders.length === 0) return;
+
+        // Find the first enabled provider with an API key
+        const enabledProvider = rawProviders.find(p => p.enabled && p.apiKey);
+        if (enabledProvider) {
+            setActiveTab(enabledProvider.id);
+        } else {
+            // Fallback to 'openai' if no enabled provider found
+            setActiveTab('openai');
+        }
+        activeTabInitialized.current = true;
     }, [rawProviders]);
 
     // Reset model search query when switching providers
