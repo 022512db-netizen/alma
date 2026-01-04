@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy } from 'react';
-import { Loader2, FileCode, PenLine, Quote } from 'lucide-react';
+import { Loader2, FileCode, PenLine, Quote, Code, Eye } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
@@ -9,6 +9,8 @@ import { useSetAtom } from 'jotai';
 import { fileQuoteAtom } from '@/atoms/quote';
 import { getFileTypeInfo, isBinaryFileType } from '@/lib/fileTypeUtils';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Streamdown } from 'streamdown';
 
 // Lazy load preview components for binary files
 const ImagePreview = lazy(() => import('./previews/ImagePreview').then(m => ({ default: m.ImagePreview })));
@@ -18,6 +20,12 @@ const PdfPreview = lazy(() => import('./previews/PdfPreview').then(m => ({ defau
 const DocxPreview = lazy(() => import('./previews/DocxPreview').then(m => ({ default: m.DocxPreview })));
 const ExcelPreview = lazy(() => import('./previews/ExcelPreview').then(m => ({ default: m.ExcelPreview })));
 const UnsupportedPreview = lazy(() => import('./previews/UnsupportedPreview').then(m => ({ default: m.UnsupportedPreview })));
+
+// Helper to detect if file is markdown
+function isMarkdownFile(filePath: string): boolean {
+    const ext = filePath.split('.').pop()?.toLowerCase() || '';
+    return ext === 'md' || ext === 'mdx' || ext === 'markdown';
+}
 
 // Helper to detect language from file extension
 function getLanguageFromPath(filePath: string): string {
@@ -74,6 +82,14 @@ export const FilePreview = memo(function FilePreview() {
     const { selectedFilePath, selectedFileContent, selectedFileLanguage, isLoadingFileContent, streamingFiles, workspacePath, workspaceId } =
         useArtifactWorkspaceContext();
     const { effectiveTheme } = useTheme();
+
+    // State for markdown preview mode
+    const [showMarkdownPreview, setShowMarkdownPreview] = useState(true);
+
+    // Check if current file is markdown
+    const isMarkdown = useMemo(() => {
+        return selectedFilePath ? isMarkdownFile(selectedFilePath) : false;
+    }, [selectedFilePath]);
 
     // Determine file type
     const fileTypeInfo = useMemo(() => {
@@ -213,11 +229,48 @@ export const FilePreview = memo(function FilePreview() {
                         Writing...
                     </span>
                 )}
+                {/* Markdown preview toggle */}
+                {isMarkdown && !isStreaming && (
+                    <div className="flex items-center border border-border rounded-md overflow-hidden">
+                        <button
+                            type="button"
+                            onClick={() => setShowMarkdownPreview(true)}
+                            className={cn(
+                                'flex items-center gap-1 px-2 py-0.5 text-xs transition-colors',
+                                showMarkdownPreview ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                            )}
+                        >
+                            <Eye className="size-3" />
+                            Preview
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowMarkdownPreview(false)}
+                            className={cn(
+                                'flex items-center gap-1 px-2 py-0.5 text-xs transition-colors',
+                                !showMarkdownPreview ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                            )}
+                        >
+                            <Code className="size-3" />
+                            Code
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Content */}
             <div className="flex-1 overflow-auto">
-                <Suspense fallback={<LoadingFallback />}>{renderPreview()}</Suspense>
+                <Suspense fallback={<LoadingFallback />}>
+                    {isMarkdown && showMarkdownPreview && !isStreaming ? (
+                        <ScrollArea className="h-full">
+                            <div className="p-4">
+                                <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0">{displayContent || ''}</Streamdown>
+                            </div>
+                        </ScrollArea>
+                    ) : (
+                        renderPreview()
+                    )}
+                </Suspense>
             </div>
         </div>
     );
