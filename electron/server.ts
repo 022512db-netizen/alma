@@ -7318,8 +7318,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 }
 
                                 // Save accumulated state to database
+                                // Database ID format is {threadId}--{uiMessage.id}
+                                const dbMessageId = `${threadId}--${accKey}`;
                                 try {
-                                    databaseService.updateMessageContent(accKey, acc.message);
+                                    databaseService.updateMessageContent(dbMessageId, acc.message);
                                 } catch (error) {
                                     // Message might not exist yet, try to create it
                                     try {
@@ -7333,12 +7335,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             // Save final message and clean up accumulator
                             const completedPayload = payload as SubagentStreamPayload;
                             const subagentMessageId = completedPayload.context.subagentMessageId;
+                            // Database ID format is {threadId}--{uiMessage.id}
+                            const dbMessageId = `${threadId}--${subagentMessageId}`;
 
                             // Use finalMessage from payload (it contains the complete message)
                             if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
                                 try {
-                                    databaseService.updateMessageContent(subagentMessageId, completedPayload.finalMessage);
-                                    console.log('[Server] Saved final subagent message:', subagentMessageId);
+                                    databaseService.updateMessageContent(dbMessageId, completedPayload.finalMessage);
+                                    console.log('[Server] Saved final subagent message:', dbMessageId);
                                 } catch (error) {
                                     console.error('[Server] Failed to save final subagent message:', error);
                                     // Try to create the message if update failed
