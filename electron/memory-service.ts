@@ -248,7 +248,7 @@ export class MemoryService {
         return storedModel !== currentModel;
     }
 
-    // Rebuild all embeddings with a new model
+    // Rebuild all embeddings with a new model (parallel processing)
     async rebuildEmbeddings(provider: EmbeddingProvider, onProgress?: (progress: RebuildProgress) => void): Promise<{ success: boolean; error?: string }> {
         if (!this.db || !this.sqlite) {
             return { success: false, error: 'MemoryService not initialized' };
@@ -277,6 +277,9 @@ export class MemoryService {
 
         onProgress?.(this.rebuildProgress);
 
+        // Concurrency limit to avoid rate limiting
+        const CONCURRENCY_LIMIT = 10;
+
         try {
             // First, generate embedding for the first memory to detect dimensions
             const firstEmbedding = await this.generateEmbedding(allMemories[0].content, provider);
@@ -304,33 +307,56 @@ export class MemoryService {
             this.rebuildProgress.current = 1;
             onProgress?.(this.rebuildProgress);
 
-            // Rebuild remaining memories' embeddings
-            for (let i = 1; i < allMemories.length; i++) {
+            // Remaining memories to process
+            const remainingMemories = allMemories.slice(1);
+
+            // Process in parallel with concurrency limit
+            let completedCount = 1; // First one already done
+
+            // Helper to process a single memory
+            const processMemory = async (memory: (typeof allMemories)[0]): Promise<{ id: string; embedding: number[] } | null> => {
                 // Check if aborted
+                if (this.rebuildAbortController?.signal.aborted) {
+                    return null;
+                }
+
+                try {
+                    const embedding = await this.generateEmbedding(memory.content, provider);
+                    return { id: memory.id, embedding };
+                } catch (err: any) {
+                    console.error(`Error rebuilding embedding for memory ${memory.id}:`, err);
+                    return null;
+                }
+            };
+
+            // Process with controlled concurrency
+            const processBatch = async (batch: (typeof allMemories)[0][]) => {
+                const results = await Promise.all(batch.map(processMemory));
+
+                // Insert results into database (sequentially to avoid SQLite conflicts)
+                for (const result of results) {
+                    if (result) {
+                        const embeddingJson = JSON.stringify(result.embedding);
+                        this.sqlite!.exec(`
+                            INSERT INTO memory_embeddings (memory_id, embedding)
+                            VALUES ('${result.id}', '${embeddingJson}')
+                        `);
+                    }
+                    completedCount++;
+                    this.rebuildProgress.current = completedCount;
+                    onProgress?.(this.rebuildProgress);
+                }
+            };
+
+            // Split into batches and process
+            for (let i = 0; i < remainingMemories.length; i += CONCURRENCY_LIMIT) {
+                // Check if aborted before each batch
                 if (this.rebuildAbortController?.signal.aborted) {
                     throw new Error('Rebuild cancelled');
                 }
 
-                const memory = allMemories[i];
-
-                try {
-                    // Generate new embedding
-                    const embedding = await this.generateEmbedding(memory.content, provider);
-
-                    // Insert new embedding
-                    const embeddingJson = JSON.stringify(embedding);
-                    this.sqlite.exec(`
-                        INSERT INTO memory_embeddings (memory_id, embedding)
-                        VALUES ('${memory.id}', '${embeddingJson}')
-                    `);
-                } catch (err: any) {
-                    console.error(`Error rebuilding embedding for memory ${memory.id}:`, err);
-                    // Continue with other memories even if one fails
-                }
-
-                // Update progress
-                this.rebuildProgress.current = i + 1;
-                onProgress?.(this.rebuildProgress);
+                const batch = remainingMemories.slice(i, i + CONCURRENCY_LIMIT);
+                await processBatch(batch);
             }
 
             // Update stored embedding model
