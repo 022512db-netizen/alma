@@ -849,6 +849,15 @@ export class APIServer {
     private memorySyncClients = new Set<WebSocket>();
     private skillsSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private subagentAccumulators = new Map<
+        string,
+        {
+            message: { id: string; role: 'assistant'; parts: any[] };
+            parentToolCallId: string;
+            lastSeq: number;
+        }
+    >();
     private galleryCacheDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
@@ -7243,10 +7252,23 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         this.broadcastThreadSync(eventType, payload);
 
                         // Persist subagent messages to database in real-time (like main messages)
+                        // Use in-memory accumulator to handle delta ordering and then save to DB
                         if (eventType === 'subagent_message_added') {
                             const addedPayload = payload as SubagentMessageAddedPayload;
                             if (addedPayload.context.parentToolCallId) {
                                 try {
+                                    // Initialize accumulator state for this subagent
+                                    const accKey = addedPayload.context.subagentMessageId;
+                                    this.subagentAccumulators.set(accKey, {
+                                        message: {
+                                            id: addedPayload.context.subagentMessageId,
+                                            role: 'assistant' as const,
+                                            parts: structuredClone(addedPayload.message.parts || []),
+                                        },
+                                        parentToolCallId: addedPayload.context.parentToolCallId,
+                                        lastSeq: 0,
+                                    });
+
                                     // Save initial subagent message to database
                                     databaseService.addMessage(
                                         threadId,
@@ -7266,28 +7288,52 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         } else if (eventType === 'subagent_message_delta') {
                             const deltaPayload = payload as SubagentStreamPayload;
                             if (deltaPayload.context.parentToolCallId) {
+                                const accKey = deltaPayload.context.subagentMessageId;
+                                let acc = this.subagentAccumulators.get(accKey);
+
+                                // If accumulator doesn't exist, create it
+                                if (!acc) {
+                                    acc = {
+                                        message: {
+                                            id: deltaPayload.context.subagentMessageId,
+                                            role: 'assistant' as const,
+                                            parts: [],
+                                        },
+                                        parentToolCallId: deltaPayload.context.parentToolCallId,
+                                        lastSeq: 0,
+                                    };
+                                    this.subagentAccumulators.set(accKey, acc);
+                                }
+
+                                // Sort and apply deltas in order
+                                const sorted = [...deltaPayload.deltas].sort((a, b) => a.seq - b.seq);
+                                for (const delta of sorted) {
+                                    // Skip if already applied
+                                    if (delta.seq <= acc.lastSeq) continue;
+                                    // Skip out-of-order deltas (we don't queue them for simplicity)
+                                    if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) continue;
+
+                                    this.applyDeltaToPartsArray(acc.message.parts as any[], delta);
+                                    acc.lastSeq = delta.seq;
+                                }
+
+                                // Save accumulated state to database
                                 try {
-                                    // Get current message from database and apply deltas
-                                    const messageId = deltaPayload.context.subagentMessageId;
-                                    const existingMsg = databaseService.getMessageById(messageId);
-                                    if (existingMsg) {
-                                        // Apply deltas to message parts
-                                        const updatedParts = [...(existingMsg.message.parts || [])] as any[];
-                                        for (const delta of deltaPayload.deltas) {
-                                            this.applyDeltaToPartsArray(updatedParts, delta);
-                                        }
-                                        // Update message in database
-                                        databaseService.updateMessageContent(messageId, {
-                                            ...existingMsg.message,
-                                            parts: updatedParts,
-                                        });
-                                    }
+                                    databaseService.updateMessageContent(accKey, acc.message);
                                 } catch (error) {
-                                    // Silently ignore update errors to avoid spamming logs during streaming
+                                    // Message might not exist yet, try to create it
+                                    try {
+                                        databaseService.addMessage(threadId, acc.message, { parentToolCallId: acc.parentToolCallId });
+                                    } catch {
+                                        // Ignore if message already exists
+                                    }
                                 }
                             }
+                        } else if (eventType === 'subagent_message_completed') {
+                            // Clean up accumulator when subagent completes
+                            const completedPayload = payload as SubagentStreamPayload;
+                            this.subagentAccumulators.delete(completedPayload.context.subagentMessageId);
                         }
-                        // subagent_message_completed: no need to save again, already up-to-date
                     },
                 };
                 setSubagentContextForThread(threadId, subagentRuntimeContext);
