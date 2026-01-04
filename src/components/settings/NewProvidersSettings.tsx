@@ -1278,7 +1278,7 @@ export function NewProvidersSettings() {
         }
 
         try {
-            await apiClient.createProvider({
+            const newProvider = await apiClient.createProvider({
                 name: customProvider.name.trim(),
                 type: 'custom',
                 apiKey: customProvider.apiKey.trim(),
@@ -1294,6 +1294,8 @@ export function NewProvidersSettings() {
             });
             setCustomProvider({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false });
             setShowCustomDialog(false);
+            // Switch to the newly created provider
+            setActiveTab(newProvider.id);
         } catch (error) {
             console.error('Failed to create custom provider:', error);
         }
@@ -1305,7 +1307,7 @@ export function NewProvidersSettings() {
         }
 
         try {
-            await apiClient.createProvider({
+            const newProvider = await apiClient.createProvider({
                 name: customACPProvider.name.trim(),
                 type: 'acp',
                 apiKey: 'acp-provider', // ACP providers don't need API keys
@@ -1317,6 +1319,8 @@ export function NewProvidersSettings() {
             });
             setCustomACPProvider({ name: '', acpCommand: '', acpArgs: '' });
             setShowCustomACPDialog(false);
+            // Switch to the newly created provider
+            setActiveTab(newProvider.id);
         } catch (error) {
             console.error('Failed to create custom ACP provider:', error);
         }
