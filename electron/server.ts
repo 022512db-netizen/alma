@@ -1429,7 +1429,22 @@ export class APIServer {
 
     private async createProvider(req: express.Request, res: express.Response) {
         try {
-            const { id, name, type, apiKey, baseURL, enabled, models, acpCommand, acpArgs, acpAuthMethodId, acpMcpServerIds } = req.body;
+            const {
+                id,
+                name,
+                type,
+                apiKey,
+                baseURL,
+                enabled,
+                models,
+                acpCommand,
+                acpArgs,
+                acpAuthMethodId,
+                acpMcpServerIds,
+                apiFormat,
+                isResponseAPI,
+                useMaxCompletionTokens,
+            } = req.body;
 
             if (!name || !type) {
                 return res.status(400).json({ error: 'Missing required fields' });
@@ -1446,6 +1461,9 @@ export class APIServer {
             if (acpArgs !== undefined) additionalUpdates.acpArgs = acpArgs;
             if (acpAuthMethodId !== undefined) additionalUpdates.acpAuthMethodId = acpAuthMethodId;
             if (acpMcpServerIds !== undefined) additionalUpdates.acpMcpServerIds = acpMcpServerIds;
+            if (apiFormat !== undefined) additionalUpdates.apiFormat = apiFormat;
+            if (isResponseAPI !== undefined) additionalUpdates.isResponseAPI = isResponseAPI;
+            if (useMaxCompletionTokens !== undefined) additionalUpdates.useMaxCompletionTokens = useMaxCompletionTokens;
 
             if (Object.keys(additionalUpdates).length > 0) {
                 const updated = databaseService.updateProvider(newProvider.id, additionalUpdates);
