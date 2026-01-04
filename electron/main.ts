@@ -14,6 +14,7 @@ import { claudeSubscriptionService } from './claude-subscription-service';
 import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
+import { applyProxyToSession } from './network';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -1546,7 +1547,7 @@ ipcMain.handle('whisper-dispose', async () => {
 
 // WebFetch debug window - opens a browser window for logging into websites
 // This allows WebFetch to access content that requires authentication
-ipcMain.handle('webfetch-open-debug-window', (_, url?: string) => {
+ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const mainBounds = mainWindow?.getBounds();
 
@@ -1564,6 +1565,9 @@ ipcMain.handle('webfetch-open-debug-window', (_, url?: string) => {
         },
     });
 
+    // Apply proxy settings to the session
+    await applyProxyToSession(debugWindow.webContents.session);
+
     // Note: Don't spoof User-Agent for login windows - sites may detect the mismatch.
     // Keep native Electron UA for login functionality.
 
@@ -1577,7 +1581,7 @@ ipcMain.handle('webfetch-open-debug-window', (_, url?: string) => {
 // Note: We don't spoof User-Agent here because Google detects the mismatch and blocks login.
 // The search tool still uses UA spoofing for scraping, but login windows use native Electron UA.
 
-ipcMain.handle('websearch-open-debug-window', () => {
+ipcMain.handle('websearch-open-debug-window', async () => {
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const mainBounds = mainWindow?.getBounds();
 
@@ -1594,6 +1598,9 @@ ipcMain.handle('websearch-open-debug-window', () => {
         },
     });
 
+    // Apply proxy settings to the session
+    await applyProxyToSession(debugWindow.webContents.session);
+
     // Note: Don't spoof User-Agent for login windows - Google detects the mismatch
     // and blocks login. Keep native Electron UA which Google allows.
 
@@ -1604,7 +1611,7 @@ ipcMain.handle('websearch-open-debug-window', () => {
 });
 
 // WebSearch debug window for Xiaohongshu - opens Xiaohongshu in a browser window for login and preferences
-ipcMain.handle('websearch-open-xiaohongshu-debug-window', () => {
+ipcMain.handle('websearch-open-xiaohongshu-debug-window', async () => {
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const mainBounds = mainWindow?.getBounds();
 
@@ -1620,6 +1627,9 @@ ipcMain.handle('websearch-open-xiaohongshu-debug-window', () => {
             contextIsolation: true,
         },
     });
+
+    // Apply proxy settings to the session
+    await applyProxyToSession(debugWindow.webContents.session);
 
     // Note: Don't spoof User-Agent for login windows - sites may detect the mismatch.
     // Keep native Electron UA for login functionality.

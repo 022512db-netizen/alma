@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { DEFAULT_MAX_BYTES } from './utils';
-import { networkFetch } from '../network';
+import { networkFetch, applyProxyToSession } from '../network';
 
 const _require = createRequire(import.meta.url);
 const TurndownService: typeof import('turndown') = _require('turndown');
@@ -63,7 +63,7 @@ const getReadabilityBundle = (): string => {
  * but still "shown" to avoid triggering anti-bot detection.
  * Uses the default session to share cookies with the debug window for authenticated content.
  */
-const createFetchWindow = (): BrowserWindow => {
+const createFetchWindow = async (): Promise<BrowserWindow> => {
     const fetchWindow = new BrowserWindow({
         width: 1280,
         height: 800,
@@ -80,6 +80,9 @@ const createFetchWindow = (): BrowserWindow => {
             session: session.defaultSession, // Explicitly use default session to share cookies
         },
     });
+
+    // Apply proxy settings to the session
+    await applyProxyToSession(fetchWindow.webContents.session);
 
     // Session-level User-Agent spoofing to avoid anti-bot detection
     fetchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
@@ -206,7 +209,7 @@ const waitForPageLoad = async (window: BrowserWindow, maxWaitMs: number = 20000)
 };
 
 const fetchWithElectron = async (url: string): Promise<{ html: string; contentType: string | null }> => {
-    const window = createFetchWindow();
+    const window = await createFetchWindow();
 
     try {
         // Load URL with timeout

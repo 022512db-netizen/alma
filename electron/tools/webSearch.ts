@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { databaseService } from '../database-sqlite';
+import { applyProxyToSession } from '../network';
 
 type SearchEngine = 'google' | 'xiaohongshu';
 
@@ -210,7 +211,7 @@ const ANTI_DETECTION_SCRIPT = `
  * Create an Electron BrowserWindow for web searching
  * Uses session-level User-Agent spoofing like deepchat
  */
-const createSearchWindow = (show: boolean = true): BrowserWindow => {
+const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> => {
     const searchWindow = new BrowserWindow({
         width: 1280,
         height: 800,
@@ -227,6 +228,9 @@ const createSearchWindow = (show: boolean = true): BrowserWindow => {
             // Note: don't set webSecurity - follow deepchat's approach
         },
     });
+
+    // Apply proxy settings to the session
+    await applyProxyToSession(searchWindow.webContents.session);
 
     // Session-level User-Agent spoofing (like deepchat)
     searchWindow.webContents.session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
@@ -720,7 +724,7 @@ const filterSerpResults = (candidates: BaseResult[], allowed: Set<string>, block
  * Uses hidden window since no user interaction is needed
  */
 const visitAndExtract = async (result: BaseResult): Promise<EnrichedResult> => {
-    const window = createSearchWindow(false); // Hidden window for content extraction
+    const window = await createSearchWindow(false); // Hidden window for content extraction
 
     try {
         // Load the URL with timeout
@@ -1016,7 +1020,7 @@ const simulateGoogleSearch = async (window: BrowserWindow, query: string): Promi
  * For Google: simulate typing in search box to avoid 403
  */
 const collectSerpResults = async (url: string, extractorSource: string, waitSelector?: string): Promise<BaseResult[]> => {
-    const searchWindow = createSearchWindow(true); // Visible window for search (may need CAPTCHA solving)
+    const searchWindow = await createSearchWindow(true); // Visible window for search (may need CAPTCHA solving)
 
     // Use deepchat's timeout pattern: setTimeout + stop() instead of Promise.race
     const loadTimeout = setTimeout(() => {

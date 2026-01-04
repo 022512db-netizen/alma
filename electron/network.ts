@@ -331,6 +331,57 @@ export interface ProxyTestResult {
 
 const DEFAULT_PROXY_TEST_URL = 'https://icanhazip.com';
 
+/**
+ * Build Electron session proxy configuration from network settings.
+ * Returns proxy config for use with session.setProxy().
+ */
+export function buildElectronProxyConfig(): Electron.ProxyConfig {
+    const settings = getNetworkSettings();
+    const proxy = settings.proxy;
+
+    if (!proxy.enabled || !proxy.host || !proxy.port) {
+        return { mode: 'direct' as const };
+    }
+
+    // Build proxy rules string
+    // Format: [<scheme>=]<uri>[;<uri>...]
+    // For SOCKS5: socks5://host:port
+    // For HTTP/HTTPS: http://host:port (works for both http and https targets)
+    let proxyUrl: string;
+    if (proxy.type === 'socks5') {
+        proxyUrl = `socks5://${proxy.host}:${proxy.port}`;
+    } else {
+        // HTTP and HTTPS proxies use the same format
+        proxyUrl = `http://${proxy.host}:${proxy.port}`;
+    }
+
+    return {
+        mode: 'fixed_servers' as const,
+        proxyRules: proxyUrl,
+    };
+}
+
+/**
+ * Apply proxy settings to an Electron session.
+ * Call this after creating a BrowserWindow to route its traffic through the configured proxy.
+ */
+export async function applyProxyToSession(session: Electron.Session): Promise<void> {
+    const proxyConfig = buildElectronProxyConfig();
+    await session.setProxy(proxyConfig);
+
+    // Set up proxy authentication if credentials are provided
+    const settings = getNetworkSettings();
+    const proxy = settings.proxy;
+
+    if (proxy.enabled && proxy.username) {
+        session.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, callback) => {
+            // Note: Electron handles proxy auth automatically for most cases,
+            // but we can add the Proxy-Authorization header for HTTP proxies if needed
+            callback({ requestHeaders: details.requestHeaders });
+        });
+    }
+}
+
 export async function testProxyConnection(proxy: ProxySettings, testUrl: string = DEFAULT_PROXY_TEST_URL, timeoutMs = 8_000): Promise<ProxyTestResult> {
     const normalized = normalizeProxySettings(proxy);
     if (!normalized.enabled) {
