@@ -4862,6 +4862,28 @@ export class APIServer {
                 this.settingsSyncClients.add(ws);
                 console.log('Settings sync client connected');
 
+                // Handle messages from clients (e.g., theme preview)
+                ws.on('message', data => {
+                    try {
+                        const message = JSON.parse(data.toString());
+                        // Broadcast theme_preview to all other clients
+                        if (message.type === 'theme_preview') {
+                            const broadcastMessage = JSON.stringify({
+                                ...message,
+                                timestamp: new Date().toISOString(),
+                            });
+                            this.settingsSyncClients.forEach(client => {
+                                // Don't send back to the sender
+                                if (client !== ws && client.readyState === WebSocket.OPEN) {
+                                    client.send(broadcastMessage);
+                                }
+                            });
+                        }
+                    } catch (error) {
+                        console.error('Settings sync message error:', error);
+                    }
+                });
+
                 ws.on('close', () => {
                     this.settingsSyncClients.delete(ws);
                     console.log('Settings sync client disconnected');

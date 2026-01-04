@@ -1,10 +1,18 @@
 import { AppSettings } from '@/types';
 
-export interface SettingsBroadcastMessage {
+export interface SettingsUpdatedMessage {
     type: 'settings_updated';
     data: AppSettings;
     timestamp: string;
 }
+
+export interface ThemePreviewMessage {
+    type: 'theme_preview';
+    themeName: string | null;
+    timestamp: string;
+}
+
+export type SettingsBroadcastMessage = SettingsUpdatedMessage | ThemePreviewMessage;
 
 class SettingsSyncClient {
     private baseURL: string | null = null;
@@ -95,6 +103,21 @@ class SettingsSyncClient {
         return () => {
             this.settingsListeners.delete(callback);
         };
+    }
+
+    // Send theme preview to other windows
+    sendThemePreview(themeName: string | null): void {
+        if (!this.settingsSyncWs || this.settingsSyncWs.readyState !== WebSocket.OPEN) {
+            return;
+        }
+
+        const message: ThemePreviewMessage = {
+            type: 'theme_preview',
+            themeName,
+            timestamp: new Date().toISOString(),
+        };
+
+        this.settingsSyncWs.send(JSON.stringify(message));
     }
 
     // Cleanup

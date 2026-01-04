@@ -3,6 +3,7 @@ import { useSettings } from '@/hooks/useSettings';
 import { useCustomThemes } from '@/hooks/useCustomThemes';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
 import { applyBase46Theme, applyBase46ThemeForMode, setCustomThemesCache } from '@/themes/theme-utils';
+import { settingsSyncClient } from '@/lib/settingsSync';
 
 const DEFAULT_FONT_SIZE = 15;
 const FONT_SIZE_MIN = 10;
@@ -135,6 +136,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         // Apply base46 theme (or clear if null)
         applyBase46Theme(themeName ?? null);
     }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme, customThemes]);
+
+    // Listen for theme preview messages from other windows (e.g., Settings window)
+    useEffect(() => {
+        const unsubscribe = settingsSyncClient.addSettingsListener(message => {
+            if (message.type === 'theme_preview') {
+                // Apply the preview theme immediately
+                applyBase46Theme(message.themeName);
+            }
+        });
+
+        return unsubscribe;
+    }, []);
 
     // Register and set syntax highlighting themes (for code blocks)
     // Also depend on customThemes to re-apply when custom themes are loaded

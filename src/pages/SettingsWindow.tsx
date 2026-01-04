@@ -36,8 +36,9 @@ import {
     Brush,
     HardDrive,
 } from 'lucide-react';
-import { useI18n, useSettings } from '@/hooks';
+import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
+import { settingsSyncClient } from '@/lib/settingsSync';
 
 type SettingsTab = {
     id: string;
@@ -155,6 +156,7 @@ export function SettingsWindow() {
 
     // Use the new jotai + SWR settings hook
     const { settings, isLoading, updateSettings: saveSettings } = useSettings();
+    const { effectiveTheme } = useTheme();
 
     // Sync settings when loaded
     useEffect(() => {
@@ -163,6 +165,20 @@ export function SettingsWindow() {
             setHasUnsavedChanges(false);
         }
     }, [settings]);
+
+    // Restore theme when window is closed without saving (e.g., clicking X button)
+    useEffect(() => {
+        const handleBeforeUnload = () => {
+            if (hasUnsavedChanges && settings) {
+                // Restore theme to saved settings
+                const savedThemeName = effectiveTheme === 'dark' ? (settings.themeConfig?.darkTheme ?? null) : (settings.themeConfig?.lightTheme ?? null);
+                settingsSyncClient.sendThemePreview(savedThemeName);
+            }
+        };
+
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [hasUnsavedChanges, settings, effectiveTheme]);
 
     // Fetch the initial tab when the component mounts
     useEffect(() => {
@@ -212,6 +228,11 @@ export function SettingsWindow() {
     const handleCloseWindow = () => {
         if (hasUnsavedChanges) {
             if (confirm(t('settings.closeConfirm'))) {
+                // Restore theme to saved settings before closing
+                if (settings) {
+                    const savedThemeName = effectiveTheme === 'dark' ? (settings.themeConfig?.darkTheme ?? null) : (settings.themeConfig?.lightTheme ?? null);
+                    settingsSyncClient.sendThemePreview(savedThemeName);
+                }
                 if (window.settingsWindow) {
                     window.settingsWindow.close();
                 } else {

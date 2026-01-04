@@ -7,6 +7,7 @@ import { useI18n } from '@/hooks';
 import { useTheme } from '@/hooks/useTheme';
 import { useCustomThemes } from '@/hooks/useCustomThemes';
 import { getDarkThemes, getLightThemes, type ThemeInfo, createCustomThemeName, isCustomTheme, applyBase46Theme } from '@/themes/theme-utils';
+import { settingsSyncClient } from '@/lib/settingsSync';
 import { Check, Search, Moon, Sun, Plus, Pencil, Trash2, Palette } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ThemeEditorDialog } from './ThemeEditorDialog';
@@ -162,9 +163,15 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
 
             // Immediately preview the theme if it matches the current mode
             if (field === 'darkTheme' && effectiveTheme === 'dark') {
-                applyBase46Theme(typeof value === 'string' || value === null ? value : null);
+                const themeName = typeof value === 'string' || value === null ? value : null;
+                applyBase46Theme(themeName);
+                // Broadcast theme preview to other windows
+                settingsSyncClient.sendThemePreview(themeName);
             } else if (field === 'lightTheme' && effectiveTheme === 'light') {
-                applyBase46Theme(typeof value === 'string' || value === null ? value : null);
+                const themeName = typeof value === 'string' || value === null ? value : null;
+                applyBase46Theme(themeName);
+                // Broadcast theme preview to other windows
+                settingsSyncClient.sendThemePreview(themeName);
             }
         },
         [onUpdate, settings.themeConfig, effectiveTheme]
