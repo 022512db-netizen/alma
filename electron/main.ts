@@ -1040,6 +1040,13 @@ function registerQuickChatShortcut(shortcut: string) {
     // Unregister existing shortcut if any
     if (currentQuickChatShortcut) {
         globalShortcut.unregister(currentQuickChatShortcut);
+        currentQuickChatShortcut = null;
+    }
+
+    // If shortcut is empty, just unregister and return
+    if (!shortcut) {
+        console.log('Quick chat shortcut cleared');
+        return;
     }
 
     // Register new shortcut
@@ -1081,7 +1088,8 @@ ipcMain.handle('update-quick-chat-shortcut', (_, shortcut: string) => {
 
 // IPC handler for initializing quick chat shortcut from settings
 ipcMain.handle('initialize-quick-chat-shortcut', (_, shortcut?: string) => {
-    const actualShortcut = shortcut || getDefaultQuickChatShortcut();
+    // Use nullish coalescing to allow empty string (which means no shortcut)
+    const actualShortcut = shortcut ?? getDefaultQuickChatShortcut();
     registerQuickChatShortcut(actualShortcut);
     return true;
 });
