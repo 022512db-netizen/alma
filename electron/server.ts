@@ -4514,14 +4514,15 @@ export class APIServer {
 
             // Check if embedding model needs rebuild
             let needsEmbeddingRebuild = false;
-            const configuredEmbeddingModel = settingsData.memory?.embeddingModel;
-            if (configuredEmbeddingModel) {
-                const configuredModelId = extractModelId(configuredEmbeddingModel);
+            const stats = memoryService.getStats();
+            if (stats.total > 0) {
+                const configuredEmbeddingModel = settingsData.memory?.embeddingModel;
+                // Extract model ID, or use empty string if not configured (default model)
+                const configuredModelId = configuredEmbeddingModel ? extractModelId(configuredEmbeddingModel) : '';
                 const storedModelId = memoryService.getStoredEmbeddingModel();
-                const stats = memoryService.getStats();
 
-                // Need rebuild if: has memories AND (no stored model OR different model)
-                needsEmbeddingRebuild = stats.total > 0 && (storedModelId === null || storedModelId !== configuredModelId);
+                // Need rebuild if: stored model exists AND it differs from configured model
+                needsEmbeddingRebuild = storedModelId !== null && storedModelId !== configuredModelId;
             }
 
             res.json({ ...settingsData, needsEmbeddingRebuild });
@@ -4553,15 +4554,15 @@ export class APIServer {
 
             // Check if embedding model needs rebuild before saving
             let needsEmbeddingRebuild = false;
-            const newEmbeddingModel = settingsData.memory?.embeddingModel;
-            if (newEmbeddingModel) {
-                // Extract model ID from "providerId:modelId" format
-                const newModelId = extractModelId(newEmbeddingModel);
+            const stats = memoryService.getStats();
+            if (stats.total > 0) {
+                const newEmbeddingModel = settingsData.memory?.embeddingModel;
+                // Extract model ID, or use empty string if not configured (default model)
+                const newModelId = newEmbeddingModel ? extractModelId(newEmbeddingModel) : '';
                 const storedModelId = memoryService.getStoredEmbeddingModel();
-                const stats = memoryService.getStats();
 
-                // Need rebuild if: has memories AND (no stored model OR different model)
-                needsEmbeddingRebuild = stats.total > 0 && (storedModelId === null || storedModelId !== newModelId);
+                // Need rebuild if: stored model exists AND it differs from new model
+                needsEmbeddingRebuild = storedModelId !== null && storedModelId !== newModelId;
             }
 
             // Save settings as JSON string
