@@ -425,7 +425,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     activePathRef.current = [...activePathRef.current, newMessage.id];
                 }
 
-                // Immediately add the message to React state
+                // Immediately add the message to React state, replacing any optimistic message at the same depth
                 setCurrentThread(prevThread => {
                     if (!prevThread) return prevThread;
 
@@ -434,30 +434,37 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         return prevThread;
                     }
 
-                    // Build a map of depth -> slotId from previous messages (for optimistic message matching)
-                    const prevSlotIdsByDepth = new Map<number, string>();
-                    for (const msg of prevThread.messages) {
-                        const depth = msg.metadata?.depth;
-                        if (typeof depth === 'number' && msg.metadata?.slotId) {
-                            prevSlotIdsByDepth.set(depth, msg.metadata.slotId);
-                        }
-                    }
+                    const newDepth = newMessage.metadata?.depth;
 
-                    // Try to match slotId by depth (for optimistic -> real message replacement)
+                    // Find optimistic message at the same depth to replace
+                    // Optimistic messages have IDs starting with "optimistic-"
+                    const optimisticIndex = prevThread.messages.findIndex(m => m.id.startsWith('optimistic-') && m.metadata?.depth === newDepth);
+
                     let messageWithSlotId = newMessage;
-                    if (typeof newMessage.metadata?.depth === 'number') {
-                        const prevSlotId = prevSlotIdsByDepth.get(newMessage.metadata.depth);
-                        if (prevSlotId && prevSlotId !== newMessage.metadata?.slotId) {
+
+                    if (optimisticIndex !== -1) {
+                        // Preserve the slotId from the optimistic message for smooth UI transition
+                        const optimisticSlotId = prevThread.messages[optimisticIndex].metadata?.slotId;
+                        if (optimisticSlotId && optimisticSlotId !== newMessage.metadata?.slotId) {
                             messageWithSlotId = {
                                 ...newMessage,
                                 metadata: {
                                     ...newMessage.metadata,
-                                    slotId: prevSlotId,
+                                    slotId: optimisticSlotId,
                                 },
                             };
                         }
+
+                        // Replace the optimistic message with the real message
+                        const updatedMessages = [...prevThread.messages];
+                        updatedMessages[optimisticIndex] = messageWithSlotId;
+                        return applyPendingDeletions({
+                            ...prevThread,
+                            messages: updatedMessages,
+                        });
                     }
 
+                    // No optimistic message found, just append
                     return applyPendingDeletions({
                         ...prevThread,
                         messages: [...prevThread.messages, messageWithSlotId],
