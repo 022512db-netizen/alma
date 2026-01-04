@@ -445,10 +445,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle message_added: preserve slotId from optimistic message at same position
             if (message.type === 'message_added') {
                 const newMessage = message.data as ChatMessage;
-                if (newMessage.threadId !== threadId) return;
 
-                // Initialize delta accumulator for streaming updates
+                // Always initialize delta accumulator (keeps state when user switches away and back)
                 deltaAccumulator.initMessage(newMessage);
+
+                // Only update React state for current thread
+                if (newMessage.threadId !== threadId) return;
 
                 // Immediately add the new message ID to activePathRef so streaming events for it are accepted
                 if (!activePathRef.current.includes(newMessage.id)) {
@@ -557,6 +559,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             if (message.type === 'message_delta') {
                 const deltaPayload = message.data as MessageDeltaPayload;
 
+                // Always apply deltas to accumulator (keeps state current when user switches away and back)
+                const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
+
+                // Only update React state for current thread
                 if (deltaPayload.threadId !== threadId) {
                     return;
                 }
@@ -566,8 +572,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     return;
                 }
 
-                // Apply deltas to accumulated message
-                const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
                 if (!updatedMessage) {
                     return;
                 }
@@ -610,15 +614,17 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle full message sync for recovery
             if (message.type === 'message_sync') {
                 const messageData = message.data as ChatMessage;
+
+                // Always sync the accumulator (keeps state current when user switches away and back)
+                deltaAccumulator.syncMessage(messageData);
+
+                // Only update React state for current thread
                 if (messageData.threadId !== threadId) return;
 
                 // Check if the message is in the current active path
                 if (activePathRef.current.length > 0 && !activePathRef.current.includes(messageData.id)) {
                     return;
                 }
-
-                // Sync the accumulator with full message
-                deltaAccumulator.syncMessage(messageData);
 
                 // Update UI with full message
                 startTransition(() => {
@@ -637,6 +643,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle legacy full message streaming (backward compatibility) and message updates
             if (message.type === 'message_streaming' || message.type === 'message_updated') {
                 const messageData = message.data as ChatMessage;
+
+                // Always sync the accumulator (keeps state current when user switches away and back)
+                deltaAccumulator.syncMessage(messageData);
+
+                // Only update React state for current thread
                 if (messageData.threadId !== threadId) return;
 
                 // Check if the message is in the current active path
@@ -646,9 +657,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 if (activePathRef.current.length > 0 && !activePathRef.current.includes(messageData.id)) {
                     return;
                 }
-
-                // Sync the accumulator for both streaming and updates
-                deltaAccumulator.syncMessage(messageData);
 
                 // For message_updated after delta streaming, check if metadata has important updates
                 // that need immediate UI refresh (usedMemories, autoSelectedTools, autoSelectedSkills, etc.)
