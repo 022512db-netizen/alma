@@ -753,21 +753,6 @@ export function NewProvidersSettings() {
         });
     }, [rawProviders]);
 
-    // Initialize activeTab to the first enabled provider with API key, or fallback to 'openai'
-    useEffect(() => {
-        if (activeTabInitialized.current || rawProviders.length === 0) return;
-
-        // Find the first enabled provider with an API key
-        const enabledProvider = rawProviders.find(p => p.enabled && p.apiKey);
-        if (enabledProvider) {
-            setActiveTab(enabledProvider.id);
-        } else {
-            // Fallback to 'openai' if no enabled provider found
-            setActiveTab('openai');
-        }
-        activeTabInitialized.current = true;
-    }, [rawProviders]);
-
     // Reset model search query when switching providers
     useEffect(() => {
         setSearchQuery('');
@@ -904,6 +889,21 @@ export function NewProvidersSettings() {
             return a.label.localeCompare(b.label);
         });
     }, [deferredProviderSearchQuery, sortedPredefinedProviders, sortedCustomProviders, sortedCustomACPProviders, getProviderForPredefined]);
+
+    // Initialize activeTab to the first enabled provider (respecting UI sort order), or fallback to 'openai'
+    useEffect(() => {
+        if (activeTabInitialized.current || sidebarProviders.length === 0) return;
+
+        // Find the first enabled provider (sidebarProviders is already sorted: enabled first, predefined > custom > customACP)
+        const firstEnabled = sidebarProviders.find(p => p.providerInstance?.enabled);
+        if (firstEnabled) {
+            setActiveTab(firstEnabled.id);
+        } else {
+            // Fallback to 'openai' if no enabled provider found
+            setActiveTab('openai');
+        }
+        activeTabInitialized.current = true;
+    }, [sidebarProviders]);
 
     const handleProviderToggle = async (providerId: string, enabled: boolean) => {
         try {
