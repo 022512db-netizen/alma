@@ -429,9 +429,23 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 chatThreadManager.getThread(threadId).then(thread => {
                     if (!thread) return;
                     // Update activePathRef with the fetched thread's message IDs
-                    activePathRef.current = thread.messages.map(m => m.id);
+                    // IMPORTANT: Preserve the new message ID even if getThread returns stale data
+                    // This prevents race condition where delta events are filtered out
+                    const fetchedIds = thread.messages.map(m => m.id);
+                    if (!fetchedIds.includes(newMessage.id)) {
+                        fetchedIds.push(newMessage.id);
+                    }
+                    activePathRef.current = fetchedIds;
+
+                    // IMPORTANT: If getThread returns stale data (not including new message),
+                    // we need to add it manually so delta updates can find it
+                    let threadMessages = thread.messages;
+                    if (!thread.messages.some(m => m.id === newMessage.id)) {
+                        threadMessages = [...thread.messages, newMessage];
+                    }
+
                     setCurrentThread(prevThread => {
-                        if (!prevThread) return applyPendingDeletions(thread);
+                        if (!prevThread) return applyPendingDeletions({ ...thread, messages: threadMessages });
                         // Build a map of depth -> slotId from previous messages (for optimistic message matching)
                         const prevSlotIdsByDepth = new Map<number, string>();
                         for (const msg of prevThread.messages) {
@@ -448,7 +462,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                             }
                         }
                         // Preserve slotIds in new messages
-                        const messagesWithPreservedSlotIds = thread.messages.map(msg => {
+                        const messagesWithPreservedSlotIds = threadMessages.map(msg => {
                             // First try to match by ID (for existing messages)
                             let prevSlotId = prevSlotIdsById.get(msg.id);
                             // If not found, try to match by depth (for optimistic -> real message replacement)
