@@ -238,6 +238,7 @@ function openSettingsWindow(initialTab?: string): string {
         minWidth: 600,
         minHeight: 640,
         title: 'Settings',
+        show: false, // Don't show immediately to prevent white flash in dark mode
         transparent: isMacSettings,
         backgroundColor: isMacSettings ? undefined : '#1a1a2e',
         modal: false,
@@ -251,6 +252,12 @@ function openSettingsWindow(initialTab?: string): string {
             contextIsolation: true,
             devTools: !app.isPackaged,
         },
+    });
+
+    settingsWin.once('ready-to-show', () => {
+        if (settingsWin && !settingsWin.isDestroyed()) {
+            settingsWin.show();
+        }
     });
 
     if (VITE_DEV_SERVER_URL) {
