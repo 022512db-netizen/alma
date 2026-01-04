@@ -849,7 +849,6 @@ export class APIServer {
     private memorySyncClients = new Set<WebSocket>();
     private skillsSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private subagentAccumulators = new Map<
         string,
         {
