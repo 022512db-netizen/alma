@@ -168,17 +168,6 @@ class ChatAPIClient {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/subagent-messages`);
     }
 
-    async getStreamingSubagentMessages(threadId: string): Promise<
-        Array<{
-            taskId: string;
-            parentMessageId: string;
-            parentToolCallId?: string;
-            message: import('ai').UIMessage;
-        }>
-    > {
-        return this.request(`/api/threads/${threadId}/streaming-subagent-messages`);
-    }
-
     async deleteMessage(messageId: string): Promise<void> {
         await this.request(`/api/messages/${messageId}`, {
             method: 'DELETE',

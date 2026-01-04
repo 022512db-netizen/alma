@@ -194,7 +194,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
             // Restore streaming subagents when switching to a new thread
             if (threadId) {
-                // First, try to restore from frontend accumulator (handles normal thread switching)
+                // Restore from frontend accumulator (handles normal thread switching)
+                // For page refresh case, subagent messages are now persisted to database in real-time
+                // and will be loaded by loadSubagentMessages effect
                 const accumulatorSubagents = subagentAccumulator.getStreamingSubagentsByThread(threadId);
                 if (accumulatorSubagents.length > 0) {
                     console.log('[ChatLayout] Restoring', accumulatorSubagents.length, 'streaming subagents from accumulator');
@@ -207,55 +209,21 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     setSubagentMessages(new Map());
                 }
 
-                // Also fetch from backend to handle page refresh case
-                // Backend has authoritative streaming state that survives page refresh
-                (async () => {
-                    try {
-                        const streamingMessages = await chatApiClient.getStreamingSubagentMessages(threadId);
-                        if (streamingMessages.length > 0) {
-                            console.log('[ChatLayout] Syncing', streamingMessages.length, 'streaming subagents from backend');
-                            setSubagentMessages(prev => {
-                                const merged = new Map(prev);
-                                for (const msg of streamingMessages) {
-                                    // Backend state takes precedence (more complete after page refresh)
-                                    merged.set(msg.taskId, {
-                                        taskId: msg.taskId,
-                                        message: msg.message,
-                                        isStreaming: true,
-                                        parentMessageId: msg.parentMessageId,
-                                        parentToolCallId: msg.parentToolCallId,
-                                    });
-                                    // Also update accumulator so future deltas work
-                                    if (!subagentAccumulator.hasSubagent(msg.taskId)) {
-                                        subagentAccumulator.initMessage({
-                                            context: {
-                                                taskId: msg.taskId,
-                                                threadId,
-                                                parentMessageId: msg.parentMessageId,
-                                                parentToolCallId: msg.parentToolCallId,
-                                                subagentMessageId: msg.message.id,
-                                            },
-                                            message: msg.message,
-                                        });
-                                    }
-                                }
-                                return merged;
-                            });
-                        }
-
-                        // Also refresh thread data if generating
-                        const targetThreadState = threadStates.get(threadId);
-                        if (targetThreadState?.isLoading) {
-                            console.log('[ChatLayout] Target thread is generating, forcing refresh');
+                // Refresh thread data if generating
+                const targetThreadState = threadStates.get(threadId);
+                if (targetThreadState?.isLoading) {
+                    console.log('[ChatLayout] Target thread is generating, forcing refresh');
+                    (async () => {
+                        try {
                             const freshThread = await fetchThread(threadId);
                             if (freshThread) {
                                 mutate(`thread-${threadId}`, freshThread, { revalidate: false });
                             }
+                        } catch (error) {
+                            console.error('[ChatLayout] Failed to refresh generating thread:', error);
                         }
-                    } catch (error) {
-                        console.error('[ChatLayout] Failed to sync streaming subagents:', error);
-                    }
-                })();
+                    })();
+                }
             } else {
                 // No threadId, just clear
                 setSubagentMessages(new Map());

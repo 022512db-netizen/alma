@@ -56,7 +56,7 @@ import { toolPermissionManager, type ToolPermissionRequest } from './tools/permi
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
-import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, SubagentStreamContext } from './streaming-delta-types';
+import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType } from './streaming-delta-types';
 import { runWithWorkspaceAsync } from './tools/utils';
 import { resolveWindowsAcpCommand } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
@@ -849,8 +849,6 @@ export class APIServer {
     private memorySyncClients = new Set<WebSocket>();
     private skillsSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
-    // Cache of streaming subagent messages by threadId -> taskId -> message
-    private streamingSubagents = new Map<string, Map<string, { context: SubagentStreamContext; message: UIMessage }>>();
     private galleryCacheDir: string;
     private whisperModelsDir: string;
     private whisperDownloads = new Map<
@@ -1132,7 +1130,6 @@ export class APIServer {
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
         this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
-        this.app.get('/api/threads/:threadId/streaming-subagent-messages', this.getStreamingSubagentMessages.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
@@ -4269,93 +4266,60 @@ export class APIServer {
     }
 
     /**
-     * Get currently streaming subagent messages for a thread
-     * Used to restore state when switching threads or refreshing page
+     * Apply a single delta to a parts array (for streaming updates)
      */
-    private getStreamingSubagentMessages(req: express.Request, res: express.Response) {
-        try {
-            const { threadId } = req.params;
-            const threadCache = this.streamingSubagents.get(threadId);
-            if (!threadCache || threadCache.size === 0) {
-                res.json([]);
-                return;
+    private applyDeltaToPartsArray(parts: any[], delta: MessageDelta): void {
+        switch (delta.type) {
+            case 'text_append': {
+                const part = parts[delta.partIndex];
+                if (part && (part.type === 'text' || part.type === 'reasoning')) {
+                    part.text = (part.text || '') + delta.text;
+                }
+                break;
             }
 
-            const streamingMessages = Array.from(threadCache.values()).map(({ context, message }) => ({
-                taskId: context.taskId,
-                parentMessageId: context.parentMessageId,
-                parentToolCallId: context.parentToolCallId,
-                message,
-            }));
+            case 'text_done': {
+                const part = parts[delta.partIndex];
+                if (part) {
+                    part.state = 'done';
+                }
+                break;
+            }
 
-            res.json(streamingMessages);
-        } catch (error) {
-            console.error('Error getting streaming subagent messages:', error);
-            res.status(500).json({ error: 'Failed to get streaming subagent messages' });
-        }
-    }
+            case 'part_add': {
+                parts.push(structuredClone(delta.part));
+                break;
+            }
 
-    /**
-     * Apply message deltas to a UIMessage (for streaming subagent cache)
-     */
-    private applyDeltasToMessage(message: UIMessage, deltas: MessageDelta[]): void {
-        const parts = (message.parts || []) as any[];
+            case 'part_update': {
+                const part = parts[delta.partIndex];
+                if (part) {
+                    Object.assign(part, delta.updates);
+                }
+                break;
+            }
 
-        for (const delta of deltas) {
-            switch (delta.type) {
-                case 'text_append': {
-                    const part = parts[delta.partIndex];
-                    if (part && (part.type === 'text' || part.type === 'reasoning')) {
-                        part.text = (part.text || '') + delta.text;
+            case 'tool_input_append': {
+                const part = parts[delta.partIndex];
+                if (part && part.type?.startsWith('tool-')) {
+                    if (!part.input) part.input = {};
+                    part.input[delta.inputKey] = (part.input[delta.inputKey] || '') + delta.text;
+                }
+                break;
+            }
+
+            case 'tool_output_set': {
+                const part = parts[delta.partIndex];
+                if (part && part.type?.startsWith('tool-')) {
+                    part.output = delta.output;
+                    part.state = delta.state;
+                    if (delta.errorText) {
+                        part.errorText = delta.errorText;
                     }
-                    break;
                 }
-
-                case 'text_done': {
-                    const part = parts[delta.partIndex];
-                    if (part) {
-                        part.state = 'done';
-                    }
-                    break;
-                }
-
-                case 'part_add': {
-                    parts.push(structuredClone(delta.part));
-                    break;
-                }
-
-                case 'part_update': {
-                    const part = parts[delta.partIndex];
-                    if (part) {
-                        Object.assign(part, delta.updates);
-                    }
-                    break;
-                }
-
-                case 'tool_input_append': {
-                    const part = parts[delta.partIndex];
-                    if (part && part.type?.startsWith('tool-')) {
-                        if (!part.input) part.input = {};
-                        part.input[delta.inputKey] = (part.input[delta.inputKey] || '') + delta.text;
-                    }
-                    break;
-                }
-
-                case 'tool_output_set': {
-                    const part = parts[delta.partIndex];
-                    if (part && part.type?.startsWith('tool-')) {
-                        part.output = delta.output;
-                        part.state = delta.state;
-                        if (delta.errorText) {
-                            part.errorText = delta.errorText;
-                        }
-                    }
-                    break;
-                }
+                break;
             }
         }
-
-        message.parts = parts;
     }
 
     private async getThreadContextUsage(req: express.Request, res: express.Response) {
@@ -7278,55 +7242,52 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
                         this.broadcastThreadSync(eventType, payload);
 
-                        // Maintain streaming subagents cache for thread switching / page refresh
+                        // Persist subagent messages to database in real-time (like main messages)
                         if (eventType === 'subagent_message_added') {
                             const addedPayload = payload as SubagentMessageAddedPayload;
-                            if (!this.streamingSubagents.has(threadId)) {
-                                this.streamingSubagents.set(threadId, new Map());
-                            }
-                            this.streamingSubagents.get(threadId)!.set(addedPayload.context.taskId, {
-                                context: addedPayload.context,
-                                message: addedPayload.message,
-                            });
-                        } else if (eventType === 'subagent_message_delta') {
-                            const deltaPayload = payload as SubagentStreamPayload;
-                            const threadCache = this.streamingSubagents.get(threadId);
-                            const cached = threadCache?.get(deltaPayload.context.taskId);
-                            if (cached) {
-                                // Apply deltas to cached message
-                                this.applyDeltasToMessage(cached.message, deltaPayload.deltas);
-                            }
-                        } else if (eventType === 'subagent_message_completed') {
-                            const completedPayload = payload as SubagentStreamPayload;
-                            // Remove from streaming cache
-                            const threadCache = this.streamingSubagents.get(threadId);
-                            if (threadCache) {
-                                threadCache.delete(completedPayload.context.taskId);
-                                if (threadCache.size === 0) {
-                                    this.streamingSubagents.delete(threadId);
-                                }
-                            }
-
-                            // Persist subagent message to database
-                            if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
+                            if (addedPayload.context.parentToolCallId) {
                                 try {
-                                    // Save subagent message to database with parentToolCallId
+                                    // Save initial subagent message to database
                                     databaseService.addMessage(
                                         threadId,
                                         {
-                                            id: completedPayload.context.subagentMessageId,
+                                            id: addedPayload.context.subagentMessageId,
                                             role: 'assistant',
-                                            parts: completedPayload.finalMessage.parts || [],
+                                            parts: addedPayload.message.parts || [],
                                         },
                                         {
-                                            parentToolCallId: completedPayload.context.parentToolCallId,
+                                            parentToolCallId: addedPayload.context.parentToolCallId,
                                         }
                                     );
                                 } catch (error) {
-                                    console.error('[Server] Failed to save subagent message:', error);
+                                    console.error('[Server] Failed to save initial subagent message:', error);
+                                }
+                            }
+                        } else if (eventType === 'subagent_message_delta') {
+                            const deltaPayload = payload as SubagentStreamPayload;
+                            if (deltaPayload.context.parentToolCallId) {
+                                try {
+                                    // Get current message from database and apply deltas
+                                    const messageId = deltaPayload.context.subagentMessageId;
+                                    const existingMsg = databaseService.getMessageById(messageId);
+                                    if (existingMsg) {
+                                        // Apply deltas to message parts
+                                        const updatedParts = [...(existingMsg.message.parts || [])] as any[];
+                                        for (const delta of deltaPayload.deltas) {
+                                            this.applyDeltaToPartsArray(updatedParts, delta);
+                                        }
+                                        // Update message in database
+                                        databaseService.updateMessageContent(messageId, {
+                                            ...existingMsg.message,
+                                            parts: updatedParts,
+                                        });
+                                    }
+                                } catch (error) {
+                                    // Silently ignore update errors to avoid spamming logs during streaming
                                 }
                             }
                         }
+                        // subagent_message_completed: no need to save again, already up-to-date
                     },
                 };
                 setSubagentContextForThread(threadId, subagentRuntimeContext);
