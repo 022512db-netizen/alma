@@ -350,8 +350,17 @@ export async function touchFile(workspacePath: string, relativePath: string): Pr
     const parentDir = path.dirname(fullPath);
     await fs.mkdir(parentDir, { recursive: true });
 
-    // Create empty file
-    await fs.writeFile(fullPath, '');
+    // Create empty file atomically (wx = exclusive create, fails if file exists)
+    try {
+        await fs.writeFile(fullPath, '', { flag: 'wx' });
+    } catch (err) {
+        // EEXIST means file was created between access check and writeFile (race condition)
+        // This is fine - the file exists, which is what we wanted
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+            throw err;
+        }
+        return { created: false };
+    }
 
     return { created: true };
 }
