@@ -640,7 +640,13 @@ export function NewProvidersSettings() {
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('openai');
     const [showCustomDialog, setShowCustomDialog] = useState(false);
-    const [customProvider, setCustomProvider] = useState({ name: '', baseURL: '', apiKey: '', isResponseAPI: false, useMaxCompletionTokens: false });
+    const [customProvider, setCustomProvider] = useState<{
+        name: string;
+        baseURL: string;
+        apiKey: string;
+        apiFormat: 'openai-chat' | 'openai-responses' | 'anthropic';
+        useMaxCompletionTokens: boolean;
+    }>({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false });
     const [showCustomACPDialog, setShowCustomACPDialog] = useState(false);
     const [customACPProvider, setCustomACPProvider] = useState({ name: '', acpCommand: '', acpArgs: '' });
     const [searchQuery, setSearchQuery] = useState('');
@@ -931,6 +937,14 @@ export function NewProvidersSettings() {
             await apiClient.updateProvider(providerId, { isResponseAPI });
         } catch (error) {
             console.error('Failed to update Response API setting:', error);
+        }
+    };
+
+    const handleApiFormatChange = async (providerId: string, apiFormat: 'openai-chat' | 'openai-responses' | 'anthropic') => {
+        try {
+            await apiClient.updateProvider(providerId, { apiFormat });
+        } catch (error) {
+            console.error('Failed to update API format:', error);
         }
     };
 
@@ -1269,7 +1283,7 @@ export function NewProvidersSettings() {
                 type: 'custom',
                 apiKey: customProvider.apiKey.trim(),
                 baseURL: customProvider.baseURL.trim(),
-                isResponseAPI: customProvider.isResponseAPI,
+                apiFormat: customProvider.apiFormat,
                 useMaxCompletionTokens: customProvider.useMaxCompletionTokens,
                 models: [],
                 enabled: true,
@@ -1278,7 +1292,7 @@ export function NewProvidersSettings() {
             track(AnalyticsEvents.PROVIDER_CUSTOM_ADDED, {
                 provider_name: customProvider.name.trim(),
             });
-            setCustomProvider({ name: '', baseURL: '', apiKey: '', isResponseAPI: false, useMaxCompletionTokens: false });
+            setCustomProvider({ name: '', baseURL: '', apiKey: '', apiFormat: 'openai-chat', useMaxCompletionTokens: false });
             setShowCustomDialog(false);
         } catch (error) {
             console.error('Failed to create custom provider:', error);
@@ -2376,21 +2390,24 @@ export function NewProvidersSettings() {
                                                 <div>
                                                     <label className="block text-sm font-medium mb-2">API Format</label>
                                                     <Select
-                                                        value={provider.isResponseAPI ? 'responses' : 'chat-completions'}
-                                                        onValueChange={value => handleIsResponseAPIChange(provider.id, value === 'responses')}
+                                                        value={provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat')}
+                                                        onValueChange={value =>
+                                                            handleApiFormatChange(provider.id, value as 'openai-chat' | 'openai-responses' | 'anthropic')
+                                                        }
                                                     >
                                                         <SelectTrigger>
                                                             <SelectValue />
                                                         </SelectTrigger>
                                                         <SelectContent>
-                                                            <SelectItem value="chat-completions">Chat Completions (/chat/completions)</SelectItem>
-                                                            <SelectItem value="responses">Responses (/responses)</SelectItem>
+                                                            <SelectItem value="openai-chat">Chat Completions (/chat/completions)</SelectItem>
+                                                            <SelectItem value="openai-responses">Responses (/responses)</SelectItem>
+                                                            <SelectItem value="anthropic">Anthropic Messages (/v1/messages)</SelectItem>
                                                         </SelectContent>
                                                     </Select>
                                                     <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
                                                 </div>
 
-                                                {!provider.isResponseAPI && (
+                                                {(provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat')) === 'openai-chat' && (
                                                     <div className="flex items-center justify-between">
                                                         <div>
                                                             <p className="text-sm font-medium">Use max_completion_tokens</p>
@@ -3015,20 +3032,23 @@ export function NewProvidersSettings() {
                         <div>
                             <label className="block text-sm font-medium mb-2">API Format</label>
                             <Select
-                                value={customProvider.isResponseAPI ? 'responses' : 'chat-completions'}
-                                onValueChange={value => setCustomProvider(prev => ({ ...prev, isResponseAPI: value === 'responses' }))}
+                                value={customProvider.apiFormat}
+                                onValueChange={value =>
+                                    setCustomProvider(prev => ({ ...prev, apiFormat: value as 'openai-chat' | 'openai-responses' | 'anthropic' }))
+                                }
                             >
                                 <SelectTrigger>
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="chat-completions">Chat Completions (/chat/completions)</SelectItem>
-                                    <SelectItem value="responses">Responses (/responses)</SelectItem>
+                                    <SelectItem value="openai-chat">Chat Completions (/chat/completions)</SelectItem>
+                                    <SelectItem value="openai-responses">Responses (/responses)</SelectItem>
+                                    <SelectItem value="anthropic">Anthropic Messages (/v1/messages)</SelectItem>
                                 </SelectContent>
                             </Select>
                             <p className="text-xs text-muted-foreground mt-1.5">Choose the API endpoint format your provider uses</p>
                         </div>
-                        {!customProvider.isResponseAPI && (
+                        {customProvider.apiFormat === 'openai-chat' && (
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-sm font-medium">Use max_completion_tokens</p>

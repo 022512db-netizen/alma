@@ -605,6 +605,14 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE providers ADD COLUMN use_max_completion_tokens INTEGER DEFAULT 0');
         } catch {}
+        // Migration: Add api_format column for custom providers to support different API protocols
+        try {
+            this.sqlite.exec('ALTER TABLE providers ADD COLUMN api_format TEXT');
+            // Migrate existing custom providers: isResponseAPI=1 → 'openai-responses', else → 'openai-chat'
+            this.sqlite.exec(
+                "UPDATE providers SET api_format = CASE WHEN is_response_api = 1 THEN 'openai-responses' ELSE 'openai-chat' END WHERE type = 'custom' AND api_format IS NULL"
+            );
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {

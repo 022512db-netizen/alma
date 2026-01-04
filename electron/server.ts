@@ -3066,7 +3066,18 @@ export class APIServer {
                 break;
             }
             case 'custom': {
-                if (provider.isResponseAPI) {
+                // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility
+                const format = provider.apiFormat || (provider.isResponseAPI ? 'openai-responses' : 'openai-chat');
+
+                if (format === 'anthropic') {
+                    // Use Anthropic SDK for Anthropic-compatible APIs
+                    const anthropic = createAnthropic({
+                        apiKey: provider.apiKey,
+                        baseURL: provider.baseURL || undefined,
+                        fetch: networkFetch,
+                    });
+                    model = anthropic(modelId);
+                } else if (format === 'openai-responses') {
                     // Use OpenAI SDK for Responses API support
                     const openai = createOpenAI({
                         apiKey: provider.apiKey,
