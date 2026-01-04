@@ -62,11 +62,27 @@ class SubagentAccumulatorClass {
      */
     applyDeltas(payload: SubagentStreamPayload): void {
         const { context, deltas } = payload;
-        const acc = this.accumulators.get(context.taskId);
+        let acc = this.accumulators.get(context.taskId);
 
+        // If accumulator doesn't exist (e.g., after page refresh), create it from context
         if (!acc) {
-            console.warn(`[SubagentAccumulator] Task ${context.taskId} not found, cannot apply deltas`);
-            return;
+            console.log(`[SubagentAccumulator] Task ${context.taskId} not found, creating from delta context`);
+            const newAcc: SubagentAccumulatorState = {
+                taskId: context.taskId,
+                message: {
+                    id: context.subagentMessageId,
+                    role: 'assistant' as const,
+                    parts: [],
+                },
+                parentMessageId: context.parentMessageId,
+                parentToolCallId: context.parentToolCallId,
+                subagentMessageId: context.subagentMessageId,
+                lastSeq: 0,
+                pendingDeltas: [],
+                isStreaming: true,
+            };
+            this.accumulators.set(context.taskId, newAcc);
+            acc = newAcc;
         }
 
         // Sort deltas by sequence number
