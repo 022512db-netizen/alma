@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy } from 'react';
+import { memo, useMemo, useState, useEffect, useDeferredValue, useRef, useCallback, Suspense, lazy, type AnchorHTMLAttributes } from 'react';
 import { Loader2, FileCode, PenLine, Quote, Code, Eye } from 'lucide-react';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
@@ -20,6 +20,27 @@ const PdfPreview = lazy(() => import('./previews/PdfPreview').then(m => ({ defau
 const DocxPreview = lazy(() => import('./previews/DocxPreview').then(m => ({ default: m.DocxPreview })));
 const ExcelPreview = lazy(() => import('./previews/ExcelPreview').then(m => ({ default: m.ExcelPreview })));
 const UnsupportedPreview = lazy(() => import('./previews/UnsupportedPreview').then(m => ({ default: m.UnsupportedPreview })));
+
+// Custom link component that opens URLs in the default browser
+const ExternalLink = ({ href, className, children, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const handleClick = useCallback(
+        (e: React.MouseEvent<HTMLAnchorElement>) => {
+            if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
+                e.preventDefault();
+                window.systemFile?.openExternal(href).catch(err => {
+                    console.error('Failed to open external URL:', err);
+                });
+            }
+        },
+        [href]
+    );
+
+    return (
+        <a href={href} className={className} rel="noreferrer" target="_blank" onClick={handleClick} {...props}>
+            {children}
+        </a>
+    );
+};
 
 // Helper to detect if file is markdown
 function isMarkdownFile(filePath: string): boolean {
@@ -264,7 +285,9 @@ export const FilePreview = memo(function FilePreview() {
                     {isMarkdown && showMarkdownPreview && !isStreaming ? (
                         <ScrollArea className="h-full">
                             <div className="p-4">
-                                <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0">{displayContent || ''}</Streamdown>
+                                <Streamdown className="[&>*:first-child]:mt-0 [&>*:last-child]:mb-0" components={{ a: ExternalLink }}>
+                                    {displayContent || ''}
+                                </Streamdown>
                             </div>
                         </ScrollArea>
                     ) : (
