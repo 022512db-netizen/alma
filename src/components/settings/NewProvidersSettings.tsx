@@ -485,7 +485,7 @@ function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxPr
 }
 
 // OpenAI-compatible provider types that support proxy endpoints
-const OPENAI_COMPATIBLE_PROVIDER_TYPES = ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'custom'] as const;
+const OPENAI_COMPATIBLE_PROVIDER_TYPES = ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'zai-coding-plan', 'custom'] as const;
 
 // Proxy Endpoints Section Component for OpenAI-compatible Providers
 interface ProxyEndpointsSectionProps {
