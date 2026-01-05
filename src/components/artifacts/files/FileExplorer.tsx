@@ -14,6 +14,7 @@ import {
     Trash2,
     FileText,
     Link,
+    FolderPlus,
 } from 'lucide-react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
@@ -81,6 +82,12 @@ const FileTreeItem = memo(function FileTreeItem({
     // Delete confirm dialog state
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
+
+    // New folder dialog state
+    const [isNewFolderDialogOpen, setIsNewFolderDialogOpen] = useState(false);
+    const [newFolderName, setNewFolderName] = useState('');
+    const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+    const newFolderInputRef = useRef<HTMLInputElement>(null);
 
     const handleClick = useCallback(() => {
         if (isDirectory) {
@@ -211,6 +218,39 @@ const FileTreeItem = memo(function FileTreeItem({
         }, 100);
     }, [node.name]);
 
+    // Open new folder dialog
+    const openNewFolderDialog = useCallback(() => {
+        setNewFolderName('');
+        setIsNewFolderDialogOpen(true);
+        setTimeout(() => {
+            newFolderInputRef.current?.focus();
+        }, 100);
+    }, []);
+
+    // Handle create new folder
+    const handleCreateFolder = useCallback(async () => {
+        if (!workspaceId || !newFolderName.trim()) {
+            setIsNewFolderDialogOpen(false);
+            return;
+        }
+
+        setIsCreatingFolder(true);
+        try {
+            const newPath = node.path ? `${node.path}/${newFolderName.trim()}` : newFolderName.trim();
+            await workspaceApiClient.createDirectory(workspaceId, newPath);
+            onRefresh();
+            setIsNewFolderDialogOpen(false);
+            // Expand the current directory to show the new folder
+            if (!expandedPaths.has(node.path)) {
+                onToggleExpand(node.path);
+            }
+        } catch (error) {
+            console.error('Create folder failed:', error);
+        } finally {
+            setIsCreatingFolder(false);
+        }
+    }, [workspaceId, node.path, newFolderName, onRefresh, expandedPaths, onToggleExpand]);
+
     const revealLabel = platform === 'darwin' ? t('fileExplorer.contextMenu.revealInFinder') : t('fileExplorer.contextMenu.revealInExplorer');
 
     return (
@@ -258,6 +298,12 @@ const FileTreeItem = memo(function FileTreeItem({
                         <ContextMenuItem onClick={handlePaste}>
                             <ClipboardPaste className="size-4 mr-2" />
                             {t('fileExplorer.contextMenu.paste')}
+                        </ContextMenuItem>
+                    )}
+                    {isDirectory && (
+                        <ContextMenuItem onClick={openNewFolderDialog}>
+                            <FolderPlus className="size-4 mr-2" />
+                            {t('fileExplorer.contextMenu.newFolder')}
                         </ContextMenuItem>
                     )}
                     <ContextMenuSeparator />
@@ -351,6 +397,36 @@ const FileTreeItem = memo(function FileTreeItem({
                         </Button>
                         <Button variant="destructive" onClick={handleDelete} disabled={isDeleting}>
                             {t('fileExplorer.contextMenu.delete')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* New Folder Dialog */}
+            <Dialog open={isNewFolderDialogOpen} onOpenChange={setIsNewFolderDialogOpen}>
+                <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle>{t('fileExplorer.newFolderDialog.title')}</DialogTitle>
+                    </DialogHeader>
+                    <div className="px-5 pb-2">
+                        <Input
+                            ref={newFolderInputRef}
+                            value={newFolderName}
+                            onChange={e => setNewFolderName(e.target.value)}
+                            placeholder={t('fileExplorer.newFolderDialog.placeholder')}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    handleCreateFolder();
+                                }
+                            }}
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsNewFolderDialogOpen(false)}>
+                            {t('fileExplorer.newFolderDialog.cancel')}
+                        </Button>
+                        <Button onClick={handleCreateFolder} disabled={isCreatingFolder || !newFolderName.trim()}>
+                            {t('fileExplorer.newFolderDialog.create')}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

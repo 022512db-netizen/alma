@@ -1378,8 +1378,15 @@
             "revealInExplorer": "Reveal in File Explorer",
             "copyRelativePath": "Copy Relative Path",
             "copyAbsolutePath": "Copy Absolute Path",
+            "newFolder": "New Folder",
             "delete": "Delete",
             "deleteConfirm": "Are you sure you want to delete \"{{name}}\"?"
+        },
+        "newFolderDialog": {
+            "title": "New Folder",
+            "placeholder": "Enter folder name",
+            "cancel": "Cancel",
+            "create": "Create"
         },
         "renameDialog": {
             "title": "Rename",

@@ -1378,8 +1378,15 @@
             "revealInExplorer": "在资源管理器中显示",
             "copyRelativePath": "复制相对路径",
             "copyAbsolutePath": "复制绝对路径",
+            "newFolder": "新建文件夹",
             "delete": "删除",
             "deleteConfirm": "确定要删除 \"{{name}}\" 吗？"
+        },
+        "newFolderDialog": {
+            "title": "新建文件夹",
+            "placeholder": "输入文件夹名称",
+            "cancel": "取消",
+            "create": "创建"
         },
         "renameDialog": {
             "title": "重命名",

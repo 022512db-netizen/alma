@@ -1310,6 +1310,7 @@ export class APIServer {
         this.app.get('/api/workspaces/:id/files/{*filePath}', this.getWorkspaceFileContent.bind(this));
         this.app.get('/api/workspaces/:id/files-binary/{*filePath}', this.getWorkspaceFileBinary.bind(this));
         this.app.post('/api/workspaces/:id/files/touch', this.touchWorkspaceFile.bind(this));
+        this.app.post('/api/workspaces/:id/files/mkdir', this.createWorkspaceDirectory.bind(this));
         this.app.post('/api/workspaces/:id/files/rename', this.renameWorkspaceFile.bind(this));
         this.app.post('/api/workspaces/:id/files/copy', this.copyWorkspaceFile.bind(this));
         this.app.post('/api/workspaces/:id/files/move', this.moveWorkspaceFile.bind(this));
@@ -9715,6 +9716,41 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
             console.error('Error creating file:', error);
             res.status(500).json({ error: 'Failed to create file' });
+        }
+    }
+
+    private async createWorkspaceDirectory(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { dirPath } = req.body;
+
+            if (!dirPath) {
+                return res.status(400).json({ error: 'Directory path is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const fullPath = path.join(workspace.path, dirPath);
+
+            // Security check: ensure path is within workspace
+            const resolvedPath = path.resolve(fullPath);
+            const resolvedWorkspacePath = path.resolve(workspace.path);
+
+            if (!resolvedPath.startsWith(resolvedWorkspacePath)) {
+                return res.status(403).json({ error: 'Access denied: path traversal detected' });
+            }
+
+            await fs.promises.mkdir(fullPath, { recursive: true });
+            res.json({ success: true, path: dirPath });
+        } catch (error: any) {
+            console.error('Error creating directory:', error);
+            if (error.code === 'EEXIST') {
+                return res.status(409).json({ error: 'Directory already exists' });
+            }
+            res.status(500).json({ error: 'Failed to create directory' });
         }
     }
 

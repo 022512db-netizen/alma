@@ -133,6 +133,13 @@ class WorkspaceAPIClient {
         });
     }
 
+    async createDirectory(workspaceId: string, dirPath: string): Promise<{ success: boolean; path: string }> {
+        return this.request(`/api/workspaces/${workspaceId}/files/mkdir`, {
+            method: 'POST',
+            body: JSON.stringify({ dirPath }),
+        });
+    }
+
     async renameFile(workspaceId: string, oldPath: string, newName: string): Promise<{ success: boolean; newPath: string }> {
         return this.request(`/api/workspaces/${workspaceId}/files/rename`, {
             method: 'POST',

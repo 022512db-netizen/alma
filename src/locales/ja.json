@@ -1373,8 +1373,15 @@
             "revealInExplorer": "エクスプローラーで表示",
             "copyRelativePath": "相対パスをコピー",
             "copyAbsolutePath": "絶対パスをコピー",
+            "newFolder": "新しいフォルダ",
             "delete": "削除",
             "deleteConfirm": "\"{{name}}\" を削除してもよろしいですか？"
+        },
+        "newFolderDialog": {
+            "title": "新しいフォルダ",
+            "placeholder": "フォルダ名を入力",
+            "cancel": "キャンセル",
+            "create": "作成"
         },
         "renameDialog": {
             "title": "名前を変更",
