@@ -1856,6 +1856,16 @@ export class APIServer {
                 return res.status(400).json({ error: 'ACP command is not configured' });
             }
 
+            // Gemini CLI doesn't support slash commands, return empty array immediately
+            if (provider.acpCommand === 'gemini') {
+                console.log(`[ACP] Gemini CLI doesn't support slash commands, returning empty array`);
+                return res.json({
+                    commands: [],
+                    threadId,
+                    providerId,
+                });
+            }
+
             // Check if session exists, if not create and initialize it
             const needsInit = !acpSessionManager.hasSession(threadId, providerId);
 
