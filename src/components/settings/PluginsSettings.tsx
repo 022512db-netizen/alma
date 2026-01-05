@@ -116,6 +116,7 @@ export function PluginsSettings() {
     const [togglingPlugins, setTogglingPlugins] = useState<Set<string>>(new Set());
     const [marketplaceSearch, setMarketplaceSearch] = useState('');
     const [installingPlugins, setInstallingPlugins] = useState<Set<string>>(new Set());
+    const [marketplaceInstallError, setMarketplaceInstallError] = useState<string | null>(null);
 
     // Install dialog state
     const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
@@ -212,8 +213,10 @@ export function PluginsSettings() {
 
     const handleInstallFromMarketplace = async (plugin: MarketplacePlugin) => {
         setInstallingPlugins(prev => new Set(prev).add(plugin.id));
+        setMarketplaceInstallError(null);
         try {
-            // Install from the GitHub repository
+            // Install from the GitHub repository using the proper URL format
+            // The backend will parse this and download from raw.githubusercontent.com
             const installUrl = `${plugin.repository}/tree/main/${plugin.path}`;
             await pluginsApiClient.installPlugin({
                 sourcePath: installUrl,
@@ -222,6 +225,8 @@ export function PluginsSettings() {
             await mutate();
         } catch (err) {
             console.error('Failed to install plugin from marketplace:', err);
+            const errorMessage = err instanceof Error ? err.message : 'Failed to install plugin';
+            setMarketplaceInstallError(`Failed to install ${plugin.name}: ${errorMessage}`);
         } finally {
             setInstallingPlugins(prev => {
                 const next = new Set(prev);
@@ -577,6 +582,19 @@ export function PluginsSettings() {
 
                 {/* Marketplace Tab */}
                 <TabsContent value="marketplace" className="mt-4">
+                    {/* Install Error */}
+                    {marketplaceInstallError && (
+                        <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-sm flex items-start gap-2">
+                            <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                            <div className="flex-1">
+                                <p>{marketplaceInstallError}</p>
+                                <Button variant="link" size="sm" className="h-auto p-0 text-destructive" onClick={() => setMarketplaceInstallError(null)}>
+                                    Dismiss
+                                </Button>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Search */}
                     <div className="mb-4">
                         <div className="relative">

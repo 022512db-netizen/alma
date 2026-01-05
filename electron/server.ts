@@ -10834,18 +10834,14 @@ Rules:
 
             const plugin = await pluginManager.installPlugin(sourcePath, source);
 
-            if (!plugin) {
-                res.status(400).json({ error: 'Failed to install plugin' });
-                return;
-            }
-
             // Broadcast plugin installation
             this.broadcastPluginsSync('plugin_installed', plugin);
 
             res.status(201).json(plugin);
         } catch (error) {
             console.error('Error installing plugin:', error);
-            res.status(500).json({ error: 'Failed to install plugin' });
+            const message = error instanceof Error ? error.message : 'Failed to install plugin';
+            res.status(400).json({ error: message });
         }
     }
 

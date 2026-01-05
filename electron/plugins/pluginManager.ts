@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import { app } from 'electron';
 import { createHash } from 'crypto';
 import {
@@ -495,45 +496,184 @@ class PluginManager {
     }
 
     /**
-     * Install a plugin from path
+     * Check if a path is a GitHub URL
      */
-    async installPlugin(sourcePath: string, source: PluginSource = 'global'): Promise<PluginInfo | null> {
-        const manifestPath = path.join(sourcePath, 'manifest.json');
+    private isGitHubUrl(urlOrPath: string): boolean {
+        return urlOrPath.startsWith('https://github.com/') || urlOrPath.startsWith('github.com/');
+    }
 
-        if (!fs.existsSync(manifestPath)) {
-            console.error(`[Plugins] No manifest.json found at ${sourcePath}`);
+    /**
+     * Parse GitHub URL to extract owner, repo, branch, and path
+     * Supports formats:
+     * - https://github.com/owner/repo/tree/branch/path/to/plugin
+     * - https://github.com/owner/repo (defaults to main branch, root path)
+     */
+    private parseGitHubUrl(url: string): { owner: string; repo: string; branch: string; path: string } | null {
+        try {
+            // Remove github.com prefix if present without protocol
+            let cleanUrl = url;
+            if (cleanUrl.startsWith('github.com/')) {
+                cleanUrl = 'https://' + cleanUrl;
+            }
+
+            const urlObj = new URL(cleanUrl);
+            const pathParts = urlObj.pathname.split('/').filter(Boolean);
+
+            if (pathParts.length < 2) {
+                return null;
+            }
+
+            const owner = pathParts[0];
+            const repo = pathParts[1];
+
+            // Check if URL contains /tree/branch/path format
+            if (pathParts.length > 3 && pathParts[2] === 'tree') {
+                const branch = pathParts[3];
+                const pluginPath = pathParts.slice(4).join('/');
+                return { owner, repo, branch, path: pluginPath };
+            }
+
+            // Default to main branch, root path
+            return { owner, repo, branch: 'main', path: '' };
+        } catch {
             return null;
         }
+    }
 
-        const manifest = this.parseManifest(manifestPath);
-        if (!manifest) {
-            return null;
+    /**
+     * Download a plugin from GitHub to a temporary directory
+     */
+    private async downloadFromGitHub(url: string): Promise<string> {
+        const parsed = this.parseGitHubUrl(url);
+        if (!parsed) {
+            throw new Error(`Invalid GitHub URL: ${url}`);
         }
 
-        const id = manifest.id || this.generatePluginId(sourcePath);
+        const { owner, repo, branch, path: pluginPath } = parsed;
 
-        // Check if already installed
-        if (this.plugins.has(id)) {
-            console.log(`[Plugins] Plugin already installed: ${id}`);
-            return this.plugins.get(id)!;
+        // Create temp directory
+        const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-plugin-'));
+
+        try {
+            // First, fetch the manifest.json to validate it's a plugin
+            const manifestUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${pluginPath ? pluginPath + '/' : ''}manifest.json`;
+            console.log(`[Plugins] Fetching manifest from: ${manifestUrl}`);
+
+            const manifestResponse = await fetch(manifestUrl);
+            if (!manifestResponse.ok) {
+                throw new Error(`Failed to fetch manifest.json: ${manifestResponse.status} ${manifestResponse.statusText}`);
+            }
+
+            const manifestContent = await manifestResponse.text();
+            fs.writeFileSync(path.join(tempDir, 'manifest.json'), manifestContent);
+
+            // Parse manifest to get file list or use GitHub API
+            const manifest = JSON.parse(manifestContent) as PluginManifest;
+
+            // Download main entry file
+            const mainFile = manifest.main || 'main.js';
+            const mainUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${pluginPath ? pluginPath + '/' : ''}${mainFile}`;
+            console.log(`[Plugins] Fetching main file from: ${mainUrl}`);
+
+            const mainResponse = await fetch(mainUrl);
+            if (!mainResponse.ok) {
+                throw new Error(`Failed to fetch ${mainFile}: ${mainResponse.status} ${mainResponse.statusText}`);
+            }
+
+            const mainContent = await mainResponse.text();
+            fs.writeFileSync(path.join(tempDir, mainFile), mainContent);
+
+            // Try to download package.json if it exists
+            try {
+                const pkgUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${pluginPath ? pluginPath + '/' : ''}package.json`;
+                const pkgResponse = await fetch(pkgUrl);
+                if (pkgResponse.ok) {
+                    const pkgContent = await pkgResponse.text();
+                    fs.writeFileSync(path.join(tempDir, 'package.json'), pkgContent);
+                }
+            } catch {
+                // package.json is optional
+            }
+
+            console.log(`[Plugins] Downloaded plugin to: ${tempDir}`);
+            return tempDir;
+        } catch (error) {
+            // Clean up temp directory on failure
+            try {
+                fs.rmSync(tempDir, { recursive: true, force: true });
+            } catch {
+                // Ignore cleanup errors
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * Install a plugin from path or GitHub URL
+     */
+    async installPlugin(sourcePath: string, source: PluginSource = 'global'): Promise<PluginInfo> {
+        let localPath = sourcePath;
+        let tempDir: string | null = null;
+
+        // Handle GitHub URLs
+        if (this.isGitHubUrl(sourcePath)) {
+            console.log(`[Plugins] Downloading plugin from GitHub: ${sourcePath}`);
+            tempDir = await this.downloadFromGitHub(sourcePath);
+            localPath = tempDir;
+            source = 'marketplace';
         }
 
-        // Copy to appropriate directory
-        let targetDir: string;
-        if (source === 'global') {
-            targetDir = path.join(this.globalPluginsPath, manifest.id.replace(/[/@]/g, '-'));
-        } else {
-            throw new Error('Local plugin installation requires workspace path');
+        try {
+            const manifestPath = path.join(localPath, 'manifest.json');
+
+            if (!fs.existsSync(manifestPath)) {
+                throw new Error(`No manifest.json found at ${sourcePath}`);
+            }
+
+            const manifest = this.parseManifest(manifestPath);
+            if (!manifest) {
+                throw new Error(`Invalid manifest.json at ${sourcePath}`);
+            }
+
+            const id = manifest.id || this.generatePluginId(localPath);
+
+            // Check if already installed
+            if (this.plugins.has(id)) {
+                console.log(`[Plugins] Plugin already installed: ${id}`);
+                return this.plugins.get(id)!;
+            }
+
+            // Copy to appropriate directory
+            let targetDir: string;
+            if (source === 'global' || source === 'marketplace') {
+                targetDir = path.join(this.globalPluginsPath, manifest.id.replace(/[/@]/g, '-'));
+            } else {
+                throw new Error('Local plugin installation requires workspace path');
+            }
+
+            if (localPath !== targetDir) {
+                fs.cpSync(localPath, targetDir, { recursive: true });
+            }
+
+            // Load the plugin
+            await this.loadPlugins();
+
+            const plugin = this.plugins.get(id);
+            if (!plugin) {
+                throw new Error(`Failed to load plugin after installation: ${id}`);
+            }
+
+            return plugin;
+        } finally {
+            // Clean up temp directory
+            if (tempDir) {
+                try {
+                    fs.rmSync(tempDir, { recursive: true, force: true });
+                } catch {
+                    // Ignore cleanup errors
+                }
+            }
         }
-
-        if (sourcePath !== targetDir) {
-            fs.cpSync(sourcePath, targetDir, { recursive: true });
-        }
-
-        // Load the plugin
-        await this.loadPlugins();
-
-        return this.plugins.get(id) || null;
     }
 
     /**
