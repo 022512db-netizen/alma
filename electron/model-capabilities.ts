@@ -12,6 +12,18 @@ import { databaseService } from './database-sqlite';
 import { networkFetch } from './network';
 import { StoredModelCapabilities } from './database-schema';
 
+/** Pricing information for a model (costs are per million tokens) */
+export interface ModelPricing {
+    /** Cost per million input tokens in USD */
+    input?: number;
+    /** Cost per million output tokens in USD */
+    output?: number;
+    /** Cost per million cached input tokens in USD */
+    cacheRead?: number;
+    /** Cost per million cache write tokens in USD */
+    cacheWrite?: number;
+}
+
 export interface ModelCapabilities {
     /** Model supports vision/image input */
     vision?: boolean;
@@ -31,6 +43,8 @@ export interface ModelCapabilities {
     contextWindow?: number;
     /** Maximum output tokens */
     maxOutputTokens?: number;
+    /** Pricing information (costs per million tokens in USD) */
+    pricing?: ModelPricing;
 }
 
 export interface ModelInfo {
@@ -57,6 +71,12 @@ interface ModelsDevApiModel {
     limit?: {
         context?: number;
         output?: number;
+    };
+    cost?: {
+        input?: number;
+        output?: number;
+        cache_read?: number;
+        cache_write?: number;
     };
 }
 
@@ -91,6 +111,18 @@ function transformApiModelToCapabilities(apiModel: ModelsDevApiModel): ModelCapa
     const inputModalities = apiModel.modalities?.input ?? [];
     const outputModalities = apiModel.modalities?.output ?? [];
 
+    // Build pricing object only if cost data exists
+    let pricing: ModelPricing | undefined;
+    if (apiModel.cost) {
+        pricing = {};
+        if (apiModel.cost.input !== undefined) pricing.input = apiModel.cost.input;
+        if (apiModel.cost.output !== undefined) pricing.output = apiModel.cost.output;
+        if (apiModel.cost.cache_read !== undefined) pricing.cacheRead = apiModel.cost.cache_read;
+        if (apiModel.cost.cache_write !== undefined) pricing.cacheWrite = apiModel.cost.cache_write;
+        // Only include pricing if it has at least one value
+        if (Object.keys(pricing).length === 0) pricing = undefined;
+    }
+
     return {
         vision: inputModalities.includes('image') || inputModalities.includes('video') || apiModel.attachment === true,
         imageOutput: outputModalities.includes('image'),
@@ -100,6 +132,7 @@ function transformApiModelToCapabilities(apiModel: ModelsDevApiModel): ModelCapa
         reasoning: apiModel.reasoning === true,
         contextWindow: apiModel.limit?.context,
         maxOutputTokens: apiModel.limit?.output,
+        pricing,
     };
 }
 
@@ -526,4 +559,57 @@ export function findUserCapabilities(
     if (!providerModels) return undefined;
     const model = providerModels.find(m => m.id === modelId);
     return model?.capabilities && Object.keys(model.capabilities).length > 0 ? model.capabilities : undefined;
+}
+
+/**
+ * Get pricing information for a model
+ */
+export async function getModelPricing(modelId: string, providerType?: string): Promise<ModelPricing | undefined> {
+    const capabilities = await getModelCapabilities(modelId, providerType);
+    return capabilities.pricing;
+}
+
+/**
+ * Token usage for cost calculation
+ */
+export interface TokenUsage {
+    inputTokens: number;
+    outputTokens: number;
+    cachedInputTokens?: number;
+}
+
+/**
+ * Calculate cost based on token usage and model pricing
+ * @param usage Token usage counts
+ * @param pricing Model pricing (costs per million tokens)
+ * @returns Cost breakdown in USD
+ */
+export function calculateCost(
+    usage: TokenUsage,
+    pricing: ModelPricing | undefined
+): { inputCost: number; outputCost: number; cacheCost: number; totalCost: number } {
+    if (!pricing) {
+        return { inputCost: 0, outputCost: 0, cacheCost: 0, totalCost: 0 };
+    }
+
+    const inputCost = pricing.input ? (usage.inputTokens / 1_000_000) * pricing.input : 0;
+    const outputCost = pricing.output ? (usage.outputTokens / 1_000_000) * pricing.output : 0;
+    const cacheCost = pricing.cacheRead && usage.cachedInputTokens ? (usage.cachedInputTokens / 1_000_000) * pricing.cacheRead : 0;
+    const totalCost = inputCost + outputCost + cacheCost;
+
+    return { inputCost, outputCost, cacheCost, totalCost };
+}
+
+/**
+ * Calculate cost for a model given token usage
+ * Convenience function that combines getModelPricing and calculateCost
+ */
+export async function calculateModelCost(
+    modelId: string,
+    usage: TokenUsage,
+    providerType?: string
+): Promise<{ inputCost: number; outputCost: number; cacheCost: number; totalCost: number; pricing: ModelPricing | undefined }> {
+    const pricing = await getModelPricing(modelId, providerType);
+    const costs = calculateCost(usage, pricing);
+    return { ...costs, pricing };
 }

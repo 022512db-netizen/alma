@@ -53,6 +53,7 @@ import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './da
 import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
+import { toolHooksContext } from './tools/toolHooks';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
@@ -83,6 +84,7 @@ import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
 import { themeManager } from './plugins/themeManager';
+import { pluginHooks } from './plugins/hooks';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
@@ -1136,6 +1138,7 @@ export class APIServer {
         this.app.put('/api/threads/:id', this.updateThread.bind(this));
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
         this.app.post('/api/threads/:id/branch', this.branchThread.bind(this));
+        this.app.post('/api/threads/:id/activate', this.activateThread.bind(this));
 
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
@@ -4264,6 +4267,86 @@ export class APIServer {
         }
     }
 
+    private activateThread(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            const thread = databaseService.getThreadById(id);
+            if (!thread) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+
+            // Calculate total token usage from all messages in this thread
+            const messages = databaseService.getMessagesByThreadId(id);
+            let promptTokens = 0;
+            let completionTokens = 0;
+            let totalTokens = 0;
+            let cachedInputTokens = 0;
+
+            for (const msg of messages) {
+                const metadata = msg.metadata as Record<string, unknown> | undefined;
+                const usage = metadata?.usage as
+                    | {
+                          inputTokens?: number;
+                          outputTokens?: number;
+                          totalTokens?: number;
+                          cachedInputTokens?: number;
+                      }
+                    | undefined;
+
+                if (usage) {
+                    promptTokens += usage.inputTokens ?? 0;
+                    completionTokens += usage.outputTokens ?? 0;
+                    totalTokens += usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+                    cachedInputTokens += usage.cachedInputTokens ?? 0;
+                }
+            }
+
+            // Parse model string to get provider and model ID
+            const modelString = thread.model;
+            let providerId: string | undefined;
+            let modelId: string | undefined;
+            if (modelString) {
+                const colonIdx = modelString.indexOf(':');
+                if (colonIdx !== -1) {
+                    providerId = modelString.substring(0, colonIdx);
+                    modelId = modelString.substring(colonIdx + 1);
+                }
+            }
+
+            // Get pricing info for the model and trigger hook
+            const triggerHook = async () => {
+                let pricing: { input?: number; output?: number; cacheRead?: number } | undefined;
+                if (modelId) {
+                    const provider = providerId ? databaseService.getProviderById(providerId) : undefined;
+                    const caps = await getModelCapabilities(modelId, provider?.type);
+                    pricing = caps.pricing;
+                }
+
+                await pluginHooks.trigger('thread.activated', {
+                    threadId: id,
+                    title: thread.title,
+                    model: modelId,
+                    providerId,
+                    usage: {
+                        promptTokens,
+                        completionTokens,
+                        totalTokens,
+                        cachedInputTokens: cachedInputTokens > 0 ? cachedInputTokens : undefined,
+                    },
+                    pricing,
+                });
+            };
+
+            triggerHook().catch(err => console.error('[Plugins] Error in thread.activated hook:', err));
+
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error activating thread:', error);
+            res.status(500).json({ error: 'Failed to activate thread' });
+        }
+    }
+
     private buildBranchTitle(sourceThread: ChatThreadWithMessages, anchorMessage: ChatMessage): string {
         // Extract first few words from the anchor message for context
         const textPart = anchorMessage.message.parts?.find((p: UIMessage['parts'][number]) => p.type === 'text') as { text?: string } | undefined;
@@ -7263,6 +7346,12 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     messageId: messageStorageId,
                 });
 
+                // Set the tool hooks context so plugin hooks can access threadId and messageId
+                toolHooksContext.setContext({
+                    threadId,
+                    messageId: messageStorageId,
+                });
+
                 // Set the current thread ID for todo management
                 setCurrentThreadId(threadId);
 
@@ -7712,6 +7801,40 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
                 });
 
+                // Trigger plugin hook for chat message received
+                if (totalUsage) {
+                    const finalMessage = databaseService.getMessageById(messageStorageId);
+                    if (finalMessage) {
+                        // Get pricing info for the model
+                        getModelCapabilities(modelId, provider.type)
+                            .then(caps => {
+                                pluginHooks
+                                    .trigger('chat.message.didReceive', {
+                                        threadId,
+                                        message: finalMessage.message,
+                                        model: modelId,
+                                        providerId,
+                                        response: {
+                                            content:
+                                                finalMessage.message.parts
+                                                    ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+                                                    .map(p => p.text)
+                                                    .join('\n') || '',
+                                            usage: {
+                                                promptTokens: totalUsage.inputTokens ?? 0,
+                                                completionTokens: totalUsage.outputTokens ?? 0,
+                                                totalTokens: totalUsage.totalTokens ?? 0,
+                                                cachedInputTokens: totalUsage.cachedInputTokens,
+                                            },
+                                        },
+                                        pricing: caps.pricing,
+                                    })
+                                    .catch(err => console.error('[Plugins] Error in chat.message.didReceive hook:', err));
+                            })
+                            .catch(err => console.error('[Plugins] Error getting model capabilities for hook:', err));
+                    }
+                }
+
                 // Clean up delta tracking for this message (use uiMessageId for consistency)
                 streamingDeltaTracker.cleanup(uiMessageId);
 
@@ -7802,6 +7925,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Clean up and set thread as not generating
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
+                toolHooksContext.clearContext();
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
                 databaseService.updateThread(threadId, { isGenerating: false });
@@ -7812,6 +7936,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Clean up
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
+                toolHooksContext.clearContext();
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
                 toolPermissionManager.cancelRequestsByThread(threadId);

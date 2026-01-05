@@ -57,6 +57,7 @@ import { cn } from '@/lib/utils';
 import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
 import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
 import { useACPCommands } from '@/hooks';
+import { PluginStatusBarInline } from '@/components/PluginStatusBar';
 
 const extractResponseBodyError = (responseBodyJson: string): string | null => {
     // Fix invalid JSON escape sequences (e.g., \` which is not valid in JSON)
@@ -313,6 +314,15 @@ export function Chat({
             messagesVisible,
         });
     }, [threadId, currentThread?.id, currentThread?.messages?.length, visibleMessages.length, threadContentReady, messagesVisible]);
+
+    // Notify plugins when thread is activated
+    useEffect(() => {
+        if (threadId) {
+            chatApiClient.activateThread(threadId).catch(err => {
+                console.error('[Chat] Failed to activate thread:', err);
+            });
+        }
+    }, [threadId]);
 
     // Prompts picker state
     const [promptsPickerOpen, setPromptsPickerOpen] = useState(false);
@@ -2040,6 +2050,8 @@ export function Chat({
                                         </TooltipContent>
                                     </Tooltip>
                                 )}
+                                {/* Plugin status bar items */}
+                                <PluginStatusBarInline />
                             </PromptInputTools>
                             <div className="flex items-center gap-1 shrink-0 ml-auto">
                                 <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />

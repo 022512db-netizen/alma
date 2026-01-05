@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
 import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
+import { statusBarManager } from './statusBarManager';
 
 // ============================================================================
 // Logger Interface
@@ -613,22 +614,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return task(progress, token);
             },
             createStatusBarItem(statusBarOptions: StatusBarItemOptions): StatusBarItem {
-                void statusBarOptions;
-                // TODO: Implement via IPC to renderer
-                return {
-                    text: '',
-                    tooltip: undefined,
-                    command: undefined,
-                    show() {
-                        // TODO: Implement
-                    },
-                    hide() {
-                        // TODO: Implement
-                    },
-                    dispose() {
-                        // TODO: Implement
-                    },
-                };
+                return statusBarManager.createItem(plugin.id, statusBarOptions);
             },
             theme: {
                 current: { id: 'default', name: 'Default', type: 'dark' },
@@ -806,9 +792,8 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
 
         settings: {
             get<T>(key: string, defaultValue?: T): T | undefined {
-                if (!checkPermission('settings:read')) {
-                    throw new Error('Missing settings:read permission');
-                }
+                // Plugin's own settings don't require permission
+                // settings:read permission is only for accessing app-wide settings
                 const settings = getSettings();
                 const value = settings[key];
                 return (value !== undefined ? value : defaultValue) as T;

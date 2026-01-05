@@ -354,3 +354,29 @@ contextBridge.exposeInMainWorld('pluginTheme', {
         return () => ipcRenderer.removeListener('plugin-theme-clear', handler);
     },
 });
+
+// Plugin Status Bar types
+export interface StatusBarItemState {
+    id: string;
+    pluginId: string;
+    text: string;
+    tooltip?: string;
+    command?: string;
+    alignment: 'left' | 'right';
+    priority: number;
+    visible: boolean;
+}
+
+export interface PluginStatusBarUpdateEvent {
+    items: StatusBarItemState[];
+}
+
+// Expose plugin status bar API
+contextBridge.exposeInMainWorld('pluginStatusBar', {
+    onUpdate: (callback: (event: PluginStatusBarUpdateEvent) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, event: PluginStatusBarUpdateEvent) => callback(event);
+        ipcRenderer.on('plugin-statusbar-update', handler);
+        return () => ipcRenderer.removeListener('plugin-statusbar-update', handler);
+    },
+    getState: () => ipcRenderer.invoke('plugin-statusbar-get-state') as Promise<PluginStatusBarUpdateEvent>,
+});

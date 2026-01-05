@@ -19,8 +19,9 @@ import { slashCommandTool } from './slashCommand';
 import { recallTool } from './recall';
 import { toolSearchTool } from './toolSearch';
 import { WORKSPACE_ROOT } from './utils';
+import { wrapToolsWithHooks } from './toolHooks';
 
-export const builtInTools = {
+const rawBuiltInTools = {
     Task: taskTool,
     TaskOutput: taskOutputTool,
     Bash: bashTool,
@@ -42,6 +43,9 @@ export const builtInTools = {
     Recall: recallTool,
     ToolSearch: toolSearchTool,
 };
+
+// Wrap all built-in tools with plugin hook triggers
+export const builtInTools = wrapToolsWithHooks(rawBuiltInTools);
 
 export type BuiltInToolSet = typeof builtInTools;
 export { WORKSPACE_ROOT };

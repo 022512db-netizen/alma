@@ -124,8 +124,29 @@ export function PluginsSettings() {
     const [installInput, setInstallInput] = useState('');
     const [isInstalling, setIsInstalling] = useState(false);
     const [installError, setInstallError] = useState<string | null>(null);
+    const [togglingPermissions, setTogglingPermissions] = useState<Set<string>>(new Set());
 
     const installedPluginIds = new Set(plugins.map(p => p.id));
+
+    const handleTogglePermission = async (plugin: PluginInfo, permission: string, currentlyGranted: boolean) => {
+        const key = `${plugin.id}:${permission}`;
+        setTogglingPermissions(prev => new Set(prev).add(key));
+        try {
+            await pluginsApiClient.updatePluginPermission(plugin.id, {
+                permission,
+                status: currentlyGranted ? 'denied' : 'granted',
+            });
+            await mutate();
+        } catch (err) {
+            console.error('Failed to toggle permission:', err);
+        } finally {
+            setTogglingPermissions(prev => {
+                const next = new Set(prev);
+                next.delete(key);
+                return next;
+            });
+        }
+    };
 
     const handleToggle = async (plugin: PluginInfo, enabled: boolean) => {
         setTogglingPlugins(prev => new Set(prev).add(plugin.id));
@@ -355,12 +376,28 @@ export function PluginsSettings() {
                                             <Shield size={12} />
                                             {t('settings.plugins.permissions', 'Permissions')}
                                         </div>
+                                        <p className="text-xs text-muted-foreground mb-1">
+                                            {t('settings.plugins.permissionsHint', 'Click to grant or revoke permissions')}
+                                        </p>
                                         <div className="flex flex-wrap gap-1">
                                             {plugin.manifest.permissions.map(perm => {
                                                 const permRecord = plugin.permissions.find(p => p.permission === perm);
                                                 const isGranted = permRecord?.status === 'granted';
+                                                const isToggling = togglingPermissions.has(`${plugin.id}:${perm}`);
                                                 return (
-                                                    <Badge key={perm} variant={isGranted ? 'default' : 'outline'} className="text-xs">
+                                                    <Badge
+                                                        key={perm}
+                                                        variant={isGranted ? 'default' : 'outline'}
+                                                        className={`text-xs cursor-pointer transition-all ${
+                                                            isGranted ? 'bg-green-600 hover:bg-green-700' : 'hover:bg-muted border-dashed'
+                                                        } ${isToggling ? 'opacity-50' : ''}`}
+                                                        onClick={() => !isToggling && handleTogglePermission(plugin, perm, isGranted)}
+                                                    >
+                                                        {isToggling ? (
+                                                            <Loader2 size={10} className="mr-1 animate-spin" />
+                                                        ) : isGranted ? (
+                                                            <Check size={10} className="mr-1" />
+                                                        ) : null}
                                                         {perm}
                                                     </Badge>
                                                 );

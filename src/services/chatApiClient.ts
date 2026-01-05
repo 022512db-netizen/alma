@@ -143,6 +143,12 @@ class ChatAPIClient {
         });
     }
 
+    async activateThread(threadId: string): Promise<void> {
+        await this.request(`/api/threads/${threadId}/activate`, {
+            method: 'POST',
+        });
+    }
+
     async searchThreads(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<ThreadSearchResult[]> {
         const trimmed = query.trim();
         if (!trimmed) {

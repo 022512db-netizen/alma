@@ -20,13 +20,22 @@ export interface ChatMessageWillSendOutput {
 export interface ChatMessageDidReceiveInput {
     threadId: string;
     message: UIMessage;
+    model: string;
+    providerId: string;
     response: {
         content: string;
         usage?: {
             promptTokens: number;
             completionTokens: number;
             totalTokens: number;
+            cachedInputTokens?: number;
         };
+    };
+    /** Pricing info for the model (costs per million tokens in USD) */
+    pricing?: {
+        input?: number;
+        output?: number;
+        cacheRead?: number;
     };
 }
 
@@ -78,6 +87,11 @@ export interface ToolDidExecuteInput {
     args: Record<string, unknown>;
     result: unknown;
     duration: number;
+    context: {
+        threadId: string;
+        messageId: string;
+        sessionId?: string;
+    };
 }
 
 export interface ToolDidExecuteOutput {
@@ -88,6 +102,12 @@ export interface ToolOnErrorInput {
     tool: string;
     args: Record<string, unknown>;
     error: Error;
+    duration: number;
+    context: {
+        threadId: string;
+        messageId: string;
+        sessionId?: string;
+    };
 }
 
 export interface ToolOnErrorOutput {
@@ -151,6 +171,25 @@ export interface ThreadCreatedInput {
 
 export interface ThreadDeletedInput {
     threadId: string;
+}
+
+export interface ThreadActivatedInput {
+    threadId: string;
+    title?: string;
+    model?: string;
+    providerId?: string;
+    usage?: {
+        promptTokens: number;
+        completionTokens: number;
+        totalTokens: number;
+        cachedInputTokens?: number;
+    };
+    /** Pricing info for the model (costs per million tokens in USD) */
+    pricing?: {
+        input?: number;
+        output?: number;
+        cacheRead?: number;
+    };
 }
 
 export interface ProviderAuthenticateInput {
@@ -246,6 +285,10 @@ export interface HookDefinitions {
     };
     'thread.deleted': {
         input: ThreadDeletedInput;
+        output: void;
+    };
+    'thread.activated': {
+        input: ThreadActivatedInput;
         output: void;
     };
 

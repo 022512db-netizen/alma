@@ -158,6 +158,14 @@ export const appSettings = sqliteTable('app_settings', {
     updatedAt: text('updated_at').notNull(),
 });
 
+// Pricing information for a model (costs are per million tokens in USD)
+export interface StoredModelPricing {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+}
+
 // Model capabilities stored per model
 export interface StoredModelCapabilities {
     vision?: boolean;
@@ -169,6 +177,7 @@ export interface StoredModelCapabilities {
     reasoning?: boolean;
     contextWindow?: number;
     maxOutputTokens?: number;
+    pricing?: StoredModelPricing;
 }
 
 export interface StoredProviderModel {

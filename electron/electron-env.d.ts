@@ -121,4 +121,8 @@ interface Window {
         onApply: (callback: (event: import('./preload').PluginThemeApplyEvent) => void) => () => void;
         onClear: (callback: () => void) => () => void;
     };
+    pluginStatusBar: {
+        onUpdate: (callback: (event: import('./preload').PluginStatusBarUpdateEvent) => void) => () => void;
+        getState: () => Promise<import('./preload').PluginStatusBarUpdateEvent>;
+    };
 }
