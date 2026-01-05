@@ -6870,12 +6870,19 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         if (!summaryModelString) {
                             summaryModelString = parsedSettings?.toolModel?.model || model;
                         }
+                        console.log(`[AutoCompact] Summary model string: ${summaryModelString}`);
                         const parsedSummaryModel = parseModelString(summaryModelString);
                         if (parsedSummaryModel) {
                             const summaryProvider = databaseService.getProviderById(parsedSummaryModel.providerId);
+                            console.log(
+                                `[AutoCompact] Summary provider: ${parsedSummaryModel.providerId}, found: ${!!summaryProvider}, enabled: ${summaryProvider?.enabled}`
+                            );
                             if (summaryProvider && summaryProvider.enabled) {
                                 summaryAiModel = await this.getAIModel(summaryProvider, parsedSummaryModel.modelId);
+                                console.log(`[AutoCompact] Summary AI model initialized: ${!!summaryAiModel}`);
                             }
+                        } else {
+                            console.warn(`[AutoCompact] Failed to parse summary model string: ${summaryModelString}`);
                         }
                     }
 
@@ -6911,14 +6918,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         if (shouldDoCompact) {
                             console.log(`[AutoCompact] Context usage exceeds ${threshold}% threshold, initiating compaction...`);
 
-                            // Broadcast compaction start
-                            this.broadcastThreadSync('context_compaction_started', {
-                                threadId,
-                                messageCount: messagesWithMemory.length,
-                            });
+                            // Check if summary model is available before broadcasting start
+                            if (!summaryAiModel) {
+                                console.warn('[AutoCompact] Summary model not available, skipping compaction');
+                            } else {
+                                // Broadcast compaction start only when we have a summary model
+                                this.broadcastThreadSync('context_compaction_started', {
+                                    threadId,
+                                    messageCount: messagesWithMemory.length,
+                                });
 
-                            try {
-                                if (summaryAiModel) {
+                                try {
                                     // Calculate target token limit (60% of context window)
                                     const targetTokenLimit = Math.floor(contextWindow * 0.6);
 
@@ -6937,15 +6947,19 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                             `[AutoCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
                                                 `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
                                         );
+                                    } else if (!compactionResult.success) {
+                                        console.warn(`[AutoCompact] Compaction returned unsuccessful: ${compactionResult.error || 'unknown error'}`);
+                                    } else {
+                                        console.log('[AutoCompact] No messages needed compaction (count was 0)');
                                     }
-                                }
-                            } catch (compactError) {
-                                console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
-                                // Use fallback: simple message truncation
-                                compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, keepRecentMessages);
-                                if (compactionResult.compactedMessageCount > 0) {
-                                    messagesWithMemory = compactionResult.compactedMessages;
-                                    console.log(`[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages`);
+                                } catch (compactError) {
+                                    console.error('[AutoCompact] Compaction failed, using fallback:', compactError);
+                                    // Use fallback: simple message truncation
+                                    compactionResult = fallbackCompaction(messagesWithMemory, systemPrompt, keepRecentMessages);
+                                    if (compactionResult.compactedMessageCount > 0) {
+                                        messagesWithMemory = compactionResult.compactedMessages;
+                                        console.log(`[AutoCompact] Fallback truncated ${compactionResult.compactedMessageCount} messages`);
+                                    }
                                 }
                             }
 
@@ -7026,21 +7040,22 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     console.log(`[AutoCompact] Added summary context message to database`);
                                 }
 
-                                // Broadcast compaction completion
-                                this.broadcastThreadSync('context_compacted', {
-                                    threadId,
-                                    originalTokens: compactionResult.originalTokenCount,
-                                    compactedTokens: compactionResult.compactedTokenCount,
-                                    compactedMessageCount: compactionResult.compactedMessageCount,
-                                    success: compactionResult.success,
-                                });
-
                                 // Re-read messages from database after persistence
                                 // This ensures we use the correct messages (with proper IDs) for the API call
                                 const updatedDbMessages = databaseService.getMessagesByThreadId(threadId);
                                 messagesWithMemory = updatedDbMessages.map(m => m.message);
                                 console.log(`[AutoCompact] Compaction persisted. Using ${messagesWithMemory.length} messages for API call`);
                             }
+
+                            // Always broadcast compaction completion after context_compaction_started was sent
+                            // This ensures the frontend doesn't get stuck in "compacting" state
+                            this.broadcastThreadSync('context_compacted', {
+                                threadId,
+                                originalTokens: compactionResult?.originalTokenCount ?? 0,
+                                compactedTokens: compactionResult?.compactedTokenCount ?? 0,
+                                compactedMessageCount: compactionResult?.compactedMessageCount ?? 0,
+                                success: compactionResult?.success ?? false,
+                            });
                         }
                     }
                 }
