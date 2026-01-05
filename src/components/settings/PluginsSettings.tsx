@@ -408,7 +408,7 @@ export function PluginsSettings() {
                             </div>
                         </div>
                         <CollapsibleContent>
-                            <div className="mt-2 space-y-3">
+                            <div className="mt-2 space-y-3 pl-3">
                                 {plugin.manifest.permissions && plugin.manifest.permissions.length > 0 && (
                                     <div className="space-y-1">
                                         <div className="text-xs font-medium flex items-center gap-1">
@@ -445,22 +445,16 @@ export function PluginsSettings() {
                                     </div>
                                 )}
                                 {plugin.manifest.contributes?.configuration && (
-                                    <Button
-                                        variant="ghost"
-                                        className="h-auto p-2 justify-start w-full hover:bg-muted/50"
-                                        onClick={() => handleOpenConfiguration(plugin)}
-                                    >
-                                        <div className="space-y-1 text-left">
-                                            <div className="text-xs font-medium flex items-center gap-1">
-                                                <Settings2 size={12} />
-                                                {t('settings.plugins.configuration', 'Configuration')}
-                                            </div>
-                                            <div className="text-xs text-muted-foreground">
-                                                {Object.keys(plugin.manifest.contributes.configuration.properties || {}).length}{' '}
-                                                {t('settings.plugins.settingsAvailable', 'settings available')}
-                                            </div>
+                                    <div className="space-y-1 cursor-pointer hover:opacity-80" onClick={() => handleOpenConfiguration(plugin)}>
+                                        <div className="text-xs font-medium flex items-center gap-1">
+                                            <Settings2 size={12} />
+                                            {t('settings.plugins.configuration', 'Configuration')}
                                         </div>
-                                    </Button>
+                                        <p className="text-xs text-muted-foreground">
+                                            {Object.keys(plugin.manifest.contributes.configuration.properties || {}).length}{' '}
+                                            {t('settings.plugins.settingsAvailable', 'settings available')}
+                                        </p>
+                                    </div>
                                 )}
                                 <div className="p-2 bg-muted/50 rounded text-xs font-mono">
                                     <div>
