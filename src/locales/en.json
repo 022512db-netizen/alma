@@ -1376,6 +1376,8 @@
             "rename": "Rename",
             "revealInFinder": "Reveal in Finder",
             "revealInExplorer": "Reveal in File Explorer",
+            "copyRelativePath": "Copy Relative Path",
+            "copyAbsolutePath": "Copy Absolute Path",
             "delete": "Delete",
             "deleteConfirm": "Are you sure you want to delete \"{{name}}\"?"
         },

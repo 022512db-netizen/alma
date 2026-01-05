@@ -12,6 +12,8 @@ import {
     Pencil,
     FolderOpen as RevealIcon,
     Trash2,
+    FileText,
+    Link,
 } from 'lucide-react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
@@ -186,6 +188,18 @@ const FileTreeItem = memo(function FileTreeItem({
         window.systemFile?.showItemInFolder(fullPath);
     }, [workspacePath, node.path]);
 
+    // Handle copy relative path
+    const handleCopyRelativePath = useCallback(() => {
+        navigator.clipboard.writeText(node.path);
+    }, [node.path]);
+
+    // Handle copy absolute path
+    const handleCopyAbsolutePath = useCallback(() => {
+        if (!workspacePath) return;
+        const fullPath = `${workspacePath}/${node.path}`;
+        navigator.clipboard.writeText(fullPath);
+    }, [workspacePath, node.path]);
+
     // Open rename dialog
     const openRenameDialog = useCallback(() => {
         setNewName(node.name);
@@ -254,6 +268,15 @@ const FileTreeItem = memo(function FileTreeItem({
                     <ContextMenuItem onClick={handleReveal}>
                         <RevealIcon className="size-4 mr-2" />
                         {revealLabel}
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem onClick={handleCopyRelativePath}>
+                        <FileText className="size-4 mr-2" />
+                        {t('fileExplorer.contextMenu.copyRelativePath')}
+                    </ContextMenuItem>
+                    <ContextMenuItem onClick={handleCopyAbsolutePath}>
+                        <Link className="size-4 mr-2" />
+                        {t('fileExplorer.contextMenu.copyAbsolutePath')}
                     </ContextMenuItem>
                     <ContextMenuSeparator />
                     <ContextMenuItem onClick={() => setIsDeleteDialogOpen(true)} className="text-destructive focus:text-destructive">

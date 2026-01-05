@@ -1371,6 +1371,8 @@
             "rename": "名前を変更",
             "revealInFinder": "Finderで表示",
             "revealInExplorer": "エクスプローラーで表示",
+            "copyRelativePath": "相対パスをコピー",
+            "copyAbsolutePath": "絶対パスをコピー",
             "delete": "削除",
             "deleteConfirm": "\"{{name}}\" を削除してもよろしいですか？"
         },
