@@ -38,7 +38,6 @@ export const toolHooksContext = new ToolHooksContextManager();
  * AI SDK tool execute signature: (input: TInput, options: { toolCallId: string, ... }) => TOutput
  * We need to preserve the options parameter for proper tool call tracking.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[]) => unknown): (...args: unknown[]) => unknown {
     return (...args: unknown[]): unknown => {
         const context = toolHooksContext.getContext();
