@@ -380,4 +380,5 @@ contextBridge.exposeInMainWorld('pluginStatusBar', {
         return () => ipcRenderer.removeListener('plugin-statusbar-update', handler);
     },
     getState: () => ipcRenderer.invoke('plugin-statusbar-get-state') as Promise<PluginStatusBarUpdateEvent>,
+    executeCommand: (pluginId: string, command: string) => ipcRenderer.invoke('plugin-statusbar-execute-command', pluginId, command),
 });

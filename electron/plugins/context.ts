@@ -8,6 +8,31 @@ import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThem
 import { statusBarManager } from './statusBarManager';
 
 // ============================================================================
+// Global Command Registry
+// ============================================================================
+
+// Global registry for all plugin commands
+const globalCommandRegistry = new Map<string, (...args: unknown[]) => Promise<unknown> | unknown>();
+
+/**
+ * Execute a command by its full ID (e.g., "toolMonitor.showStats")
+ */
+export async function executeCommand<T = unknown>(commandId: string, ...args: unknown[]): Promise<T> {
+    const handler = globalCommandRegistry.get(commandId);
+    if (!handler) {
+        throw new Error(`Command not found: ${commandId}`);
+    }
+    return (await handler(...args)) as T;
+}
+
+/**
+ * Check if a command is registered
+ */
+export function hasCommand(commandId: string): boolean {
+    return globalCommandRegistry.has(commandId);
+}
+
+// ============================================================================
 // Logger Interface
 // ============================================================================
 
@@ -538,17 +563,20 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
             register(id: string, handler: (...args: unknown[]) => Promise<unknown> | unknown): Disposable {
                 const fullId = `${plugin.id}.${id}`;
                 registeredCommands.set(fullId, handler);
+                globalCommandRegistry.set(fullId, handler); // Also register globally
                 logger.info(`Registered command: ${fullId}`);
 
                 return {
                     dispose: () => {
                         registeredCommands.delete(fullId);
+                        globalCommandRegistry.delete(fullId); // Also remove from global
                         logger.info(`Unregistered command: ${fullId}`);
                     },
                 };
             },
             async execute<T>(id: string, ...args: unknown[]): Promise<T> {
-                const handler = registeredCommands.get(id);
+                // First check local registry, then global
+                const handler = registeredCommands.get(id) || globalCommandRegistry.get(id);
                 if (!handler) {
                     throw new Error(`Command not found: ${id}`);
                 }

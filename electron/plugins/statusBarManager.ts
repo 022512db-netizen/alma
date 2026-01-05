@@ -159,7 +159,23 @@ class StatusBarManager {
 // Singleton instance
 export const statusBarManager = new StatusBarManager();
 
+// Command executor callback - set by pluginManager
+let commandExecutor: ((pluginId: string, command: string) => Promise<void>) | null = null;
+
+export function setStatusBarCommandExecutor(executor: (pluginId: string, command: string) => Promise<void>): void {
+    commandExecutor = executor;
+}
+
 // Register IPC handler for getting current status bar state
 ipcMain.handle('plugin-statusbar-get-state', () => {
     return { items: statusBarManager.getVisibleItems() };
+});
+
+// Register IPC handler for executing status bar commands
+ipcMain.handle('plugin-statusbar-execute-command', async (_event, pluginId: string, command: string) => {
+    if (commandExecutor) {
+        await commandExecutor(pluginId, command);
+    } else {
+        console.error('[StatusBar] No command executor set');
+    }
 });

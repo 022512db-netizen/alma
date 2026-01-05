@@ -85,6 +85,8 @@ import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
 import { themeManager } from './plugins/themeManager';
 import { pluginHooks } from './plugins/hooks';
+import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
+import { executeCommand } from './plugins/context';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
@@ -8596,6 +8598,15 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 }));
             }
         );
+
+        // Set up status bar command executor
+        setStatusBarCommandExecutor(async (_pluginId: string, command: string) => {
+            try {
+                await executeCommand(command);
+            } catch (error) {
+                console.error(`[StatusBar] Failed to execute command ${command}:`, error);
+            }
+        });
 
         pluginManager
             .loadPlugins()

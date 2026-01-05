@@ -125,5 +125,6 @@ interface Window {
     pluginStatusBar: {
         onUpdate: (callback: (event: import('./preload').PluginStatusBarUpdateEvent) => void) => () => void;
         getState: () => Promise<import('./preload').PluginStatusBarUpdateEvent>;
+        executeCommand: (pluginId: string, command: string) => Promise<void>;
     };
 }

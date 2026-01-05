@@ -2,8 +2,19 @@ import { usePluginStatusBar, type StatusBarItemState } from '@/hooks/usePluginSt
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 function StatusBarItem({ item }: { item: StatusBarItemState }) {
+    const handleClick = () => {
+        if (item.command) {
+            window.pluginStatusBar.executeCommand(item.pluginId, item.command);
+        }
+    };
+
     const content = (
-        <span className="px-1.5 py-0.5 text-muted-foreground/60 hover:text-muted-foreground transition-colors cursor-default whitespace-nowrap">
+        <span
+            className={`px-1.5 py-0.5 text-muted-foreground/60 hover:text-muted-foreground transition-colors whitespace-nowrap ${
+                item.command ? 'cursor-pointer' : 'cursor-default'
+            }`}
+            onClick={handleClick}
+        >
             {item.text}
         </span>
     );
