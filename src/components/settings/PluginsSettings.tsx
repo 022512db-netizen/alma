@@ -673,10 +673,19 @@ export function PluginsSettings() {
                     ) : (
                         <ScrollArea className="h-[500px] pr-4">
                             <div className="space-y-3">
-                                {/* Featured plugins first */}
-                                {filteredMarketplacePlugins.filter(p => p.featured).map(renderMarketplacePluginCard)}
-                                {/* Then non-featured */}
-                                {filteredMarketplacePlugins.filter(p => !p.featured).map(renderMarketplacePluginCard)}
+                                {/* Sort: installed first, then by featured status */}
+                                {[...filteredMarketplacePlugins]
+                                    .sort((a, b) => {
+                                        const aInstalled = installedPluginIds.has(a.id) ? 1 : 0;
+                                        const bInstalled = installedPluginIds.has(b.id) ? 1 : 0;
+                                        // Installed first
+                                        if (aInstalled !== bInstalled) return bInstalled - aInstalled;
+                                        // Then featured first
+                                        const aFeatured = a.featured ? 1 : 0;
+                                        const bFeatured = b.featured ? 1 : 0;
+                                        return bFeatured - aFeatured;
+                                    })
+                                    .map(renderMarketplacePluginCard)}
                             </div>
                         </ScrollArea>
                     )}
