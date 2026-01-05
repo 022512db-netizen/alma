@@ -2085,7 +2085,7 @@ export function Chat({
                                 {/* Plugin status bar items */}
                                 <PluginStatusBarInline />
                             </PromptInputTools>
-                            <div className="flex items-center gap-1 shrink-0 ml-auto">
+                            <div className="flex items-center gap-1 shrink-0 ml-auto pr-0.5">
                                 <IncognitoAction value={currentThread?.isIncognito ?? false} onChange={handleIncognitoChange} disabled={localIsLoading} />
                                 <SpeechInputAction
                                     onTranscript={text => {

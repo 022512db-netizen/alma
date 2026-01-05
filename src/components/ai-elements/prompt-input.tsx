@@ -828,7 +828,7 @@ export const PromptInputSubmit = ({ className, size = 'icon', status, children, 
                     {isSubmitted ? (
                         <Loader2Icon className="size-4 animate-spin" />
                     ) : isStreaming ? (
-                        <SquareIcon className="size-3 fill-current" />
+                        <SquareIcon className="size-3.5 fill-current" />
                     ) : isError ? (
                         <XIcon className="size-4" />
                     ) : (
