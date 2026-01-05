@@ -22,6 +22,8 @@ asarUnpack:
   - '**/sqlite-vec-darwin-*/**'
   - '**/sqlite-vec-linux-*/**'
   - '**/sqlite-vec-windows-*/**'
+  - '**/esbuild/**'
+  - '**/@esbuild/**'
 extraResources:
   - from: public/AppIcons
     to: AppIcons
