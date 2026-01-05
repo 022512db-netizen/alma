@@ -8,6 +8,9 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -18,8 +21,26 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Puzzle, Trash2, RefreshCw, FolderOpen, Loader2, ChevronDown, Globe, Folder, Package, Store, Shield, Settings2, AlertTriangle } from 'lucide-react';
+import {
+    Puzzle,
+    Trash2,
+    RefreshCw,
+    FolderOpen,
+    Loader2,
+    ChevronDown,
+    Globe,
+    Folder,
+    Package,
+    Store,
+    Shield,
+    Settings2,
+    AlertTriangle,
+    Plus,
+    Link,
+    Download,
+} from 'lucide-react';
 import type { PluginInfo, PluginSource } from '@/services/pluginsApiClient';
 
 const sourceIcons: Record<PluginSource, typeof Globe> = {
@@ -32,7 +53,7 @@ const sourceIcons: Record<PluginSource, typeof Globe> = {
 
 export function PluginsSettings() {
     const { t } = useI18n();
-    const { plugins, isLoading, enablePlugin, disablePlugin, uninstallPlugin, refreshPlugins } = usePlugins();
+    const { plugins, isLoading, enablePlugin, disablePlugin, uninstallPlugin, refreshPlugins, mutate } = usePlugins();
     const { data: pluginsPath } = useSWR('plugins-path', () => pluginsApiClient.getPluginsPath());
 
     const [pluginToDelete, setPluginToDelete] = useState<PluginInfo | null>(null);
@@ -40,6 +61,13 @@ export function PluginsSettings() {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [expandedPlugin, setExpandedPlugin] = useState<string | null>(null);
     const [togglingPlugins, setTogglingPlugins] = useState<Set<string>>(new Set());
+
+    // Install dialog state
+    const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
+    const [installSource, setInstallSource] = useState<'url' | 'npm' | 'local'>('url');
+    const [installInput, setInstallInput] = useState('');
+    const [isInstalling, setIsInstalling] = useState(false);
+    const [installError, setInstallError] = useState<string | null>(null);
 
     const handleToggle = async (plugin: PluginInfo, enabled: boolean) => {
         setTogglingPlugins(prev => new Set(prev).add(plugin.id));
@@ -88,6 +116,42 @@ export function PluginsSettings() {
             console.error('Failed to refresh plugins:', err);
         } finally {
             setIsRefreshing(false);
+        }
+    };
+
+    const handleOpenInstallDialog = () => {
+        setInstallInput('');
+        setInstallError(null);
+        setInstallSource('url');
+        setIsInstallDialogOpen(true);
+    };
+
+    const handleInstall = async () => {
+        if (!installInput.trim()) {
+            setInstallError(t('settings.plugins.installErrorEmpty', 'Please enter a valid source'));
+            return;
+        }
+
+        setIsInstalling(true);
+        setInstallError(null);
+
+        try {
+            const source: PluginSource = installSource === 'url' ? 'url' : installSource === 'npm' ? 'npm' : 'local';
+            await pluginsApiClient.installPlugin({
+                sourcePath: installInput.trim(),
+                source,
+            });
+
+            // Refresh the plugin list
+            await mutate();
+
+            setIsInstallDialogOpen(false);
+            setInstallInput('');
+        } catch (err) {
+            console.error('Failed to install plugin:', err);
+            setInstallError(err instanceof Error ? err.message : t('settings.plugins.installErrorUnknown', 'Failed to install plugin'));
+        } finally {
+            setIsInstalling(false);
         }
     };
 
@@ -296,6 +360,10 @@ export function PluginsSettings() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
+                    <Button size="sm" variant="default" onClick={handleOpenInstallDialog}>
+                        <Plus size={14} className="mr-1" />
+                        {t('settings.plugins.install', 'Install')}
+                    </Button>
                     <Button size="sm" variant="outline" onClick={handleRefresh} disabled={isRefreshing}>
                         <RefreshCw size={14} className={`mr-1 ${isRefreshing ? 'animate-spin' : ''}`} />
                         {t('settings.plugins.refresh', 'Refresh')}
@@ -312,7 +380,11 @@ export function PluginsSettings() {
                 <div className="text-center py-12 text-muted-foreground">
                     <Puzzle size={48} className="mx-auto mb-4 opacity-50" />
                     <p className="mb-2">{t('settings.plugins.noPluginsHint', 'No plugins installed yet')}</p>
-                    <p className="text-xs">{t('settings.plugins.addPluginsHint', 'Add plugins to the plugins folder to get started')}</p>
+                    <p className="text-xs mb-4">{t('settings.plugins.addPluginsHint', 'Add plugins to the plugins folder to get started')}</p>
+                    <Button variant="outline" onClick={handleOpenInstallDialog}>
+                        <Plus size={14} className="mr-1" />
+                        {t('settings.plugins.installFirstPlugin', 'Install your first plugin')}
+                    </Button>
                 </div>
             ) : (
                 <ScrollArea className="h-[500px] pr-4">
@@ -324,6 +396,97 @@ export function PluginsSettings() {
                     </div>
                 </ScrollArea>
             )}
+
+            {/* Install Plugin Dialog */}
+            <Dialog open={isInstallDialogOpen} onOpenChange={setIsInstallDialogOpen}>
+                <DialogContent className="sm:max-w-[500px]">
+                    <DialogHeader>
+                        <DialogTitle className="flex items-center gap-2">
+                            <Download size={18} />
+                            {t('settings.plugins.installPlugin', 'Install Plugin')}
+                        </DialogTitle>
+                        <DialogDescription>{t('settings.plugins.installPluginDesc', 'Install a plugin from URL, NPM, or local folder')}</DialogDescription>
+                    </DialogHeader>
+
+                    <Tabs value={installSource} onValueChange={v => setInstallSource(v as typeof installSource)} className="mt-4">
+                        <TabsList className="grid w-full grid-cols-3">
+                            <TabsTrigger value="url" className="flex items-center gap-1">
+                                <Link size={14} />
+                                URL
+                            </TabsTrigger>
+                            <TabsTrigger value="npm" className="flex items-center gap-1">
+                                <Package size={14} />
+                                NPM
+                            </TabsTrigger>
+                            <TabsTrigger value="local" className="flex items-center gap-1">
+                                <Folder size={14} />
+                                {t('settings.plugins.local', 'Local')}
+                            </TabsTrigger>
+                        </TabsList>
+
+                        <TabsContent value="url" className="mt-4 space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="url-input">{t('settings.plugins.gitUrl', 'Git Repository URL')}</Label>
+                                <Input
+                                    id="url-input"
+                                    placeholder="https://github.com/user/alma-plugin"
+                                    value={installInput}
+                                    onChange={e => setInstallInput(e.target.value)}
+                                />
+                                <p className="text-xs text-muted-foreground">
+                                    {t('settings.plugins.gitUrlHint', 'Enter a GitHub or Git repository URL containing the plugin')}
+                                </p>
+                            </div>
+                        </TabsContent>
+
+                        <TabsContent value="npm" className="mt-4 space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="npm-input">{t('settings.plugins.npmPackage', 'NPM Package Name')}</Label>
+                                <Input
+                                    id="npm-input"
+                                    placeholder="@alma/plugin-example or alma-plugin-example"
+                                    value={installInput}
+                                    onChange={e => setInstallInput(e.target.value)}
+                                />
+                                <p className="text-xs text-muted-foreground">{t('settings.plugins.npmPackageHint', 'Enter the NPM package name to install')}</p>
+                            </div>
+                        </TabsContent>
+
+                        <TabsContent value="local" className="mt-4 space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="local-input">{t('settings.plugins.localPath', 'Local Folder Path')}</Label>
+                                <Input id="local-input" placeholder="/path/to/plugin" value={installInput} onChange={e => setInstallInput(e.target.value)} />
+                                <p className="text-xs text-muted-foreground">
+                                    {t('settings.plugins.localPathHint', 'Enter the path to a local folder containing a plugin with manifest.json')}
+                                </p>
+                            </div>
+                        </TabsContent>
+                    </Tabs>
+
+                    {installError && (
+                        <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-sm text-destructive">{installError}</div>
+                    )}
+
+                    <DialogFooter className="mt-6">
+                        <Button variant="outline" onClick={() => setIsInstallDialogOpen(false)} disabled={isInstalling}>
+                            {t('common.cancel', 'Cancel')}
+                        </Button>
+                        <Button onClick={handleInstall} disabled={isInstalling || !installInput.trim()}>
+                            {isInstalling ? (
+                                <>
+                                    <Loader2 size={14} className="mr-2 animate-spin" />
+                                    {t('settings.plugins.installing', 'Installing...')}
+                                </>
+                            ) : (
+                                <>
+                                    <Download size={14} className="mr-2" />
+                                    {t('settings.plugins.install', 'Install')}
+                                </>
+                            )}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Delete Confirmation Dialog */}
             <AlertDialog open={!!pluginToDelete} onOpenChange={() => setPluginToDelete(null)}>
