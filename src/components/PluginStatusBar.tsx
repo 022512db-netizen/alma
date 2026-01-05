@@ -10,9 +10,7 @@ function StatusBarItem({ item }: { item: StatusBarItemState }) {
 
     const content = (
         <span
-            className={`px-1.5 py-0.5 text-muted-foreground/60 hover:text-muted-foreground transition-colors whitespace-nowrap ${
-                item.command ? 'cursor-pointer' : 'cursor-default'
-            }`}
+            className="px-1.5 py-0.5 text-muted-foreground/60 hover:text-muted-foreground transition-colors whitespace-nowrap cursor-default"
             onClick={handleClick}
         >
             {item.text}
