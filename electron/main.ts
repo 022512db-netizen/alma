@@ -42,6 +42,25 @@ function ensurePathFixed() {
     console.log(`[Startup] PATH fixed in ${Date.now() - pathFixStart}ms`);
 }
 
+// Single instance lock - prevent multiple instances of the app
+const gotTheLock = app.requestSingleInstanceLock();
+
+if (!gotTheLock) {
+    // Another instance is already running, quit this one
+    app.quit();
+} else {
+    app.on('second-instance', () => {
+        // When a second instance is launched, focus the existing window
+        if (win) {
+            if (win.isMinimized()) {
+                win.restore();
+            }
+            win.show();
+            win.focus();
+        }
+    });
+}
+
 logStartup('Waiting for app.whenReady()...');
 
 // Use createRequire for CommonJS modules that need require()
