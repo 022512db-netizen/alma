@@ -19,6 +19,7 @@ export default defineConfig({
           { text: 'Guide', link: '/guide/' },
           { text: 'Features', link: '/features/' },
           { text: 'Providers', link: '/providers/' },
+          { text: 'Plugins', link: '/plugins/' },
           { text: 'Settings', link: '/settings/' },
           { text: 'Home', link: 'https://alma.now' },
         ],
@@ -89,6 +90,29 @@ export default defineConfig({
                 { text: 'Themes', link: '/settings/themes' },
                 { text: 'Network', link: '/settings/network' },
                 { text: 'Advanced', link: '/settings/advanced' },
+              ]
+            }
+          ],
+          '/plugins/': [
+            {
+              text: 'Getting Started',
+              items: [
+                { text: 'Overview', link: '/plugins/' },
+                { text: 'Quick Start', link: '/plugins/getting-started' },
+              ]
+            },
+            {
+              text: 'API Reference',
+              items: [
+                { text: 'Full API Reference', link: '/plugins/api-reference' },
+                { text: 'Hooks & Events', link: '/plugins/hooks-events' },
+                { text: 'UI API', link: '/plugins/ui-api' },
+              ]
+            },
+            {
+              text: 'Examples',
+              items: [
+                { text: 'Plugin Examples', link: '/plugins/examples' },
               ]
             }
           ],

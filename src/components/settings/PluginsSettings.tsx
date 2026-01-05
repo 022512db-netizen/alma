@@ -85,7 +85,9 @@ const sourceIcons: Record<PluginSource, typeof Globe> = {
 
 // Fetch marketplace registry
 const fetchMarketplaceRegistry = async (): Promise<MarketplaceRegistry> => {
-    const response = await fetch(MARKETPLACE_REGISTRY_URL);
+    const response = await fetch(MARKETPLACE_REGISTRY_URL, {
+        cache: 'no-store', // Bypass browser cache
+    });
     if (!response.ok) {
         throw new Error('Failed to fetch marketplace registry');
     }
@@ -190,7 +192,8 @@ export function PluginsSettings() {
     const handleRefresh = async () => {
         setIsRefreshing(true);
         try {
-            await Promise.all([refreshPlugins(), mutateMarketplace()]);
+            // Force revalidate marketplace by passing undefined and revalidate option
+            await Promise.all([refreshPlugins(), mutateMarketplace(undefined, { revalidate: true })]);
         } catch (err) {
             console.error('Failed to refresh:', err);
         } finally {
