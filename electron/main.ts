@@ -1285,6 +1285,60 @@ ipcMain.handle('show-item-in-folder', (_, filePath: string) => {
     }
 });
 
+// Read local file and return as base64 data URL (for rendering local images in markdown)
+ipcMain.handle('read-file-as-data-url', async (_, fileUrl: string): Promise<{ success: boolean; dataUrl?: string; error?: string }> => {
+    try {
+        // Parse file:// URL to get the actual file path
+        let filePath: string;
+        if (fileUrl.startsWith('file://')) {
+            // Use URL API to properly parse the file URL
+            const url = new URL(fileUrl);
+            filePath = decodeURIComponent(url.pathname);
+            // On Windows, remove the leading slash from paths like /C:/...
+            if (process.platform === 'win32' && filePath.startsWith('/') && filePath[2] === ':') {
+                filePath = filePath.slice(1);
+            }
+        } else {
+            filePath = fileUrl;
+        }
+
+        // Check if file exists
+        const fs = await import('fs/promises');
+        const path = await import('path');
+
+        await fs.access(filePath);
+
+        // Read the file
+        const buffer = await fs.readFile(filePath);
+        const base64 = buffer.toString('base64');
+
+        // Determine MIME type from extension
+        const ext = path.extname(filePath).toLowerCase();
+        const mimeTypes: Record<string, string> = {
+            '.jpg': 'image/jpeg',
+            '.jpeg': 'image/jpeg',
+            '.png': 'image/png',
+            '.gif': 'image/gif',
+            '.webp': 'image/webp',
+            '.svg': 'image/svg+xml',
+            '.bmp': 'image/bmp',
+            '.ico': 'image/x-icon',
+        };
+        const mimeType = mimeTypes[ext] || 'application/octet-stream';
+
+        return {
+            success: true,
+            dataUrl: `data:${mimeType};base64,${base64}`,
+        };
+    } catch (error) {
+        console.error('Failed to read file as data URL:', error);
+        return {
+            success: false,
+            error: error instanceof Error ? error.message : 'Unknown error',
+        };
+    }
+});
+
 // Clipboard IPC handlers (bypasses Web API permission issues)
 ipcMain.handle('clipboard-write-text', (_, text: string) => {
     try {

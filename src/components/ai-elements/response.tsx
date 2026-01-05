@@ -2,14 +2,159 @@
 
 import { cn } from '@/lib/utils';
 import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Streamdown, defaultRemarkPlugins } from 'streamdown';
+import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
 import remarkMath from 'remark-math';
 import { AsyncCode } from './async-code-block';
+import { visit } from 'unist-util-visit';
+import type { Root, Element } from 'hast';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
+};
+
+// Special host to mark local file URLs that should bypass rehype-harden
+// Using https:// protocol with a special host so rehype-harden allows it
+const LOCAL_FILE_HOST = 'alma-local-file.invalid';
+
+// Rehype plugin to convert file:// URLs to a special https format before rehype-harden blocks them
+function rehypeLocalFileImages() {
+    return (tree: Root) => {
+        visit(tree, 'element', (node: Element) => {
+            if (node.tagName === 'img' && node.properties?.src) {
+                const src = String(node.properties.src);
+                // Convert file:// URLs to our special https format
+                // file:///W:/path/image.jpg -> https://alma-local-file.invalid/?url=file:///W:/path/image.jpg
+                if (src.startsWith('file://')) {
+                    node.properties.src = `https://${LOCAL_FILE_HOST}/?url=${encodeURIComponent(src)}`;
+                }
+            }
+        });
+    };
+}
+
+// Cache for file:// URL to data URL conversions to avoid repeated IPC calls
+const fileUrlCache = new Map<string, string>();
+
+// Helper function to extract the original file:// URL from our special format
+function extractLocalFileUrl(src: string): string | null {
+    try {
+        const url = new URL(src);
+        if (url.host === LOCAL_FILE_HOST) {
+            const fileUrl = url.searchParams.get('url');
+            return fileUrl ? decodeURIComponent(fileUrl) : null;
+        }
+    } catch {
+        // Not a valid URL
+    }
+    return null;
+}
+
+// Custom image component that handles local file URLs by converting them to data URLs
+const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) => {
+    const [imageSrc, setImageSrc] = useState<string | undefined>(src);
+    const [isLoading, setIsLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [originalFileUrl, setOriginalFileUrl] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!src) return;
+
+        // Check if it's our special local file format (converted from file://)
+        const fileUrl = extractLocalFileUrl(src);
+        if (fileUrl) {
+            setOriginalFileUrl(fileUrl);
+
+            // Check cache first
+            const cached = fileUrlCache.get(fileUrl);
+            if (cached) {
+                setImageSrc(cached);
+                return;
+            }
+
+            setIsLoading(true);
+            setError(null);
+
+            window.systemFile
+                ?.readAsDataUrl(fileUrl)
+                .then(result => {
+                    if (result.success && result.dataUrl) {
+                        fileUrlCache.set(fileUrl, result.dataUrl);
+                        setImageSrc(result.dataUrl);
+                    } else {
+                        setError(result.error || 'Failed to load image');
+                        setImageSrc(undefined);
+                    }
+                })
+                .catch(err => {
+                    console.error('Failed to load local image:', err);
+                    setError(err.message || 'Failed to load image');
+                    setImageSrc(undefined);
+                })
+                .finally(() => {
+                    setIsLoading(false);
+                });
+        } else if (src.startsWith('file://')) {
+            // Direct file:// URL (shouldn't happen with rehype plugin, but handle anyway)
+            setOriginalFileUrl(src);
+
+            const cached = fileUrlCache.get(src);
+            if (cached) {
+                setImageSrc(cached);
+                return;
+            }
+
+            setIsLoading(true);
+            setError(null);
+
+            window.systemFile
+                ?.readAsDataUrl(src)
+                .then(result => {
+                    if (result.success && result.dataUrl) {
+                        fileUrlCache.set(src, result.dataUrl);
+                        setImageSrc(result.dataUrl);
+                    } else {
+                        setError(result.error || 'Failed to load image');
+                        setImageSrc(undefined);
+                    }
+                })
+                .catch(err => {
+                    console.error('Failed to load local image:', err);
+                    setError(err.message || 'Failed to load image');
+                    setImageSrc(undefined);
+                })
+                .finally(() => {
+                    setIsLoading(false);
+                });
+        } else {
+            // For non-file:// URLs, use as-is
+            setOriginalFileUrl(null);
+            setImageSrc(src);
+        }
+    }, [src]);
+
+    if (isLoading) {
+        return (
+            <span className={cn('inline-block rounded-md bg-muted animate-pulse', className)} style={{ width: 200, height: 150 }}>
+                <span className="sr-only">Loading image...</span>
+            </span>
+        );
+    }
+
+    if (error) {
+        return (
+            <span className={cn('inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-1 text-sm text-destructive', className)}>
+                <span>Failed to load: {originalFileUrl || src}</span>
+            </span>
+        );
+    }
+
+    if (!imageSrc) {
+        return null;
+    }
+
+    return <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} {...props} />;
 };
 
 // Custom link component that opens URLs in the default browser
@@ -217,11 +362,13 @@ export const Response = memo(
             };
         }, []);
 
-        // Merge custom components with the ExternalLink component and AsyncCode
+        // Merge custom components with the ExternalLink component, AsyncCode, and LocalImage
         // AsyncCode uses async highlighting to prevent UI blocking with large code blocks
+        // LocalImage handles file:// URLs by converting them to data URLs via IPC
         const mergedComponents = {
             a: ExternalLink,
             code: AsyncCode,
+            img: LocalImage,
             ...components,
         };
 
@@ -242,6 +389,13 @@ export const Response = memo(
             }) as Parameters<typeof Streamdown>[0]['remarkPlugins'];
         }, [singleDollarTextMath]);
 
+        // Build rehypePlugins with our local file handler before rehype-harden
+        const rehypePlugins = useMemo(() => {
+            // Insert our plugin at the beginning so it runs before rehype-harden
+            // This converts file:// URLs to our special format that won't be blocked
+            return [rehypeLocalFileImages, ...Object.values(defaultRehypePlugins)] as Parameters<typeof Streamdown>[0]['rehypePlugins'];
+        }, []);
+
         // Manually remove streaming-response class when streaming ends
         // This avoids the flicker caused by key change while ensuring cursor is removed
         useEffect(() => {
@@ -260,6 +414,7 @@ export const Response = memo(
                     className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
                     components={mergedComponents}
                     remarkPlugins={remarkPlugins}
+                    rehypePlugins={rehypePlugins}
                     {...props}
                 />
             </div>

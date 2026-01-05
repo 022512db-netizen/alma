@@ -57,6 +57,7 @@ interface Window {
         openInPreview: (filePath: string) => Promise<boolean>;
         openExternal: (url: string) => Promise<boolean>;
         showItemInFolder: (filePath: string) => Promise<boolean>;
+        readAsDataUrl: (fileUrl: string) => Promise<{ success: boolean; dataUrl?: string; error?: string }>;
     };
     galleryWindow: {
         open: (imageId?: string) => Promise<string>;
