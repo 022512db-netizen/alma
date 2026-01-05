@@ -40,8 +40,40 @@ import {
     Plus,
     Link,
     Download,
+    Star,
+    Check,
+    ExternalLink,
+    Search,
 } from 'lucide-react';
 import type { PluginInfo, PluginSource } from '@/services/pluginsApiClient';
+
+// Marketplace plugin type from registry
+interface MarketplacePlugin {
+    id: string;
+    name: string;
+    version: string;
+    description: string;
+    author: {
+        name: string;
+        email?: string;
+    };
+    type: string[];
+    tags: string[];
+    repository: string;
+    path: string;
+    homepage?: string;
+    downloads: number;
+    rating: number;
+    featured: boolean;
+}
+
+interface MarketplaceRegistry {
+    version: string;
+    lastUpdated: string;
+    plugins: MarketplacePlugin[];
+}
+
+const MARKETPLACE_REGISTRY_URL = 'https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json';
 
 const sourceIcons: Record<PluginSource, typeof Globe> = {
     global: Globe,
@@ -51,16 +83,39 @@ const sourceIcons: Record<PluginSource, typeof Globe> = {
     marketplace: Store,
 };
 
+// Fetch marketplace registry
+const fetchMarketplaceRegistry = async (): Promise<MarketplaceRegistry> => {
+    const response = await fetch(MARKETPLACE_REGISTRY_URL);
+    if (!response.ok) {
+        throw new Error('Failed to fetch marketplace registry');
+    }
+    return response.json();
+};
+
 export function PluginsSettings() {
     const { t } = useI18n();
     const { plugins, isLoading, enablePlugin, disablePlugin, uninstallPlugin, refreshPlugins, mutate } = usePlugins();
     const { data: pluginsPath } = useSWR('plugins-path', () => pluginsApiClient.getPluginsPath());
 
+    // Marketplace data
+    const {
+        data: marketplace,
+        isLoading: isLoadingMarketplace,
+        error: marketplaceError,
+        mutate: mutateMarketplace,
+    } = useSWR<MarketplaceRegistry>('marketplace-registry', fetchMarketplaceRegistry, {
+        revalidateOnFocus: false,
+        dedupingInterval: 60000, // 1 minute
+    });
+
+    const [activeTab, setActiveTab] = useState<'installed' | 'marketplace'>('installed');
     const [pluginToDelete, setPluginToDelete] = useState<PluginInfo | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [expandedPlugin, setExpandedPlugin] = useState<string | null>(null);
     const [togglingPlugins, setTogglingPlugins] = useState<Set<string>>(new Set());
+    const [marketplaceSearch, setMarketplaceSearch] = useState('');
+    const [installingPlugins, setInstallingPlugins] = useState<Set<string>>(new Set());
 
     // Install dialog state
     const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
@@ -68,6 +123,8 @@ export function PluginsSettings() {
     const [installInput, setInstallInput] = useState('');
     const [isInstalling, setIsInstalling] = useState(false);
     const [installError, setInstallError] = useState<string | null>(null);
+
+    const installedPluginIds = new Set(plugins.map(p => p.id));
 
     const handleToggle = async (plugin: PluginInfo, enabled: boolean) => {
         setTogglingPlugins(prev => new Set(prev).add(plugin.id));
@@ -111,9 +168,9 @@ export function PluginsSettings() {
     const handleRefresh = async () => {
         setIsRefreshing(true);
         try {
-            await refreshPlugins();
+            await Promise.all([refreshPlugins(), mutateMarketplace()]);
         } catch (err) {
-            console.error('Failed to refresh plugins:', err);
+            console.error('Failed to refresh:', err);
         } finally {
             setIsRefreshing(false);
         }
@@ -142,9 +199,7 @@ export function PluginsSettings() {
                 source,
             });
 
-            // Refresh the plugin list
             await mutate();
-
             setIsInstallDialogOpen(false);
             setInstallInput('');
         } catch (err) {
@@ -154,6 +209,39 @@ export function PluginsSettings() {
             setIsInstalling(false);
         }
     };
+
+    const handleInstallFromMarketplace = async (plugin: MarketplacePlugin) => {
+        setInstallingPlugins(prev => new Set(prev).add(plugin.id));
+        try {
+            // Install from the GitHub repository
+            const installUrl = `${plugin.repository}/tree/main/${plugin.path}`;
+            await pluginsApiClient.installPlugin({
+                sourcePath: installUrl,
+                source: 'marketplace',
+            });
+            await mutate();
+        } catch (err) {
+            console.error('Failed to install plugin from marketplace:', err);
+        } finally {
+            setInstallingPlugins(prev => {
+                const next = new Set(prev);
+                next.delete(plugin.id);
+                return next;
+            });
+        }
+    };
+
+    // Filter marketplace plugins
+    const filteredMarketplacePlugins =
+        marketplace?.plugins.filter(plugin => {
+            if (!marketplaceSearch.trim()) return true;
+            const search = marketplaceSearch.toLowerCase();
+            return (
+                plugin.name.toLowerCase().includes(search) ||
+                plugin.description.toLowerCase().includes(search) ||
+                plugin.tags.some(tag => tag.toLowerCase().includes(search))
+            );
+        }) ?? [];
 
     // Group plugins by source
     const globalPlugins = plugins.filter(p => p.source === 'global');
@@ -235,7 +323,7 @@ export function PluginsSettings() {
                             <div className="flex items-center gap-1">
                                 <SourceIcon size={12} className="text-muted-foreground" />
                                 <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-[200px]">{plugin.sourcePath}</code>
-                                {plugin.source === 'global' && (
+                                {(plugin.source === 'global' || plugin.source === 'marketplace') && (
                                     <Button
                                         variant="ghost"
                                         size="icon"
@@ -249,12 +337,9 @@ export function PluginsSettings() {
                         </div>
                         <CollapsibleContent>
                             <div className="mt-2 space-y-3">
-                                {/* Error message */}
                                 {hasError && plugin.error && (
                                     <div className="p-2 bg-destructive/10 border border-destructive/20 rounded text-xs text-destructive">{plugin.error}</div>
                                 )}
-
-                                {/* Permissions */}
                                 {plugin.manifest.permissions && plugin.manifest.permissions.length > 0 && (
                                     <div className="space-y-1">
                                         <div className="text-xs font-medium flex items-center gap-1">
@@ -274,8 +359,6 @@ export function PluginsSettings() {
                                         </div>
                                     </div>
                                 )}
-
-                                {/* Configuration */}
                                 {plugin.manifest.contributes?.configuration && (
                                     <div className="space-y-1">
                                         <div className="text-xs font-medium flex items-center gap-1">
@@ -287,8 +370,6 @@ export function PluginsSettings() {
                                         </div>
                                     </div>
                                 )}
-
-                                {/* Manifest info */}
                                 <div className="p-2 bg-muted/50 rounded text-xs font-mono">
                                     <div>
                                         <span className="text-muted-foreground">ID:</span> {plugin.id}
@@ -323,6 +404,92 @@ export function PluginsSettings() {
         );
     };
 
+    const renderMarketplacePluginCard = (plugin: MarketplacePlugin) => {
+        const isInstalled = installedPluginIds.has(plugin.id);
+        const isInstallingThis = installingPlugins.has(plugin.id);
+
+        return (
+            <Card key={plugin.id} className="gap-2 py-3">
+                <CardHeader className="pb-0 pt-0">
+                    <div className="flex items-start justify-between">
+                        <div className="space-y-1 flex-1 min-w-0">
+                            <CardTitle className="text-sm flex items-center gap-2">
+                                <span className="truncate">{plugin.name}</span>
+                                <Badge variant="outline" className="text-xs shrink-0">
+                                    v{plugin.version}
+                                </Badge>
+                                {plugin.type.map(type => (
+                                    <Badge key={type} variant="secondary" className="text-xs shrink-0">
+                                        {type}
+                                    </Badge>
+                                ))}
+                                {plugin.featured && (
+                                    <Badge variant="default" className="text-xs shrink-0 bg-yellow-500 hover:bg-yellow-600">
+                                        <Star size={10} className="mr-1" />
+                                        Featured
+                                    </Badge>
+                                )}
+                            </CardTitle>
+                            <CardDescription className="text-xs line-clamp-2">{plugin.description}</CardDescription>
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <span>by {plugin.author.name}</span>
+                                {plugin.tags.length > 0 && (
+                                    <>
+                                        <span>•</span>
+                                        <span className="flex items-center gap-1 flex-wrap">
+                                            {plugin.tags.slice(0, 3).map(tag => (
+                                                <span key={tag} className="text-muted-foreground">
+                                                    #{tag}
+                                                </span>
+                                            ))}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-2 ml-2 shrink-0">
+                            {isInstalled ? (
+                                <Badge variant="outline" className="text-xs text-green-600 border-green-600">
+                                    <Check size={10} className="mr-1" />
+                                    Installed
+                                </Badge>
+                            ) : (
+                                <Button size="sm" variant="default" onClick={() => handleInstallFromMarketplace(plugin)} disabled={isInstallingThis}>
+                                    {isInstallingThis ? <Loader2 size={14} className="mr-1 animate-spin" /> : <Download size={14} className="mr-1" />}
+                                    Install
+                                </Button>
+                            )}
+                        </div>
+                    </div>
+                </CardHeader>
+                <CardContent className="pt-2 pb-0">
+                    <div className="flex items-center gap-2">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-xs text-muted-foreground"
+                            onClick={() => window.systemFile?.openExternal?.(`${plugin.repository}/tree/main/${plugin.path}`)}
+                        >
+                            <ExternalLink size={12} className="mr-1" />
+                            View Source
+                        </Button>
+                        {plugin.homepage && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 px-2 text-xs text-muted-foreground"
+                                onClick={() => window.systemFile?.openExternal?.(plugin.homepage!)}
+                            >
+                                <Globe size={12} className="mr-1" />
+                                Homepage
+                            </Button>
+                        )}
+                    </div>
+                </CardContent>
+            </Card>
+        );
+    };
+
     const renderPluginGroup = (title: string, Icon: typeof Globe, groupPlugins: PluginInfo[]) => {
         if (groupPlugins.length === 0) return null;
 
@@ -350,52 +517,109 @@ export function PluginsSettings() {
 
     return (
         <div className="space-y-4">
-            {/* Header */}
-            <div className="flex items-center justify-between pr-4">
-                <div>
-                    <p className="text-sm text-muted-foreground">
-                        {plugins.length === 0
-                            ? t('settings.plugins.noPlugins', 'No plugins installed')
-                            : t('settings.plugins.pluginsCount', '{{count}} plugin(s) installed', { count: plugins.length })}
-                    </p>
-                </div>
-                <div className="flex items-center gap-2">
-                    <Button size="sm" variant="default" onClick={handleOpenInstallDialog}>
-                        <Plus size={14} className="mr-1" />
-                        {t('settings.plugins.install', 'Install')}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={handleRefresh} disabled={isRefreshing}>
-                        <RefreshCw size={14} className={`mr-1 ${isRefreshing ? 'animate-spin' : ''}`} />
-                        {t('settings.plugins.refresh', 'Refresh')}
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={handleOpenPluginsFolder} disabled={!pluginsPath}>
-                        <FolderOpen size={14} className="mr-1" />
-                        {t('settings.plugins.openFolder', 'Open Folder')}
-                    </Button>
-                </div>
-            </div>
-
-            {/* Plugins List */}
-            {plugins.length === 0 ? (
-                <div className="text-center py-12 text-muted-foreground">
-                    <Puzzle size={48} className="mx-auto mb-4 opacity-50" />
-                    <p className="mb-2">{t('settings.plugins.noPluginsHint', 'No plugins installed yet')}</p>
-                    <p className="text-xs mb-4">{t('settings.plugins.addPluginsHint', 'Add plugins to the plugins folder to get started')}</p>
-                    <Button variant="outline" onClick={handleOpenInstallDialog}>
-                        <Plus size={14} className="mr-1" />
-                        {t('settings.plugins.installFirstPlugin', 'Install your first plugin')}
-                    </Button>
-                </div>
-            ) : (
-                <ScrollArea className="h-[500px] pr-4">
-                    <div className="space-y-6">
-                        {renderPluginGroup(t('settings.plugins.globalPlugins', 'Global Plugins'), Globe, globalPlugins)}
-                        {renderPluginGroup(t('settings.plugins.localPlugins', 'Local Plugins'), Folder, localPlugins)}
-                        {renderPluginGroup(t('settings.plugins.npmPlugins', 'NPM Plugins'), Package, npmPlugins)}
-                        {renderPluginGroup(t('settings.plugins.marketplacePlugins', 'Marketplace Plugins'), Store, marketplacePlugins)}
+            {/* Main Tabs */}
+            <Tabs value={activeTab} onValueChange={v => setActiveTab(v as typeof activeTab)}>
+                <div className="flex items-center justify-between pr-4">
+                    <TabsList>
+                        <TabsTrigger value="installed" className="flex items-center gap-1">
+                            <Package size={14} />
+                            {t('settings.plugins.installed', 'Installed')}
+                            {plugins.length > 0 && (
+                                <Badge variant="secondary" className="ml-1 text-xs">
+                                    {plugins.length}
+                                </Badge>
+                            )}
+                        </TabsTrigger>
+                        <TabsTrigger value="marketplace" className="flex items-center gap-1">
+                            <Store size={14} />
+                            {t('settings.plugins.marketplace', 'Marketplace')}
+                        </TabsTrigger>
+                    </TabsList>
+                    <div className="flex items-center gap-2">
+                        <Button size="sm" variant="default" onClick={handleOpenInstallDialog}>
+                            <Plus size={14} className="mr-1" />
+                            {t('settings.plugins.install', 'Install')}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={handleRefresh} disabled={isRefreshing}>
+                            <RefreshCw size={14} className={`mr-1 ${isRefreshing ? 'animate-spin' : ''}`} />
+                            {t('settings.plugins.refresh', 'Refresh')}
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={handleOpenPluginsFolder} disabled={!pluginsPath}>
+                            <FolderOpen size={14} className="mr-1" />
+                            {t('settings.plugins.openFolder', 'Open Folder')}
+                        </Button>
                     </div>
-                </ScrollArea>
-            )}
+                </div>
+
+                {/* Installed Plugins Tab */}
+                <TabsContent value="installed" className="mt-4">
+                    {plugins.length === 0 ? (
+                        <div className="text-center py-12 text-muted-foreground">
+                            <Puzzle size={48} className="mx-auto mb-4 opacity-50" />
+                            <p className="mb-2">{t('settings.plugins.noPluginsHint', 'No plugins installed yet')}</p>
+                            <p className="text-xs mb-4">{t('settings.plugins.browseMarketplace', 'Browse the marketplace to find plugins')}</p>
+                            <Button variant="outline" onClick={() => setActiveTab('marketplace')}>
+                                <Store size={14} className="mr-1" />
+                                {t('settings.plugins.browseMarketplaceBtn', 'Browse Marketplace')}
+                            </Button>
+                        </div>
+                    ) : (
+                        <ScrollArea className="h-[500px] pr-4">
+                            <div className="space-y-6">
+                                {renderPluginGroup(t('settings.plugins.globalPlugins', 'Global Plugins'), Globe, globalPlugins)}
+                                {renderPluginGroup(t('settings.plugins.localPlugins', 'Local Plugins'), Folder, localPlugins)}
+                                {renderPluginGroup(t('settings.plugins.npmPlugins', 'NPM Plugins'), Package, npmPlugins)}
+                                {renderPluginGroup(t('settings.plugins.marketplacePlugins', 'Marketplace Plugins'), Store, marketplacePlugins)}
+                            </div>
+                        </ScrollArea>
+                    )}
+                </TabsContent>
+
+                {/* Marketplace Tab */}
+                <TabsContent value="marketplace" className="mt-4">
+                    {/* Search */}
+                    <div className="mb-4">
+                        <div className="relative">
+                            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                            <Input
+                                placeholder={t('settings.plugins.searchPlugins', 'Search plugins...')}
+                                value={marketplaceSearch}
+                                onChange={e => setMarketplaceSearch(e.target.value)}
+                                className="pl-9"
+                            />
+                        </div>
+                    </div>
+
+                    {isLoadingMarketplace ? (
+                        <div className="flex items-center justify-center py-12">
+                            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                        </div>
+                    ) : marketplaceError ? (
+                        <div className="text-center py-12 text-muted-foreground">
+                            <AlertTriangle size={48} className="mx-auto mb-4 opacity-50" />
+                            <p className="mb-2">{t('settings.plugins.marketplaceError', 'Failed to load marketplace')}</p>
+                            <Button variant="outline" onClick={() => mutateMarketplace()}>
+                                <RefreshCw size={14} className="mr-1" />
+                                {t('settings.plugins.retry', 'Retry')}
+                            </Button>
+                        </div>
+                    ) : filteredMarketplacePlugins.length === 0 ? (
+                        <div className="text-center py-12 text-muted-foreground">
+                            <Package size={48} className="mx-auto mb-4 opacity-50" />
+                            <p>{t('settings.plugins.noPluginsFound', 'No plugins found')}</p>
+                        </div>
+                    ) : (
+                        <ScrollArea className="h-[500px] pr-4">
+                            <div className="space-y-3">
+                                {/* Featured plugins first */}
+                                {filteredMarketplacePlugins.filter(p => p.featured).map(renderMarketplacePluginCard)}
+                                {/* Then non-featured */}
+                                {filteredMarketplacePlugins.filter(p => !p.featured).map(renderMarketplacePluginCard)}
+                            </div>
+                        </ScrollArea>
+                    )}
+                </TabsContent>
+            </Tabs>
 
             {/* Install Plugin Dialog */}
             <Dialog open={isInstallDialogOpen} onOpenChange={setIsInstallDialogOpen}>
