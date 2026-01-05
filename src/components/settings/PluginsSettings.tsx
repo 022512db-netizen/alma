@@ -426,9 +426,11 @@ export function PluginsSettings() {
                                                 return (
                                                     <Badge
                                                         key={perm}
-                                                        variant={isGranted ? 'default' : 'outline'}
+                                                        variant="outline"
                                                         className={`text-xs cursor-pointer transition-all ${
-                                                            isGranted ? 'bg-green-600 hover:bg-green-700' : 'hover:bg-muted border-dashed'
+                                                            isGranted
+                                                                ? 'bg-emerald-500/10 border-emerald-500/50 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
+                                                                : 'hover:bg-muted border-dashed'
                                                         } ${isToggling ? 'opacity-50' : ''}`}
                                                         onClick={() => !isToggling && handleTogglePermission(plugin, perm, isGranted)}
                                                     >
@@ -510,8 +512,11 @@ export function PluginsSettings() {
                                     </Badge>
                                 ))}
                                 {plugin.featured && (
-                                    <Badge variant="default" className="text-xs shrink-0 bg-yellow-500 hover:bg-yellow-600">
-                                        <Star size={10} className="mr-1" />
+                                    <Badge
+                                        variant="outline"
+                                        className="text-xs shrink-0 border-amber-500/50 text-amber-600 dark:text-amber-400 bg-amber-500/10"
+                                    >
+                                        <Star size={10} className="mr-1 fill-current" />
                                         Featured
                                     </Badge>
                                 )}
@@ -535,7 +540,7 @@ export function PluginsSettings() {
                         </div>
                         <div className="flex items-center gap-2 ml-2 shrink-0">
                             {isInstalled ? (
-                                <Badge variant="outline" className="text-xs text-green-600 border-green-600">
+                                <Badge variant="outline" className="text-xs text-emerald-600 dark:text-emerald-400 border-emerald-500/50 bg-emerald-500/10">
                                     <Check size={10} className="mr-1" />
                                     Installed
                                 </Badge>
@@ -865,7 +870,11 @@ export function PluginsSettings() {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel disabled={isDeleting}>{t('common.cancel', 'Cancel')}</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleDelete} disabled={isDeleting} className="bg-red-500 hover:bg-red-600">
+                        <AlertDialogAction
+                            onClick={handleDelete}
+                            disabled={isDeleting}
+                            className="bg-rose-500/90 hover:bg-rose-500 dark:bg-rose-600/90 dark:hover:bg-rose-600 text-white"
+                        >
                             {isDeleting ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Trash2 size={16} className="mr-2" />}
                             {t('common.uninstall', 'Uninstall')}
                         </AlertDialogAction>
