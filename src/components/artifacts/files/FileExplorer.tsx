@@ -585,8 +585,15 @@ export const FileExplorer = memo(function FileExplorer() {
     // Clipboard state for copy/cut/paste
     const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
 
+    // New folder dialog state for root level
+    const [isRootNewFolderDialogOpen, setIsRootNewFolderDialogOpen] = useState(false);
+    const [rootNewFolderName, setRootNewFolderName] = useState('');
+    const [isCreatingRootFolder, setIsCreatingRootFolder] = useState(false);
+    const rootNewFolderInputRef = useRef<HTMLInputElement>(null);
+
     // Platform detection
     const { platform } = usePlatformContext();
+    const { t } = useTranslation();
 
     // Merge streaming files with file tree
     const { mergedTree, streamingPaths, foldersToExpand } = useMemo(
@@ -664,6 +671,34 @@ export const FileExplorer = memo(function FileExplorer() {
         refreshFileTree();
     }, [refreshFileTree]);
 
+    // Open root new folder dialog
+    const openRootNewFolderDialog = useCallback(() => {
+        setRootNewFolderName('');
+        setIsRootNewFolderDialogOpen(true);
+        setTimeout(() => {
+            rootNewFolderInputRef.current?.focus();
+        }, 100);
+    }, []);
+
+    // Handle create new folder at root level
+    const handleCreateRootFolder = useCallback(async () => {
+        if (!workspaceId || !rootNewFolderName.trim()) {
+            setIsRootNewFolderDialogOpen(false);
+            return;
+        }
+
+        setIsCreatingRootFolder(true);
+        try {
+            await workspaceApiClient.createDirectory(workspaceId, rootNewFolderName.trim());
+            refreshFileTree();
+            setIsRootNewFolderDialogOpen(false);
+        } catch (error) {
+            console.error('Create folder failed:', error);
+        } finally {
+            setIsCreatingRootFolder(false);
+        }
+    }, [workspaceId, rootNewFolderName, refreshFileTree]);
+
     return (
         <div className="h-full flex flex-col">
             <div className="flex items-center justify-between p-2 border-b border-border">
@@ -672,31 +707,71 @@ export const FileExplorer = memo(function FileExplorer() {
                     <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
                 </Button>
             </div>
-            <ScrollArea className="flex-1">
-                <div className="py-1">
-                    {mergedTree.length === 0 && !isLoadingFiles && streamingFiles.length === 0 && (
-                        <div className="px-4 py-8 text-center text-sm text-muted-foreground">No files yet. AI will create files here.</div>
-                    )}
-                    {mergedTree.map(node => (
-                        <FileTreeItem
-                            key={node.path}
-                            node={node}
-                            level={0}
-                            selectedPath={selectedFilePath}
-                            onSelect={selectFile}
-                            isStreaming={isNodeStreaming(node)}
-                            expandedPaths={expandedPaths}
-                            onToggleExpand={handleToggleExpand}
-                            workspaceId={workspaceId}
-                            workspacePath={workspacePath}
-                            clipboard={clipboard}
-                            setClipboard={setClipboard}
-                            onRefresh={handleRefresh}
-                            platform={platform}
+            <ContextMenu>
+                <ContextMenuTrigger asChild>
+                    <ScrollArea className="flex-1">
+                        <div className="py-1 min-h-full">
+                            {mergedTree.length === 0 && !isLoadingFiles && streamingFiles.length === 0 && (
+                                <div className="px-4 py-8 text-center text-sm text-muted-foreground">No files yet. AI will create files here.</div>
+                            )}
+                            {mergedTree.map(node => (
+                                <FileTreeItem
+                                    key={node.path}
+                                    node={node}
+                                    level={0}
+                                    selectedPath={selectedFilePath}
+                                    onSelect={selectFile}
+                                    isStreaming={isNodeStreaming(node)}
+                                    expandedPaths={expandedPaths}
+                                    onToggleExpand={handleToggleExpand}
+                                    workspaceId={workspaceId}
+                                    workspacePath={workspacePath}
+                                    clipboard={clipboard}
+                                    setClipboard={setClipboard}
+                                    onRefresh={handleRefresh}
+                                    platform={platform}
+                                />
+                            ))}
+                        </div>
+                    </ScrollArea>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                    <ContextMenuItem onClick={openRootNewFolderDialog}>
+                        <FolderPlus className="size-4 mr-2" />
+                        {t('fileExplorer.contextMenu.newFolder')}
+                    </ContextMenuItem>
+                </ContextMenuContent>
+            </ContextMenu>
+
+            {/* Root New Folder Dialog */}
+            <Dialog open={isRootNewFolderDialogOpen} onOpenChange={setIsRootNewFolderDialogOpen}>
+                <DialogContent className="sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle>{t('fileExplorer.newFolderDialog.title')}</DialogTitle>
+                    </DialogHeader>
+                    <div className="px-5 pb-2">
+                        <Input
+                            ref={rootNewFolderInputRef}
+                            value={rootNewFolderName}
+                            onChange={e => setRootNewFolderName(e.target.value)}
+                            placeholder={t('fileExplorer.newFolderDialog.placeholder')}
+                            onKeyDown={e => {
+                                if (e.key === 'Enter') {
+                                    handleCreateRootFolder();
+                                }
+                            }}
                         />
-                    ))}
-                </div>
-            </ScrollArea>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setIsRootNewFolderDialogOpen(false)}>
+                            {t('fileExplorer.newFolderDialog.cancel')}
+                        </Button>
+                        <Button onClick={handleCreateRootFolder} disabled={isCreatingRootFolder || !rootNewFolderName.trim()}>
+                            {t('fileExplorer.newFolderDialog.create')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 });
