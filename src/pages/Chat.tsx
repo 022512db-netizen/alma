@@ -38,6 +38,8 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
+import { ToolPermission } from '@/components/ai-elements/tool-permission';
+import { Tool as ToolCollapsible, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
@@ -1840,6 +1842,65 @@ export function Chat({
                             />
                         );
                     })}
+                    {/* Standalone permission requests - those without a corresponding tool part */}
+                    {/* For ACP providers, permission_request may arrive before or instead of tool_call */}
+                    {/* We show these standalone and keep them visible even after approval */}
+                    {(() => {
+                        // Collect all toolCallIds from message parts
+                        const existingToolCallIds = new Set<string>();
+                        for (const { message } of visibleMessages) {
+                            if (message.role === 'assistant' && message.parts) {
+                                for (const part of message.parts) {
+                                    if (
+                                        part &&
+                                        typeof part === 'object' &&
+                                        'toolCallId' in part &&
+                                        typeof (part as { toolCallId: unknown }).toolCallId === 'string'
+                                    ) {
+                                        existingToolCallIds.add((part as { toolCallId: string }).toolCallId);
+                                    }
+                                }
+                            }
+                        }
+                        // Find standalone permission requests (those without a corresponding tool part)
+                        // Include both pending and decided ones for ACP providers
+                        const standaloneRequests: ToolPermissionRequest[] = [];
+                        for (const [toolCallId, request] of pendingPermissionRequests) {
+                            if (!existingToolCallIds.has(toolCallId)) {
+                                standaloneRequests.push(request);
+                            }
+                        }
+                        if (standaloneRequests.length === 0) return null;
+
+                        // Helper to get tool state based on decision
+                        const getToolState = (decision: string): 'permission-requested' | 'input-available' | 'permission-denied' => {
+                            if (decision === 'pending') return 'permission-requested';
+                            if (decision === 'denied') return 'permission-denied';
+                            return 'input-available'; // approved or approved_all -> show as running
+                        };
+
+                        return (
+                            <div className="space-y-3 pb-4">
+                                {standaloneRequests.map(request => (
+                                    <div key={request.id} className="space-y-2">
+                                        <ToolCollapsible defaultOpen>
+                                            <ToolHeader type={request.toolName} state={getToolState(request.decision)} />
+                                            <ToolContent>
+                                                {request.input != null && (
+                                                    <div className="px-4 pb-2">
+                                                        <pre className="text-xs text-muted-foreground overflow-auto max-h-32">
+                                                            {typeof request.input === 'string' ? request.input : JSON.stringify(request.input, null, 2)}
+                                                        </pre>
+                                                    </div>
+                                                )}
+                                            </ToolContent>
+                                        </ToolCollapsible>
+                                        <ToolPermission permissionRequest={request} toolCallId={request.toolCallId} onDecision={handlePermissionDecision} />
+                                    </div>
+                                ))}
+                            </div>
+                        );
+                    })()}
                     <div ref={messagesEndRef} />
                 </div>
                 {/* Typing indicator */}

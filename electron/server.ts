@@ -94,7 +94,7 @@ import { terminalManager } from './terminalManager';
 import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
 import * as gitService from './gitService';
-import { acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
+import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens } from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
@@ -396,7 +396,7 @@ async function* processACPFullStream(
                     currentTextContent = '';
                     break;
 
-                case 'text-delta':
+                case 'text-delta': {
                     // Handle id mismatch - ACP provider may send text-delta with different id
                     if (currentTextId !== part.id) {
                         // Flush any existing text and start new segment with this id
@@ -404,9 +404,13 @@ async function* processACPFullStream(
                         currentTextId = part.id;
                         currentTextContent = '';
                     }
-                    currentTextContent += part.text;
+                    // ACP SDK sends 'delta' property, AI SDK expects 'text' property
+                    // Handle both for compatibility
+                    const textDelta = part.text ?? (part as unknown as { delta?: string }).delta ?? '';
+                    currentTextContent += textDelta;
                     yield buildUIMessage();
                     break;
+                }
 
                 case 'text-end':
                     if (currentTextId === part.id) {
@@ -430,12 +434,16 @@ async function* processACPFullStream(
                     currentReasoningContent = '';
                     break;
 
-                case 'reasoning-delta':
+                case 'reasoning-delta': {
                     if (currentReasoningId === part.id) {
-                        currentReasoningContent += part.text;
+                        // ACP SDK sends 'delta' property, AI SDK expects 'text' property
+                        // Handle both for compatibility
+                        const reasoningDelta = part.text ?? (part as unknown as { delta?: string }).delta ?? '';
+                        currentReasoningContent += reasoningDelta;
                         yield buildUIMessage();
                     }
                     break;
+                }
 
                 case 'reasoning-end':
                     if (currentReasoningId === part.id) {
@@ -891,6 +899,7 @@ export class APIServer {
         this.setupRoutes();
         this.setupPermissionManager();
         this.setupTodoManager();
+        this.setupACPToolCallUpdateHandler();
     }
 
     /**
@@ -928,6 +937,69 @@ export class APIServer {
             this.broadcastThreadSync('todo_update', state);
             console.log(`[TodoWrite] Broadcasting todo update: ${state.todos.length} todos for thread ${state.threadId}`);
         });
+    }
+
+    /**
+     * Setup the ACP tool call update handler to update tool state in database.
+     * This is needed for ACP providers where tool execution happens internally.
+     */
+    private setupACPToolCallUpdateHandler(): void {
+        acpSessionManager.setToolExecutionResultCallback((result: ACPToolExecutionResult) => {
+            this.handleACPToolExecutionResult(result);
+        });
+    }
+
+    /**
+     * Handle ACP tool_call_update session update.
+     * Updates the tool part state in the message and broadcasts the update.
+     */
+    private handleACPToolExecutionResult(result: ACPToolExecutionResult): void {
+        try {
+            const { toolCallId, output, isError, status, threadId } = result;
+
+            // Only process completed or failed tool calls
+            if (status !== 'completed' && status !== 'failed') {
+                return;
+            }
+
+            // Find the message containing this tool call
+            const messages = databaseService.getMessagesByThreadId(threadId);
+            for (const dbMessage of messages) {
+                const parts = (dbMessage.message.parts || []) as UIPart[];
+                const toolPartIndex = parts.findIndex(
+                    (part: UIPart) => part && typeof part === 'object' && 'toolCallId' in part && (part as any).toolCallId === toolCallId
+                );
+
+                if (toolPartIndex === -1) {
+                    continue;
+                }
+
+                // Update the tool part state
+                const toolPart = parts[toolPartIndex] as any;
+                toolPart.output = output;
+                toolPart.state = isError ? 'output-error' : 'output-available';
+
+                // Save updated message
+                const updatedUIMessage: UIMessage = {
+                    ...dbMessage.message,
+                    parts,
+                };
+                databaseService.updateMessageContent(dbMessage.id, updatedUIMessage);
+
+                console.log(`[ACP] Updated tool state for ${toolCallId} to ${toolPart.state}`);
+
+                // Broadcast the message update
+                const updatedMessage = databaseService.getMessageById(dbMessage.id);
+                if (updatedMessage) {
+                    this.broadcastThreadSync('message_updated', updatedMessage);
+                }
+                return;
+            }
+
+            console.warn(`[ACP] Tool part not found for toolCallId: ${toolCallId}`);
+        } catch (error) {
+            console.error('[ACP] Error handling tool call update:', error);
+        }
     }
 
     // Compute and attach version metadata for a single message so UI can show 1/3 toggles during streaming
@@ -4537,6 +4609,9 @@ export class APIServer {
      * Handle tool permission decision from the user.
      * Notifies the permission manager to resolve the waiting promise,
      * allowing the tool execution to proceed or be rejected.
+     *
+     * For ACP providers, the permission_request may arrive without a corresponding tool_call,
+     * so we need to create the tool part in the message when the permission is approved.
      */
     private handleToolPermissionDecision(req: express.Request, res: express.Response) {
         try {
@@ -4562,6 +4637,12 @@ export class APIServer {
                 }
 
                 const approvedRequests = toolPermissionManager.approveAllPendingByThread(pendingRequest.threadId);
+
+                // For each approved request, ensure tool part exists in message
+                for (const request of approvedRequests) {
+                    this.ensureToolPartInMessage(request);
+                }
+
                 return res.json({ success: true, approvedCount: approvedRequests.length, requests: approvedRequests });
             }
 
@@ -4573,10 +4654,86 @@ export class APIServer {
                 return res.status(404).json({ error: 'Permission request not found for this tool call' });
             }
 
+            // For approved requests, ensure tool part exists in message (for ACP providers)
+            if (decision === 'approved') {
+                this.ensureToolPartInMessage(request);
+            }
+
             res.json({ success: true, request });
         } catch (error) {
             console.error('Error handling tool permission decision:', error);
             res.status(500).json({ error: 'Failed to handle permission decision' });
+        }
+    }
+
+    /**
+     * Ensure a tool part exists in the message for the given permission request.
+     * This is needed for ACP providers where permission_request may arrive without tool_call.
+     */
+    private ensureToolPartInMessage(request: ToolPermissionRequest): void {
+        try {
+            let messageId = request.messageId;
+
+            // If messageId is a fallback ID (starts with 'acp-'), find the actual latest assistant message
+            if (messageId.startsWith('acp-')) {
+                console.log(`[ensureToolPartInMessage] Fallback messageId detected: ${messageId}, finding actual message`);
+                const messages = databaseService.getMessagesByThreadId(request.threadId);
+                // Find the latest assistant message
+                const assistantMessages = messages.filter(m => m.message.role === 'assistant');
+                if (assistantMessages.length > 0) {
+                    messageId = assistantMessages[assistantMessages.length - 1].id;
+                    console.log(`[ensureToolPartInMessage] Using actual messageId: ${messageId}`);
+                } else {
+                    console.warn(`[ensureToolPartInMessage] No assistant message found in thread: ${request.threadId}`);
+                    return;
+                }
+            }
+
+            const dbMessage = databaseService.getMessageById(messageId);
+            if (!dbMessage) {
+                console.warn(`[ensureToolPartInMessage] Message not found: ${messageId}`);
+                return;
+            }
+
+            // Check if tool part already exists
+            const parts = (dbMessage.message.parts || []) as UIPart[];
+            const existingToolPart = parts.find(
+                (part: UIPart) => part && typeof part === 'object' && 'toolCallId' in part && (part as any).toolCallId === request.toolCallId
+            );
+
+            if (existingToolPart) {
+                // Tool part already exists, no need to create
+                return;
+            }
+
+            // Create a new tool part from the permission request
+            const toolPart: UIPart = {
+                type: `tool-${request.toolName}`,
+                toolCallId: request.toolCallId,
+                toolName: request.toolName,
+                input: request.input,
+                state: 'input-available', // Will be updated when tool execution completes
+                providerExecuted: true, // ACP provider executes tools internally
+            } as unknown as UIPart;
+
+            // Add the tool part to the message
+            const updatedParts = [...parts, toolPart];
+            const updatedUIMessage: UIMessage = {
+                ...dbMessage.message,
+                parts: updatedParts,
+            };
+
+            databaseService.updateMessageContent(messageId, updatedUIMessage);
+
+            console.log(`[ensureToolPartInMessage] Added tool part for ${request.toolName} (${request.toolCallId}) to message ${messageId}`);
+
+            // Broadcast the message update to clients
+            const updatedMessage = databaseService.getMessageById(messageId);
+            if (updatedMessage) {
+                this.broadcastThreadSync('message_updated', updatedMessage);
+            }
+        } catch (error) {
+            console.error('[ensureToolPartInMessage] Error:', error);
         }
     }
 

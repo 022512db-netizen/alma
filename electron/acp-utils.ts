@@ -9,19 +9,43 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 /**
- * Resolve the actual executable path for an ACP command on Windows.
+ * Resolve the actual executable path for an ACP command using `which` (Unix) or `where` (Windows).
+ *
+ * On Unix (macOS/Linux), this uses `which` to resolve the command to its full path.
+ * This is necessary because child_process.spawn may not find commands in PATH
+ * when running from an Electron app.
  *
  * On Windows, npm installs create `.cmd` batch wrapper scripts that invoke node
  * to run the JavaScript entry file. However, some packages like @zed-industries/codex-acp
  * include native binaries that can be called directly. Using the native binary
  * avoids timeout issues that occur when spawning through the batch wrapper.
  *
- * @param command - The command name (e.g., 'codex-acp')
+ * @param command - The command name (e.g., 'gemini', 'codex-acp')
  * @returns The resolved executable path, or the original command if resolution fails
  */
-export function resolveWindowsAcpCommand(command: string): string {
-    // Only apply Windows-specific resolution on Windows
+export function resolveAcpCommand(command: string): string {
+    // If command is already an absolute path, return as-is
+    if (path.isAbsolute(command)) {
+        return command;
+    }
+
+    // Unix (macOS/Linux): Use `which` to resolve command path
     if (process.platform !== 'win32') {
+        try {
+            const resolvedPath = execSync(`which ${command}`, {
+                encoding: 'utf-8',
+                timeout: 5000,
+                stdio: ['pipe', 'pipe', 'pipe'],
+            }).trim();
+
+            if (resolvedPath && existsSync(resolvedPath)) {
+                console.log(`[ACP] Resolved '${command}' to: ${resolvedPath}`);
+                return resolvedPath;
+            }
+        } catch (error) {
+            // `which` failed (command not found), return original
+            console.log(`[ACP] Could not resolve '${command}' via which:`, error instanceof Error ? error.message : error);
+        }
         return command;
     }
 
@@ -71,3 +95,8 @@ export function resolveWindowsAcpCommand(command: string): string {
 
     return command;
 }
+
+/**
+ * @deprecated Use resolveAcpCommand instead. This alias exists for backward compatibility.
+ */
+export const resolveWindowsAcpCommand = resolveAcpCommand;

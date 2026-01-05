@@ -10,6 +10,22 @@ import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { toolPermissionManager } from './tools/permissionManager';
 
+/**
+ * Callback data for tool_call_update session updates
+ * This is called when ACP reports a tool execution result
+ */
+export interface ACPToolExecutionResult {
+    toolCallId: string;
+    toolName: string;
+    output: unknown;
+    isError: boolean;
+    status: string;
+    threadId: string;
+    providerId: string;
+}
+
+export type ACPToolExecutionResultCallback = (result: ACPToolExecutionResult) => void;
+
 // Type for the ACP provider instance returned by createACPProvider
 type ACPProviderInstance = ReturnType<typeof createACPProvider>;
 
@@ -172,6 +188,16 @@ class ACPSessionManager {
     private commandUpdateListeners: Map<string, Set<(commands: ACPAvailableCommand[]) => void>> = new Map();
     // Map from linkedProviderId to targetModelId (for Codex ACP Responses API proxy)
     private linkedProviderModelMap: Map<string, string> = new Map();
+    // Callback for tool_call_update session updates
+    private toolExecutionResultCallback: ACPToolExecutionResultCallback | null = null;
+
+    /**
+     * Set callback for tool_call_update session updates.
+     * This is called when ACP reports a tool execution result.
+     */
+    setToolExecutionResultCallback(callback: ACPToolExecutionResultCallback | null): void {
+        this.toolExecutionResultCallback = callback;
+    }
 
     /**
      * Generate a unique session key from threadId and providerId
@@ -245,9 +271,56 @@ class ACPSessionManager {
                             }
                         }
 
+                        // Handle tool_call_update - notify callback to update tool state in database
+                        if (notification.update?.sessionUpdate === 'tool_call_update') {
+                            const update = notification.update as {
+                                sessionUpdate: string;
+                                toolCallId: string;
+                                title?: string;
+                                rawOutput?: unknown;
+                                content?: unknown;
+                                status?: string;
+                            };
+                            const toolCallId = update.toolCallId;
+                            const toolName = update.title || update.toolCallId;
+                            const output = update.rawOutput ?? update.content ?? null;
+                            const status = update.status || 'completed';
+                            const isError = status === 'failed';
+
+                            console.log(`[ACP] Tool call update for ${sessionKey}:`, toolCallId, status);
+
+                            // Notify callback to update tool state
+                            if (this.toolExecutionResultCallback) {
+                                this.toolExecutionResultCallback({
+                                    toolCallId,
+                                    toolName,
+                                    output,
+                                    isError,
+                                    status,
+                                    threadId: session.threadId,
+                                    providerId,
+                                });
+                            }
+                        }
+
                         // Call the original handler
+                        // Wrap in try-catch to handle "Controller is already closed" errors
+                        // which occur when notifications arrive after the stream has completed
                         if (handler) {
-                            handler(notification);
+                            try {
+                                handler(notification);
+                            } catch (handlerError: unknown) {
+                                // Ignore "Controller is already closed" errors - these are expected
+                                // when session updates arrive after streaming has completed
+                                const errorData = handlerError as { data?: { details?: string } };
+                                const errorDetails = errorData?.data?.details || '';
+                                const errorMessage = handlerError instanceof Error ? handlerError.message : String(handlerError);
+                                const isControllerClosedError =
+                                    errorMessage.includes('Controller is already closed') || errorDetails.includes('Controller is already closed');
+                                if (!isControllerClosedError) {
+                                    console.error(`[ACP] Error in session update handler for ${sessionKey}:`, handlerError);
+                                }
+                            }
                         }
                     };
 
@@ -271,7 +344,6 @@ class ACPSessionManager {
                         // Extract tool name from title or kind, with fallbacks
                         const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
                         console.log(`[ACP] Permission request for ${sessionKey}:`, toolName);
-                        console.log(`[ACP] Permission request params:`, JSON.stringify(params, null, 2));
 
                         // Ensure context is set for permission manager
                         // Context should already be set by server.ts before streaming starts,
