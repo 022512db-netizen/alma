@@ -422,6 +422,7 @@ const __dirname = __esm_dirname(__filename);
                 }
             }
 
+            const isEnabled = dbState?.enabled ?? true; // New plugins default to enabled
             const pluginInfo: PluginInfo = {
                 id,
                 name: manifest.name,
@@ -433,8 +434,8 @@ const __dirname = __esm_dirname(__filename);
                 source,
                 sourcePath: pluginPath,
                 manifest,
-                status: dbState?.enabled ? 'enabled' : 'disabled',
-                enabled: dbState?.enabled ?? true,
+                status: isEnabled ? 'enabled' : 'disabled',
+                enabled: isEnabled,
                 permissions,
                 settings: dbState?.settings ? JSON.parse(dbState.settings) : {},
                 installedAt: dbState?.installedAt ?? now,
