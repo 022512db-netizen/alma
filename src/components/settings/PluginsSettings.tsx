@@ -731,76 +731,108 @@ export function PluginsSettings() {
 
             {/* Install Plugin Dialog */}
             <Dialog open={isInstallDialogOpen} onOpenChange={setIsInstallDialogOpen}>
-                <DialogContent className="sm:max-w-[500px]">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">
+                <DialogContent className="sm:max-w-[480px] gap-0 p-0 overflow-hidden">
+                    <DialogHeader className="px-6 pt-6 pb-4">
+                        <DialogTitle className="flex items-center gap-2 text-base">
                             <Download size={18} />
                             {t('settings.plugins.installPlugin', 'Install Plugin')}
                         </DialogTitle>
-                        <DialogDescription>{t('settings.plugins.installPluginDesc', 'Install a plugin from URL, NPM, or local folder')}</DialogDescription>
+                        <DialogDescription className="text-sm">
+                            {t('settings.plugins.installPluginDesc', 'Install a plugin from URL, NPM, or local folder')}
+                        </DialogDescription>
                     </DialogHeader>
 
-                    <Tabs value={installSource} onValueChange={v => setInstallSource(v as typeof installSource)} className="mt-4">
-                        <TabsList className="grid w-full grid-cols-3">
-                            <TabsTrigger value="url" className="flex items-center gap-1">
-                                <Link size={14} />
-                                URL
-                            </TabsTrigger>
-                            <TabsTrigger value="npm" className="flex items-center gap-1">
-                                <Package size={14} />
-                                NPM
-                            </TabsTrigger>
-                            <TabsTrigger value="local" className="flex items-center gap-1">
-                                <Folder size={14} />
-                                {t('settings.plugins.local', 'Local')}
-                            </TabsTrigger>
-                        </TabsList>
+                    {/* Underline-style tabs */}
+                    <div className="px-6 border-b border-border">
+                        <div className="flex gap-1">
+                            {[
+                                { value: 'url', label: 'URL', icon: Link },
+                                { value: 'npm', label: 'NPM', icon: Package },
+                                { value: 'local', label: t('settings.plugins.local', 'Local'), icon: Folder },
+                            ].map(tab => {
+                                const Icon = tab.icon;
+                                const isActive = installSource === tab.value;
+                                return (
+                                    <button
+                                        key={tab.value}
+                                        onClick={() => setInstallSource(tab.value as typeof installSource)}
+                                        className={`flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium transition-colors relative ${
+                                            isActive ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+                                        }`}
+                                    >
+                                        <Icon size={14} />
+                                        {tab.label}
+                                        {isActive && <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-full" />}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
 
-                        <TabsContent value="url" className="mt-4 space-y-4">
+                    {/* Tab content */}
+                    <div className="px-6 py-5">
+                        {installSource === 'url' && (
                             <div className="space-y-2">
-                                <Label htmlFor="url-input">{t('settings.plugins.gitUrl', 'Git Repository URL')}</Label>
+                                <Label htmlFor="url-input" className="text-sm font-medium">
+                                    {t('settings.plugins.gitUrl', 'Git Repository URL')}
+                                </Label>
                                 <Input
                                     id="url-input"
                                     placeholder="https://github.com/user/alma-plugin"
                                     value={installInput}
                                     onChange={e => setInstallInput(e.target.value)}
+                                    className="h-10"
                                 />
                                 <p className="text-xs text-muted-foreground">
                                     {t('settings.plugins.gitUrlHint', 'Enter a GitHub or Git repository URL containing the plugin')}
                                 </p>
                             </div>
-                        </TabsContent>
+                        )}
 
-                        <TabsContent value="npm" className="mt-4 space-y-4">
+                        {installSource === 'npm' && (
                             <div className="space-y-2">
-                                <Label htmlFor="npm-input">{t('settings.plugins.npmPackage', 'NPM Package Name')}</Label>
+                                <Label htmlFor="npm-input" className="text-sm font-medium">
+                                    {t('settings.plugins.npmPackage', 'NPM Package Name')}
+                                </Label>
                                 <Input
                                     id="npm-input"
-                                    placeholder="@alma/plugin-example or alma-plugin-example"
+                                    placeholder="@alma/plugin-example"
                                     value={installInput}
                                     onChange={e => setInstallInput(e.target.value)}
+                                    className="h-10"
                                 />
                                 <p className="text-xs text-muted-foreground">{t('settings.plugins.npmPackageHint', 'Enter the NPM package name to install')}</p>
                             </div>
-                        </TabsContent>
+                        )}
 
-                        <TabsContent value="local" className="mt-4 space-y-4">
+                        {installSource === 'local' && (
                             <div className="space-y-2">
-                                <Label htmlFor="local-input">{t('settings.plugins.localPath', 'Local Folder Path')}</Label>
-                                <Input id="local-input" placeholder="/path/to/plugin" value={installInput} onChange={e => setInstallInput(e.target.value)} />
+                                <Label htmlFor="local-input" className="text-sm font-medium">
+                                    {t('settings.plugins.localPath', 'Local Folder Path')}
+                                </Label>
+                                <Input
+                                    id="local-input"
+                                    placeholder="/path/to/plugin"
+                                    value={installInput}
+                                    onChange={e => setInstallInput(e.target.value)}
+                                    className="h-10"
+                                />
                                 <p className="text-xs text-muted-foreground">
                                     {t('settings.plugins.localPathHint', 'Enter the path to a local folder containing a plugin with manifest.json')}
                                 </p>
                             </div>
-                        </TabsContent>
-                    </Tabs>
+                        )}
 
-                    {installError && (
-                        <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-sm text-destructive">{installError}</div>
-                    )}
+                        {installError && (
+                            <div className="mt-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-sm text-destructive flex items-start gap-2">
+                                <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+                                {installError}
+                            </div>
+                        )}
+                    </div>
 
-                    <DialogFooter className="mt-6">
-                        <Button variant="outline" onClick={() => setIsInstallDialogOpen(false)} disabled={isInstalling}>
+                    <DialogFooter className="px-6 py-4 border-t border-border bg-muted/30">
+                        <Button variant="ghost" onClick={() => setIsInstallDialogOpen(false)} disabled={isInstalling}>
                             {t('common.cancel', 'Cancel')}
                         </Button>
                         <Button onClick={handleInstall} disabled={isInstalling || !installInput.trim()}>
