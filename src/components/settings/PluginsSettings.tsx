@@ -317,6 +317,13 @@ export function PluginsSettings() {
                     </div>
                 </CardHeader>
                 <CardContent className="pt-0 pb-0">
+                    {/* Show error message prominently outside collapsible */}
+                    {hasError && plugin.error && (
+                        <div className="mb-2 p-2 bg-destructive/10 border border-destructive/20 rounded text-xs text-destructive">
+                            <span className="font-medium">Error: </span>
+                            {plugin.error}
+                        </div>
+                    )}
                     <Collapsible open={expandedPlugin === plugin.id} onOpenChange={open => setExpandedPlugin(open ? plugin.id : null)}>
                         <div className="flex items-center justify-between">
                             <CollapsibleTrigger asChild>
@@ -342,9 +349,6 @@ export function PluginsSettings() {
                         </div>
                         <CollapsibleContent>
                             <div className="mt-2 space-y-3">
-                                {hasError && plugin.error && (
-                                    <div className="p-2 bg-destructive/10 border border-destructive/20 rounded text-xs text-destructive">{plugin.error}</div>
-                                )}
                                 {plugin.manifest.permissions && plugin.manifest.permissions.length > 0 && (
                                     <div className="space-y-1">
                                         <div className="text-xs font-medium flex items-center gap-1">

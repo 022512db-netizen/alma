@@ -16,6 +16,108 @@ import {
 } from './types';
 import { pluginHooks } from './hooks';
 import { createPluginContext, type PluginContext } from './context';
+import type { PluginThemeColors } from './themeManager';
+
+// ============================================================================
+// Helper: Transform manifest colors to full PluginThemeColors
+// ============================================================================
+
+interface ManifestThemeColors {
+    background?: string;
+    foreground?: string;
+    primary?: string;
+    secondary?: string;
+    accent?: string;
+    muted?: string;
+    border?: string;
+    error?: string;
+    warning?: string;
+    success?: string;
+    info?: string;
+    // Allow full PluginThemeColors properties as well
+    [key: string]: string | undefined;
+}
+
+/**
+ * Transform simplified manifest theme colors to full PluginThemeColors.
+ * Derives missing colors from provided base colors.
+ */
+function transformManifestColors(colors: ManifestThemeColors, type: 'dark' | 'light'): PluginThemeColors {
+    const bg = colors.background || (type === 'dark' ? '#1e1e2e' : '#ffffff');
+    const fg = colors.foreground || (type === 'dark' ? '#cdd6f4' : '#1e1e2e');
+    const primary = colors.primary || (type === 'dark' ? '#89b4fa' : '#1e66f5');
+    const secondary = colors.secondary || (type === 'dark' ? '#a6e3a1' : '#40a02b');
+    const accent = colors.accent || primary;
+    const muted = colors.muted || (type === 'dark' ? '#6c7086' : '#9ca0b0');
+    const border = colors.border || (type === 'dark' ? '#313244' : '#ccd0da');
+    const destructive = colors.error || (type === 'dark' ? '#f38ba8' : '#d20f39');
+
+    // Determine foreground colors (contrast with background)
+    const primaryFg = type === 'dark' ? bg : '#ffffff';
+    const mutedFg = fg;
+
+    // Create the full theme colors
+    const fullColors: PluginThemeColors = {
+        // Base colors
+        background: bg,
+        foreground: fg,
+        card: colors.card || bg,
+        cardForeground: colors.cardForeground || fg,
+        popover: colors.popover || bg,
+        popoverForeground: colors.popoverForeground || fg,
+        primary: primary,
+        primaryForeground: colors.primaryForeground || primaryFg,
+        secondary: secondary,
+        secondaryForeground: colors.secondaryForeground || fg,
+        muted: muted,
+        mutedForeground: colors.mutedForeground || mutedFg,
+        accent: accent,
+        accentForeground: colors.accentForeground || fg,
+        destructive: destructive,
+        destructiveForeground: colors.destructiveForeground || '#ffffff',
+        border: border,
+        input: colors.input || border,
+        ring: colors.ring || primary,
+
+        // Sidebar colors - derive from base colors
+        sidebar: colors.sidebar || bg,
+        sidebarForeground: colors.sidebarForeground || fg,
+        sidebarPrimary: colors.sidebarPrimary || primary,
+        sidebarPrimaryForeground: colors.sidebarPrimaryForeground || primaryFg,
+        sidebarAccent: colors.sidebarAccent || accent,
+        sidebarAccentForeground: colors.sidebarAccentForeground || fg,
+        sidebarBorder: colors.sidebarBorder || border,
+        sidebarRing: colors.sidebarRing || primary,
+    };
+
+    // Copy optional chart colors if provided
+    if (colors.chart1) fullColors.chart1 = colors.chart1;
+    if (colors.chart2) fullColors.chart2 = colors.chart2;
+    if (colors.chart3) fullColors.chart3 = colors.chart3;
+    if (colors.chart4) fullColors.chart4 = colors.chart4;
+    if (colors.chart5) fullColors.chart5 = colors.chart5;
+
+    // Copy optional chat colors if provided
+    if (colors.chatUserBg) fullColors.chatUserBg = colors.chatUserBg;
+    if (colors.chatUserForeground) fullColors.chatUserForeground = colors.chatUserForeground;
+
+    // Copy optional syntax colors if provided
+    if (colors.syntaxBg) fullColors.syntaxBg = colors.syntaxBg;
+    if (colors.syntaxFg) fullColors.syntaxFg = colors.syntaxFg;
+    if (colors.syntaxComment) fullColors.syntaxComment = colors.syntaxComment;
+    if (colors.syntaxVariable) fullColors.syntaxVariable = colors.syntaxVariable;
+    if (colors.syntaxConstant) fullColors.syntaxConstant = colors.syntaxConstant;
+    if (colors.syntaxString) fullColors.syntaxString = colors.syntaxString;
+    if (colors.syntaxRegex) fullColors.syntaxRegex = colors.syntaxRegex;
+    if (colors.syntaxFunction) fullColors.syntaxFunction = colors.syntaxFunction;
+    if (colors.syntaxKeyword) fullColors.syntaxKeyword = colors.syntaxKeyword;
+    if (colors.syntaxClass) fullColors.syntaxClass = colors.syntaxClass;
+    if (colors.syntaxTag) fullColors.syntaxTag = colors.syntaxTag;
+    if (colors.syntaxAttribute) fullColors.syntaxAttribute = colors.syntaxAttribute;
+    if (colors.syntaxSelection) fullColors.syntaxSelection = colors.syntaxSelection;
+
+    return fullColors;
+}
 
 // ============================================================================
 // Plugin Manager Types
@@ -150,7 +252,20 @@ class PluginManager {
             return cachedPath;
         }
 
-        // Compile with esbuild
+        // Check if source uses __filename or __dirname
+        const sourceContent = fs.readFileSync(tsPath, 'utf-8');
+        const needsFilenameShim = sourceContent.includes('__filename') || sourceContent.includes('__dirname');
+
+        // Only add ESM compatibility banner if the plugin actually uses __filename/__dirname
+        const esmBanner = needsFilenameShim
+            ? `
+import { fileURLToPath as __esm_fileURLToPath } from 'url';
+import { dirname as __esm_dirname } from 'path';
+const __filename = __esm_fileURLToPath(import.meta.url);
+const __dirname = __esm_dirname(__filename);
+`
+            : '';
+
         const result = await esbuild.build({
             entryPoints: [tsPath],
             bundle: true,
@@ -160,6 +275,7 @@ class PluginManager {
             outfile: cachedPath,
             external: ['electron', 'zod'],
             logLevel: 'warning',
+            ...(esmBanner ? { banner: { js: esmBanner } } : {}),
         });
 
         if (result.errors.length > 0) {
@@ -422,6 +538,32 @@ class PluginManager {
 
             const activation = await activate(context);
             this.activePlugins.set(id, activation);
+
+            // Auto-register themes from manifest.contributes.themes
+            const contributedThemes = plugin.manifest.contributes?.themes;
+            if (contributedThemes && Array.isArray(contributedThemes)) {
+                const disposables = this.pluginDisposables.get(id) || [];
+                for (const themeConfig of contributedThemes) {
+                    try {
+                        // Transform simplified manifest colors to full PluginThemeColors
+                        const themeType = (themeConfig.type as 'dark' | 'light') || 'dark';
+                        const fullColors = transformManifestColors(themeConfig.colors || {}, themeType);
+
+                        const disposable = context.ui.theme.register({
+                            name: themeConfig.id,
+                            displayName: themeConfig.label,
+                            type: themeType,
+                            colors: fullColors,
+                            description: plugin.description,
+                        });
+                        disposables.push(disposable);
+                        console.log(`[Plugins] Auto-registered theme: ${themeConfig.id} from ${plugin.name}`);
+                    } catch (err) {
+                        console.error(`[Plugins] Failed to register theme ${themeConfig.id}:`, err);
+                    }
+                }
+                this.pluginDisposables.set(id, disposables);
+            }
 
             // Update plugin status
             plugin.status = 'enabled';

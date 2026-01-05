@@ -1022,7 +1022,12 @@
             "createTheme": "テーマを作成",
             "noCustomThemes": "カスタムテーマがありません。「テーマを作成」をクリックして始めましょう。",
             "customDarkThemes": "カスタムダークテーマ",
-            "customLightThemes": "カスタムライトテーマ"
+            "customLightThemes": "カスタムライトテーマ",
+            "pluginThemes": "プラグインテーマ",
+            "pluginThemesDesc": "インストールされたプラグインによって提供されるテーマ",
+            "pluginDarkThemes": "プラグインダークテーマ",
+            "pluginLightThemes": "プラグインライトテーマ",
+            "clearPluginTheme": "クリア"
         },
         "themeEditor": {
             "createTitle": "カスタムテーマを作成",

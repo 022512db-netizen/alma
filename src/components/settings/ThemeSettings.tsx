@@ -6,9 +6,10 @@ import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
 import { useTheme } from '@/hooks/useTheme';
 import { useCustomThemes } from '@/hooks/useCustomThemes';
+import { usePluginThemes, type PluginThemeInfo } from '@/hooks/usePluginThemes';
 import { getDarkThemes, getLightThemes, type ThemeInfo, createCustomThemeName, isCustomTheme, applyBase46Theme } from '@/themes/theme-utils';
 import { settingsSyncClient } from '@/lib/settingsSync';
-import { Check, Search, Moon, Sun, Plus, Pencil, Trash2, Palette } from 'lucide-react';
+import { Check, Search, Moon, Sun, Plus, Pencil, Trash2, Palette, Plug } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ThemeEditorDialog } from './ThemeEditorDialog';
 import { ThemePreviewCompact } from './ThemePreview';
@@ -143,6 +144,13 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
     const [themeToDelete, setThemeToDelete] = useState<CustomTheme | null>(null);
 
     const { themes: customThemes, createTheme, updateTheme, deleteTheme } = useCustomThemes();
+    const {
+        darkThemes: pluginDarkThemes,
+        lightThemes: pluginLightThemes,
+        currentThemeId: pluginThemeId,
+        applyTheme: applyPluginTheme,
+        clearTheme: clearPluginTheme,
+    } = usePluginThemes();
 
     const darkThemes = useMemo(() => getDarkThemes(), []);
     const lightThemes = useMemo(() => getLightThemes(), []);
@@ -244,6 +252,27 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
         [handleThemeConfigUpdate]
     );
 
+    // Select plugin theme
+    const handleSelectPluginTheme = useCallback(
+        async (theme: PluginThemeInfo) => {
+            try {
+                await applyPluginTheme(theme.id);
+            } catch (error) {
+                console.error('Failed to apply plugin theme:', error);
+            }
+        },
+        [applyPluginTheme]
+    );
+
+    // Clear plugin theme
+    const handleClearPluginTheme = useCallback(async () => {
+        try {
+            await clearPluginTheme();
+        } catch (error) {
+            console.error('Failed to clear plugin theme:', error);
+        }
+    }, [clearPluginTheme]);
+
     return (
         <div className="space-y-6">
             {/* Search */}
@@ -324,6 +353,68 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                 )}
             </Card>
 
+            {/* Plugin Themes */}
+            {(pluginDarkThemes.length > 0 || pluginLightThemes.length > 0) && (
+                <Card className="p-6">
+                    <div className="flex items-center justify-between mb-4">
+                        <div>
+                            <h3 className="text-lg font-medium flex items-center gap-2">
+                                <Plug className="w-5 h-5" />
+                                {t('settings.themeConfig.pluginThemes')}
+                            </h3>
+                            <p className="text-sm text-muted-foreground mt-1">{t('settings.themeConfig.pluginThemesDesc')}</p>
+                        </div>
+                        {pluginThemeId && (
+                            <Button variant="outline" size="sm" onClick={handleClearPluginTheme}>
+                                {t('settings.themeConfig.clearPluginTheme')}
+                            </Button>
+                        )}
+                    </div>
+
+                    <div className="space-y-4">
+                        {/* Plugin Dark Themes */}
+                        {pluginDarkThemes.length > 0 && (
+                            <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Moon className="w-4 h-4" />
+                                    <span className="text-sm font-medium">{t('settings.themeConfig.pluginDarkThemes')}</span>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                                    {pluginDarkThemes.map(theme => (
+                                        <PluginThemeCard
+                                            key={theme.id}
+                                            theme={theme}
+                                            isSelected={pluginThemeId === theme.id}
+                                            onSelect={() => handleSelectPluginTheme(theme)}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Plugin Light Themes */}
+                        {pluginLightThemes.length > 0 && (
+                            <div>
+                                <div className="flex items-center gap-2 mb-2">
+                                    <Sun className="w-4 h-4" />
+                                    <span className="text-sm font-medium">{t('settings.themeConfig.pluginLightThemes')}</span>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                                    {pluginLightThemes.map(theme => (
+                                        <PluginThemeCard
+                                            key={theme.id}
+                                            theme={theme}
+                                            isSelected={pluginThemeId === theme.id}
+                                            onSelect={() => handleSelectPluginTheme(theme)}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </Card>
+            )}
+
             {/* Dark Mode Themes */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.themeConfig.darkModeTheme')}</h3>
@@ -332,10 +423,13 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     title={t('settings.themeConfig.darkThemes')}
                     icon={<Moon className="w-4 h-4" />}
                     themes={darkThemes}
-                    selectedTheme={isCustomTheme(currentDarkTheme) ? null : currentDarkTheme}
-                    onSelectTheme={name => handleThemeConfigUpdate('darkTheme', name)}
+                    selectedTheme={pluginThemeId || isCustomTheme(currentDarkTheme) ? null : currentDarkTheme}
+                    onSelectTheme={async name => {
+                        if (pluginThemeId) await clearPluginTheme();
+                        handleThemeConfigUpdate('darkTheme', name);
+                    }}
                     searchQuery={searchQuery}
-                    customThemeSelected={isCustomTheme(currentDarkTheme)}
+                    customThemeSelected={isCustomTheme(currentDarkTheme) || !!pluginThemeId}
                 />
             </Card>
 
@@ -347,10 +441,13 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     title={t('settings.themeConfig.lightThemes')}
                     icon={<Sun className="w-4 h-4" />}
                     themes={lightThemes}
-                    selectedTheme={isCustomTheme(currentLightTheme) ? null : currentLightTheme}
-                    onSelectTheme={name => handleThemeConfigUpdate('lightTheme', name)}
+                    selectedTheme={pluginThemeId || isCustomTheme(currentLightTheme) ? null : currentLightTheme}
+                    onSelectTheme={async name => {
+                        if (pluginThemeId) await clearPluginTheme();
+                        handleThemeConfigUpdate('lightTheme', name);
+                    }}
                     searchQuery={searchQuery}
-                    customThemeSelected={isCustomTheme(currentLightTheme)}
+                    customThemeSelected={isCustomTheme(currentLightTheme) || !!pluginThemeId}
                 />
             </Card>
 
@@ -440,6 +537,52 @@ function CustomThemeCard({ theme, isSelected, onSelect, onEdit, onDelete }: Cust
                     <Trash2 className="w-3 h-3" />
                 </Button>
             </div>
+
+            {/* Selected indicator */}
+            {isSelected && (
+                <div className="absolute top-2 right-2 w-5 h-5 bg-primary rounded-full flex items-center justify-center">
+                    <Check className="w-3 h-3 text-primary-foreground" />
+                </div>
+            )}
+        </button>
+    );
+}
+
+// Plugin theme card component
+interface PluginThemeCardProps {
+    theme: PluginThemeInfo;
+    isSelected: boolean;
+    onSelect: () => void;
+}
+
+function PluginThemeCard({ theme, isSelected, onSelect }: PluginThemeCardProps) {
+    const colors = theme.previewColors;
+
+    return (
+        <button
+            onClick={onSelect}
+            className={cn(
+                'relative flex flex-col p-3 border rounded-lg transition-all text-left',
+                'hover:border-primary/50',
+                isSelected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border hover:bg-muted/50'
+            )}
+        >
+            {/* Plugin badge */}
+            <div className="absolute top-2 left-2 flex items-center gap-1 px-1.5 py-0.5 bg-muted/80 rounded text-[10px] text-muted-foreground">
+                <Plug className="w-2.5 h-2.5" />
+                <span>Plugin</span>
+            </div>
+
+            {/* Color preview swatches */}
+            <div className="flex gap-1 mb-2 mt-5">
+                {colors.slice(0, 6).map((color: string, idx: number) => (
+                    <div key={idx} className="w-4 h-4 rounded-sm border border-black/10" style={{ backgroundColor: color }} />
+                ))}
+            </div>
+
+            {/* Theme name */}
+            <div className="text-sm font-medium truncate">{theme.displayName}</div>
+            {theme.author && <div className="text-xs text-muted-foreground truncate">by {theme.author}</div>}
 
             {/* Selected indicator */}
             {isSelected && (

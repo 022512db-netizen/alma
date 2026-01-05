@@ -117,4 +117,8 @@ interface Window {
         install: () => Promise<{ success: boolean; error?: string }>;
         onStatusChange: (callback: (status: import('./preload').PlaywrightInstallStatus) => void) => () => void;
     };
+    pluginTheme: {
+        onApply: (callback: (event: import('./preload').PluginThemeApplyEvent) => void) => () => void;
+        onClear: (callback: () => void) => () => void;
+    };
 }

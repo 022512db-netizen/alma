@@ -53,6 +53,12 @@ import {
     skills,
     type SkillDBRecord,
     type NewSkillDBRecord,
+    plugins,
+    type Plugin,
+    type NewPlugin,
+    pluginPermissions,
+    type PluginPermission,
+    type PluginPermissionStatus,
     mcpOAuthTokens,
     type MCPOAuthToken,
     type NewMCPOAuthToken,
@@ -339,6 +345,39 @@ export class DatabaseService {
             )
         `;
 
+        // Plugins table for storing plugin installation states
+        const createPluginsTable = `
+            CREATE TABLE IF NOT EXISTS plugins (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                version TEXT NOT NULL,
+                description TEXT NOT NULL,
+                author TEXT NOT NULL,
+                icon TEXT,
+                source TEXT NOT NULL,
+                source_path TEXT NOT NULL,
+                manifest TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                settings TEXT NOT NULL DEFAULT '{}',
+                installed_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
+        // Plugin permissions table
+        const createPluginPermissionsTable = `
+            CREATE TABLE IF NOT EXISTS plugin_permissions (
+                id TEXT PRIMARY KEY,
+                plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+                permission TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                granted_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(plugin_id, permission)
+            )
+        `;
+
         // MCP OAuth tokens table for storing OAuth credentials per MCP server
         // Note: No foreign key constraint because servers can come from config file (not just database)
         const createMCPOAuthTokensTable = `
@@ -416,6 +455,9 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_prompts_name ON prompts(name)',
             'CREATE INDEX IF NOT EXISTS idx_skills_enabled ON skills(enabled)',
             'CREATE INDEX IF NOT EXISTS idx_skills_path ON skills(path)',
+            'CREATE INDEX IF NOT EXISTS idx_plugins_enabled ON plugins(enabled)',
+            'CREATE INDEX IF NOT EXISTS idx_plugins_source ON plugins(source)',
+            'CREATE INDEX IF NOT EXISTS idx_plugin_permissions_plugin_id ON plugin_permissions(plugin_id)',
             'CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_server_id ON mcp_oauth_tokens(server_id)',
             'CREATE INDEX IF NOT EXISTS idx_custom_themes_name ON custom_themes(name)',
             'CREATE INDEX IF NOT EXISTS idx_custom_themes_type ON custom_themes(type)',
@@ -434,6 +476,8 @@ export class DatabaseService {
         this.sqlite.exec(createWorkspacesTable);
         this.sqlite.exec(createPromptsTable);
         this.sqlite.exec(createSkillsTable);
+        this.sqlite.exec(createPluginsTable);
+        this.sqlite.exec(createPluginPermissionsTable);
         this.sqlite.exec(createMCPOAuthTokensTable);
         this.sqlite.exec(createCustomThemesTable);
         this.sqlite.exec(createMigrationsTable);
@@ -613,6 +657,32 @@ export class DatabaseService {
                 "UPDATE providers SET api_format = CASE WHEN is_response_api = 1 THEN 'openai-responses' ELSE 'openai-chat' END WHERE type = 'custom' AND api_format IS NULL"
             );
         } catch {}
+        // Migration: Recreate plugin_permissions table with new schema (TEXT id, created_at, updated_at)
+        try {
+            // Check if table exists with old schema (INTEGER id, no created_at)
+            const tableInfo = this.sqlite.prepare('PRAGMA table_info(plugin_permissions)').all() as { name: string }[];
+            const hasCreatedAt = tableInfo.some(col => col.name === 'created_at');
+
+            if (tableInfo.length > 0 && !hasCreatedAt) {
+                // Drop old table and recreate with new schema
+                this.sqlite.exec('DROP TABLE IF EXISTS plugin_permissions');
+                this.sqlite.exec(`
+                    CREATE TABLE IF NOT EXISTS plugin_permissions (
+                        id TEXT PRIMARY KEY,
+                        plugin_id TEXT NOT NULL REFERENCES plugins(id) ON DELETE CASCADE,
+                        permission TEXT NOT NULL,
+                        status TEXT NOT NULL DEFAULT 'pending',
+                        granted_at TEXT,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        UNIQUE(plugin_id, permission)
+                    )
+                `);
+                console.log('Migrated plugin_permissions table to new schema');
+            }
+        } catch (e) {
+            console.error('Error migrating plugin_permissions table:', e);
+        }
 
         // Create indexes that depend on migrated columns
         try {
@@ -3412,6 +3482,142 @@ export class DatabaseService {
         });
 
         transaction();
+    }
+
+    // Plugins CRUD
+    getAllPluginStates(): Plugin[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(plugins).all();
+    }
+
+    getPluginStateById(id: string): Plugin | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(plugins).where(eq(plugins.id, id)).get();
+    }
+
+    upsertPluginState(data: {
+        id: string;
+        name: string;
+        version: string;
+        description: string;
+        author: string;
+        icon?: string;
+        source: 'local' | 'global' | 'npm' | 'url' | 'marketplace';
+        sourcePath: string;
+        manifest: string;
+        enabled: boolean;
+        settings: string;
+        installedAt: string;
+        updatedAt: string;
+    }): Plugin {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const existing = this.getPluginStateById(data.id);
+
+        if (existing) {
+            // Update existing record
+            return this.db
+                .update(plugins)
+                .set({
+                    name: data.name,
+                    version: data.version,
+                    description: data.description,
+                    author: data.author,
+                    icon: data.icon,
+                    source: data.source,
+                    sourcePath: data.sourcePath,
+                    manifest: data.manifest,
+                    enabled: data.enabled,
+                    settings: data.settings,
+                    updatedAt: data.updatedAt,
+                })
+                .where(eq(plugins.id, data.id))
+                .returning()
+                .get();
+        } else {
+            // Insert new record
+            const newRecord: NewPlugin = {
+                id: data.id,
+                name: data.name,
+                version: data.version,
+                description: data.description,
+                author: data.author,
+                icon: data.icon,
+                source: data.source,
+                sourcePath: data.sourcePath,
+                manifest: data.manifest,
+                enabled: data.enabled,
+                settings: data.settings,
+                installedAt: data.installedAt,
+                updatedAt: data.updatedAt,
+            };
+            return this.db.insert(plugins).values(newRecord).returning().get();
+        }
+    }
+
+    deletePluginState(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(plugins).where(eq(plugins.id, id)).run();
+        return result.changes > 0;
+    }
+
+    // Plugin Permissions CRUD
+    getPluginPermissions(pluginId: string): PluginPermission[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(pluginPermissions).where(eq(pluginPermissions.pluginId, pluginId)).all();
+    }
+
+    upsertPluginPermission(data: { pluginId: string; permission: string; status: PluginPermissionStatus; grantedAt?: string }): PluginPermission {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+
+        // Check if permission exists
+        const existing = this.db
+            .select()
+            .from(pluginPermissions)
+            .where(and(eq(pluginPermissions.pluginId, data.pluginId), eq(pluginPermissions.permission, data.permission)))
+            .get();
+
+        if (existing) {
+            return this.db
+                .update(pluginPermissions)
+                .set({
+                    status: data.status,
+                    grantedAt: data.grantedAt,
+                    updatedAt: now,
+                })
+                .where(eq(pluginPermissions.id, existing.id))
+                .returning()
+                .get();
+        } else {
+            return this.db
+                .insert(pluginPermissions)
+                .values({
+                    id: crypto.randomUUID(),
+                    pluginId: data.pluginId,
+                    permission: data.permission,
+                    status: data.status,
+                    grantedAt: data.grantedAt,
+                    createdAt: now,
+                    updatedAt: now,
+                })
+                .returning()
+                .get();
+        }
     }
 
     // Custom Themes CRUD

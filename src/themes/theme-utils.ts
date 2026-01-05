@@ -197,7 +197,25 @@ export function getActiveThemeName(effectiveTheme: 'light' | 'dark', darkTheme: 
 }
 
 // Re-export base46 utilities
-export { getTheme, getThemeInfo, getDarkThemes, getLightThemes, getAllThemeNames, hasTheme, THEME_LIST } from './base46';
+export { getTheme, getThemeInfo, getDarkThemes, getLightThemes, getAllThemeNames, hasTheme, THEME_LIST, clearThemeCSSVariables } from './base46';
 
 // Re-export types
 export type { ThemeInfo, Base46Theme } from './base46';
+
+/**
+ * Apply plugin theme CSS variables
+ */
+export function applyPluginThemeCSSVariables(cssVariables: Record<string, string>): void {
+    const root = document.documentElement;
+    Object.entries(cssVariables).forEach(([property, value]) => {
+        root.style.setProperty(property, value);
+    });
+}
+
+/**
+ * Clear plugin theme CSS variables
+ */
+export function clearPluginThemeCSSVariables(): void {
+    clearThemeCSSVariables();
+    clearSyntaxCSSVariables();
+}

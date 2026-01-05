@@ -82,6 +82,7 @@ import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { pluginManager } from './plugins';
+import { themeManager } from './plugins/themeManager';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
@@ -1289,6 +1290,12 @@ export class APIServer {
         this.app.put('/api/plugins/:id/permissions', this.updatePluginPermissions.bind(this));
         this.app.post('/api/plugins/refresh', this.refreshPlugins.bind(this));
         this.app.get('/api/plugins-path', this.getPluginsPath.bind(this));
+
+        // Plugin themes routes
+        this.app.get('/api/plugin-themes', this.getPluginThemes.bind(this));
+        this.app.get('/api/plugin-themes/:id', this.getPluginTheme.bind(this));
+        this.app.post('/api/plugin-themes/:id/apply', this.applyPluginTheme.bind(this));
+        this.app.post('/api/plugin-themes/clear', this.clearPluginTheme.bind(this));
 
         // Workspace routes - IMPORTANT: Put specific routes before generic :id routes
         this.app.get('/api/workspaces', this.getWorkspaces.bind(this));
@@ -8394,6 +8401,57 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         skillsManager.loadSkills().catch(error => {
             console.error('[Skills] Background initialization failed:', error);
         });
+
+        // Initialize plugin manager with database callbacks
+        pluginManager.setDBCallbacks(
+            async () => {
+                const records = databaseService.getAllPluginStates();
+                return records.map(r => ({
+                    id: r.id,
+                    name: r.name,
+                    version: r.version,
+                    description: r.description,
+                    author: r.author,
+                    icon: r.icon ?? undefined,
+                    source: r.source as 'local' | 'global' | 'npm' | 'url' | 'marketplace',
+                    sourcePath: r.sourcePath,
+                    manifest: r.manifest,
+                    enabled: r.enabled,
+                    settings: r.settings,
+                    installedAt: r.installedAt,
+                    updatedAt: r.updatedAt,
+                }));
+            },
+            async state => {
+                databaseService.upsertPluginState(state);
+            },
+            async id => {
+                return databaseService.deletePluginState(id);
+            },
+            async pluginId => {
+                const records = databaseService.getPluginPermissions(pluginId);
+                return records.map(r => ({
+                    pluginId: r.pluginId,
+                    permission: r.permission,
+                    status: r.status as 'granted' | 'denied' | 'pending',
+                    grantedAt: r.grantedAt ?? undefined,
+                }));
+            },
+            async state => {
+                databaseService.upsertPluginPermission({
+                    pluginId: state.pluginId,
+                    permission: state.permission,
+                    status: state.status as 'granted' | 'denied' | 'pending',
+                    grantedAt: state.grantedAt,
+                });
+            }
+        );
+        pluginManager
+            .loadPlugins()
+            .then(() => pluginManager.activateEnabledPlugins())
+            .catch(error => {
+                console.error('[Plugins] Background initialization failed:', error);
+            });
         logServer('Background tasks scheduled');
 
         // Find an available port before starting
@@ -11025,6 +11083,66 @@ Rules:
         } catch (error) {
             console.error('Error getting plugins path:', error);
             res.status(500).json({ error: 'Failed to get plugins path' });
+        }
+    }
+
+    // Plugin Themes handlers
+    private getPluginThemes(_req: express.Request, res: express.Response) {
+        try {
+            const themes = themeManager.getThemeInfoList();
+            const darkThemes = themeManager.getDarkThemes();
+            const lightThemes = themeManager.getLightThemes();
+            const currentThemeId = themeManager.getCurrentThemeId();
+            res.json({ themes, darkThemes, lightThemes, currentThemeId });
+        } catch (error) {
+            console.error('Error getting plugin themes:', error);
+            res.status(500).json({ error: 'Failed to get plugin themes' });
+        }
+    }
+
+    private getPluginTheme(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const theme = themeManager.getTheme(id);
+            if (!theme) {
+                res.status(404).json({ error: 'Theme not found' });
+                return;
+            }
+            res.json(theme);
+        } catch (error) {
+            console.error('Error getting plugin theme:', error);
+            res.status(500).json({ error: 'Failed to get plugin theme' });
+        }
+    }
+
+    private applyPluginTheme(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = themeManager.applyTheme(id);
+            if (!success) {
+                res.status(404).json({ error: 'Theme not found' });
+                return;
+            }
+
+            // Broadcast theme change to all clients
+            this.broadcastPluginsSync('plugin_theme_applied', { themeId: id });
+            res.json({ success: true, themeId: id });
+        } catch (error) {
+            console.error('Error applying plugin theme:', error);
+            res.status(500).json({ error: 'Failed to apply plugin theme' });
+        }
+    }
+
+    private clearPluginTheme(_req: express.Request, res: express.Response) {
+        try {
+            themeManager.clearTheme();
+
+            // Broadcast theme cleared to all clients
+            this.broadcastPluginsSync('plugin_theme_cleared', {});
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error clearing plugin theme:', error);
+            res.status(500).json({ error: 'Failed to clear plugin theme' });
         }
     }
 

@@ -332,3 +332,25 @@ contextBridge.exposeInMainWorld('webSearch', {
 contextBridge.exposeInMainWorld('webFetch', {
     openBrowser: (url?: string) => ipcRenderer.invoke('webfetch-open-debug-window', url) as Promise<string>,
 });
+
+// Plugin Theme types
+export interface PluginThemeApplyEvent {
+    themeId: string;
+    themeName: string;
+    type: 'dark' | 'light';
+    cssVariables: Record<string, string>;
+}
+
+// Expose plugin theme API
+contextBridge.exposeInMainWorld('pluginTheme', {
+    onApply: (callback: (event: PluginThemeApplyEvent) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, event: PluginThemeApplyEvent) => callback(event);
+        ipcRenderer.on('plugin-theme-apply', handler);
+        return () => ipcRenderer.removeListener('plugin-theme-apply', handler);
+    },
+    onClear: (callback: () => void) => {
+        const handler = () => callback();
+        ipcRenderer.on('plugin-theme-clear', handler);
+        return () => ipcRenderer.removeListener('plugin-theme-clear', handler);
+    },
+});

@@ -1027,7 +1027,12 @@
             "createTheme": "创建主题",
             "noCustomThemes": "暂无自定义主题。点击「创建主题」开始创建。",
             "customDarkThemes": "自定义深色主题",
-            "customLightThemes": "自定义浅色主题"
+            "customLightThemes": "自定义浅色主题",
+            "pluginThemes": "插件主题",
+            "pluginThemesDesc": "由已安装插件提供的主题",
+            "pluginDarkThemes": "插件深色主题",
+            "pluginLightThemes": "插件浅色主题",
+            "clearPluginTheme": "清除"
         },
         "themeEditor": {
             "createTitle": "创建自定义主题",

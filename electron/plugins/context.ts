@@ -4,6 +4,7 @@ import { app } from 'electron';
 import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
 import { pluginHooks, type HookName, type HookHandler } from './hooks';
+import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 
 // ============================================================================
 // Logger Interface
@@ -118,6 +119,16 @@ export interface Theme {
     name: string;
     type: 'dark' | 'light';
 }
+
+export interface ThemeRegistrationOptions {
+    name: string;
+    displayName: string;
+    type: 'dark' | 'light';
+    colors: PluginThemeColors;
+    description?: string;
+}
+
+export { PluginThemeColors, PluginThemeInfo };
 
 // ============================================================================
 // Tool Types
@@ -306,6 +317,10 @@ export interface PluginContext {
         readonly theme: {
             current: Theme;
             onChange: Event<Theme>;
+            register(options: ThemeRegistrationOptions): Disposable;
+            list(): PluginThemeInfo[];
+            getDarkThemes(): PluginThemeInfo[];
+            getLightThemes(): PluginThemeInfo[];
         };
     };
 
@@ -625,6 +640,37 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                             if (idx !== -1) themeChangeListeners.splice(idx, 1);
                         },
                     };
+                },
+                register(themeOptions: ThemeRegistrationOptions): Disposable {
+                    const themeId = `${plugin.id}:${themeOptions.name}`;
+                    const fullTheme: PluginTheme = {
+                        id: themeId,
+                        pluginId: plugin.id,
+                        name: themeOptions.name,
+                        displayName: themeOptions.displayName,
+                        type: themeOptions.type,
+                        colors: themeOptions.colors,
+                        description: themeOptions.description,
+                        author: typeof plugin.author === 'string' ? plugin.author : plugin.author.name,
+                    };
+                    themeManager.registerTheme(fullTheme);
+                    logger.info(`Registered theme: ${themeOptions.displayName}`);
+
+                    return {
+                        dispose: () => {
+                            themeManager.unregisterTheme(themeId);
+                            logger.info(`Unregistered theme: ${themeOptions.displayName}`);
+                        },
+                    };
+                },
+                list(): PluginThemeInfo[] {
+                    return themeManager.getThemeInfoList();
+                },
+                getDarkThemes(): PluginThemeInfo[] {
+                    return themeManager.getDarkThemes();
+                },
+                getLightThemes(): PluginThemeInfo[] {
+                    return themeManager.getLightThemes();
                 },
             },
         },

@@ -1027,7 +1027,12 @@
             "createTheme": "Create Theme",
             "noCustomThemes": "No custom themes yet. Click 'Create Theme' to get started.",
             "customDarkThemes": "Custom Dark Themes",
-            "customLightThemes": "Custom Light Themes"
+            "customLightThemes": "Custom Light Themes",
+            "pluginThemes": "Plugin Themes",
+            "pluginThemesDesc": "Themes provided by installed plugins",
+            "pluginDarkThemes": "Plugin Dark Themes",
+            "pluginLightThemes": "Plugin Light Themes",
+            "clearPluginTheme": "Clear"
         },
         "themeEditor": {
             "createTitle": "Create Custom Theme",

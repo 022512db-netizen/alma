@@ -2,7 +2,13 @@ import { useEffect } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { useCustomThemes } from '@/hooks/useCustomThemes';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
-import { applyBase46Theme, applyBase46ThemeForMode, setCustomThemesCache } from '@/themes/theme-utils';
+import {
+    applyBase46Theme,
+    applyBase46ThemeForMode,
+    setCustomThemesCache,
+    applyPluginThemeCSSVariables,
+    clearPluginThemeCSSVariables,
+} from '@/themes/theme-utils';
 import { settingsSyncClient } from '@/lib/settingsSync';
 
 const DEFAULT_FONT_SIZE = 15;
@@ -148,6 +154,33 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
         return unsubscribe;
     }, []);
+
+    // Listen for plugin theme events from the main process
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.pluginTheme) {
+            return;
+        }
+
+        const unsubscribeApply = window.pluginTheme.onApply(event => {
+            console.log('[ThemeContext] Applying plugin theme:', event.themeName);
+            applyPluginThemeCSSVariables(event.cssVariables);
+        });
+
+        const unsubscribeClear = window.pluginTheme.onClear(() => {
+            console.log('[ThemeContext] Clearing plugin theme');
+            clearPluginThemeCSSVariables();
+            // Re-apply the current base46 theme after clearing plugin theme
+            const darkTheme = settings?.themeConfig?.darkTheme;
+            const lightTheme = settings?.themeConfig?.lightTheme;
+            const themeName = effectiveTheme === 'dark' ? darkTheme : lightTheme;
+            applyBase46Theme(themeName ?? null);
+        });
+
+        return () => {
+            unsubscribeApply();
+            unsubscribeClear();
+        };
+    }, [effectiveTheme, settings?.themeConfig?.darkTheme, settings?.themeConfig?.lightTheme]);
 
     // Register and set syntax highlighting themes (for code blocks)
     // Also depend on customThemes to re-apply when custom themes are loaded
