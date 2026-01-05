@@ -14,11 +14,9 @@ Anthropic 提供 Claude 系列模型，以乐于助人、无害和诚实的行�
 
 | 模型 | 描述 | 上下文窗口 |
 |------|------|------------|
-| claude-3-5-sonnet | 智能与速度的最佳平衡 | 200K |
-| claude-3-5-haiku | 快速且经济 | 200K |
-| claude-3-opus | 最强大的 Claude 3 模型 | 200K |
-| claude-3-sonnet | 均衡的 Claude 3 模型 | 200K |
-| claude-3-haiku | 最快的 Claude 3 模型 | 200K |
+| claude-sonnet-4 | 智能与速度的最佳平衡 | 200K |
+| claude-haiku-4-5 | 快速且经济 | 200K |
+| claude-opus-4 | 最强大的 Claude 模型 | 200K |
 
 ## 配置选项
 

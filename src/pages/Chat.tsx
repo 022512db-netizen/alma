@@ -58,6 +58,8 @@ import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPick
 import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
 import { useACPCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
+import { settingsSyncClient } from '@/lib/settingsSync';
+import { pluginsApiClient } from '@/services/pluginsApiClient';
 
 const extractResponseBodyError = (responseBodyJson: string): string | null => {
     // Fix invalid JSON escape sequences (e.g., \` which is not valid in JSON)
@@ -322,6 +324,36 @@ export function Chat({
                 console.error('[Chat] Failed to activate thread:', err);
             });
         }
+    }, [threadId]);
+
+    // Listen for plugin settings changes and reload the plugin
+    useEffect(() => {
+        const unsubscribe = settingsSyncClient.addSettingsListener(async message => {
+            if (message.type === 'plugin_settings_updated') {
+                const { id } = message.data;
+                console.log(`[Chat] Plugin settings updated: ${id}, reloading plugin...`);
+                try {
+                    // Get plugin info to check if it's enabled
+                    const plugin = await pluginsApiClient.getPlugin(id);
+                    if (plugin?.enabled) {
+                        // Reload plugin by disabling and re-enabling
+                        await pluginsApiClient.disablePlugin(id);
+                        await pluginsApiClient.enablePlugin(id);
+                        console.log(`[Chat] Plugin ${id} reloaded successfully`);
+
+                        // Re-trigger thread.activated hook to update plugin UI (e.g., status bar)
+                        if (threadId) {
+                            await chatApiClient.activateThread(threadId);
+                            console.log(`[Chat] Re-activated thread ${threadId} to refresh plugin state`);
+                        }
+                    }
+                } catch (err) {
+                    console.error(`[Chat] Failed to reload plugin ${id}:`, err);
+                }
+            }
+        });
+
+        return unsubscribe;
     }, [threadId]);
 
     // Prompts picker state

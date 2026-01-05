@@ -156,8 +156,8 @@ Alma uses a dedicated **Tool Model** for tool-related operations, separate from 
 **Recommended models** (fast + good quality):
 | Provider | Model |
 |----------|-------|
-| OpenAI | `gpt-4o`, `gpt-4o-mini` |
-| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` |
+| OpenAI | `gpt-4o-mini` |
+| Anthropic | `claude-haiku-4-5` |
 | Google | `gemini-2.0-flash`, `gemini-1.5-flash` |
 
 ::: danger

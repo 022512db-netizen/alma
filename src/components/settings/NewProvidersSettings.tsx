@@ -167,7 +167,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'openai' as const,
         description: 'OpenAI GPT models including GPT-4 and GPT-3.5',
         baseURL: 'https://api.openai.com/v1',
-        models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'],
+        models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo', 'gpt-3.5-turbo'],
     },
     {
         id: 'anthropic',
@@ -191,7 +191,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'aihubmix' as const,
         descriptionKey: 'providers.aihubmix.description',
         baseURL: 'https://aihubmix.com/v1',
-        models: ['gpt-4o', 'gpt-4o-mini', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'],
+        models: ['gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'],
     },
     {
         id: 'deepseek',
@@ -223,7 +223,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'openrouter' as const,
         description: 'Access hundreds of AI models through OpenRouter unified API',
         baseURL: 'https://openrouter.ai/api/v1',
-        models: ['openai/gpt-4o', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5', 'meta-llama/llama-3.2-90b-instruct'],
+        models: ['openai/gpt-4o-mini', 'openai/gpt-4o', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5', 'meta-llama/llama-3.2-90b-instruct'],
     },
     {
         id: 'azure',
@@ -231,7 +231,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'azure' as const,
         description: 'Microsoft Azure OpenAI Service with enterprise features',
         baseURL: '', // User needs to provide their Azure resource endpoint
-        models: ['gpt-4o', 'gpt-4o-mini', 'gpt-4', 'gpt-4-turbo', 'gpt-35-turbo'],
+        models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4', 'gpt-4-turbo', 'gpt-35-turbo'],
         requiresBaseURL: true, // Azure requires the resource endpoint URL
     },
     {
@@ -240,7 +240,7 @@ const PREDEFINED_PROVIDERS = [
         type: 'copilot' as const,
         description: 'Access AI models through your GitHub Copilot subscription (requires OAuth)',
         baseURL: 'https://api.githubcopilot.com',
-        models: ['gpt-4o', 'gpt-4o-mini', 'claude-3.5-sonnet', 'claude-sonnet-4', 'o1', 'o1-mini', 'o3-mini'],
+        models: ['gpt-4o-mini', 'gpt-4o', 'claude-3.5-sonnet', 'claude-sonnet-4', 'o1', 'o1-mini', 'o3-mini'],
         isOAuth: true, // Special flag to indicate OAuth-based authentication
     },
     {

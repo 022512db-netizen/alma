@@ -50,7 +50,7 @@ Despite needing speed, the Tool Model's tasks require genuine intelligence:
 A model that's fast but inaccurate will cause frustrating errors throughout your workflow. A model that's accurate but slow will make the app feel unresponsive.
 
 ::: tip The Sweet Spot
-The recommended models (like `gpt-4o-mini`, `claude-3-5-haiku`, `gemini-2.0-flash`) hit the sweet spot: they're small enough to respond in under 1 second, but capable enough to handle tool operations accurately.
+The recommended models (like `gpt-4o-mini`, `claude-haiku-4-5`, `gemini-2.0-flash`) hit the sweet spot: they're small enough to respond in under 1 second, but capable enough to handle tool operations accurately.
 :::
 
 ### Choosing a Tool Model
@@ -59,8 +59,8 @@ The recommended models (like `gpt-4o-mini`, `claude-3-5-haiku`, `gemini-2.0-flas
 
 | Provider | Recommended | Why |
 |----------|-------------|-----|
-| OpenAI | `gpt-4o`, `gpt-4o-mini` | Fast, excellent tool support |
-| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` | Very fast, good quality |
+| OpenAI | `gpt-4o-mini` | Fast, excellent tool support |
+| Anthropic | `claude-haiku-4-5` | Very fast, good quality |
 | Google | `gemini-2.0-flash`, `gemini-1.5-flash` | Extremely fast |
 | DeepSeek | `deepseek-chat` | Fast and cost-effective |
 

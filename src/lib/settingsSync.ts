@@ -12,7 +12,15 @@ export interface ThemePreviewMessage {
     timestamp: string;
 }
 
-export type SettingsBroadcastMessage = SettingsUpdatedMessage | ThemePreviewMessage;
+export interface PluginSettingsUpdatedMessage {
+    type: 'plugin_settings_updated';
+    data: {
+        id: string;
+        settings: Record<string, unknown>;
+    };
+}
+
+export type SettingsBroadcastMessage = SettingsUpdatedMessage | ThemePreviewMessage | PluginSettingsUpdatedMessage;
 
 class SettingsSyncClient {
     private baseURL: string | null = null;

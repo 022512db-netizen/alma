@@ -1636,7 +1636,7 @@ export class APIServer {
                     case 'google':
                         return 'gemini-2.0-flash';
                     case 'copilot':
-                        return 'gpt-4o';
+                        return 'gpt-4o-mini';
                     default:
                         return 'gpt-4o-mini';
                 }
@@ -2003,7 +2003,7 @@ export class APIServer {
                                 error: `Failed to connect to provider: ${errorMessage}`,
                             });
                         }
-                        const fallbackModels = ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-3.5-turbo'];
+                        const fallbackModels = ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo', 'gpt-3.5-turbo'];
                         modelsWithCapabilities = await Promise.all(
                             fallbackModels.map(async id => ({
                                 id,
@@ -2177,7 +2177,7 @@ export class APIServer {
                         }
                     } catch (error) {
                         console.error('Error fetching AiHubMix models:', error);
-                        const fallbackModels = ['gpt-4o', 'gpt-4o-mini', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'];
+                        const fallbackModels = ['gpt-4o-mini', 'gpt-4o', 'claude-3-5-sonnet-20241022', 'gemini-1.5-pro', 'deepseek-chat'];
                         modelsWithCapabilities = await Promise.all(
                             fallbackModels.map(async id => ({
                                 id,
@@ -2239,7 +2239,7 @@ export class APIServer {
                         }
                     } catch (error) {
                         console.error('Error fetching OpenRouter models:', error);
-                        const fallbackModels = ['openai/gpt-4o', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5'];
+                        const fallbackModels = ['openai/gpt-4o-mini', 'openai/gpt-4o', 'anthropic/claude-3.5-sonnet', 'google/gemini-pro-1.5'];
                         modelsWithCapabilities = await Promise.all(
                             fallbackModels.map(async id => ({
                                 id,
@@ -2415,8 +2415,8 @@ export class APIServer {
                     // Azure OpenAI uses deployment names which are custom per resource
                     // We provide common deployment name suggestions, users should add their actual deployment names
                     const azureModels = [
-                        { id: 'gpt-4o', name: 'GPT-4o' },
                         { id: 'gpt-4o-mini', name: 'GPT-4o Mini' },
+                        { id: 'gpt-4o', name: 'GPT-4o' },
                         { id: 'gpt-4', name: 'GPT-4' },
                         { id: 'gpt-4-turbo', name: 'GPT-4 Turbo' },
                         { id: 'gpt-35-turbo', name: 'GPT-3.5 Turbo' },
@@ -7041,6 +7041,46 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 messagesWithMemory = updatedDbMessages.map(m => m.message);
                                 console.log(`[AutoCompact] Compaction persisted. Using ${messagesWithMemory.length} messages for API call`);
                             }
+                        }
+                    }
+                }
+
+                // Trigger chat.message.willSend hook for plugins to modify the message
+                const lastUserMessageIndex = messagesWithMemory.findLastIndex(m => m.role === 'user');
+                if (lastUserMessageIndex >= 0) {
+                    const lastUserMessage = messagesWithMemory[lastUserMessageIndex];
+                    // Extract text content from the message parts
+                    const textParts = lastUserMessage.parts?.filter((p): p is { type: 'text'; text: string } => p.type === 'text') ?? [];
+                    const originalContent = textParts.map(p => p.text).join('\n');
+
+                    if (originalContent) {
+                        const hookOutput: { content?: string; cancel?: boolean } = {};
+                        await pluginHooks.trigger(
+                            'chat.message.willSend',
+                            {
+                                threadId,
+                                content: originalContent,
+                                model: modelId,
+                                providerId,
+                            },
+                            hookOutput
+                        );
+
+                        // If hook modified the content, update the message
+                        if (hookOutput.content && hookOutput.content !== originalContent) {
+                            console.log('[Plugins] chat.message.willSend hook modified content');
+                            // Create a new message with the modified content
+                            const modifiedMessage: UIMessage = {
+                                ...lastUserMessage,
+                                parts: lastUserMessage.parts?.map(part => (part.type === 'text' ? { ...part, text: hookOutput.content! } : part)) ?? [
+                                    { type: 'text', text: hookOutput.content },
+                                ],
+                            };
+                            messagesWithMemory = [
+                                ...messagesWithMemory.slice(0, lastUserMessageIndex),
+                                modifiedMessage,
+                                ...messagesWithMemory.slice(lastUserMessageIndex + 1),
+                            ];
                         }
                     }
                 }

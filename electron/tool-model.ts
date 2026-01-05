@@ -1,9 +1,9 @@
 import { databaseService, type Provider } from './database-sqlite';
 
 // Preferred tool models for each provider type (fast models that maintain quality)
-// These are exact model IDs or patterns - ordered by preference (newest/best first)
+// These are exact model IDs or patterns - ordered by preference (cost-effective + fast first)
 const PREFERRED_TOOL_MODELS: Record<string, string[]> = {
-    openai: ['gpt-4o', 'gpt-4o-2024-11-20', 'gpt-4o-mini', 'gpt-4o-mini-2024-07-18'],
+    openai: ['gpt-4o-mini', 'gpt-4o-mini-2024-07-18', 'gpt-4o', 'gpt-4o-2024-11-20'],
     anthropic: ['claude-haiku-4-5-20251001', 'claude-3-5-haiku-20241022', 'claude-3-haiku-20240307'],
     google: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-exp', 'gemini-1.5-flash'],
 };
@@ -51,8 +51,9 @@ export function getAutoDetectedToolModel(): string | null {
     const providers = databaseService.getAllProviders();
 
     // Get enabled providers sorted by priority
+    // Filter out ACP providers as they manage their own tools and are not suitable as tool models
     const enabledProviders = providers
-        .filter((p: Provider) => p.enabled && p.apiKey)
+        .filter((p: Provider) => p.enabled && p.apiKey && p.type !== 'acp')
         .sort((a: Provider, b: Provider) => {
             const aIndex = PROVIDER_PRIORITY.indexOf(a.type);
             const bIndex = PROVIDER_PRIORITY.indexOf(b.type);

@@ -31,7 +31,7 @@ The Tool Model handles background operations like tool selection, memory, and th
 
 1. Go to **Settings** → **General**
 2. Find the **Tool Model** section
-3. Select a fast model (e.g., `gpt-4o-mini` or `claude-3-5-haiku`)
+3. Select a fast model (e.g., `gpt-4o-mini` or `claude-haiku-4-5`)
 4. Click **Test** to verify performance
 
 ::: tip
@@ -42,7 +42,7 @@ See [Tool Model Settings](/settings/general#tool-model) for detailed configurati
 
 1. In the main chat area, click the **model selector** at the top
 2. Choose a model from your configured providers
-3. Models are shown as `ProviderName:ModelName` (e.g., "OpenAI:gpt-4o")
+3. Models are shown as `ProviderName:ModelName` (e.g., "OpenAI:gpt-4o-mini")
 
 ## Step 4: Start Chatting
 

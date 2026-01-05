@@ -76,7 +76,7 @@
         },
         "baseUrlOptional": "（可选，留空使用默认值）",
         "baseUrlOptionalDescription": "可选，留空使用官方 API 地址",
-        "modelPlaceholder": "例如：gpt-4o, claude-sonnet-4",
+        "modelPlaceholder": "例如：gpt-4o-mini, claude-sonnet-4",
         "testConnection": "测试连接",
         "connectionSuccess": "连接成功！",
         "connectionFailed": "连接测试失败",

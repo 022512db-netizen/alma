@@ -76,7 +76,7 @@
         },
         "baseUrlOptional": "（オプション、空白の場合はデフォルトを使用）",
         "baseUrlOptionalDescription": "オプション、空白の場合は公式APIアドレスを使用",
-        "modelPlaceholder": "例：gpt-4o, claude-sonnet-4",
+        "modelPlaceholder": "例：gpt-4o-mini, claude-sonnet-4",
         "testConnection": "接続テスト",
         "connectionSuccess": "接続成功！",
         "connectionFailed": "接続テストに失敗しました",

@@ -88,10 +88,13 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const effectiveValue = value || autoDetectedModel;
 
     // Build all model options from enabled providers' all available models
+    // Filter out ACP providers as they are not suitable for tool model usage
     const allModels = useMemo(() => {
         const models: ModelOption[] = [];
         for (const provider of providers) {
             if (!provider.enabled || !provider.apiKey) continue;
+            // Skip ACP providers - they manage their own tools and are not suitable as tool models
+            if (provider.type === 'acp') continue;
             const providerModels = allProviderModels[provider.id] || [];
             for (const model of providerModels) {
                 models.push({

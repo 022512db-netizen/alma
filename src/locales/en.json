@@ -76,7 +76,7 @@
         },
         "baseUrlOptional": "(Optional, leave empty to use default)",
         "baseUrlOptionalDescription": "Optional, leave empty to use official API address",
-        "modelPlaceholder": "e.g.: gpt-4o, claude-sonnet-4",
+        "modelPlaceholder": "e.g.: gpt-4o-mini, claude-sonnet-4",
         "testConnection": "Test Connection",
         "connectionSuccess": "Connection successful!",
         "connectionFailed": "Connection test failed",

@@ -113,8 +113,8 @@ Alma 使用专门的 **Tool Model** 处理工具相关操作，与你的主聊�
 **推荐模型**（快速 + 高质量）：
 | 服务商 | 模型 |
 |--------|------|
-| OpenAI | `gpt-4o`, `gpt-4o-mini` |
-| Anthropic | `claude-3-5-haiku`, `claude-3-haiku` |
+| OpenAI | `gpt-4o-mini` |
+| Anthropic | `claude-haiku-4-5` |
 | Google | `gemini-2.0-flash`, `gemini-1.5-flash` |
 
 ::: danger

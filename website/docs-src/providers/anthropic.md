@@ -14,11 +14,9 @@ Anthropic provides the Claude series of models, known for their helpful, harmles
 
 | Model | Description | Context Window |
 |-------|-------------|----------------|
-| claude-3-5-sonnet | Best balance of intelligence and speed | 200K |
-| claude-3-5-haiku | Fast and cost-effective | 200K |
-| claude-3-opus | Most capable Claude 3 model | 200K |
-| claude-3-sonnet | Balanced Claude 3 model | 200K |
-| claude-3-haiku | Fastest Claude 3 model | 200K |
+| claude-sonnet-4 | Best balance of intelligence and speed | 200K |
+| claude-haiku-4-5 | Fast and cost-effective | 200K |
+| claude-opus-4 | Most capable Claude model | 200K |
 
 ## Configuration Options
 

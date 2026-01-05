@@ -16,8 +16,8 @@ After setup, Alma fetches available models automatically. Common models include:
 
 | Model | Description | Context Window |
 |-------|-------------|----------------|
-| gpt-4o | Latest flagship model, multimodal | 128K |
-| gpt-4o-mini | Smaller, faster version of GPT-4o | 128K |
+| gpt-4o-mini | Smaller, faster, cost-effective version of GPT-4o | 128K |
+| gpt-4o | Flagship model, multimodal | 128K |
 | gpt-4-turbo | Previous generation flagship | 128K |
 | gpt-4 | Original GPT-4 | 8K |
 | gpt-3.5-turbo | Fast and cost-effective | 16K |

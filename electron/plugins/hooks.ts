@@ -7,13 +7,15 @@ import type { Disposable } from './types';
 
 export interface ChatMessageWillSendInput {
     threadId: string;
-    message: UIMessage;
+    /** The text content of the user's message */
+    content: string;
     model: string;
     providerId: string;
 }
 
 export interface ChatMessageWillSendOutput {
-    message?: UIMessage;
+    /** Modified content (if undefined, original content is used) */
+    content?: string;
     cancel?: boolean;
 }
 

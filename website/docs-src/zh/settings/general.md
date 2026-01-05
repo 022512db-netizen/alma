@@ -50,7 +50,7 @@ Tool Model 用于：
 一个快但不准确的模型会在整个工作流程中造成令人沮丧的错误。一个准确但慢的模型会让应用感觉反应迟钝。
 
 ::: tip 最佳平衡点
-推荐的模型（如 `gpt-4o-mini`、`claude-3-5-haiku`、`gemini-2.0-flash`）达到了最佳平衡点：它们足够小，可以在 1 秒内响应，但又足够强大，可以准确处理工具操作。
+推荐的模型（如 `gpt-4o-mini`、`claude-haiku-4-5`、`gemini-2.0-flash`）达到了最佳平衡点：它们足够小，可以在 1 秒内响应，但又足够强大，可以准确处理工具操作。
 :::
 
 ### 选择 Tool Model
@@ -59,8 +59,8 @@ Tool Model 用于：
 
 | 服务商 | 推荐 | 原因 |
 |--------|------|------|
-| OpenAI | `gpt-4o`、`gpt-4o-mini` | 快速，出色的工具支持 |
-| Anthropic | `claude-3-5-haiku`、`claude-3-haiku` | 非常快，质量好 |
+| OpenAI | `gpt-4o-mini` | 快速，出色的工具支持 |
+| Anthropic | `claude-haiku-4-5` | 非常快，质量好 |
 | Google | `gemini-2.0-flash`、`gemini-1.5-flash` | 极快 |
 | DeepSeek | `deepseek-chat` | 快速且经济 |
 

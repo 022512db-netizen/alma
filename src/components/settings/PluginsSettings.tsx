@@ -10,6 +10,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     AlertDialog,
@@ -127,6 +129,12 @@ export function PluginsSettings() {
     const [isInstalling, setIsInstalling] = useState(false);
     const [installError, setInstallError] = useState<string | null>(null);
     const [togglingPermissions, setTogglingPermissions] = useState<Set<string>>(new Set());
+
+    // Configuration dialog state
+    const [configPlugin, setConfigPlugin] = useState<PluginInfo | null>(null);
+    const [configValues, setConfigValues] = useState<Record<string, unknown>>({});
+    const [isSavingConfig, setIsSavingConfig] = useState(false);
+    const [configError, setConfigError] = useState<string | null>(null);
 
     const installedPluginIds = new Set(plugins.map(p => p.id));
 
@@ -258,6 +266,34 @@ export function PluginsSettings() {
                 return next;
             });
         }
+    };
+
+    const handleOpenConfiguration = (plugin: PluginInfo) => {
+        setConfigPlugin(plugin);
+        setConfigValues({ ...plugin.settings });
+        setConfigError(null);
+    };
+
+    const handleSaveConfiguration = async () => {
+        if (!configPlugin) return;
+
+        setIsSavingConfig(true);
+        setConfigError(null);
+
+        try {
+            await pluginsApiClient.updatePluginSettings(configPlugin.id, configValues);
+            await mutate();
+            setConfigPlugin(null);
+        } catch (err) {
+            console.error('Failed to save plugin settings:', err);
+            setConfigError(err instanceof Error ? err.message : t('settings.plugins.configSaveError', 'Failed to save settings'));
+        } finally {
+            setIsSavingConfig(false);
+        }
+    };
+
+    const handleConfigValueChange = (key: string, value: unknown) => {
+        setConfigValues(prev => ({ ...prev, [key]: value }));
     };
 
     // Filter marketplace plugins
@@ -409,15 +445,22 @@ export function PluginsSettings() {
                                     </div>
                                 )}
                                 {plugin.manifest.contributes?.configuration && (
-                                    <div className="space-y-1">
-                                        <div className="text-xs font-medium flex items-center gap-1">
-                                            <Settings2 size={12} />
-                                            {t('settings.plugins.configuration', 'Configuration')}
+                                    <Button
+                                        variant="ghost"
+                                        className="h-auto p-2 justify-start w-full hover:bg-muted/50"
+                                        onClick={() => handleOpenConfiguration(plugin)}
+                                    >
+                                        <div className="space-y-1 text-left">
+                                            <div className="text-xs font-medium flex items-center gap-1">
+                                                <Settings2 size={12} />
+                                                {t('settings.plugins.configuration', 'Configuration')}
+                                            </div>
+                                            <div className="text-xs text-muted-foreground">
+                                                {Object.keys(plugin.manifest.contributes.configuration.properties || {}).length}{' '}
+                                                {t('settings.plugins.settingsAvailable', 'settings available')}
+                                            </div>
                                         </div>
-                                        <div className="text-xs text-muted-foreground">
-                                            {Object.keys(plugin.manifest.contributes.configuration.properties || {}).length} settings available
-                                        </div>
-                                    </div>
+                                    </Button>
                                 )}
                                 <div className="p-2 bg-muted/50 rounded text-xs font-mono">
                                     <div>
@@ -803,6 +846,114 @@ export function PluginsSettings() {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+
+            {/* Plugin Configuration Dialog */}
+            <Dialog open={!!configPlugin} onOpenChange={open => !open && setConfigPlugin(null)}>
+                <DialogContent className="sm:max-w-[500px] max-h-[80vh] overflow-hidden flex flex-col gap-0 p-0">
+                    <DialogHeader className="p-6 pb-4">
+                        <DialogTitle className="flex items-center gap-2">
+                            <Settings2 size={18} />
+                            {configPlugin?.manifest.contributes?.configuration?.title || configPlugin?.name}
+                        </DialogTitle>
+                        <DialogDescription>{t('settings.plugins.configurePluginDesc', 'Configure plugin settings')}</DialogDescription>
+                    </DialogHeader>
+
+                    <ScrollArea className="flex-1 mx-4">
+                        <div className="space-y-1 px-2 py-1">
+                            {configPlugin?.manifest.contributes?.configuration?.properties &&
+                                Object.entries(configPlugin.manifest.contributes.configuration.properties).map(([key, prop]) => {
+                                    const currentValue = configValues[key] ?? prop.default;
+                                    // Format label: "promptEnhancer.enabled" -> "Enabled"
+                                    const labelName = key.split('.').pop() || key;
+                                    const formattedLabel = labelName.charAt(0).toUpperCase() + labelName.slice(1).replace(/([A-Z])/g, ' $1');
+
+                                    return (
+                                        <div key={key} className="py-3">
+                                            {prop.type === 'boolean' ? (
+                                                <div className="flex items-center justify-between gap-4">
+                                                    <div className="space-y-0.5">
+                                                        <Label htmlFor={key} className="text-sm font-medium cursor-pointer">
+                                                            {formattedLabel}
+                                                        </Label>
+                                                        {prop.description && <p className="text-xs text-muted-foreground">{prop.description}</p>}
+                                                    </div>
+                                                    <Switch
+                                                        id={key}
+                                                        checked={currentValue as boolean}
+                                                        onCheckedChange={checked => handleConfigValueChange(key, checked)}
+                                                    />
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-2">
+                                                    <Label htmlFor={key} className="text-sm font-medium">
+                                                        {formattedLabel}
+                                                    </Label>
+                                                    {prop.description && <p className="text-xs text-muted-foreground">{prop.description}</p>}
+
+                                                    {prop.type === 'string' && prop.enum && (
+                                                        <Select value={currentValue as string} onValueChange={value => handleConfigValueChange(key, value)}>
+                                                            <SelectTrigger id={key} className="w-full">
+                                                                <SelectValue />
+                                                            </SelectTrigger>
+                                                            <SelectContent>
+                                                                {prop.enum.map(option => (
+                                                                    <SelectItem key={option} value={option}>
+                                                                        {option.charAt(0).toUpperCase() + option.slice(1)}
+                                                                    </SelectItem>
+                                                                ))}
+                                                            </SelectContent>
+                                                        </Select>
+                                                    )}
+
+                                                    {prop.type === 'string' && !prop.enum && (
+                                                        <Textarea
+                                                            id={key}
+                                                            value={(currentValue as string) || ''}
+                                                            onChange={e => handleConfigValueChange(key, e.target.value)}
+                                                            placeholder={t('settings.plugins.enterValue', 'Enter value...')}
+                                                            className="min-h-[80px] resize-none"
+                                                        />
+                                                    )}
+
+                                                    {prop.type === 'number' && (
+                                                        <Input
+                                                            id={key}
+                                                            type="number"
+                                                            value={currentValue as number}
+                                                            onChange={e => handleConfigValueChange(key, parseFloat(e.target.value) || 0)}
+                                                            min={prop.minimum}
+                                                            max={prop.maximum}
+                                                        />
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })}
+                        </div>
+                    </ScrollArea>
+
+                    {configError && (
+                        <div className="mx-6 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-sm text-destructive">{configError}</div>
+                    )}
+
+                    <DialogFooter className="p-6 pt-4 border-t">
+                        <Button variant="outline" onClick={() => setConfigPlugin(null)} disabled={isSavingConfig}>
+                            {t('common.cancel', 'Cancel')}
+                        </Button>
+                        <Button onClick={handleSaveConfiguration} disabled={isSavingConfig}>
+                            {isSavingConfig ? (
+                                <>
+                                    <Loader2 size={14} className="mr-2 animate-spin" />
+                                    {t('common.saving', 'Saving...')}
+                                </>
+                            ) : (
+                                t('common.save', 'Save')
+                            )}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
