@@ -6396,120 +6396,193 @@ ${memoryList}`;
                     throw new Error('Model not found or not enabled for this provider');
                 }
 
-                // === AUTO TOOL SELECTION: If auto mode, analyze the message to select tools ===
-                let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
-                if (opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION) {
-                    // Get user message text for analysis
-                    const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
-                    const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
-                    const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
+                // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
+                // Get user message text for analysis (shared by all three operations)
+                const analysisLastUserMsgIndex = [...messages].reverse().findIndex(m => m.role === 'user');
+                const lastUserMessageForAnalysis = analysisLastUserMsgIndex >= 0 ? messages[messages.length - 1 - analysisLastUserMsgIndex] : undefined;
+                const userTextForAnalysis = lastUserMessageForAnalysis ? this.extractTextFromUIMessage(lastUserMessageForAnalysis) : '';
 
-                    if (userText.trim()) {
-                        // Build context from up to 2 messages before the current user message (1 assistant + 1 user)
-                        const contextMessages: ContextMessage[] = [];
-                        const currentUserIndex = messages.length - 1 - lastUserMessageIndex;
-                        if (currentUserIndex >= 2) {
-                            // Get the previous assistant message and user message
-                            for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
-                                const msg = messages[i];
-                                if (msg.role === 'user' || msg.role === 'assistant') {
-                                    const text = this.extractTextFromUIMessage(msg);
-                                    if (text.trim()) {
-                                        contextMessages.push({ role: msg.role, text: text.substring(0, 500) });
-                                    }
+                // Build context from up to 2 messages before the current user message (shared by tool and skill analysis)
+                const contextMessagesForAnalysis: ContextMessage[] = [];
+                if (userTextForAnalysis.trim()) {
+                    const currentUserIndex = messages.length - 1 - analysisLastUserMsgIndex;
+                    if (currentUserIndex >= 2) {
+                        for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
+                            const msg = messages[i];
+                            if (msg.role === 'user' || msg.role === 'assistant') {
+                                const text = this.extractTextFromUIMessage(msg);
+                                if (text.trim()) {
+                                    contextMessagesForAnalysis.push({ role: msg.role, text: text.substring(0, 500) });
                                 }
                             }
                         }
+                    }
+                }
 
-                        // Get MCP tools from enabled servers for auto-selection
-                        const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
-                        const enabledServerIdSet = new Set(enabledMCPServerIds);
-                        // Also create a DNS-format set for matching tool IDs
-                        const enabledServerIdDnsSet = new Set(enabledMCPServerIds.map(toDnsFormat));
-                        const allMcpTools = mcpClientManager.getAllTools();
-                        const mcpToolsForAnalysis = allMcpTools
-                            .filter(t => enabledServerIdSet.has(t.serverName))
-                            .map(t => ({
-                                id: `${toDnsFormat(t.serverName)}__${t.tool.name}`,
-                                name: t.tool.name,
-                                description: t.tool.description || t.tool.name,
-                                serverName: t.serverName,
-                            }));
+                // === PARALLEL ANALYSIS: Start tool, memory, and skill analysis concurrently ===
+                const useAutoToolSelection = opts?.toolKeys && opts.toolKeys.length === 1 && opts.toolKeys[0] === AUTO_TOOL_SELECTION;
 
+                // Prepare MCP tools for analysis (needed for tool analysis)
+                const enabledMCPServerIds = opts?.enabledMCPServerIds || [];
+                const enabledServerIdSet = new Set(enabledMCPServerIds);
+                const enabledServerIdDnsSet = new Set(enabledMCPServerIds.map(toDnsFormat));
+                const allMcpTools = mcpClientManager.getAllTools();
+                const mcpToolsForAnalysis = allMcpTools
+                    .filter(t => enabledServerIdSet.has(t.serverName))
+                    .map(t => ({
+                        id: `${toDnsFormat(t.serverName)}__${t.tool.name}`,
+                        name: t.tool.name,
+                        description: t.tool.description || t.tool.name,
+                        serverName: t.serverName,
+                    }));
+
+                // Get thread for analysis (shared by tool/skill selection and artifacts)
+                const threadForAnalysis = databaseService.getThreadById(threadId);
+                const threadSkillIds = threadForAnalysis?.skillIds;
+                const skillSettingsResult = databaseService.getSettings();
+                let defaultSkillSelection = 'auto';
+                if (skillSettingsResult?.settingsData) {
+                    try {
+                        const parsedSettings = JSON.parse(skillSettingsResult.settingsData);
+                        defaultSkillSelection = parsedSettings?.chat?.defaultSkillSelection ?? 'auto';
+                    } catch {
+                        // Use default if parsing fails
+                    }
+                }
+                const useAutoSkillSelection =
+                    threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
+
+                // Prepare skills for analysis (load if needed)
+                if (useAutoSkillSelection && userTextForAnalysis.trim() && !skillsManager.isInitialized()) {
+                    console.log('[AutoSkillSelection] Skills not initialized, loading skills...');
+                    await skillsManager.loadSkills();
+                }
+                const enabledSkills = useAutoSkillSelection ? skillsManager.getEnabledSkills() : [];
+                const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
+
+                // Start all three analysis operations in parallel
+                console.log('[ParallelAnalysis] Starting parallel analysis - tools:', useAutoToolSelection, 'memory: true, skills:', useAutoSkillSelection);
+
+                const toolAnalysisPromise =
+                    useAutoToolSelection && userTextForAnalysis.trim()
+                        ? analyzeToolsForMessage(
+                              userTextForAnalysis,
+                              (progress: ToolAnalysisProgress) => {
+                                  this.broadcastThreadSync('tool_analysis_progress', {
+                                      threadId,
+                                      stage: progress.stage,
+                                      message: progress.message,
+                                      selectedTools: progress.selectedTools,
+                                  });
+                              },
+                              contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined,
+                              mcpToolsForAnalysis
+                          )
+                        : Promise.resolve(null);
+
+                const memoryRetrievalPromise = userTextForAnalysis.trim()
+                    ? this.retrieveMemoriesForContext(userTextForAnalysis, threadId, progress => {
+                          this.broadcastThreadSync('memory_retrieval_progress', {
+                              threadId,
+                              stage: progress.stage,
+                              message: progress.message,
+                              retrievedMemories: progress.retrievedMemories,
+                          });
+                      })
+                    : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> });
+
+                const skillAnalysisPromise =
+                    useAutoSkillSelection && userTextForAnalysis.trim() && skillsForAnalysis.length > 0
+                        ? analyzeSkillsForMessage(
+                              userTextForAnalysis,
+                              skillsForAnalysis,
+                              (progress: SkillAnalysisProgress) => {
+                                  this.broadcastThreadSync('skill_analysis_progress', {
+                                      threadId,
+                                      stage: progress.stage,
+                                      message: progress.message,
+                                      selectedSkills: progress.selectedSkills,
+                                  });
+                              },
+                              contextMessagesForAnalysis.length > 0 ? contextMessagesForAnalysis : undefined
+                          )
+                        : Promise.resolve(null);
+
+                // Wait for all three analyses to complete in parallel
+                const [toolAnalysisResult, memoryResult, skillAnalysisResult] = await Promise.all([
+                    toolAnalysisPromise.catch(error => {
+                        console.error('Auto tool selection failed:', error);
+                        return null;
+                    }),
+                    memoryRetrievalPromise.catch(error => {
+                        console.error('Memory retrieval failed:', error);
+                        return { context: '', usedMemories: [] as Array<{ id: string; content: string }> };
+                    }),
+                    skillAnalysisPromise.catch(error => {
+                        console.error('Auto skill selection failed:', error);
+                        return null;
+                    }),
+                ]);
+
+                console.log('[ParallelAnalysis] All analyses completed');
+
+                // === PROCESS TOOL ANALYSIS RESULT ===
+                let effectiveToolKeys: string[] = opts?.toolKeys ?? [];
+                if (useAutoToolSelection) {
+                    if (toolAnalysisResult && userTextForAnalysis.trim()) {
                         console.log('[AutoToolSelection] Enabled MCP servers:', enabledMCPServerIds);
                         console.log(
                             '[AutoToolSelection] MCP tools for analysis:',
                             mcpToolsForAnalysis.map(t => t.id)
                         );
 
-                        try {
-                            const analysisResult = await analyzeToolsForMessage(
-                                userText,
-                                (progress: ToolAnalysisProgress) => {
-                                    // Broadcast progress to clients
-                                    this.broadcastThreadSync('tool_analysis_progress', {
-                                        threadId,
-                                        stage: progress.stage,
-                                        message: progress.message,
-                                        selectedTools: progress.selectedTools,
-                                    });
-                                },
-                                contextMessages.length > 0 ? contextMessages : undefined,
-                                mcpToolsForAnalysis
-                            );
+                        // Merge with previously accumulated tools from this thread's messages
+                        const accumulatedBuiltInTools = new Set<AnalyzableToolKey>(toolAnalysisResult.tools);
+                        const accumulatedMcpTools = new Set<string>();
 
-                            // Merge with previously accumulated tools from this thread's messages
-                            const accumulatedBuiltInTools = new Set<AnalyzableToolKey>(analysisResult.tools);
-                            const accumulatedMcpTools = new Set<string>();
+                        // Collect server names from current analysis - when any MCP tool is selected,
+                        // we'll include ALL tools from that server
+                        const selectedMcpServerNames = new Set(toolAnalysisResult.mcpTools.map(toolId => toolId.split('__')[0]));
 
-                            // Collect server names from current analysis - when any MCP tool is selected,
-                            // we'll include ALL tools from that server
-                            const selectedMcpServerNames = new Set(analysisResult.mcpTools.map(toolId => toolId.split('__')[0]));
-
-                            const threadMessages = databaseService.getMessagesByThreadId(threadId);
-                            for (const msg of threadMessages) {
-                                const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
-                                if (metadata?.autoSelectedTools) {
-                                    for (const tool of metadata.autoSelectedTools) {
-                                        if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
-                                            accumulatedBuiltInTools.add(tool as AnalyzableToolKey);
-                                        } else if (tool.includes('__')) {
-                                            // MCP tool format: dnsServerName__toolName
-                                            const dnsServerName = tool.split('__')[0];
-                                            if (enabledServerIdDnsSet.has(dnsServerName)) {
-                                                // Add server to selected servers so all its tools get included
-                                                selectedMcpServerNames.add(dnsServerName);
-                                            }
+                        const threadMessages = databaseService.getMessagesByThreadId(threadId);
+                        for (const msg of threadMessages) {
+                            const metadata = msg.metadata as { autoSelectedTools?: string[] } | undefined;
+                            if (metadata?.autoSelectedTools) {
+                                for (const tool of metadata.autoSelectedTools) {
+                                    if (ALL_ANALYZABLE_TOOL_KEYS.includes(tool as AnalyzableToolKey)) {
+                                        accumulatedBuiltInTools.add(tool as AnalyzableToolKey);
+                                    } else if (tool.includes('__')) {
+                                        // MCP tool format: dnsServerName__toolName
+                                        const dnsServerName = tool.split('__')[0];
+                                        if (enabledServerIdDnsSet.has(dnsServerName)) {
+                                            // Add server to selected servers so all its tools get included
+                                            selectedMcpServerNames.add(dnsServerName);
                                         }
                                     }
                                 }
                             }
-
-                            // Expand accumulated MCP tools to include all tools from selected servers
-                            for (const mcpTool of mcpToolsForAnalysis) {
-                                if (selectedMcpServerNames.has(toDnsFormat(mcpTool.serverName))) {
-                                    accumulatedMcpTools.add(mcpTool.id);
-                                }
-                            }
-
-                            // Combine built-in and MCP tools
-                            effectiveToolKeys = [...Array.from(accumulatedBuiltInTools), ...Array.from(accumulatedMcpTools)];
-                            console.log('Auto tool selection result:', analysisResult);
-                            console.log('Accumulated tools for thread:', effectiveToolKeys);
-                        } catch (error) {
-                            console.error('Auto tool selection failed, using no tools:', error);
-                            effectiveToolKeys = [];
                         }
+
+                        // Expand accumulated MCP tools to include all tools from selected servers
+                        for (const mcpTool of mcpToolsForAnalysis) {
+                            if (selectedMcpServerNames.has(toDnsFormat(mcpTool.serverName))) {
+                                accumulatedMcpTools.add(mcpTool.id);
+                            }
+                        }
+
+                        // Combine built-in and MCP tools
+                        effectiveToolKeys = [...Array.from(accumulatedBuiltInTools), ...Array.from(accumulatedMcpTools)];
+                        console.log('Auto tool selection result:', toolAnalysisResult);
+                        console.log('Accumulated tools for thread:', effectiveToolKeys);
                     } else {
                         effectiveToolKeys = [];
                     }
                 }
 
                 // Skip tool injection for ACP providers - they manage their own tools via MCP
-                const threadForArtifactTools = databaseService.getThreadById(threadId);
                 if (provider.type !== 'acp') {
                     // Auto-inject artifact tools when artifact mode is enabled
-                    if (threadForArtifactTools?.enableArtifacts) {
+                    if (threadForAnalysis?.enableArtifacts) {
                         const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch', 'TodoWrite'];
                         for (const tool of artifactTools) {
                             if (!effectiveToolKeys.includes(tool)) {
@@ -6590,26 +6663,9 @@ ${memoryList}`;
                     selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
                 }
 
-                // === MEMORY RETRIEVAL: Before generation, retrieve relevant memories ===
-                const lastUserMessage = [...messages].reverse().find(m => m.role === 'user');
-                let memoryContext = '';
-                let usedMemories: Array<{ id: string; content: string }> = [];
-                if (lastUserMessage) {
-                    const userText = this.extractTextFromUIMessage(lastUserMessage);
-                    if (userText.trim()) {
-                        const memoryResult = await this.retrieveMemoriesForContext(userText, threadId, progress => {
-                            // Broadcast memory retrieval progress to clients
-                            this.broadcastThreadSync('memory_retrieval_progress', {
-                                threadId,
-                                stage: progress.stage,
-                                message: progress.message,
-                                retrievedMemories: progress.retrievedMemories,
-                            });
-                        });
-                        memoryContext = memoryResult.context;
-                        usedMemories = memoryResult.usedMemories;
-                    }
-                }
+                // === PROCESS MEMORY RETRIEVAL RESULT (from parallel analysis) ===
+                const memoryContext = memoryResult.context;
+                const usedMemories = memoryResult.usedMemories;
 
                 // Build Alma identity system prompt
                 const now = new Date();
@@ -6814,8 +6870,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     systemPrompt = `${systemPrompt}\n${toolSearchGuidance}`;
                 }
 
-                // Add Artifacts mode guidance if enabled (reuse threadForArtifactTools from earlier)
-                if (threadForArtifactTools?.enableArtifacts) {
+                // Add Artifacts mode guidance if enabled (reuse threadForAnalysis from earlier)
+                if (threadForAnalysis?.enableArtifacts) {
                     // Include workspace path info in the prompt
                     const artifactWorkspaceInfo = workspacePath
                         ? `\n\n**Workspace Path:** \`${workspacePath}\`\n(Use relative paths like \`index.html\`, \`src/App.jsx\` when using Write/Edit tools)`
@@ -6824,25 +6880,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     console.log('Injected artifacts mode guidance into system prompt');
                 }
 
-                // === AUTO SKILL SELECTION: If auto mode, analyze the message to select skills ===
+                // === PROCESS SKILL ANALYSIS RESULT (from parallel analysis) ===
                 let effectiveSkillIds: string[] = [];
-                const threadSkillIds = threadForArtifactTools?.skillIds;
-
-                // Determine if auto skill selection should be used:
-                // 1. Thread explicitly set to AUTO_SKILL_SELECTION
-                // 2. Thread has no skillIds set and default setting is 'auto'
-                const skillSettingsResult = databaseService.getSettings();
-                let defaultSkillSelection = 'auto';
-                if (skillSettingsResult?.settingsData) {
-                    try {
-                        const parsedSettings = JSON.parse(skillSettingsResult.settingsData);
-                        defaultSkillSelection = parsedSettings?.chat?.defaultSkillSelection ?? 'auto';
-                    } catch {
-                        // Use default if parsing fails
-                    }
-                }
-                const useAutoSkillSelection =
-                    threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
 
                 console.log(
                     '[AutoSkillSelection] useAutoSkillSelection:',
@@ -6854,84 +6893,31 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                 );
 
                 if (useAutoSkillSelection) {
-                    // Auto skill selection mode - analyze the message to determine which skills to use
-                    const lastUserMessageIndex = [...messages].reverse().findIndex(m => m.role === 'user');
-                    const lastUserMessage = lastUserMessageIndex >= 0 ? messages[messages.length - 1 - lastUserMessageIndex] : undefined;
-                    const userText = lastUserMessage ? this.extractTextFromUIMessage(lastUserMessage) : '';
-
-                    console.log('[AutoSkillSelection] User text:', userText?.substring(0, 100));
-
-                    if (userText.trim()) {
-                        // Ensure skills are loaded before getting enabled skills
-                        if (!skillsManager.isInitialized()) {
-                            console.log('[AutoSkillSelection] Skills not initialized, loading skills...');
-                            await skillsManager.loadSkills();
-                        }
-
-                        // Get all enabled skills for analysis
-                        const enabledSkills = skillsManager.getEnabledSkills();
-                        const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
-
+                    if (skillAnalysisResult && userTextForAnalysis.trim()) {
+                        console.log('[AutoSkillSelection] User text:', userTextForAnalysis.substring(0, 100));
                         console.log('[AutoSkillSelection] Enabled skills count:', enabledSkills.length);
                         console.log('[AutoSkillSelection] Skills for analysis:', skillsForAnalysis.map(s => s.name).join(', '));
 
-                        if (skillsForAnalysis.length > 0) {
-                            // Build context from up to 2 messages before the current user message
-                            const contextMessages: ContextMessage[] = [];
-                            const currentUserIndex = messages.length - 1 - lastUserMessageIndex;
-                            if (currentUserIndex >= 2) {
-                                for (let i = currentUserIndex - 2; i < currentUserIndex; i++) {
-                                    const msg = messages[i];
-                                    if (msg.role === 'user' || msg.role === 'assistant') {
-                                        const text = this.extractTextFromUIMessage(msg);
-                                        if (text.trim()) {
-                                            contextMessages.push({ role: msg.role, text: text.substring(0, 500) });
-                                        }
+                        // Merge with previously accumulated skills from this thread's messages
+                        const accumulatedSkillIds = new Set<string>(skillAnalysisResult.skillIds);
+
+                        // Use lightweight metadata query to avoid loading full message content (including base64 images)
+                        const threadMessageMetadata = databaseService.getMessageMetadataByThreadId(threadId);
+                        for (const msg of threadMessageMetadata) {
+                            const metadata = msg.metadata as { autoSelectedSkills?: string[] } | undefined;
+                            if (metadata?.autoSelectedSkills) {
+                                for (const skillId of metadata.autoSelectedSkills) {
+                                    // Validate skill still exists and is enabled
+                                    if (enabledSkills.some(s => s.id === skillId)) {
+                                        accumulatedSkillIds.add(skillId);
                                     }
                                 }
-                            }
-
-                            try {
-                                const analysisResult = await analyzeSkillsForMessage(
-                                    userText,
-                                    skillsForAnalysis,
-                                    (progress: SkillAnalysisProgress) => {
-                                        // Broadcast progress to clients
-                                        this.broadcastThreadSync('skill_analysis_progress', {
-                                            threadId,
-                                            stage: progress.stage,
-                                            message: progress.message,
-                                            selectedSkills: progress.selectedSkills,
-                                        });
-                                    },
-                                    contextMessages.length > 0 ? contextMessages : undefined
-                                );
-
-                                // Merge with previously accumulated skills from this thread's messages
-                                const accumulatedSkillIds = new Set<string>(analysisResult.skillIds);
-
-                                // Use lightweight metadata query to avoid loading full message content (including base64 images)
-                                const threadMessageMetadata = databaseService.getMessageMetadataByThreadId(threadId);
-                                for (const msg of threadMessageMetadata) {
-                                    const metadata = msg.metadata as { autoSelectedSkills?: string[] } | undefined;
-                                    if (metadata?.autoSelectedSkills) {
-                                        for (const skillId of metadata.autoSelectedSkills) {
-                                            // Validate skill still exists and is enabled
-                                            if (enabledSkills.some(s => s.id === skillId)) {
-                                                accumulatedSkillIds.add(skillId);
-                                            }
-                                        }
-                                    }
-                                }
-
-                                effectiveSkillIds = Array.from(accumulatedSkillIds);
-                                console.log('[AutoSkillSelection] Auto skill selection result:', analysisResult);
-                                console.log('[AutoSkillSelection] Accumulated skills for thread:', effectiveSkillIds);
-                            } catch (error) {
-                                console.error('[AutoSkillSelection] Auto skill selection failed, using no skills:', error);
-                                effectiveSkillIds = [];
                             }
                         }
+
+                        effectiveSkillIds = Array.from(accumulatedSkillIds);
+                        console.log('[AutoSkillSelection] Auto skill selection result:', skillAnalysisResult);
+                        console.log('[AutoSkillSelection] Accumulated skills for thread:', effectiveSkillIds);
                     }
                 } else if (Array.isArray(threadSkillIds) && threadSkillIds.length > 0) {
                     // Explicit skill selection - use the thread's skillIds directly
