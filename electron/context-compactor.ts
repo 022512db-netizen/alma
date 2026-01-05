@@ -360,8 +360,8 @@ function formatModelMessagesForSummary(messages: ModelMessage[]): string {
  */
 function createSummaryModelMessage(summary: string): ModelMessage {
     return {
-        role: 'assistant',
-        content: `<context_summary>\n${summary}\n</context_summary>\n\n*[Auto-generated summary of earlier conversation.]*`,
+        role: 'user',
+        content: `<context_summary>\n${summary}\n</context_summary>\n\n*[This is an auto-generated summary of earlier conversation. Please continue based on this context.]*`,
     };
 }
 
