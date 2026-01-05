@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { app } from 'electron';
 import { createHash } from 'crypto';
+import * as esbuild from 'esbuild';
 import {
     type PluginManifest,
     type PluginInfo,
@@ -126,6 +127,47 @@ class PluginManager {
      */
     private generatePluginId(pluginPath: string): string {
         return createHash('sha256').update(pluginPath).digest('hex').substring(0, 16);
+    }
+
+    /**
+     * Compile TypeScript file to JavaScript using esbuild
+     */
+    private async compileTypeScript(tsPath: string): Promise<string> {
+        const cacheDir = path.join(app.getPath('userData'), 'plugin-cache');
+        fs.mkdirSync(cacheDir, { recursive: true });
+
+        // Generate cache key from file path and mtime
+        const stats = fs.statSync(tsPath);
+        const cacheKey = createHash('sha256')
+            .update(tsPath + stats.mtimeMs.toString())
+            .digest('hex')
+            .substring(0, 16);
+        const cachedPath = path.join(cacheDir, `${cacheKey}.mjs`);
+
+        // Return cached version if exists
+        if (fs.existsSync(cachedPath)) {
+            console.log(`[Plugins] Using cached compilation: ${cachedPath}`);
+            return cachedPath;
+        }
+
+        // Compile with esbuild
+        const result = await esbuild.build({
+            entryPoints: [tsPath],
+            bundle: true,
+            format: 'esm',
+            platform: 'node',
+            target: 'node18',
+            outfile: cachedPath,
+            external: ['electron', 'zod'],
+            logLevel: 'warning',
+        });
+
+        if (result.errors.length > 0) {
+            throw new Error(`TypeScript compilation failed: ${result.errors.map(e => e.text).join('\n')}`);
+        }
+
+        console.log(`[Plugins] Compiled TypeScript to: ${cachedPath}`);
+        return cachedPath;
     }
 
     /**
@@ -348,14 +390,28 @@ class PluginManager {
             this.pluginContexts.set(id, context);
 
             // Load and execute plugin module
-            const mainPath = path.join(plugin.sourcePath, plugin.manifest.main);
+            const mainFile = plugin.manifest.main || 'main.js';
+            let mainPath = path.join(plugin.sourcePath, mainFile);
 
+            // Check for TypeScript file if JS not found
             if (!fs.existsSync(mainPath)) {
-                throw new Error(`Plugin entry point not found: ${mainPath}`);
+                const tsPath = mainPath.replace(/\.js$/, '.ts');
+                if (fs.existsSync(tsPath)) {
+                    mainPath = tsPath;
+                } else {
+                    throw new Error(`Plugin entry point not found: ${mainPath}`);
+                }
+            }
+
+            // Compile TypeScript if needed
+            let moduleUrl = `file://${mainPath}`;
+            if (mainPath.endsWith('.ts')) {
+                console.log(`[Plugins] Compiling TypeScript: ${mainPath}`);
+                const compiledPath = await this.compileTypeScript(mainPath);
+                moduleUrl = `file://${compiledPath}`;
             }
 
             // Import the plugin module
-            const moduleUrl = `file://${mainPath}`;
             const pluginModule: PluginModule = await import(moduleUrl);
 
             // Call activate function
@@ -570,18 +626,32 @@ class PluginManager {
             // Parse manifest to get file list or use GitHub API
             const manifest = JSON.parse(manifestContent) as PluginManifest;
 
-            // Download main entry file
+            // Download main entry file (try .js first, then .ts)
             const mainFile = manifest.main || 'main.js';
-            const mainUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${pluginPath ? pluginPath + '/' : ''}${mainFile}`;
-            console.log(`[Plugins] Fetching main file from: ${mainUrl}`);
+            const basePath = pluginPath ? pluginPath + '/' : '';
+            let mainUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${basePath}${mainFile}`;
+            let actualMainFile = mainFile;
 
-            const mainResponse = await fetch(mainUrl);
+            console.log(`[Plugins] Fetching main file from: ${mainUrl}`);
+            let mainResponse = await fetch(mainUrl);
+
+            // If .js not found, try .ts
+            if (!mainResponse.ok && mainFile.endsWith('.js')) {
+                const tsFile = mainFile.replace(/\.js$/, '.ts');
+                mainUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${basePath}${tsFile}`;
+                console.log(`[Plugins] JS not found, trying TypeScript: ${mainUrl}`);
+                mainResponse = await fetch(mainUrl);
+                if (mainResponse.ok) {
+                    actualMainFile = tsFile;
+                }
+            }
+
             if (!mainResponse.ok) {
                 throw new Error(`Failed to fetch ${mainFile}: ${mainResponse.status} ${mainResponse.statusText}`);
             }
 
             const mainContent = await mainResponse.text();
-            fs.writeFileSync(path.join(tempDir, mainFile), mainContent);
+            fs.writeFileSync(path.join(tempDir, actualMainFile), mainContent);
 
             // Try to download package.json if it exists
             try {
