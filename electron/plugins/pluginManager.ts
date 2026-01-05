@@ -406,7 +406,7 @@ const __dirname = __esm_dirname(__filename);
             const id = manifest.id || this.generatePluginId(pluginPath);
             const dbState = dbStates.get(id);
 
-            // Get permissions
+            // Get permissions from database
             let permissions: PluginPermissionRecord[] = [];
             if (this.getPluginPermissions) {
                 try {
@@ -419,6 +419,29 @@ const __dirname = __esm_dirname(__filename);
                     }));
                 } catch (error) {
                     console.error(`[Plugins] Failed to get permissions for ${id}:`, error);
+                }
+            }
+
+            // Auto-grant manifest permissions that aren't already in the database
+            const manifestPermissions = manifest.permissions || [];
+            for (const permission of manifestPermissions) {
+                const existing = permissions.find(p => p.permission === permission);
+                if (!existing) {
+                    const record: PluginPermissionRecord = {
+                        pluginId: id,
+                        permission: permission as PluginPermission,
+                        status: 'granted',
+                        grantedAt: now,
+                    };
+                    permissions.push(record);
+                    // Save to database
+                    if (this.savePluginPermission) {
+                        try {
+                            await this.savePluginPermission(record);
+                        } catch (error) {
+                            console.error(`[Plugins] Failed to save permission for ${id}:`, error);
+                        }
+                    }
                 }
             }
 
