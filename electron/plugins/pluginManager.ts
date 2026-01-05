@@ -15,7 +15,7 @@ import {
     PluginManifestSchema,
 } from './types';
 import { pluginHooks } from './hooks';
-import { createPluginContext, type PluginContext } from './context';
+import { createPluginContext, type PluginContext, type Thread, type Message } from './context';
 import type { PluginThemeColors } from './themeManager';
 
 // ============================================================================
@@ -184,6 +184,10 @@ class PluginManager {
     private getPluginPermissions: GetPluginPermissionsCallback | null = null;
     private savePluginPermission: SavePluginPermissionCallback | null = null;
 
+    // Chat callbacks
+    private listThreadsCallback: (() => Promise<Thread[]>) | null = null;
+    private getMessagesCallback: ((threadId: string) => Promise<Message[]>) | null = null;
+
     constructor() {
         // Local plugins: .alma/plugins/ in workspace
         this.localPluginsPath = '.alma/plugins';
@@ -208,6 +212,14 @@ class PluginManager {
         this.deletePluginState = deleteState;
         this.getPluginPermissions = getPermissions;
         this.savePluginPermission = savePermission;
+    }
+
+    /**
+     * Set chat callbacks for plugin context
+     */
+    setChatCallbacks(listThreads: () => Promise<Thread[]>, getMessages: (threadId: string) => Promise<Message[]>): void {
+        this.listThreadsCallback = listThreads;
+        this.getMessagesCallback = getMessages;
     }
 
     /**
@@ -501,6 +513,9 @@ const __dirname = __esm_dirname(__filename);
                         });
                     }
                 },
+                // Chat callbacks
+                listThreads: this.listThreadsCallback ?? undefined,
+                getMessages: this.getMessagesCallback ?? undefined,
             });
 
             this.pluginContexts.set(id, context);
@@ -873,6 +888,11 @@ const __dirname = __esm_dirname(__filename);
             const plugin = this.plugins.get(id);
             if (!plugin) {
                 throw new Error(`Failed to load plugin after installation: ${id}`);
+            }
+
+            // Activate the plugin if it's enabled (which is the default for new plugins)
+            if (plugin.enabled) {
+                await this.activatePlugin(id);
             }
 
             return plugin;

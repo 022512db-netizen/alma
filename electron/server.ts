@@ -8572,6 +8572,31 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 });
             }
         );
+
+        // Set chat callbacks for plugin context
+        pluginManager.setChatCallbacks(
+            async () => {
+                const threads = databaseService.getAllThreads();
+                return threads.map(t => ({
+                    id: t.id,
+                    title: t.title ?? undefined,
+                    model: t.model ?? undefined,
+                    createdAt: t.createdAt,
+                    updatedAt: t.updatedAt,
+                }));
+            },
+            async (threadId: string) => {
+                const messages = databaseService.getMessagesByThreadId(threadId);
+                return messages.map(m => ({
+                    id: m.id,
+                    threadId: m.threadId,
+                    role: m.message.role as 'user' | 'assistant' | 'system',
+                    content: m.message,
+                    createdAt: m.createdAt,
+                }));
+            }
+        );
+
         pluginManager
             .loadPlugins()
             .then(() => pluginManager.activateEnabledPlugins())

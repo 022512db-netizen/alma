@@ -153,14 +153,15 @@ export interface ToolContext {
 
 export interface Message {
     id: string;
+    threadId: string;
     role: 'user' | 'assistant' | 'system';
-    content: string;
+    content: unknown; // Can be string or UIMessage with parts
     createdAt: string;
 }
 
 export interface Thread {
     id: string;
-    title: string;
+    title?: string;
     model?: string;
     createdAt: string;
     updatedAt: string;
@@ -327,6 +328,7 @@ export interface PluginContext {
 
     // Chat APIs
     readonly chat: {
+        listThreads(): Promise<Thread[]>;
         getThread(id: string): Promise<Thread | undefined>;
         getActiveThread(): Promise<Thread | undefined>;
         createThread(options?: { title?: string; model?: string }): Promise<Thread>;
@@ -379,7 +381,9 @@ interface PluginContextOptions {
     saveSettings: (settings: Record<string, unknown>) => Promise<void>;
     // Callbacks for integration with main app
     showNotification?: (message: string, options?: NotificationOptions) => void;
+    listThreads?: () => Promise<Thread[]>;
     getThread?: (id: string) => Promise<Thread | undefined>;
+    getMessages?: (threadId: string) => Promise<Message[]>;
     createThread?: (options?: { title?: string; model?: string }) => Promise<Thread>;
     getProviders?: () => Promise<Provider[]>;
 }
@@ -662,6 +666,12 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
         },
 
         chat: {
+            async listThreads(): Promise<Thread[]> {
+                if (!checkPermission('chat:read')) {
+                    throw new Error('Missing chat:read permission');
+                }
+                return (await options.listThreads?.()) || [];
+            },
             async getThread(id: string): Promise<Thread | undefined> {
                 if (!checkPermission('chat:read')) {
                     throw new Error('Missing chat:read permission');
@@ -683,12 +693,10 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return thread;
             },
             async getMessages(threadId: string): Promise<Message[]> {
-                void threadId;
                 if (!checkPermission('chat:read')) {
                     throw new Error('Missing chat:read permission');
                 }
-                // TODO: Implement
-                return [];
+                return (await options.getMessages?.(threadId)) || [];
             },
         },
 
