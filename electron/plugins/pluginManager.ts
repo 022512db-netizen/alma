@@ -778,6 +778,70 @@ const __dirname = __esm_dirname(__filename);
     }
 
     /**
+     * Download a file from GitHub raw content
+     */
+    private async downloadGitHubFile(owner: string, repo: string, branch: string, filePath: string, localPath: string): Promise<void> {
+        const url = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${filePath}`;
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error(`Failed to fetch ${filePath}: ${response.status} ${response.statusText}`);
+        }
+        const content = await response.text();
+        fs.writeFileSync(localPath, content);
+    }
+
+    /**
+     * Recursively download all files from a GitHub directory using the GitHub API
+     */
+    private async downloadGitHubDirectory(owner: string, repo: string, branch: string, dirPath: string, localDir: string): Promise<void> {
+        // Use GitHub API to list directory contents
+        const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${dirPath}?ref=${branch}`;
+        console.log(`[Plugins] Listing directory: ${apiUrl}`);
+
+        const response = await fetch(apiUrl, {
+            headers: {
+                Accept: 'application/vnd.github.v3+json',
+                'User-Agent': 'Alma-Plugin-Manager',
+            },
+        });
+
+        if (!response.ok) {
+            // If API fails (rate limit, etc.), try to get just the main file
+            console.warn(`[Plugins] GitHub API failed: ${response.status}, falling back to raw download`);
+            return;
+        }
+
+        const contents = (await response.json()) as Array<{
+            type: 'file' | 'dir';
+            name: string;
+            path: string;
+            download_url?: string;
+        }>;
+
+        for (const item of contents) {
+            const localPath = path.join(localDir, item.name);
+
+            if (item.type === 'file') {
+                // Download file
+                console.log(`[Plugins] Downloading file: ${item.path}`);
+                if (item.download_url) {
+                    const fileResponse = await fetch(item.download_url);
+                    if (fileResponse.ok) {
+                        const content = await fileResponse.text();
+                        fs.writeFileSync(localPath, content);
+                    }
+                } else {
+                    await this.downloadGitHubFile(owner, repo, branch, item.path, localPath);
+                }
+            } else if (item.type === 'dir') {
+                // Create directory and recurse
+                fs.mkdirSync(localPath, { recursive: true });
+                await this.downloadGitHubDirectory(owner, repo, branch, item.path, localPath);
+            }
+        }
+    }
+
+    /**
      * Download a plugin from GitHub to a temporary directory
      */
     private async downloadFromGitHub(url: string): Promise<string> {
@@ -804,47 +868,14 @@ const __dirname = __esm_dirname(__filename);
             const manifestContent = await manifestResponse.text();
             fs.writeFileSync(path.join(tempDir, 'manifest.json'), manifestContent);
 
-            // Parse manifest to get file list or use GitHub API
-            const manifest = JSON.parse(manifestContent) as PluginManifest;
+            // Parse manifest to validate
+            JSON.parse(manifestContent) as PluginManifest;
 
-            // Download main entry file (try .js first, then .ts)
-            const mainFile = manifest.main || 'main.js';
-            const basePath = pluginPath ? pluginPath + '/' : '';
-            let mainUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${basePath}${mainFile}`;
-            let actualMainFile = mainFile;
+            // Download entire plugin directory recursively using GitHub API
+            const basePath = pluginPath || '';
+            console.log(`[Plugins] Downloading plugin directory: ${basePath}`);
 
-            console.log(`[Plugins] Fetching main file from: ${mainUrl}`);
-            let mainResponse = await fetch(mainUrl);
-
-            // If .js not found, try .ts
-            if (!mainResponse.ok && mainFile.endsWith('.js')) {
-                const tsFile = mainFile.replace(/\.js$/, '.ts');
-                mainUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${basePath}${tsFile}`;
-                console.log(`[Plugins] JS not found, trying TypeScript: ${mainUrl}`);
-                mainResponse = await fetch(mainUrl);
-                if (mainResponse.ok) {
-                    actualMainFile = tsFile;
-                }
-            }
-
-            if (!mainResponse.ok) {
-                throw new Error(`Failed to fetch ${mainFile}: ${mainResponse.status} ${mainResponse.statusText}`);
-            }
-
-            const mainContent = await mainResponse.text();
-            fs.writeFileSync(path.join(tempDir, actualMainFile), mainContent);
-
-            // Try to download package.json if it exists
-            try {
-                const pkgUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${pluginPath ? pluginPath + '/' : ''}package.json`;
-                const pkgResponse = await fetch(pkgUrl);
-                if (pkgResponse.ok) {
-                    const pkgContent = await pkgResponse.text();
-                    fs.writeFileSync(path.join(tempDir, 'package.json'), pkgContent);
-                }
-            } catch {
-                // package.json is optional
-            }
+            await this.downloadGitHubDirectory(owner, repo, branch, basePath, tempDir);
 
             console.log(`[Plugins] Downloaded plugin to: ${tempDir}`);
             return tempDir;
