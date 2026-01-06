@@ -78,6 +78,8 @@
         "baseUrlOptionalDescription": "オプション、空白の場合は公式APIアドレスを使用",
         "modelPlaceholder": "例：gpt-4o-mini, claude-sonnet-4",
         "testConnection": "接続テスト",
+        "selectModelToTest": "テストするモデルを選択",
+        "noModelsFound": "モデルが見つかりません",
         "connectionSuccess": "接続成功！",
         "connectionFailed": "接続テストに失敗しました",
         "noModelsEnabled": "接続テストを行う前に、少なくとも1つのモデルを有効にしてください",

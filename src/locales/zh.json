@@ -78,6 +78,8 @@
         "baseUrlOptionalDescription": "可选，留空使用官方 API 地址",
         "modelPlaceholder": "例如：gpt-4o-mini, claude-sonnet-4",
         "testConnection": "测试连接",
+        "selectModelToTest": "选择要测试的模型",
+        "noModelsFound": "未找到模型",
         "connectionSuccess": "连接成功！",
         "connectionFailed": "连接测试失败",
         "noModelsEnabled": "请先启用至少一个模型再测试连接",

@@ -78,6 +78,8 @@
         "baseUrlOptionalDescription": "Optional, leave empty to use official API address",
         "modelPlaceholder": "e.g.: gpt-4o-mini, claude-sonnet-4",
         "testConnection": "Test Connection",
+        "selectModelToTest": "Select a model to test",
+        "noModelsFound": "No models found",
         "connectionSuccess": "Connection successful!",
         "connectionFailed": "Connection test failed",
         "noModelsEnabled": "Please enable at least one model before testing the connection",

@@ -1643,6 +1643,7 @@ export class APIServer {
     private async testProvider(req: express.Request, res: express.Response) {
         try {
             const providerId = req.params.id;
+            const { modelId: requestedModelId } = req.body as { modelId?: string };
             const provider = databaseService.getProviderById(providerId);
 
             if (!provider) {
@@ -1659,7 +1660,7 @@ export class APIServer {
             }
 
             const startTime = Date.now();
-            let testResult: { success: boolean; error?: string; latencyMs?: number } = { success: false };
+            let testResult: { success: boolean; error?: string; latencyMs?: number; modelId?: string } = { success: false };
 
             // ACP providers need special handling - test by initializing a session
             if (provider.type === 'acp') {
@@ -1714,7 +1715,8 @@ export class APIServer {
                 }
             };
 
-            const testModelId = provider.models?.[0]?.id || getDefaultTestModel(provider.type);
+            // Use requested modelId if provided, otherwise fall back to first enabled model or default
+            const testModelId = requestedModelId || provider.models?.[0]?.id || getDefaultTestModel(provider.type);
 
             try {
                 console.log(`[TestProvider] ${provider.type} - Testing with model: ${testModelId}`);
@@ -1729,7 +1731,7 @@ export class APIServer {
                 });
 
                 console.log(`[TestProvider] ${provider.type} - Success, response: ${result.text?.substring(0, 50)}...`);
-                testResult = { success: true, latencyMs: Date.now() - startTime };
+                testResult = { success: true, latencyMs: Date.now() - startTime, modelId: testModelId };
             } catch (error) {
                 const errorMessage = error instanceof Error ? error.message : 'Connection failed';
                 console.error(`[TestProvider] ${provider.type} - Error:`, errorMessage);
@@ -1737,6 +1739,7 @@ export class APIServer {
                     success: false,
                     error: errorMessage,
                     latencyMs: Date.now() - startTime,
+                    modelId: testModelId,
                 };
             }
 

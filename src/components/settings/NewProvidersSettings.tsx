@@ -166,7 +166,7 @@ const PREDEFINED_PROVIDERS = [
         id: 'openai',
         name: 'OpenAI',
         type: 'openai' as const,
-        description: 'OpenAI GPT models including GPT-4 and GPT-3.5',
+        description: 'OpenAI models including GPT-5.2, o3, and GPT-4o',
         baseURL: 'https://api.openai.com/v1',
         models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4-turbo', 'gpt-3.5-turbo'],
     },
@@ -630,6 +630,102 @@ export CLAUDE_CODE_SUBAGENT_MODEL=${modelId}`;
                 </div>
             )}
         </div>
+    );
+}
+
+// Test Connection Button with model selection dropdown
+interface TestConnectionButtonProps {
+    provider: ProviderWithModels;
+    testingProvider: Record<string, boolean>;
+    testResult: Record<string, { success: boolean; error?: string; latencyMs?: number; modelId?: string } | null>;
+    onTest: (providerId: string, modelId?: string) => void;
+    disabled: boolean;
+    t: (key: string) => string;
+}
+
+function TestConnectionButton({ provider, testingProvider, testResult, onTest, disabled, t }: TestConnectionButtonProps) {
+    const [open, setOpen] = useState(false);
+    const [search, setSearch] = useState('');
+
+    // Use all available models, not just enabled ones
+    const allModels = provider.availableModels || [];
+    const isTesting = testingProvider[provider.id];
+    const result = testResult[provider.id];
+
+    const getButtonIcon = () => {
+        if (isTesting) {
+            return <Loader2 className="h-4 w-4 animate-spin" />;
+        }
+        if (result?.success) {
+            return <CheckCircle2 className="h-4 w-4 text-emerald-600/70" />;
+        }
+        if (result?.success === false) {
+            return <XCircle className="h-4 w-4 text-red-500" />;
+        }
+        return <Zap className="h-4 w-4" />;
+    };
+
+    // If no models available, use simple button (will use default model)
+    if (allModels.length === 0) {
+        return (
+            <TooltipProvider>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button variant="outline" size="sm" onClick={() => onTest(provider.id)} disabled={disabled}>
+                            {getButtonIcon()}
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>{t('providers.testConnection')}</p>
+                    </TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        );
+    }
+
+    // Has models - show combobox
+    return (
+        <Popover open={open} onOpenChange={setOpen}>
+            <TooltipProvider>
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <PopoverTrigger asChild>
+                            <Button variant="outline" size="sm" disabled={disabled} className="gap-1">
+                                {getButtonIcon()}
+                                <ChevronDown className="h-3 w-3 opacity-50" />
+                            </Button>
+                        </PopoverTrigger>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>{t('providers.testConnection')}</p>
+                    </TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+            <PopoverContent className="w-72 p-0" align="end">
+                <Command>
+                    <CommandInput placeholder={t('providers.selectModelToTest')} value={search} onValueChange={setSearch} />
+                    <CommandList>
+                        <CommandEmpty>{t('providers.noModelsFound')}</CommandEmpty>
+                        <CommandGroup>
+                            {allModels.map(model => (
+                                <CommandItem
+                                    key={model.id}
+                                    value={`${model.name || ''} ${model.id}`}
+                                    onSelect={() => {
+                                        setOpen(false);
+                                        setSearch('');
+                                        onTest(provider.id, model.id);
+                                    }}
+                                >
+                                    <span className="truncate">{model.name || model.id}</span>
+                                    {model.name && model.name !== model.id && <span className="ml-2 text-xs text-muted-foreground truncate">{model.id}</span>}
+                                </CommandItem>
+                            ))}
+                        </CommandGroup>
+                    </CommandList>
+                </Command>
+            </PopoverContent>
+        </Popover>
     );
 }
 
@@ -1380,7 +1476,7 @@ export function NewProvidersSettings() {
     const [showApiKey, setShowApiKey] = useState<Record<string, boolean>>({});
     const [manualModelInput, setManualModelInput] = useState<Record<string, { id: string; name: string }>>({});
     const [testingProvider, setTestingProvider] = useState<Record<string, boolean>>({});
-    const [testResult, setTestResult] = useState<Record<string, { success: boolean; error?: string; latencyMs?: number } | null>>({});
+    const [testResult, setTestResult] = useState<Record<string, { success: boolean; error?: string; latencyMs?: number; modelId?: string } | null>>({});
 
     const handleAddManualModel = async (providerId: string) => {
         const input = manualModelInput[providerId];
@@ -1479,10 +1575,10 @@ export function NewProvidersSettings() {
         setShowApiKey(prev => ({ ...prev, [providerId]: !prev[providerId] }));
     };
 
-    const handleTestProvider = async (providerId: string) => {
-        // Check if provider has at least one enabled model
+    const handleTestProvider = async (providerId: string, modelId?: string) => {
+        // Check if provider has at least one enabled model (unless a specific modelId is provided)
         const provider = providers.find(p => p.id === providerId);
-        if (provider && provider.models.length === 0) {
+        if (provider && provider.models.length === 0 && !modelId) {
             toast.warning(t('providers.noModelsEnabled'));
             return;
         }
@@ -1491,7 +1587,7 @@ export function NewProvidersSettings() {
         setTestResult(prev => ({ ...prev, [providerId]: null }));
 
         try {
-            const result = await apiClient.testProvider(providerId);
+            const result = await apiClient.testProvider(providerId, modelId);
             setTestResult(prev => ({ ...prev, [providerId]: result }));
         } catch (error) {
             setTestResult(prev => ({
@@ -1499,6 +1595,7 @@ export function NewProvidersSettings() {
                 [providerId]: {
                     success: false,
                     error: error instanceof Error ? error.message : 'Test failed',
+                    modelId,
                 },
             }));
         } finally {
@@ -1606,35 +1703,18 @@ export function NewProvidersSettings() {
                                                     <Button onClick={() => createPredefinedProvider(predefinedProvider)}>Enable Provider</Button>
                                                 ) : (
                                                     <>
-                                                        <TooltipProvider>
-                                                            <Tooltip>
-                                                                <TooltipTrigger asChild>
-                                                                    <Button
-                                                                        variant="outline"
-                                                                        size="sm"
-                                                                        onClick={() => handleTestProvider(provider.id)}
-                                                                        disabled={
-                                                                            provider.type === 'acp'
-                                                                                ? !provider.acpCommand || testingProvider[provider.id]
-                                                                                : !provider.apiKey || testingProvider[provider.id]
-                                                                        }
-                                                                    >
-                                                                        {testingProvider[provider.id] ? (
-                                                                            <Loader2 className="h-4 w-4 animate-spin" />
-                                                                        ) : testResult[provider.id]?.success ? (
-                                                                            <CheckCircle2 className="h-4 w-4 text-emerald-600/70" />
-                                                                        ) : testResult[provider.id]?.success === false ? (
-                                                                            <XCircle className="h-4 w-4 text-red-500" />
-                                                                        ) : (
-                                                                            <Zap className="h-4 w-4" />
-                                                                        )}
-                                                                    </Button>
-                                                                </TooltipTrigger>
-                                                                <TooltipContent>
-                                                                    <p>{t('providers.testConnection')}</p>
-                                                                </TooltipContent>
-                                                            </Tooltip>
-                                                        </TooltipProvider>
+                                                        <TestConnectionButton
+                                                            provider={provider}
+                                                            testingProvider={testingProvider}
+                                                            testResult={testResult}
+                                                            onTest={handleTestProvider}
+                                                            disabled={
+                                                                provider.type === 'acp'
+                                                                    ? !provider.acpCommand || testingProvider[provider.id]
+                                                                    : !provider.apiKey || testingProvider[provider.id]
+                                                            }
+                                                            t={t}
+                                                        />
                                                         <Switch
                                                             checked={provider.enabled}
                                                             onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)}
@@ -2342,31 +2422,14 @@ export function NewProvidersSettings() {
                                                 >
                                                     <Trash2 className="h-4 w-4" />
                                                 </Button>
-                                                <TooltipProvider>
-                                                    <Tooltip>
-                                                        <TooltipTrigger asChild>
-                                                            <Button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                onClick={() => handleTestProvider(provider.id)}
-                                                                disabled={!provider.apiKey || !provider.baseURL || testingProvider[provider.id]}
-                                                            >
-                                                                {testingProvider[provider.id] ? (
-                                                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                                                ) : testResult[provider.id]?.success ? (
-                                                                    <CheckCircle2 className="h-4 w-4 text-emerald-600/70" />
-                                                                ) : testResult[provider.id]?.success === false ? (
-                                                                    <XCircle className="h-4 w-4 text-red-500" />
-                                                                ) : (
-                                                                    <Zap className="h-4 w-4" />
-                                                                )}
-                                                            </Button>
-                                                        </TooltipTrigger>
-                                                        <TooltipContent>
-                                                            <p>{t('providers.testConnection')}</p>
-                                                        </TooltipContent>
-                                                    </Tooltip>
-                                                </TooltipProvider>
+                                                <TestConnectionButton
+                                                    provider={provider}
+                                                    testingProvider={testingProvider}
+                                                    testResult={testResult}
+                                                    onTest={handleTestProvider}
+                                                    disabled={!provider.apiKey || !provider.baseURL || testingProvider[provider.id]}
+                                                    t={t}
+                                                />
                                                 <Switch checked={provider.enabled} onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)} />
                                             </div>
                                         </div>
@@ -2622,31 +2685,14 @@ export function NewProvidersSettings() {
                                                 >
                                                     <Trash2 className="h-4 w-4" />
                                                 </Button>
-                                                <TooltipProvider>
-                                                    <Tooltip>
-                                                        <TooltipTrigger asChild>
-                                                            <Button
-                                                                variant="outline"
-                                                                size="sm"
-                                                                onClick={() => handleTestProvider(provider.id)}
-                                                                disabled={!provider.acpCommand || testingProvider[provider.id]}
-                                                            >
-                                                                {testingProvider[provider.id] ? (
-                                                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                                                ) : testResult[provider.id]?.success ? (
-                                                                    <CheckCircle2 className="h-4 w-4 text-emerald-600/70" />
-                                                                ) : testResult[provider.id]?.success === false ? (
-                                                                    <XCircle className="h-4 w-4 text-red-500" />
-                                                                ) : (
-                                                                    <Zap className="h-4 w-4" />
-                                                                )}
-                                                            </Button>
-                                                        </TooltipTrigger>
-                                                        <TooltipContent>
-                                                            <p>{t('providers.testConnection')}</p>
-                                                        </TooltipContent>
-                                                    </Tooltip>
-                                                </TooltipProvider>
+                                                <TestConnectionButton
+                                                    provider={provider}
+                                                    testingProvider={testingProvider}
+                                                    testResult={testResult}
+                                                    onTest={handleTestProvider}
+                                                    disabled={!provider.acpCommand || testingProvider[provider.id]}
+                                                    t={t}
+                                                />
                                                 <Switch checked={provider.enabled} onCheckedChange={enabled => handleProviderToggle(provider.id, enabled)} />
                                             </div>
                                         </div>
