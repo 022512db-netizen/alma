@@ -1912,6 +1912,8 @@ export class APIServer {
                                 capabilities: {
                                     streaming: model.capabilities?.streaming ?? true,
                                     reasoning: model.capabilities?.reasoning ?? false,
+                                    functionCalling: model.capabilities?.functionCalling ?? false,
+                                    vision: model.capabilities?.vision ?? false,
                                     contextWindow: model.contextWindow,
                                     maxOutputTokens: model.maxOutputTokens,
                                 },
