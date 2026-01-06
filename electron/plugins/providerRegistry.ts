@@ -149,15 +149,21 @@ class ProviderRegistry {
      * Start authentication flow for a provider.
      */
     async authenticate(providerId: string): Promise<{ success: boolean; error?: string }> {
+        console.log('[ProviderRegistry] authenticate called with providerId:', providerId);
+        console.log('[ProviderRegistry] Registered providers:', Array.from(this.providers.keys()));
+
         const registered = this.providers.get(providerId);
         if (!registered) {
+            console.log('[ProviderRegistry] Provider not found:', providerId);
             return { success: false, error: `Provider '${providerId}' not found` };
         }
 
         if (!registered.definition.authenticate) {
+            console.log('[ProviderRegistry] Provider does not support authentication');
             return { success: false, error: 'Provider does not support authentication' };
         }
 
+        console.log('[ProviderRegistry] Calling provider.authenticate()');
         return registered.definition.authenticate();
     }
 

@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as http from 'http';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
@@ -493,6 +494,17 @@ export interface PluginContext {
         withProgress<T>(options: ProgressOptions, task: ProgressTask<T>): Promise<T>;
         createStatusBarItem(options: StatusBarItemOptions): StatusBarItem;
         openExternal(url: string): Promise<boolean>;
+        /**
+         * Start an OAuth flow with a local callback server.
+         * Opens the browser to authUrl and waits for the callback on the specified port.
+         * Returns the authorization code from the callback URL.
+         */
+        startOAuthFlow(options: {
+            authUrl: string;
+            callbackPort: number;
+            callbackPath?: string; // defaults to '/auth/callback'
+            timeout?: number; // defaults to 300000 (5 minutes)
+        }): Promise<{ code: string; state?: string } | null>;
         readonly theme: {
             current: Theme;
             onChange: Event<Theme>;
@@ -775,28 +787,42 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return undefined;
             },
             async showInputBox(inputBoxOptions?: InputBoxOptions): Promise<string | undefined> {
+                logger.info('showInputBox called with options:', inputBoxOptions);
+
                 // Ensure IPC handler is registered
                 ensureInputBoxHandler();
 
                 return new Promise(resolve => {
                     const requestId = `input-box-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+                    logger.info(`showInputBox requestId: ${requestId}`);
 
                     // Store resolve function
                     pendingInputBoxRequests.set(requestId, resolve);
 
-                    // Send request to renderer to show in-app modal
-                    const mainWindow = BrowserWindow.getAllWindows()[0];
-                    if (mainWindow) {
-                        mainWindow.webContents.send('plugin-input-box-show', {
-                            requestId,
-                            title: inputBoxOptions?.title,
-                            prompt: inputBoxOptions?.prompt,
-                            placeholder: inputBoxOptions?.placeholder,
-                            value: inputBoxOptions?.value,
-                            password: inputBoxOptions?.password,
-                        });
+                    // Send request to all windows - one of them (likely settings window) will show the modal
+                    const allWindows = BrowserWindow.getAllWindows();
+                    logger.info(`showInputBox sending to ${allWindows.length} windows`);
+
+                    const request = {
+                        requestId,
+                        title: inputBoxOptions?.title,
+                        prompt: inputBoxOptions?.prompt,
+                        placeholder: inputBoxOptions?.placeholder,
+                        value: inputBoxOptions?.value,
+                        password: inputBoxOptions?.password,
+                    };
+
+                    if (allWindows.length > 0) {
+                        // Send to all windows - the focused one or the one with the settings page will show it
+                        for (const window of allWindows) {
+                            if (!window.isDestroyed()) {
+                                logger.info(`Sending plugin-input-box-show to window ${window.id}`);
+                                window.webContents.send('plugin-input-box-show', request);
+                            }
+                        }
                     } else {
                         // No window available, resolve with undefined
+                        logger.warn('No windows available for showInputBox');
                         pendingInputBoxRequests.delete(requestId);
                         resolve(undefined);
                     }
@@ -823,13 +849,127 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return statusBarManager.createItem(plugin.id, statusBarOptions);
             },
             async openExternal(url: string): Promise<boolean> {
+                logger.info(`openExternal called with URL: ${url}`);
                 try {
                     await shell.openExternal(url);
+                    logger.info('openExternal succeeded');
                     return true;
                 } catch (error) {
                     logger.error('Failed to open external URL:', error);
                     return false;
                 }
+            },
+            async startOAuthFlow(oauthOptions: {
+                authUrl: string;
+                callbackPort: number;
+                callbackPath?: string;
+                timeout?: number;
+            }): Promise<{ code: string; state?: string } | null> {
+                const { authUrl, callbackPort, callbackPath = '/auth/callback', timeout = 300000 } = oauthOptions;
+                logger.info(`Starting OAuth flow on port ${callbackPort}`);
+
+                return new Promise(resolve => {
+                    let server: http.Server | null = null;
+                    let timeoutId: NodeJS.Timeout | null = null;
+
+                    const cleanup = () => {
+                        if (timeoutId) {
+                            clearTimeout(timeoutId);
+                            timeoutId = null;
+                        }
+                        if (server) {
+                            server.close();
+                            server = null;
+                        }
+                    };
+
+                    // Set timeout
+                    timeoutId = setTimeout(() => {
+                        logger.warn('OAuth flow timed out');
+                        cleanup();
+                        resolve(null);
+                    }, timeout);
+
+                    // Create HTTP server for callback
+                    server = http.createServer((req, res) => {
+                        const url = new URL(req.url || '/', `http://localhost:${callbackPort}`);
+
+                        // Only handle the callback path
+                        if (url.pathname !== callbackPath) {
+                            res.writeHead(404);
+                            res.end('Not Found');
+                            return;
+                        }
+
+                        const code = url.searchParams.get('code');
+                        const state = url.searchParams.get('state');
+                        const error = url.searchParams.get('error');
+
+                        if (error) {
+                            logger.error(`OAuth error: ${error}`);
+                            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                            res.end(`
+                                <!DOCTYPE html>
+                                <html>
+                                <head><title>Authorization Failed</title></head>
+                                <body style="font-family: system-ui; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: #1a1a1a; color: #fff;">
+                                    <div style="text-align: center;">
+                                        <h1 style="color: #ef4444;">Authorization Failed</h1>
+                                        <p>Error: ${error}</p>
+                                        <p>You can close this window.</p>
+                                    </div>
+                                </body>
+                                </html>
+                            `);
+                            cleanup();
+                            resolve(null);
+                            return;
+                        }
+
+                        if (!code) {
+                            res.writeHead(400);
+                            res.end('Missing authorization code');
+                            return;
+                        }
+
+                        logger.info('OAuth callback received with code');
+
+                        // Send success page
+                        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                        res.end(`
+                            <!DOCTYPE html>
+                            <html>
+                            <head><title>Authorization Successful</title></head>
+                            <body style="font-family: system-ui; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background: #1a1a1a; color: #fff;">
+                                <div style="text-align: center;">
+                                    <h1 style="color: #22c55e;">✓ Authorization Successful</h1>
+                                    <p>You can close this window and return to Alma.</p>
+                                </div>
+                            </body>
+                            </html>
+                        `);
+
+                        cleanup();
+                        resolve({ code, state: state || undefined });
+                    });
+
+                    server.on('error', err => {
+                        logger.error('OAuth server error:', err);
+                        cleanup();
+                        resolve(null);
+                    });
+
+                    server.listen(callbackPort, '127.0.0.1', () => {
+                        logger.info(`OAuth callback server listening on port ${callbackPort}`);
+
+                        // Open browser to auth URL
+                        shell.openExternal(authUrl).catch(err => {
+                            logger.error('Failed to open browser:', err);
+                            cleanup();
+                            resolve(null);
+                        });
+                    });
+                });
             },
             theme: {
                 current: { id: 'default', name: 'Default', type: 'dark' },

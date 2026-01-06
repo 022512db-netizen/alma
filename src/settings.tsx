@@ -7,6 +7,7 @@ import '@/index.css';
 import '@/lib/i18n';
 import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { SettingsWindow } from '@/pages/SettingsWindow';
+import { PluginInputBoxModal } from '@/components/PluginInputBoxModal';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { PlatformProvider } from '@/contexts/PlatformContext';
 import { swrConfig } from '@/lib/swr-config';
@@ -46,6 +47,7 @@ function SettingsApp() {
                     <SettingsPageView />
                     <SettingsWindow />
                     <ThemedToaster />
+                    <PluginInputBoxModal />
                 </ThemeProvider>
             </SWRConfig>
         </PlatformProvider>

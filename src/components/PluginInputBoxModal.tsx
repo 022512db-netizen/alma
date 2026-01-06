@@ -19,6 +19,7 @@ export function PluginInputBoxModal() {
 
     useEffect(() => {
         const cleanup = window.pluginInputBox?.onShow((req: PluginInputBoxRequest) => {
+            // Show modal regardless of focus - user will interact with the visible window
             setRequest(req);
             setValue(req.value || '');
         });

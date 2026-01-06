@@ -1597,13 +1597,17 @@ export class APIServer {
     private async authenticatePluginProvider(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
+            console.log('[Server] authenticatePluginProvider called with id:', id);
 
             // Check if this is a plugin provider
             if (!providerRegistry.isPluginProvider(id)) {
+                console.log('[Server] Not a plugin provider, id does not start with plugin:', id);
                 return res.status(400).json({ error: 'Not a plugin provider' });
             }
 
+            console.log('[Server] Starting authentication for provider:', id);
             const result = await providerRegistry.authenticate(id);
+            console.log('[Server] Authentication result:', result);
             res.json(result);
         } catch (error) {
             console.error('Error authenticating plugin provider:', error);
