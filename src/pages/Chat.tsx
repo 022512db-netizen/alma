@@ -1946,7 +1946,7 @@ export function Chat({
 
             <div
                 ref={inputContainerRef}
-                className={cn('relative w-full transition-opacity ease-out', showFloatingArtifactBar ? 'pr-14' : 'pr-3')}
+                className="relative w-full transition-opacity ease-out pr-3"
                 style={{
                     opacity: inputVisible ? 1 : 0,
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
