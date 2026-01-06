@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { Blocks, Terminal } from 'lucide-react';
+import { Blocks, Plug, Terminal } from 'lucide-react';
 import OpenAIMono from '@lobehub/icons/es/OpenAI/components/Mono';
 import AnthropicMono from '@lobehub/icons/es/Anthropic/components/Mono';
 import ClaudeMono from '@lobehub/icons/es/Claude/components/Mono';
@@ -58,6 +58,8 @@ export function ProviderLogo({ providerType, className }: ProviderLogoProps) {
             return <ClaudeMono className={iconClassName} />;
         case 'zai-coding-plan':
             return <ZAICodingPlanIcon className={iconClassName} />;
+        case 'plugin':
+            return <Plug className={iconClassName} />;
         case 'custom':
         default:
             return <Blocks className={iconClassName} />;
