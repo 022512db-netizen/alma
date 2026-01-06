@@ -470,8 +470,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         const existingSlotIndex = prevThread.messages.findIndex(m => m.metadata?.slotId === newSlotId && m.id !== newMessage.id);
                         if (existingSlotIndex !== -1) {
                             // Replace the existing message with the new one (retry/regenerate)
-                            const updatedMessages = [...prevThread.messages];
-                            updatedMessages[existingSlotIndex] = messageWithSlotId;
+                            // Also truncate messages after the replaced message (they are no longer in the active path)
+                            const updatedMessages = prevThread.messages.slice(0, existingSlotIndex);
+                            updatedMessages.push(messageWithSlotId);
                             return applyPendingDeletions({
                                 ...prevThread,
                                 messages: updatedMessages,

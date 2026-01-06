@@ -419,6 +419,9 @@ export function Chat({
     // Track whether initial scroll has been done (component remounts on thread switch due to key={threadId})
     const hasScrolledRef = useRef(false);
 
+    // Stable reference for messages existence check (avoids re-triggering effect on every currentThread change)
+    const messagesLength = currentThread?.messages?.length ?? 0;
+
     // When messages are loaded for the current thread, scroll to bottom and show content
     useEffect(() => {
         // Only proceed if we haven't scrolled yet and currentThread matches the URL threadId
@@ -443,7 +446,9 @@ export function Chat({
                 setThreadContentReady(true);
             }
         }
-    }, [threadId, currentThread?.id, currentThread?.messages, threadContentReady]);
+        // Use messagesLength instead of currentThread?.messages to avoid unstable array reference dependency
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [threadId, currentThread?.id, messagesLength, threadContentReady]);
 
     // Christmas easter egg detection - check for marker in assistant messages
     useEffect(() => {
