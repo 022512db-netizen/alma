@@ -310,6 +310,17 @@ export interface ProviderDefinition {
     /** Authentication type required by this provider */
     authType: 'none' | 'api-key' | 'oauth';
 
+    /**
+     * SDK type to use for this provider.
+     * - 'openai': OpenAI SDK (default, uses /responses endpoint)
+     * - 'google': Google Generative AI SDK (Gemini format)
+     * - 'anthropic': Anthropic SDK
+     *
+     * This determines which AI SDK is used to create the language model.
+     * Plugin's custom fetch wrapper will receive requests in the corresponding format.
+     */
+    sdkType?: 'openai' | 'google' | 'anthropic';
+
     /** Check if the provider is currently authenticated */
     isAuthenticated(): Promise<boolean>;
 

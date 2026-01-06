@@ -3652,23 +3652,51 @@ export class APIServer {
      * Using sdk(modelId) would use /chat/completions which won't match the URL pattern!
      */
     private async getAIModelForPluginProvider(providerId: string, modelId: string): Promise<LanguageModel> {
-        // Get SDK config from plugin provider
+        // Get SDK config and type from plugin provider
         const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+        const sdkType = providerRegistry.getSDKType(providerId);
 
-        // Create OpenAI-compatible model using the plugin's SDK config
+        // Create model using the appropriate SDK based on provider's sdkType
         // The custom fetch wrapper handles OAuth headers, request transformation, etc.
-        const openai = createOpenAI({
-            apiKey: sdkConfig.apiKey,
-            baseURL: sdkConfig.baseURL,
-            fetch: sdkConfig.fetch ?? networkFetch,
-            headers: sdkConfig.headers,
-        });
+        switch (sdkType) {
+            case 'google': {
+                // Google Generative AI SDK (Gemini format)
+                // Used by providers like Antigravity that use Gemini-style API
+                const google = createGoogleGenerativeAI({
+                    apiKey: sdkConfig.apiKey,
+                    baseURL: sdkConfig.baseURL,
+                    fetch: sdkConfig.fetch ?? networkFetch,
+                    headers: sdkConfig.headers,
+                });
+                return google(modelId);
+            }
 
-        // IMPORTANT: Use responses API (not chat API) to match opencode pattern
-        // opencode: sdk.responses(modelId) - sends to /responses endpoint
-        // NOT: sdk(modelId) - would send to /chat/completions endpoint
-        // The plugin's fetch wrapper rewrites /responses -> /codex/responses
-        return openai.responses(modelId);
+            case 'anthropic': {
+                // Anthropic SDK
+                const anthropic = createAnthropic({
+                    apiKey: sdkConfig.apiKey,
+                    baseURL: sdkConfig.baseURL,
+                    fetch: sdkConfig.fetch ?? networkFetch,
+                    headers: sdkConfig.headers,
+                });
+                return anthropic(modelId);
+            }
+
+            case 'openai':
+            default: {
+                // OpenAI SDK (default)
+                const openai = createOpenAI({
+                    apiKey: sdkConfig.apiKey,
+                    baseURL: sdkConfig.baseURL,
+                    fetch: sdkConfig.fetch ?? networkFetch,
+                    headers: sdkConfig.headers,
+                });
+                // IMPORTANT: Use responses API (not chat API) to match opencode pattern
+                // opencode: sdk.responses(modelId) - sends to /responses endpoint
+                // NOT: sdk(modelId) - would send to /chat/completions endpoint
+                return openai.responses(modelId);
+            }
+        }
     }
 
     // Provider-agnostic improvement for text files and documents:

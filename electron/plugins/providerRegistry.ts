@@ -200,6 +200,20 @@ class ProviderRegistry {
         return registered.definition.getSDKConfig();
     }
 
+    /**
+     * Get SDK type for a plugin provider.
+     * This determines which AI SDK to use (OpenAI, Google, Anthropic).
+     * Defaults to 'openai' if not specified.
+     */
+    getSDKType(providerId: string): 'openai' | 'google' | 'anthropic' {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            throw new Error(`Provider '${providerId}' not found`);
+        }
+
+        return registered.definition.sdkType ?? 'openai';
+    }
+
     // =========================================================================
     // Event System
     // =========================================================================
