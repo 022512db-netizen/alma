@@ -1221,7 +1221,6 @@ export class APIServer {
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
         this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
-        this.app.get('/api/threads/:threadId/status', this.getThreadStatus.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
 
@@ -4743,22 +4742,6 @@ export class APIServer {
                 }
                 break;
             }
-        }
-    }
-
-    // Lightweight endpoint to check thread generation status
-    // Used by frontend safety mechanism to sync state if WebSocket messages are lost
-    private getThreadStatus(req: express.Request, res: express.Response) {
-        try {
-            const { threadId } = req.params;
-            const thread = databaseService.getThreadById(threadId);
-            if (!thread) {
-                return res.status(404).json({ error: 'Thread not found' });
-            }
-            res.json({ threadId, isGenerating: thread.isGenerating ?? false });
-        } catch (error) {
-            console.error('Error getting thread status:', error);
-            res.status(500).json({ error: 'Failed to get thread status' });
         }
     }
 

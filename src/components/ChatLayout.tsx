@@ -764,39 +764,6 @@ export function ChatLayout({ children }: ChatLayoutProps) {
         setIsLoading(loading);
     }, []);
 
-    // Safety mechanism: periodically check backend state when loading
-    // This ensures UI syncs even if WebSocket messages are lost
-    // Uses lightweight status endpoint to minimize network overhead
-    useEffect(() => {
-        if (!isLoading || !threadId) return;
-
-        const POLL_INTERVAL_MS = 5000; // Check every 5 seconds
-        let isCancelled = false;
-
-        const checkGenerationStatus = async () => {
-            if (isCancelled) return;
-            try {
-                const status = await chatApiClient.getThreadStatus(threadId);
-                if (isCancelled) return;
-                if (!status.isGenerating) {
-                    console.log('[ChatLayout] Safety sync: backend reports generation complete but UI still loading, syncing state');
-                    setIsLoading(false);
-                    // Refresh thread data to ensure messages are up to date
-                    mutate(`thread-${threadId}`);
-                }
-            } catch (error) {
-                console.error('[ChatLayout] Failed to check generation status:', error);
-            }
-        };
-
-        const intervalId = setInterval(checkGenerationStatus, POLL_INTERVAL_MS);
-
-        return () => {
-            isCancelled = true;
-            clearInterval(intervalId);
-        };
-    }, [isLoading, threadId]);
-
     const handleShowShadowChange = useCallback((showShadow: boolean) => {
         setShowBottomShadow(showShadow);
     }, []);
