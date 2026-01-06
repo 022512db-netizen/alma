@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { builtinModules } from 'node:module';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 
-const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core', 'esbuild'];
+const additionalExternalModules = ['electron-liquid-glass', 'playwright', 'playwright-core', 'esbuild', 'esbuild-wasm'];
 
 export default defineConfig({
     main: {

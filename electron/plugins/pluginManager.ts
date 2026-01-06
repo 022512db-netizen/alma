@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { app } from 'electron';
 import { createHash } from 'crypto';
-import * as esbuild from 'esbuild';
+import * as esbuild from 'esbuild-wasm';
 import {
     type PluginManifest,
     type PluginInfo,
@@ -176,6 +176,7 @@ class PluginManager {
     private globalPluginsPath: string;
     private npmCachePath: string;
     private initialized = false;
+    private esbuildWasmInitialized = false;
 
     // Database callbacks
     private getPluginStates: GetPluginStatesCallback | null = null;
@@ -244,7 +245,25 @@ class PluginManager {
     }
 
     /**
-     * Compile TypeScript file to JavaScript using esbuild
+     * Initialize esbuild-wasm
+     */
+    private async initEsbuildWasm(): Promise<void> {
+        if (this.esbuildWasmInitialized) {
+            return;
+        }
+
+        try {
+            await esbuild.initialize({});
+            this.esbuildWasmInitialized = true;
+            console.log('[Plugins] esbuild-wasm initialized successfully');
+        } catch (error) {
+            console.error('[Plugins] Failed to initialize esbuild-wasm:', error);
+            throw error;
+        }
+    }
+
+    /**
+     * Compile TypeScript file to JavaScript using esbuild-wasm
      */
     private async compileTypeScript(tsPath: string): Promise<string> {
         const cacheDir = path.join(app.getPath('userData'), 'plugin-cache');
@@ -277,6 +296,8 @@ const __filename = __esm_fileURLToPath(import.meta.url);
 const __dirname = __esm_dirname(__filename);
 `
             : '';
+
+        await this.initEsbuildWasm();
 
         const result = await esbuild.build({
             entryPoints: [tsPath],
