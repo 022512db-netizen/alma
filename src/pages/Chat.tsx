@@ -447,8 +447,9 @@ export function Chat({
             }
         }
         // Use messagesLength instead of currentThread?.messages to avoid unstable array reference dependency
+        // threadContentReady is intentionally excluded - this effect sets it, shouldn't re-run when it changes
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [threadId, currentThread?.id, messagesLength, threadContentReady]);
+    }, [threadId, currentThread?.id, messagesLength]);
 
     // Christmas easter egg detection - check for marker in assistant messages
     useEffect(() => {
