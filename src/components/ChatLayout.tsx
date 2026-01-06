@@ -464,7 +464,22 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                         });
                     }
 
-                    // No optimistic message found, just append
+                    // Check if there's an existing message with the same slotId to replace (retry scenario)
+                    const newSlotId = newMessage.metadata?.slotId;
+                    if (newSlotId) {
+                        const existingSlotIndex = prevThread.messages.findIndex(m => m.metadata?.slotId === newSlotId && m.id !== newMessage.id);
+                        if (existingSlotIndex !== -1) {
+                            // Replace the existing message with the new one (retry/regenerate)
+                            const updatedMessages = [...prevThread.messages];
+                            updatedMessages[existingSlotIndex] = messageWithSlotId;
+                            return applyPendingDeletions({
+                                ...prevThread,
+                                messages: updatedMessages,
+                            });
+                        }
+                    }
+
+                    // No optimistic message or existing slot found, just append
                     return applyPendingDeletions({
                         ...prevThread,
                         messages: [...prevThread.messages, messageWithSlotId],
@@ -565,6 +580,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                                 const idx = updatedMessages.findIndex(m => m.id === msgId);
                                 if (idx !== -1) {
                                     updatedMessages[idx] = updatedMsg;
+                                    hasChanges = true;
+                                } else {
+                                    // Message not in array yet (race condition with message_added)
+                                    // Add it now to avoid losing delta updates
+                                    updatedMessages.push(updatedMsg);
                                     hasChanges = true;
                                 }
                             }

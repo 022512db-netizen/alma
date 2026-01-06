@@ -1397,7 +1397,6 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     isDeleting = false,
 }: ChatMessageProps) {
     const renderStart = performance.now();
-    console.log(`[ChatMessageCard] Render start for message ${message.id}`);
 
     // Determine if this message is currently streaming
     const isLastMessage = currentThread.messages && currentThread.messages[currentThread.messages.length - 1]?.id === message.id;
