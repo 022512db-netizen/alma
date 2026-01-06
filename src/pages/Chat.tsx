@@ -307,18 +307,6 @@ export function Chat({
     // Initialize as false so content is hidden until scroll completes
     const [threadContentReady, setThreadContentReady] = useState(false);
 
-    // Debug: log when thread changes
-    useEffect(() => {
-        console.log('[Chat] Thread state:', {
-            urlThreadId: threadId,
-            currentThreadId: currentThread?.id,
-            messageCount: currentThread?.messages?.length,
-            visibleMessagesCount: visibleMessages.length,
-            threadContentReady,
-            messagesVisible,
-        });
-    }, [threadId, currentThread?.id, currentThread?.messages?.length, visibleMessages.length, threadContentReady, messagesVisible]);
-
     // Notify plugins when thread is activated
     useEffect(() => {
         if (threadId) {
@@ -433,18 +421,8 @@ export function Chat({
 
     // When messages are loaded for the current thread, scroll to bottom and show content
     useEffect(() => {
-        console.log('[Chat] Scroll check:', {
-            hasScrolled: hasScrolledRef.current,
-            urlThreadId: threadId,
-            currentThreadId: currentThread?.id,
-            messagesReady: !!currentThread?.messages,
-            messageCount: currentThread?.messages?.length,
-            threadContentReady,
-        });
-
         // Only proceed if we haven't scrolled yet and currentThread matches the URL threadId
         if (!hasScrolledRef.current && currentThread?.id === threadId && currentThread?.messages) {
-            console.log('[Chat] Executing scroll and show');
             hasScrolledRef.current = true;
 
             if (currentThread.messages.length > 0) {
@@ -457,13 +435,11 @@ export function Chat({
                     }
                     // Wait a bit longer to ensure scroll is painted before showing
                     setTimeout(() => {
-                        console.log('[Chat] Setting threadContentReady = true');
                         setThreadContentReady(true);
                     }, 100);
                 });
             } else {
                 // Empty thread - just show content immediately
-                console.log('[Chat] Empty thread, setting threadContentReady = true');
                 setThreadContentReady(true);
             }
         }
