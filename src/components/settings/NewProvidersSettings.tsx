@@ -44,6 +44,7 @@ import {
     Server,
     Code2,
     RotateCcw,
+    LogOut,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
@@ -732,7 +733,7 @@ function TestConnectionButton({ provider, testingProvider, testResult, onTest, d
 export function NewProvidersSettings() {
     const { t } = useI18n();
     const { track } = useAnalytics();
-    const { providers: rawProviders } = useProvidersWithSync();
+    const { providers: rawProviders, mutate: refreshProviders } = useProvidersWithSync();
     const { mcpServers } = useMCPServers();
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('');
@@ -752,6 +753,7 @@ export function NewProvidersSettings() {
     const deferredProviderSearchQuery = useDeferredValue(providerSearchQuery);
     const customProvidersList = useMemo(() => providers.filter(p => p.type === 'custom'), [providers]);
     const customACPProvidersList = useMemo(() => providers.filter(p => p.type === 'acp' && !PREDEFINED_PROVIDERS.some(pp => pp.id === p.id)), [providers]);
+    const pluginProvidersList = useMemo(() => providers.filter(p => p.type === 'plugin'), [providers]);
     // Providers that support Anthropic-compatible API (can be used as API source for Claude Code ACP)
     // Includes both native Anthropic-compatible providers and OpenAI-compatible providers (via local proxy)
     const anthropicCompatibleProviders = useMemo(
@@ -928,6 +930,17 @@ export function NewProvidersSettings() {
         [customACPProvidersList]
     );
 
+    const sortedPluginProviders = useMemo(
+        () =>
+            [...pluginProvidersList].sort((a, b) => {
+                if (a.enabled === b.enabled) {
+                    return a.name.localeCompare(b.name);
+                }
+                return a.enabled ? -1 : 1;
+            }),
+        [pluginProvidersList]
+    );
+
     const sidebarProviders = useMemo(() => {
         const normalizedProviderSearch = deferredProviderSearchQuery.trim().toLowerCase();
         const filteredPredefinedProviders = sortedPredefinedProviders.filter(provider => {
@@ -939,6 +952,10 @@ export function NewProvidersSettings() {
             return provider.name.toLowerCase().includes(normalizedProviderSearch);
         });
         const filteredCustomACPProviders = sortedCustomACPProviders.filter(provider => {
+            if (!normalizedProviderSearch) return true;
+            return provider.name.toLowerCase().includes(normalizedProviderSearch);
+        });
+        const filteredPluginProviders = sortedPluginProviders.filter(provider => {
             if (!normalizedProviderSearch) return true;
             return provider.name.toLowerCase().includes(normalizedProviderSearch);
         });
@@ -966,6 +983,13 @@ export function NewProvidersSettings() {
                 providerType: 'acp' as const,
                 providerInstance: provider,
             })),
+            ...filteredPluginProviders.map(provider => ({
+                type: 'plugin' as const,
+                id: provider.id,
+                label: provider.name,
+                providerType: 'plugin' as const,
+                providerInstance: provider,
+            })),
         ].sort((a, b) => {
             const aEnabled = a.providerInstance?.enabled ? 1 : 0;
             const bEnabled = b.providerInstance?.enabled ? 1 : 0;
@@ -973,8 +997,8 @@ export function NewProvidersSettings() {
                 return bEnabled - aEnabled;
             }
 
-            // Type priority: predefined > custom > customACP
-            const typeOrder = { predefined: 0, custom: 1, customACP: 2 };
+            // Type priority: predefined > plugin > custom > customACP
+            const typeOrder = { predefined: 0, plugin: 1, custom: 2, customACP: 3 };
             if (a.type !== b.type) {
                 return typeOrder[a.type] - typeOrder[b.type];
             }
@@ -985,7 +1009,14 @@ export function NewProvidersSettings() {
 
             return a.label.localeCompare(b.label);
         });
-    }, [deferredProviderSearchQuery, sortedPredefinedProviders, sortedCustomProviders, sortedCustomACPProviders, getProviderForPredefined]);
+    }, [
+        deferredProviderSearchQuery,
+        sortedPredefinedProviders,
+        sortedCustomProviders,
+        sortedCustomACPProviders,
+        sortedPluginProviders,
+        getProviderForPredefined,
+    ]);
 
     // Initialize activeTab to the first enabled provider (respecting UI sort order), or fallback to 'openai'
     useEffect(() => {
@@ -3061,6 +3092,121 @@ export function NewProvidersSettings() {
                                                         </li>
                                                     </ul>
                                                 </div>
+                                            </div>
+                                        </div>
+                                    </Card>
+                                )}
+                            </TabsContent>
+                        );
+                    })}
+
+                    {/* Plugin Providers */}
+                    {sortedPluginProviders.map(provider => {
+                        const isActive = activeTab === provider.id;
+                        return (
+                            <TabsContent
+                                key={provider.id}
+                                value={provider.id}
+                                className="mt-0 flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+                                forceMount={isActive ? true : undefined}
+                            >
+                                {isActive && (
+                                    <Card className="flex h-full w-full flex-col overflow-hidden p-6">
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div className="min-w-0 flex-1">
+                                                <h3 className="flex items-center gap-2 text-lg font-medium">
+                                                    {provider.name}
+                                                    <Badge variant="secondary" className="text-[10px] uppercase">
+                                                        Plugin
+                                                    </Badge>
+                                                    <Badge variant={provider.isAuthenticated ? 'default' : 'secondary'}>
+                                                        {provider.isAuthenticated ? 'Connected' : 'Not Connected'}
+                                                    </Badge>
+                                                </h3>
+                                                {provider.description && <p className="mt-1 text-sm text-gray-600">{provider.description}</p>}
+                                            </div>
+                                            <div className="flex items-center gap-2 flex-shrink-0">
+                                                {provider.isAuthenticated ? (
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={async () => {
+                                                            try {
+                                                                await apiClient.logoutPluginProvider(provider.id);
+                                                                toast.success('Logged out successfully');
+                                                                refreshProviders();
+                                                            } catch (error) {
+                                                                console.error('Logout failed:', error);
+                                                                toast.error('Logout failed');
+                                                            }
+                                                        }}
+                                                    >
+                                                        <LogOut className="h-4 w-4 mr-2" />
+                                                        Logout
+                                                    </Button>
+                                                ) : (
+                                                    <Button
+                                                        variant="default"
+                                                        size="sm"
+                                                        onClick={async () => {
+                                                            try {
+                                                                const result = await apiClient.authenticatePluginProvider(provider.id);
+                                                                if (result.success) {
+                                                                    toast.success('Authentication successful');
+                                                                    refreshProviders();
+                                                                } else {
+                                                                    toast.error(result.error || 'Authentication failed');
+                                                                }
+                                                            } catch (error) {
+                                                                console.error('Authentication failed:', error);
+                                                                toast.error('Authentication failed');
+                                                            }
+                                                        }}
+                                                    >
+                                                        <Zap className="h-4 w-4 mr-2" />
+                                                        Connect
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Models Section */}
+                                        <div className="flex-1 min-h-0 overflow-hidden mt-6">
+                                            <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
+                                                <div>
+                                                    <label className="block text-sm font-medium mb-2">Available Models</label>
+                                                    {provider.availableModels && provider.availableModels.length > 0 ? (
+                                                        <div className="space-y-2">
+                                                            {provider.availableModels.map(model => (
+                                                                <div
+                                                                    key={model.id}
+                                                                    className="flex items-center justify-between p-2 rounded border bg-muted/30"
+                                                                >
+                                                                    <div>
+                                                                        <p className="text-sm font-medium">{model.name}</p>
+                                                                        <p className="text-xs text-muted-foreground">{model.id}</p>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        <p className="text-sm text-muted-foreground">
+                                                            No models available. Connect first to see available models.
+                                                        </p>
+                                                    )}
+                                                </div>
+
+                                                {/* Plugin Info */}
+                                                {provider.pluginId && (
+                                                    <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
+                                                        <p>
+                                                            <strong>Plugin ID:</strong> {provider.pluginId}
+                                                        </p>
+                                                        <p>
+                                                            <strong>Auth Type:</strong> {provider.authType || 'N/A'}
+                                                        </p>
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
                                     </Card>

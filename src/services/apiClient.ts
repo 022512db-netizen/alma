@@ -80,6 +80,19 @@ class APIClient {
         });
     }
 
+    // Plugin provider authentication
+    async authenticatePluginProvider(id: string): Promise<{ success: boolean; error?: string }> {
+        return this.request<{ success: boolean; error?: string }>(`/api/providers/${id}/authenticate`, {
+            method: 'POST',
+        });
+    }
+
+    async logoutPluginProvider(id: string): Promise<{ success: boolean }> {
+        return this.request<{ success: boolean }>(`/api/providers/${id}/logout`, {
+            method: 'POST',
+        });
+    }
+
     // Models
     async getModels(): Promise<{ data: Array<ModelWithProvider> }> {
         return this.request<{ data: Array<ModelWithProvider> }>('/api/models');

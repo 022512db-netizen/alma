@@ -1205,6 +1205,8 @@ export class APIServer {
         this.app.put('/api/providers/:id', this.updateProvider.bind(this));
         this.app.delete('/api/providers/:id', this.deleteProvider.bind(this));
         this.app.post('/api/providers/:id/test', this.testProvider.bind(this));
+        this.app.post('/api/providers/:id/authenticate', this.authenticatePluginProvider.bind(this));
+        this.app.post('/api/providers/:id/logout', this.logoutPluginProvider.bind(this));
 
         // Chat thread routes
         this.app.get('/api/threads', this.getThreads.bind(this));
@@ -1529,10 +1531,103 @@ export class APIServer {
                 })
             );
 
-            res.json(processedProviders);
+            // Also include plugin-registered providers
+            const pluginProviders = await this.getPluginProvidersForAPI();
+
+            res.json([...processedProviders, ...pluginProviders]);
         } catch (error) {
             console.error('Error loading providers:', error);
             res.status(500).json({ error: 'Failed to load providers' });
+        }
+    }
+
+    /**
+     * Convert plugin-registered providers to API format
+     */
+    private async getPluginProvidersForAPI() {
+        const pluginProviderInfos = await providerRegistry.getAllProvidersInfo();
+        const now = new Date().toISOString();
+
+        const pluginProviders = await Promise.all(
+            pluginProviderInfos.map(async info => {
+                // Get models from the plugin provider
+                let availableModels: Array<{
+                    id: string;
+                    name: string;
+                    capabilities?: Record<string, unknown>;
+                }> = [];
+                try {
+                    const models = await providerRegistry.getModels(info.id);
+                    availableModels = models.map(m => ({
+                        id: m.id,
+                        name: m.name,
+                        capabilities: m.capabilities,
+                    }));
+                } catch (error) {
+                    console.error(`Failed to get models for plugin provider ${info.id}:`, error);
+                }
+
+                return {
+                    id: info.id,
+                    name: info.name,
+                    type: 'plugin' as const,
+                    apiKey: '', // Plugin providers don't use API keys
+                    baseURL: null,
+                    models: availableModels,
+                    availableModels,
+                    enabled: true,
+                    createdAt: now,
+                    updatedAt: now,
+                    // Plugin-specific fields
+                    pluginId: info.pluginId,
+                    authType: info.authType as 'none' | 'api-key' | 'oauth',
+                    isAuthenticated: info.isAuthenticated,
+                    description: info.description,
+                    icon: info.icon,
+                };
+            })
+        );
+
+        return pluginProviders;
+    }
+
+    /**
+     * Authenticate a plugin provider (e.g., start OAuth flow)
+     */
+    private async authenticatePluginProvider(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            // Check if this is a plugin provider
+            if (!providerRegistry.isPluginProvider(id)) {
+                return res.status(400).json({ error: 'Not a plugin provider' });
+            }
+
+            const result = await providerRegistry.authenticate(id);
+            res.json(result);
+        } catch (error) {
+            console.error('Error authenticating plugin provider:', error);
+            res.status(500).json({ error: 'Failed to authenticate provider' });
+        }
+    }
+
+    /**
+     * Logout from a plugin provider
+     */
+    private async logoutPluginProvider(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            // Check if this is a plugin provider
+            if (!providerRegistry.isPluginProvider(id)) {
+                return res.status(400).json({ error: 'Not a plugin provider' });
+            }
+
+            await providerRegistry.logout(id);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error logging out plugin provider:', error);
+            res.status(500).json({ error: 'Failed to logout from provider' });
         }
     }
 

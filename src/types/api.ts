@@ -67,7 +67,8 @@ export interface ProviderConfig {
         | 'custom'
         | 'acp'
         | 'claude-subscription'
-        | 'zai-coding-plan';
+        | 'zai-coding-plan'
+        | 'plugin';
     apiKey: string;
     baseURL?: string | null;
     apiVersion?: string | null; // API version for Azure OpenAI
@@ -93,6 +94,11 @@ export interface ProviderConfig {
     enabled: boolean;
     createdAt: string;
     updatedAt: string;
+    // Plugin provider fields
+    pluginId?: string; // ID of the plugin that provides this provider
+    authType?: 'none' | 'api-key' | 'oauth'; // Authentication type for plugin providers
+    isAuthenticated?: boolean; // Whether the plugin provider is authenticated
+    description?: string; // Provider description
 }
 
 export interface APIChatMessage {

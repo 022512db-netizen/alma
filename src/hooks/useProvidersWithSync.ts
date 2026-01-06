@@ -34,5 +34,6 @@ export function useProvidersWithSync() {
     return {
         providers,
         syncActive,
+        mutate,
     };
 }
