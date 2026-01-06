@@ -267,6 +267,11 @@ class ChatAPIClient {
         return this.request(`/api/threads/${threadId}/context-usage?model=${encodeURIComponent(model)}`);
     }
 
+    // Lightweight status check (used by safety mechanism)
+    async getThreadStatus(threadId: string): Promise<{ threadId: string; isGenerating: boolean }> {
+        return this.request(`/api/threads/${threadId}/status`);
+    }
+
     // Event listeners
     addThreadListener(callback: (message: BroadcastMessage) => void): () => void {
         this.threadListeners.add(callback);
