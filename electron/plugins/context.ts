@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { app } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
 import { z } from 'zod';
 import type { Disposable, PluginInfo, PluginPermission } from './types';
 import { pluginHooks, type HookName, type HookHandler } from './hooks';
@@ -751,10 +751,176 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return undefined;
             },
             async showInputBox(inputBoxOptions?: InputBoxOptions): Promise<string | undefined> {
-                void inputBoxOptions;
-                // TODO: Implement via IPC to renderer
-                logger.warn('showInputBox not yet implemented');
-                return undefined;
+                return new Promise(resolve => {
+                    const parentWindow = BrowserWindow.getFocusedWindow();
+                    const [parentX, parentY] = parentWindow?.getPosition() || [100, 100];
+                    const [parentWidth, parentHeight] = parentWindow?.getSize() || [800, 600];
+
+                    const inputBoxWindow = new BrowserWindow({
+                        width: 500,
+                        height: 220,
+                        x: parentX + Math.floor((parentWidth - 500) / 2),
+                        y: parentY + Math.floor((parentHeight - 220) / 2),
+                        parent: parentWindow || undefined,
+                        modal: true,
+                        show: false,
+                        resizable: false,
+                        minimizable: false,
+                        maximizable: false,
+                        frame: false,
+                        transparent: true,
+                        webPreferences: {
+                            nodeIntegration: false,
+                            contextIsolation: true,
+                            preload: path.join(app.getAppPath(), 'out/main/preload.mjs'),
+                        },
+                    });
+
+                    const title = inputBoxOptions?.title || 'Input';
+                    const prompt = inputBoxOptions?.prompt || 'Please enter a value:';
+                    const placeholder = inputBoxOptions?.placeholder || '';
+                    const value = inputBoxOptions?.value || '';
+
+                    // Generate unique IDs for IPC handlers
+                    const submitChannel = `plugin-input-box-submit-${Date.now()}`;
+                    const cancelChannel = `plugin-input-box-cancel-${Date.now()}`;
+
+                    const cleanup = () => {
+                        ipcMain.removeHandler(submitChannel);
+                        ipcMain.removeHandler(cancelChannel);
+                    };
+
+                    ipcMain.handleOnce(submitChannel, (_, val: string) => {
+                        cleanup();
+                        resolve(val);
+                        inputBoxWindow.close();
+                    });
+
+                    ipcMain.handleOnce(cancelChannel, () => {
+                        cleanup();
+                        resolve(undefined);
+                        inputBoxWindow.close();
+                    });
+
+                    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: transparent;
+            padding: 16px;
+        }
+        .container {
+            background: #1e1e1e;
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+            border: 1px solid #333;
+        }
+        h2 {
+            color: #fff;
+            font-size: 16px;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        p {
+            color: #999;
+            font-size: 13px;
+            margin-bottom: 16px;
+            line-height: 1.4;
+        }
+        input {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #444;
+            border-radius: 6px;
+            background: #2d2d2d;
+            color: #fff;
+            font-size: 14px;
+            margin-bottom: 16px;
+            outline: none;
+        }
+        input:focus {
+            border-color: #0078d4;
+        }
+        input::placeholder {
+            color: #666;
+        }
+        .buttons {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+        }
+        button {
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            cursor: pointer;
+            border: none;
+            font-weight: 500;
+        }
+        .cancel {
+            background: #333;
+            color: #fff;
+        }
+        .cancel:hover {
+            background: #444;
+        }
+        .submit {
+            background: #0078d4;
+            color: #fff;
+        }
+        .submit:hover {
+            background: #006cbd;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>${title.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</h2>
+        <p>${prompt.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>
+        <input type="text" id="input" placeholder="${placeholder.replace(/"/g, '&quot;')}" value="${value.replace(/"/g, '&quot;')}" autofocus>
+        <div class="buttons">
+            <button class="cancel" onclick="cancel()">Cancel</button>
+            <button class="submit" onclick="submit()">Submit</button>
+        </div>
+    </div>
+    <script>
+        const input = document.getElementById('input');
+        input.focus();
+        input.select();
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submit();
+            if (e.key === 'Escape') cancel();
+        });
+
+        function submit() {
+            window.ipcRenderer?.invoke('${submitChannel}', input.value);
+        }
+
+        function cancel() {
+            window.ipcRenderer?.invoke('${cancelChannel}');
+        }
+    </script>
+</body>
+</html>`;
+
+                    inputBoxWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+
+                    inputBoxWindow.once('ready-to-show', () => {
+                        inputBoxWindow.show();
+                    });
+
+                    inputBoxWindow.on('closed', () => {
+                        cleanup();
+                        resolve(undefined);
+                    });
+                });
             },
             async showConfirmDialog(message: string, confirmOptions?: ConfirmOptions): Promise<boolean> {
                 void message;

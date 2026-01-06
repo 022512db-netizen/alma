@@ -382,3 +382,9 @@ contextBridge.exposeInMainWorld('pluginStatusBar', {
     getState: () => ipcRenderer.invoke('plugin-statusbar-get-state') as Promise<PluginStatusBarUpdateEvent>,
     executeCommand: (pluginId: string, command: string) => ipcRenderer.invoke('plugin-statusbar-execute-command', pluginId, command),
 });
+
+// Expose electronAPI for input box window
+contextBridge.exposeInMainWorld('electronAPI', {
+    inputBoxSubmit: (value: string) => ipcRenderer.invoke('plugin-input-box-submit', value),
+    inputBoxCancel: () => ipcRenderer.invoke('plugin-input-box-cancel'),
+});
