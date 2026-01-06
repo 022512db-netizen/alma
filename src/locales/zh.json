@@ -80,6 +80,7 @@
         "testConnection": "测试连接",
         "connectionSuccess": "连接成功！",
         "connectionFailed": "连接测试失败",
+        "noModelsEnabled": "请先启用至少一个模型再测试连接",
         "configure": "配置提供商",
         "enableProvider": "启用此提供商",
         "namePlaceholder": "我的自定义提供商",

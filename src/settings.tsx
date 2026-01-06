@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import ReactDOM from 'react-dom/client';
 import { SWRConfig } from 'swr';
 import { usePostHog } from 'posthog-js/react';
+import { Toaster } from 'sonner';
 import '@/index.css';
 import '@/lib/i18n';
 import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
@@ -9,6 +10,7 @@ import { SettingsWindow } from '@/pages/SettingsWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { PlatformProvider } from '@/contexts/PlatformContext';
 import { swrConfig } from '@/lib/swr-config';
+import { useTheme } from '@/hooks/useTheme';
 
 // Initialize observability (Sentry)
 initObservability();
@@ -30,6 +32,12 @@ function SettingsPageView() {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
+function ThemedToaster() {
+    const { effectiveTheme } = useTheme();
+    return <Toaster position="top-center" theme={effectiveTheme} />;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
 function SettingsApp() {
     return (
         <PlatformProvider>
@@ -37,6 +45,7 @@ function SettingsApp() {
                 <ThemeProvider>
                     <SettingsPageView />
                     <SettingsWindow />
+                    <ThemedToaster />
                 </ThemeProvider>
             </SWRConfig>
         </PlatformProvider>

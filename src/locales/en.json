@@ -80,6 +80,7 @@
         "testConnection": "Test Connection",
         "connectionSuccess": "Connection successful!",
         "connectionFailed": "Connection test failed",
+        "noModelsEnabled": "Please enable at least one model before testing the connection",
         "configure": "Configure Provider",
         "enableProvider": "Enable this provider",
         "namePlaceholder": "My Custom Provider",

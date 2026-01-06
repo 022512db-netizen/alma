@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef, memo } from 'react';
+import { toast } from 'sonner';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -1479,6 +1480,13 @@ export function NewProvidersSettings() {
     };
 
     const handleTestProvider = async (providerId: string) => {
+        // Check if provider has at least one enabled model
+        const provider = providers.find(p => p.id === providerId);
+        if (provider && provider.models.length === 0) {
+            toast.warning(t('providers.noModelsEnabled'));
+            return;
+        }
+
         setTestingProvider(prev => ({ ...prev, [providerId]: true }));
         setTestResult(prev => ({ ...prev, [providerId]: null }));
 

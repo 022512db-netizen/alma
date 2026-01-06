@@ -80,6 +80,7 @@
         "testConnection": "接続テスト",
         "connectionSuccess": "接続成功！",
         "connectionFailed": "接続テストに失敗しました",
+        "noModelsEnabled": "接続テストを行う前に、少なくとも1つのモデルを有効にしてください",
         "configure": "プロバイダーを設定",
         "enableProvider": "このプロバイダーを有効化",
         "namePlaceholder": "私のカスタムプロバイダー",
