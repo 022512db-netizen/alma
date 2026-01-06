@@ -22,6 +22,7 @@ import { ArtifactWorkspaceProvider } from '@/contexts/ArtifactWorkspaceContext';
 import { ChristmasProvider } from '@/contexts/ChristmasContext';
 import { PlatformProvider } from '@/contexts/PlatformContext';
 import { PromptAppsModals } from '@/components/prompt-apps/PromptAppsModals';
+import { PluginInputBoxModal } from '@/components/PluginInputBoxModal';
 import { swrConfig } from '@/lib/swr-config';
 import { cn } from '@/lib/utils';
 import { OnboardingOverlay } from '@/components/OnboardingOverlay';
@@ -228,6 +229,7 @@ function AppWithProviders() {
                                             <ChristmasProvider>
                                                 <AppContent />
                                                 <Toaster richColors position="top-center" />
+                                                <PluginInputBoxModal />
                                             </ChristmasProvider>
                                         </ArtifactWorkspaceProvider>
                                     </ArtifactPanelProvider>

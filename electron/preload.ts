@@ -383,8 +383,22 @@ contextBridge.exposeInMainWorld('pluginStatusBar', {
     executeCommand: (pluginId: string, command: string) => ipcRenderer.invoke('plugin-statusbar-execute-command', pluginId, command),
 });
 
-// Expose electronAPI for input box window
-contextBridge.exposeInMainWorld('electronAPI', {
-    inputBoxSubmit: (value: string) => ipcRenderer.invoke('plugin-input-box-submit', value),
-    inputBoxCancel: () => ipcRenderer.invoke('plugin-input-box-cancel'),
+// Plugin Input Box types
+export interface PluginInputBoxRequest {
+    requestId: string;
+    title?: string;
+    prompt?: string;
+    placeholder?: string;
+    value?: string;
+    password?: boolean;
+}
+
+// Expose plugin input box API for in-app modal
+contextBridge.exposeInMainWorld('pluginInputBox', {
+    onShow: (callback: (request: PluginInputBoxRequest) => void) => {
+        const handler = (_: Electron.IpcRendererEvent, request: PluginInputBoxRequest) => callback(request);
+        ipcRenderer.on('plugin-input-box-show', handler);
+        return () => ipcRenderer.removeListener('plugin-input-box-show', handler);
+    },
+    respond: (requestId: string, value: string | null) => ipcRenderer.invoke('plugin-input-box-respond', requestId, value),
 });

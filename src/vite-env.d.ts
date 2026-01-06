@@ -156,4 +156,10 @@ interface Window {
         onAuthCallback: (callback: (serverId: string, result: { success: boolean; error?: string }) => void) => () => void;
         onNeedsReauth: (callback: (serverId: string, serverName: string) => void) => () => void;
     };
+    pluginInputBox?: {
+        onShow: (
+            callback: (request: { requestId: string; title?: string; prompt?: string; placeholder?: string; value?: string; password?: boolean }) => void
+        ) => () => void;
+        respond: (requestId: string, value: string | null) => Promise<void>;
+    };
 }
