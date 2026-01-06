@@ -347,14 +347,48 @@ export interface ProviderDefinition {
     getModels(): Promise<ProviderModelInfo[]>;
 
     // =========================================================================
-    // Chat Completion
+    // SDK Configuration (like opencode's loader pattern)
     // =========================================================================
 
     /**
-     * Create a chat completion.
-     * @returns A ReadableStream for streaming responses, or ProviderChatResponse for non-streaming.
+     * Get SDK configuration for this provider.
+     * Returns configuration that will be passed to AI SDK's createOpenAI/createAnthropic etc.
+     *
+     * The custom `fetch` function can intercept requests to:
+     * - Add OAuth headers
+     * - Transform request/response format
+     * - Handle token refresh
+     *
+     * @example
+     * ```typescript
+     * async getSDKConfig() {
+     *     const accessToken = await this.tokenStore.getValidAccessToken();
+     *     return {
+     *         apiKey: 'dummy-key',
+     *         baseURL: 'https://chatgpt.com/backend-api/codex',
+     *         fetch: async (url, init) => {
+     *             // Transform request, add headers, etc.
+     *             const headers = new Headers(init?.headers);
+     *             headers.set('Authorization', `Bearer ${accessToken}`);
+     *             return fetch(url, { ...init, headers });
+     *         }
+     *     };
+     * }
+     * ```
      */
-    createChatCompletion(request: ProviderChatRequest): Promise<ReadableStream<Uint8Array> | ProviderChatResponse>;
+    getSDKConfig(): Promise<ProviderSDKConfig>;
+}
+
+/** SDK configuration returned by plugin providers */
+export interface ProviderSDKConfig {
+    /** API key (can be a dummy value for OAuth providers) */
+    apiKey: string;
+    /** Base URL for the API */
+    baseURL: string;
+    /** Custom fetch function for request interception */
+    fetch?: typeof globalThis.fetch;
+    /** Additional headers to include in requests */
+    headers?: Record<string, string>;
 }
 
 /** Context passed to provider's initialize method */

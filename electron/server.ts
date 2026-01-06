@@ -3633,6 +3633,41 @@ export class APIServer {
         return model;
     }
 
+    /**
+     * Get AI model for a plugin-registered provider.
+     * Uses the plugin's getSDKConfig() to get { apiKey, baseURL, fetch } and creates
+     * an OpenAI-compatible model using AI SDK.
+     *
+     * This follows the opencode-openai-codex-auth pattern EXACTLY:
+     * - Plugin returns SDK config with custom fetch
+     * - Uses sdk.responses(modelId) for Responses API (NOT sdk(modelId) for Chat API)
+     * - Custom fetch intercepts requests to add OAuth headers, transform format, etc.
+     * - AI SDK handles all request/response logic
+     *
+     * CRITICAL: opencode uses sdk.responses(modelId) which sends requests to /responses
+     * The plugin's fetch wrapper rewrites /responses -> /codex/responses
+     * Using sdk(modelId) would use /chat/completions which won't match the URL pattern!
+     */
+    private async getAIModelForPluginProvider(providerId: string, modelId: string): Promise<LanguageModel> {
+        // Get SDK config from plugin provider
+        const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+
+        // Create OpenAI-compatible model using the plugin's SDK config
+        // The custom fetch wrapper handles OAuth headers, request transformation, etc.
+        const openai = createOpenAI({
+            apiKey: sdkConfig.apiKey,
+            baseURL: sdkConfig.baseURL,
+            fetch: sdkConfig.fetch ?? networkFetch,
+            headers: sdkConfig.headers,
+        });
+
+        // IMPORTANT: Use responses API (not chat API) to match opencode pattern
+        // opencode: sdk.responses(modelId) - sends to /responses endpoint
+        // NOT: sdk(modelId) - would send to /chat/completions endpoint
+        // The plugin's fetch wrapper rewrites /responses -> /codex/responses
+        return openai.responses(modelId);
+    }
+
     // Provider-agnostic improvement for text files and documents:
     // - Text files (text/*, application/json): decode and convert to TextPart
     // - DOCX files: extract text using mammoth and convert to TextPart
@@ -3860,29 +3895,38 @@ export class APIServer {
             }
             const { providerId, modelId } = parsedModel;
 
+            // Resolve tools first (used by both plugin and database providers)
+            const selectedTools = this.resolveToolSelection(requestedToolKeys);
+
+            let aiModel: LanguageModel;
+            let providerType: string | undefined;
+
             // Check if this is a plugin-registered provider
             if (providerRegistry.isPluginProvider(providerId)) {
-                return this.handlePluginProviderCompletion(req, res, providerId, modelId, messages, stream);
+                // Plugin providers use getSDKConfig() pattern - AI SDK handles all request/response logic
+                // The plugin's custom fetch wrapper handles OAuth headers, request transformation, etc.
+                aiModel = await this.getAIModelForPluginProvider(providerId, modelId);
+                providerType = 'plugin';
+            } else {
+                // Load provider configuration from database
+                const provider = databaseService.getProviderById(providerId);
+
+                if (!provider || !provider.enabled) {
+                    return res.status(404).json({ error: 'Provider not found or disabled' });
+                }
+
+                // Verify the model is enabled for this provider
+                const enabledModel = provider.models.find(m => m.id === modelId);
+                if (!enabledModel) {
+                    return res.status(400).json({ error: 'Model not found or not enabled for this provider' });
+                }
+
+                // Get AI model instance
+                aiModel = await this.getAIModel(provider, modelId, {
+                    withTools: !!selectedTools && Object.keys(selectedTools).length > 0,
+                });
+                providerType = provider.type;
             }
-
-            // Load provider configuration
-            const provider = databaseService.getProviderById(providerId);
-
-            if (!provider || !provider.enabled) {
-                return res.status(404).json({ error: 'Provider not found or disabled' });
-            }
-
-            // Verify the model is enabled for this provider
-            const enabledModel = provider.models.find(m => m.id === modelId);
-            if (!enabledModel) {
-                return res.status(400).json({ error: 'Model not found or not enabled for this provider' });
-            }
-
-            // Get AI model instance
-            const selectedTools = this.resolveToolSelection(requestedToolKeys);
-            const aiModel = await this.getAIModel(provider, modelId, {
-                withTools: !!selectedTools && Object.keys(selectedTools).length > 0,
-            });
 
             if (stream) {
                 // Set headers for SSE
@@ -3899,11 +3943,13 @@ export class APIServer {
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
-                    // Inject thought signatures for Gemini image generation models
-                    const modelSupportsImageOutputForApi = await supportsImageOutput(modelId, provider.type);
-                    if (provider.type === 'google' && modelSupportsImageOutputForApi) {
-                        convertedMessages = this.injectThoughtSignaturesForGemini(convertedMessages);
-                        console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model in API: ${modelId}`);
+                    // Inject thought signatures for Gemini image generation models (only for Google provider)
+                    if (providerType === 'google') {
+                        const modelSupportsImageOutputForApi = await supportsImageOutput(modelId, providerType);
+                        if (modelSupportsImageOutputForApi) {
+                            convertedMessages = this.injectThoughtSignaturesForGemini(convertedMessages);
+                            console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model in API: ${modelId}`);
+                        }
                     }
 
                     // Use AI SDK to generate streaming response
@@ -3986,11 +4032,15 @@ export class APIServer {
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
-                    // Inject thought signatures for Gemini image generation models
-                    const modelSupportsImageOutputForNonStream = await supportsImageOutput(modelId, provider.type);
-                    if (provider.type === 'google' && modelSupportsImageOutputForNonStream) {
-                        convertedMessages = this.injectThoughtSignaturesForGemini(convertedMessages);
-                        console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model in non-streaming API: ${modelId}`);
+                    // Inject thought signatures for Gemini image generation models (only for Google provider)
+                    if (providerType === 'google') {
+                        const modelSupportsImageOutputForNonStream = await supportsImageOutput(modelId, providerType);
+                        if (modelSupportsImageOutputForNonStream) {
+                            convertedMessages = this.injectThoughtSignaturesForGemini(convertedMessages);
+                            console.log(
+                                `[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model in non-streaming API: ${modelId}`
+                            );
+                        }
                     }
 
                     const result = await generateText({
@@ -4042,302 +4092,6 @@ export class APIServer {
                     code: 'server_error',
                 },
             });
-        }
-    }
-
-    /**
-     * Handle chat completion for plugin-registered providers.
-     * Plugin providers implement their own createChatCompletion method which returns
-     * either a ReadableStream<Uint8Array> for streaming or ProviderChatResponse for non-streaming.
-     */
-    private async handlePluginProviderCompletion(
-        req: express.Request,
-        res: express.Response,
-        providerId: string,
-        modelId: string,
-        messages: Array<{ role: string; content: string }>,
-        stream: boolean
-    ) {
-        const registered = providerRegistry.get(providerId);
-        if (!registered) {
-            return res.status(404).json({ error: `Plugin provider '${providerId}' not found` });
-        }
-
-        // Check authentication
-        const isAuth = await registered.definition.isAuthenticated();
-        if (!isAuth) {
-            return res.status(401).json({
-                error: `Provider '${registered.definition.name}' is not authenticated. Please authenticate first.`,
-                needsAuth: true,
-                providerId,
-            });
-        }
-
-        try {
-            // Build the request for the plugin provider
-            const request = {
-                model: modelId,
-                messages: messages.map(m => ({
-                    role: m.role as 'user' | 'assistant' | 'system',
-                    content: m.content,
-                })),
-                stream,
-                temperature: req.body.temperature,
-                maxTokens: req.body.max_tokens,
-                providerOptions: req.body.providerOptions,
-            };
-
-            const result = await registered.definition.createChatCompletion(request);
-
-            if (stream && result instanceof ReadableStream) {
-                // Handle streaming response
-                res.writeHead(200, {
-                    'Content-Type': 'text/plain; charset=utf-8',
-                    'Cache-Control': 'no-cache',
-                    Connection: 'keep-alive',
-                    'Access-Control-Allow-Origin': '*',
-                });
-
-                const completionId = `chatcmpl-plugin-${Date.now()}`;
-                const reader = result.getReader();
-                const decoder = new TextDecoder();
-
-                // Send initial chunk
-                const initialChunk = {
-                    id: completionId,
-                    object: 'chat.completion.chunk',
-                    created: Math.floor(Date.now() / 1000),
-                    model: modelId,
-                    choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }],
-                };
-                res.write(`data: ${JSON.stringify(initialChunk)}\n\n`);
-
-                // Stream the response
-                try {
-                    let readResult = await reader.read();
-                    while (!readResult.done) {
-                        const text = decoder.decode(readResult.value, { stream: true });
-                        const chunk = {
-                            id: completionId,
-                            object: 'chat.completion.chunk',
-                            created: Math.floor(Date.now() / 1000),
-                            model: modelId,
-                            choices: [{ index: 0, delta: { content: text }, finish_reason: null }],
-                        };
-                        res.write(`data: ${JSON.stringify(chunk)}\n\n`);
-                        readResult = await reader.read();
-                    }
-                } finally {
-                    reader.releaseLock();
-                }
-
-                // Send final chunk
-                const finalChunk = {
-                    id: completionId,
-                    object: 'chat.completion.chunk',
-                    created: Math.floor(Date.now() / 1000),
-                    model: modelId,
-                    choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-                };
-                res.write(`data: ${JSON.stringify(finalChunk)}\n\n`);
-                res.write('data: [DONE]\n\n');
-                res.end();
-            } else {
-                // Handle non-streaming response
-                const response = result as { content: string; usage?: { inputTokens: number; outputTokens: number } };
-                res.json({
-                    id: `chatcmpl-plugin-${Date.now()}`,
-                    object: 'chat.completion',
-                    created: Math.floor(Date.now() / 1000),
-                    model: modelId,
-                    choices: [
-                        {
-                            index: 0,
-                            message: { role: 'assistant', content: response.content },
-                            finish_reason: 'stop',
-                        },
-                    ],
-                    usage: {
-                        prompt_tokens: response.usage?.inputTokens ?? -1,
-                        completion_tokens: response.usage?.outputTokens ?? -1,
-                        total_tokens: (response.usage?.inputTokens ?? 0) + (response.usage?.outputTokens ?? 0),
-                    },
-                });
-            }
-        } catch (error) {
-            console.error('Plugin provider completion error:', error);
-            res.status(500).json({
-                error: {
-                    message: error instanceof Error ? error.message : 'Plugin provider completion failed',
-                    type: 'api_error',
-                    code: 'plugin_provider_error',
-                },
-            });
-        }
-    }
-
-    /**
-     * Handle WebSocket-based chat generation for plugin-registered providers.
-     * This is called from generateChatResponse when the provider is a plugin provider.
-     */
-    private async handlePluginProviderChatGeneration(
-        threadId: string,
-        providerId: string,
-        modelId: string,
-        messages: UIMessage[],
-        opts?: {
-            retryOfMessageId?: string | null;
-            replaceMessageId?: string | null;
-            toolKeys?: string[];
-            reasoningEffort?: 'off' | 'low' | 'medium' | 'high';
-            enabledMCPServerIds?: string[];
-            sourceClient?: WebSocket;
-        }
-    ) {
-        const registered = providerRegistry.get(providerId);
-        if (!registered) {
-            throw new Error(`Plugin provider '${providerId}' not found`);
-        }
-
-        // Check authentication
-        const isAuth = await registered.definition.isAuthenticated();
-        if (!isAuth) {
-            throw new Error(`Provider '${registered.definition.name}' is not authenticated. Please authenticate first.`);
-        }
-
-        // Create assistant message ID
-        const assistantMessageId = `assistant-${Date.now()}`;
-
-        // Create initial assistant message
-        const assistantMessage: UIMessage = {
-            id: assistantMessageId,
-            role: 'assistant',
-            parts: [{ type: 'text', text: '' }],
-        };
-
-        // Save initial empty assistant message to database
-        const [savedAssistantMessage] = databaseService.addMessage(threadId, assistantMessage, {
-            appendToActivePath: true,
-        });
-
-        // Broadcast message_added
-        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedAssistantMessage));
-
-        try {
-            // Convert UIMessage to simple format for plugin provider
-            const simpleMessages = messages.map(m => {
-                let content = '';
-                if (m.parts) {
-                    for (const part of m.parts) {
-                        if (part.type === 'text') {
-                            content += part.text;
-                        }
-                    }
-                }
-                return {
-                    role: m.role as 'user' | 'assistant' | 'system',
-                    content,
-                };
-            });
-
-            // Build request for plugin provider
-            const request = {
-                model: modelId,
-                messages: simpleMessages,
-                stream: true,
-                providerOptions: opts?.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : undefined,
-            };
-
-            const result = await registered.definition.createChatCompletion(request);
-
-            if (result instanceof ReadableStream) {
-                // Handle streaming response
-                const reader = result.getReader();
-                const decoder = new TextDecoder();
-                let fullContent = '';
-
-                try {
-                    let readResult = await reader.read();
-                    while (!readResult.done) {
-                        const chunk = decoder.decode(readResult.value, { stream: true });
-                        fullContent += chunk;
-
-                        // Update message content
-                        const updatedMessage: UIMessage = {
-                            id: assistantMessageId,
-                            role: 'assistant',
-                            parts: [{ type: 'text', text: fullContent }],
-                        };
-
-                        // Update in database
-                        databaseService.updateMessageContent(savedAssistantMessage.id, updatedMessage);
-
-                        // Broadcast update
-                        const dbMsg = databaseService.getMessageById(savedAssistantMessage.id);
-                        if (dbMsg) {
-                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(dbMsg));
-                        }
-
-                        readResult = await reader.read();
-                    }
-                } finally {
-                    reader.releaseLock();
-                }
-
-                // Final update
-                const finalMessage: UIMessage = {
-                    id: assistantMessageId,
-                    role: 'assistant',
-                    parts: [{ type: 'text', text: fullContent }],
-                };
-                databaseService.updateMessageContent(savedAssistantMessage.id, finalMessage);
-
-                const finalDbMsg = databaseService.getMessageById(savedAssistantMessage.id);
-                if (finalDbMsg) {
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(finalDbMsg));
-                }
-            } else {
-                // Handle non-streaming response
-                const response = result as { content: string; usage?: { inputTokens: number; outputTokens: number } };
-                const finalMessage: UIMessage = {
-                    id: assistantMessageId,
-                    role: 'assistant',
-                    parts: [{ type: 'text', text: response.content }],
-                };
-
-                databaseService.updateMessageContent(savedAssistantMessage.id, finalMessage);
-
-                const finalDbMsg = databaseService.getMessageById(savedAssistantMessage.id);
-                if (finalDbMsg) {
-                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(finalDbMsg));
-                }
-            }
-
-            // Mark generation as complete
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
-        } catch (error) {
-            console.error('Plugin provider chat generation error:', error);
-
-            // Update message with error
-            const errorMessage: UIMessage = {
-                id: assistantMessageId,
-                role: 'assistant',
-                parts: [{ type: 'text', text: `Error: ${error instanceof Error ? error.message : 'Unknown error'}` }],
-            };
-            databaseService.updateMessageContent(savedAssistantMessage.id, errorMessage);
-
-            const errorDbMsg = databaseService.getMessageById(savedAssistantMessage.id);
-            if (errorDbMsg) {
-                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(errorDbMsg));
-            }
-
-            // Broadcast error
-            this.broadcastThreadSync('generation_error', {
-                threadId,
-                error: error instanceof Error ? error.message : 'Plugin provider error',
-            });
-
-            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
         }
     }
 
@@ -6241,7 +5995,7 @@ Do NOT include any explanation, just output the title directly.`,
         threadId: string,
         messages: UIMessage[],
         _model: string,
-        _provider: Provider,
+        _provider: Provider | null,
         assistantMessageId?: string
     ): Promise<{ created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> }> {
         const startTime = performance.now();
@@ -6826,20 +6580,23 @@ ${memoryList}`;
                 const { providerId, modelId } = parsedModel;
 
                 // Check if this is a plugin-registered provider
-                if (providerRegistry.isPluginProvider(providerId)) {
-                    return this.handlePluginProviderChatGeneration(threadId, providerId, modelId, messages, opts);
-                }
+                const isPluginProvider = providerRegistry.isPluginProvider(providerId);
 
-                // Load provider configuration
-                const provider = databaseService.getProviderById(providerId);
-                if (!provider || !provider.enabled) {
-                    throw new Error('Provider not found or disabled');
-                }
+                // Load provider configuration (null for plugin providers)
+                let provider: Provider | null = null;
+                let enabledModel: StoredProviderModel | null = null;
 
-                // Verify the model is enabled for this provider
-                const enabledModel = provider.models.find(m => m.id === modelId);
-                if (!enabledModel) {
-                    throw new Error('Model not found or not enabled for this provider');
+                if (!isPluginProvider) {
+                    provider = databaseService.getProviderById(providerId) ?? null;
+                    if (!provider || !provider.enabled) {
+                        throw new Error('Provider not found or disabled');
+                    }
+
+                    // Verify the model is enabled for this provider
+                    enabledModel = provider.models.find(m => m.id === modelId) ?? null;
+                    if (!enabledModel) {
+                        throw new Error('Model not found or not enabled for this provider');
+                    }
                 }
 
                 // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
@@ -7026,7 +6783,8 @@ ${memoryList}`;
                 }
 
                 // Skip tool injection for ACP providers - they manage their own tools via MCP
-                if (provider.type !== 'acp') {
+                // Plugin providers use standard tools like database providers
+                if (!provider || provider.type !== 'acp') {
                     // Auto-inject artifact tools when artifact mode is enabled
                     if (threadForAnalysis?.enableArtifacts) {
                         const artifactTools = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Recall', 'WebSearch', 'WebFetch', 'TodoWrite'];
@@ -7074,9 +6832,9 @@ ${memoryList}`;
                 }
 
                 // For ACP providers, use acpTools() for MCP tools (it handles merging internally)
-                // For other providers, resolve tools from effectiveToolKeys
+                // For other providers (including plugin providers), resolve tools from effectiveToolKeys
                 let selectedTools: Record<string, any> | undefined;
-                if (provider.type === 'acp') {
+                if (provider?.type === 'acp') {
                     const acpSession = acpSessionManager.getSession(threadId, provider.id);
 
                     // Extract MCP tool keys from effectiveToolKeys (format: serverName__toolName)
@@ -7380,7 +7138,8 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
                     }
 
                     // Auto-inject ALL built-in tools when skills are selected
-                    if (provider.type !== 'acp') {
+                    // Plugin providers use standard tools like database providers
+                    if (!provider || provider.type !== 'acp') {
                         for (const tool of Object.keys(builtInTools)) {
                             if (!effectiveToolKeys.includes(tool)) {
                                 effectiveToolKeys.push(tool);
@@ -7459,8 +7218,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 let summaryAiModel: LanguageModel | undefined;
 
                 if (autoCompactSettings?.enabled) {
-                    // Get model's context window size
-                    const modelCapabilities = await getModelCapabilities(modelId, provider.type);
+                    // Get model's context window size (use 'openai' as fallback for plugin providers)
+                    const modelCapabilities = await getModelCapabilities(modelId, provider?.type ?? 'openai');
                     contextWindow = modelCapabilities.contextWindow;
 
                     // Pre-initialize summary model for potential use in prepareStep
@@ -7748,9 +7507,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 };
 
                 // Determine if model supports image output for responseModalities
-                const modelSupportsImageOutput = await supportsImageOutput(modelId, provider.type);
+                // For plugin providers, use 'openai' as the provider type for capability checks
+                const providerTypeForCapabilities = provider?.type ?? 'openai';
+                const modelSupportsImageOutput = await supportsImageOutput(modelId, providerTypeForCapabilities);
                 // Determine if model supports reasoning/thinking
-                const modelSupportsReasoning = await supportsReasoning(modelId, provider.type);
+                const modelSupportsReasoning = await supportsReasoning(modelId, providerTypeForCapabilities);
 
                 // Determine effective reasoning effort based on model capability and user preference
                 const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
@@ -7773,8 +7534,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Build provider options based on provider type
                 const providerOptions: Record<string, any> = {};
 
-                // Google provider options
-                if (provider.type === 'google') {
+                // Google provider options (skip for plugin providers)
+                if (provider?.type === 'google') {
                     const googleOptions: Record<string, any> = {};
                     if (modelSupportsImageOutput) {
                         googleOptions.responseModalities = ['TEXT', 'IMAGE'];
@@ -7793,8 +7554,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     }
                 }
 
-                // Anthropic provider options (extended thinking)
-                if (provider.type === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
+                // Anthropic provider options (extended thinking) - skip for plugin providers
+                if (provider?.type === 'anthropic' && modelSupportsReasoning && reasoningEnabled) {
                     providerOptions.anthropic = {
                         thinking: {
                             type: 'enabled',
@@ -7803,8 +7564,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     };
                 }
 
-                // OpenRouter provider options (reasoning)
-                if (provider.type === 'openrouter' && modelSupportsReasoning) {
+                // OpenRouter provider options (reasoning) - skip for plugin providers
+                if (provider?.type === 'openrouter' && modelSupportsReasoning) {
                     if (reasoningEnabled) {
                         providerOptions.openrouter = {
                             reasoning: {
@@ -7821,9 +7582,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     }
                 }
 
-                // Merge user-configured providerOptions from model settings
+                // Merge user-configured providerOptions from model settings (skip for plugin providers)
                 // User options override auto-generated options (deep merge)
-                if (enabledModel.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {
+                if (enabledModel?.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {
                     for (const [key, value] of Object.entries(enabledModel.providerOptions)) {
                         if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                             // Deep merge for nested objects
@@ -7842,7 +7603,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // This is required because Gemini API requires thought signatures on all content parts
                 // when using models with thinking enabled (which includes image generation models)
                 // See: https://ai.google.dev/gemini-api/docs/thought-signatures
-                if (provider.type === 'google' && modelSupportsImageOutput) {
+                if (provider?.type === 'google' && modelSupportsImageOutput) {
                     modelMessages = this.injectThoughtSignaturesForGemini(modelMessages);
                     console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${modelId}`);
                 }
@@ -7852,20 +7613,27 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // "thinking blocks cannot be modified" error. When thinking is enabled,
                 // Anthropic requires thinking blocks to remain unchanged in follow-up requests,
                 // but the AI SDK's agentic loop modifies them when handling parallel tool results.
-                const disableParallelToolCalls = provider.type === 'openrouter' && reasoningEnabled && selectedTools && Object.keys(selectedTools).length > 0;
+                const disableParallelToolCalls = provider?.type === 'openrouter' && reasoningEnabled && selectedTools && Object.keys(selectedTools).length > 0;
                 const hasTools = !!selectedTools && Object.keys(selectedTools).length > 0;
-                const aiModel = await this.getAIModel(provider, modelId, {
-                    parallelToolCalls: disableParallelToolCalls ? false : undefined,
-                    withTools: hasTools,
-                    // ACP-specific options
-                    threadId,
-                    workspacePath: workspacePath || undefined,
-                });
+
+                // Get AI model - use plugin provider method or standard method
+                let aiModel: LanguageModel;
+                if (isPluginProvider) {
+                    aiModel = await this.getAIModelForPluginProvider(providerId, modelId);
+                } else {
+                    aiModel = await this.getAIModel(provider!, modelId, {
+                        parallelToolCalls: disableParallelToolCalls ? false : undefined,
+                        withTools: hasTools,
+                        // ACP-specific options
+                        threadId,
+                        workspacePath: workspacePath || undefined,
+                    });
+                }
 
                 // Set model context for agent executor to use
                 setCurrentModelContext({
                     model: aiModel,
-                    providerId: provider.id,
+                    providerId: provider?.id ?? providerId,
                     modelId,
                     threadId,
                 });
@@ -7875,16 +7643,20 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 // For ACP providers, disable AI SDK's agentic loop (maxSteps: 1)
                 // ACP agents handle tool calls internally, so AI SDK should not auto-continue
-                const isAcpProvider = provider.type === 'acp';
+                // Plugin providers are not ACP providers
+                const isAcpProvider = provider?.type === 'acp';
 
                 // Set maxOutputTokens from model capabilities to ensure full output
                 // Claude 3.5+ requires explicit max_tokens for outputs > 4096 tokens
                 // Check both enabledModel (from provider.models) and availableModels for capabilities
-                const availableModel = provider.availableModels?.find(m => m.id === modelId);
-                const maxOutputTokens = enabledModel.capabilities?.maxOutputTokens || availableModel?.capabilities?.maxOutputTokens;
-                console.log(
-                    `[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (enabledModel: ${enabledModel.capabilities?.maxOutputTokens}, availableModel: ${availableModel?.capabilities?.maxOutputTokens})`
-                );
+                // For plugin providers, use undefined (plugin handles this internally)
+                const availableModel = provider?.availableModels?.find(m => m.id === modelId);
+                const maxOutputTokens = enabledModel?.capabilities?.maxOutputTokens || availableModel?.capabilities?.maxOutputTokens;
+                if (provider) {
+                    console.log(
+                        `[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (enabledModel: ${enabledModel?.capabilities?.maxOutputTokens}, availableModel: ${availableModel?.capabilities?.maxOutputTokens})`
+                    );
+                }
 
                 // Capture broadcastThreadSync for use in prepareStep callback
                 const broadcastThreadSync = this.broadcastThreadSync.bind(this);
@@ -8462,8 +8234,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 if (totalUsage) {
                     const finalMessage = databaseService.getMessageById(messageStorageId);
                     if (finalMessage) {
-                        // Get pricing info for the model
-                        getModelCapabilities(modelId, provider.type)
+                        // Get pricing info for the model (use providerTypeForCapabilities for plugin providers)
+                        getModelCapabilities(modelId, providerTypeForCapabilities)
                             .then(caps => {
                                 pluginHooks
                                     .trigger('chat.message.didReceive', {
@@ -8506,8 +8278,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
 
                 // === CONTEXT USAGE: Broadcast current context usage ===
-                // Do this in the background to not block the response
-                getModelCapabilities(modelId, provider.type)
+                // Do this in the background to not block the response (use providerTypeForCapabilities for plugin providers)
+                getModelCapabilities(modelId, providerTypeForCapabilities)
                     .then(caps => {
                         const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
                         // Prefer actual token usage from API response (input + output), fall back to estimation

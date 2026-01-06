@@ -6,7 +6,7 @@
  * the core Alma codebase.
  */
 
-import type { ProviderDefinition, ProviderModelInfo, ProviderChatRequest, ProviderChatResponse, RegisteredProvider, ProviderInitContext } from './context';
+import type { ProviderDefinition, ProviderModelInfo, ProviderSDKConfig, RegisteredProvider, ProviderInitContext } from './context';
 import type { Disposable } from './types';
 
 // ============================================================================
@@ -182,9 +182,10 @@ class ProviderRegistry {
     }
 
     /**
-     * Create a chat completion using a plugin provider.
+     * Get SDK configuration from a plugin provider.
+     * This returns { apiKey, baseURL, fetch } that can be passed to createOpenAI() etc.
      */
-    async createChatCompletion(providerId: string, request: ProviderChatRequest): Promise<ReadableStream<Uint8Array> | ProviderChatResponse> {
+    async getSDKConfig(providerId: string): Promise<ProviderSDKConfig> {
         const registered = this.providers.get(providerId);
         if (!registered) {
             throw new Error(`Provider '${providerId}' not found`);
@@ -196,7 +197,7 @@ class ProviderRegistry {
             throw new Error(`Provider '${providerId}' is not authenticated. Please authenticate first.`);
         }
 
-        return registered.definition.createChatCompletion(request);
+        return registered.definition.getSDKConfig();
     }
 
     // =========================================================================
