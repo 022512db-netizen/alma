@@ -1127,7 +1127,8 @@ export function Chat({
                 console.error('Generation error:', errorText);
                 setGenerationError(errorText);
                 handleIsLoadingChange(false);
-                setRetryingMessageId(null);
+                // Don't clear retryingMessageId here - let the useEffect handle it when the message
+                // is replaced. This prevents the old message from flickering back during retry errors.
                 // Clear tool analysis, skill analysis and memory retrieval state on error
                 setToolAnalysisStage(null);
                 setToolAnalysisMessage(null);
