@@ -45,7 +45,7 @@ export const GitHistorySection = memo(function GitHistorySection({ workspaceId, 
     }, []);
 
     return (
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0">
             <button className="flex items-center gap-1 text-xs font-medium hover:text-foreground text-muted-foreground" onClick={() => setIsOpen(!isOpen)}>
                 {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
                 <History className="size-3" />
@@ -53,7 +53,7 @@ export const GitHistorySection = memo(function GitHistorySection({ workspaceId, 
             </button>
 
             {isOpen && (
-                <div className="ml-1 space-y-0.5">
+                <div className="ml-1 space-y-0.5 min-w-0">
                     {isLoading && commits.length === 0 ? (
                         <div className="flex items-center justify-center py-4 text-muted-foreground">
                             <Loader2 className="size-4 animate-spin mr-2" />

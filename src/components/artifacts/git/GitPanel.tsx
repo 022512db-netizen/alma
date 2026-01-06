@@ -130,7 +130,7 @@ export const GitPanel = memo(function GitPanel() {
     }
 
     return (
-        <div className="h-full flex flex-col">
+        <div className="h-full flex flex-col min-w-0 overflow-hidden">
             {/* Branch and remote controls header */}
             <GitBranchSection
                 workspaceId={workspaceId}
@@ -141,8 +141,8 @@ export const GitPanel = memo(function GitPanel() {
                 onRefresh={handleRefresh}
             />
 
-            {/* Scrollable content area */}
-            <ScrollArea className="flex-1">
+            {/* Scrollable content area - override Radix's internal table display to allow text truncation */}
+            <ScrollArea className="flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
                 <div className="p-3 space-y-4">
                     {/* Commit section */}
                     <GitCommitSection workspaceId={workspaceId} hasStaged={(gitStatus?.staged.length ?? 0) > 0} onCommit={handleCommitSuccess} />

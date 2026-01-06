@@ -40,7 +40,7 @@ const CollapsibleSection = memo(function CollapsibleSection({
     if (count === 0) return null;
 
     return (
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-1">
                 <button className="flex items-center gap-1 text-xs font-medium hover:text-foreground text-muted-foreground" onClick={() => setIsOpen(!isOpen)}>
                     {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
@@ -63,7 +63,7 @@ const CollapsibleSection = memo(function CollapsibleSection({
                 )}
             </div>
 
-            {isOpen && <div className="ml-1">{children}</div>}
+            {isOpen && <div className="ml-1 min-w-0">{children}</div>}
         </div>
     );
 });
@@ -161,7 +161,7 @@ export const GitChangesSection = memo(function GitChangesSection({
     }
 
     return (
-        <div className="space-y-3">
+        <div className="space-y-3 min-w-0">
             {/* Conflicted files */}
             <CollapsibleSection title="Conflicts" count={conflicted.length} variant="conflicted" defaultOpen={true}>
                 {conflicted.map(file => (
