@@ -607,10 +607,10 @@ export function PluginsSettings() {
     }
 
     return (
-        <div className="space-y-4">
+        <div className="h-[calc(100vh-180px)] flex flex-col overflow-hidden">
             {/* Main Tabs */}
-            <Tabs value={activeTab} onValueChange={v => setActiveTab(v as typeof activeTab)}>
-                <div className="flex items-center justify-between pr-4">
+            <Tabs value={activeTab} onValueChange={v => setActiveTab(v as typeof activeTab)} className="flex-1 flex flex-col min-h-0">
+                <div className="flex items-center justify-between pr-4 shrink-0">
                     <TabsList>
                         <TabsTrigger value="installed" className="flex items-center gap-1">
                             <Package size={14} />
@@ -643,7 +643,7 @@ export function PluginsSettings() {
                 </div>
 
                 {/* Installed Plugins Tab */}
-                <TabsContent value="installed" className="mt-4">
+                <TabsContent value="installed" className="mt-4 flex-1 min-h-0 overflow-hidden">
                     {plugins.length === 0 ? (
                         <div className="text-center py-12 text-muted-foreground">
                             <Puzzle size={48} className="mx-auto mb-4 opacity-50" />
@@ -655,7 +655,7 @@ export function PluginsSettings() {
                             </Button>
                         </div>
                     ) : (
-                        <ScrollArea className="h-[500px] pr-4">
+                        <ScrollArea className="h-full pr-4">
                             <div className="space-y-6">
                                 {renderPluginGroup(t('settings.plugins.globalPlugins', 'Global Plugins'), Globe, globalPlugins)}
                                 {renderPluginGroup(t('settings.plugins.localPlugins', 'Local Plugins'), Folder, localPlugins)}
@@ -667,10 +667,10 @@ export function PluginsSettings() {
                 </TabsContent>
 
                 {/* Marketplace Tab */}
-                <TabsContent value="marketplace" className="mt-4">
+                <TabsContent value="marketplace" className="mt-4 flex-1 min-h-0 overflow-hidden flex flex-col">
                     {/* Install Error */}
                     {marketplaceInstallError && (
-                        <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-sm flex items-start gap-2">
+                        <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded-md text-destructive text-sm flex items-start gap-2 shrink-0">
                             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                             <div className="flex-1">
                                 <p>{marketplaceInstallError}</p>
@@ -682,7 +682,7 @@ export function PluginsSettings() {
                     )}
 
                     {/* Search */}
-                    <div className="mb-4">
+                    <div className="mb-4 shrink-0">
                         <div className="relative">
                             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                             <Input
@@ -713,7 +713,7 @@ export function PluginsSettings() {
                             <p>{t('settings.plugins.noPluginsFound', 'No plugins found')}</p>
                         </div>
                     ) : (
-                        <ScrollArea className="h-[500px] pr-4">
+                        <ScrollArea className="flex-1 min-h-0 pr-4">
                             <div className="space-y-3">
                                 {/* Sort: installed first, then by featured status */}
                                 {[...filteredMarketplacePlugins]
