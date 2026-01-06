@@ -1,0 +1,291 @@
+/**
+ * Provider Registry
+ *
+ * Manages providers registered by plugins. This enables plugins to add
+ * new AI model providers (e.g., OpenAI Codex via OAuth) without modifying
+ * the core Alma codebase.
+ */
+
+import type { ProviderDefinition, ProviderModelInfo, ProviderChatRequest, ProviderChatResponse, RegisteredProvider, ProviderInitContext } from './context';
+import type { Disposable } from './types';
+
+// ============================================================================
+// Provider Registry
+// ============================================================================
+
+class ProviderRegistry {
+    private providers: Map<string, RegisteredProvider> = new Map();
+    private initContexts: Map<string, ProviderInitContext> = new Map();
+
+    /**
+     * Register a new provider from a plugin.
+     *
+     * @param pluginId - ID of the plugin registering the provider
+     * @param definition - The provider definition
+     * @param initContext - Context for provider initialization (secrets, logger, storage)
+     * @returns Disposable to unregister the provider
+     */
+    async register(pluginId: string, definition: ProviderDefinition, initContext: ProviderInitContext): Promise<Disposable> {
+        const providerId = `plugin:${pluginId}:${definition.id}`;
+
+        // Check for duplicate
+        if (this.providers.has(providerId)) {
+            throw new Error(`Provider '${providerId}' is already registered`);
+        }
+
+        // Store init context for later use
+        this.initContexts.set(providerId, initContext);
+
+        // Initialize the provider if it has an initialize method
+        if (definition.initialize) {
+            try {
+                await definition.initialize(initContext);
+                initContext.logger.info(`Provider '${definition.name}' initialized`);
+            } catch (error) {
+                initContext.logger.error(`Failed to initialize provider '${definition.name}':`, error);
+                throw error;
+            }
+        }
+
+        // Register the provider
+        const registered: RegisteredProvider = {
+            definition,
+            pluginId,
+            registeredAt: new Date(),
+        };
+
+        this.providers.set(providerId, registered);
+        initContext.logger.info(`Provider '${definition.name}' registered with ID '${providerId}'`);
+
+        // Notify listeners (for UI refresh, etc.)
+        this.notifyProvidersChanged();
+
+        return {
+            dispose: async () => {
+                await this.unregister(providerId);
+            },
+        };
+    }
+
+    /**
+     * Unregister a provider.
+     */
+    async unregister(providerId: string): Promise<void> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            return;
+        }
+
+        // Call dispose if available
+        if (registered.definition.dispose) {
+            try {
+                await registered.definition.dispose();
+            } catch (error) {
+                console.error(`Error disposing provider '${providerId}':`, error);
+            }
+        }
+
+        this.providers.delete(providerId);
+        this.initContexts.delete(providerId);
+
+        // Notify listeners
+        this.notifyProvidersChanged();
+    }
+
+    /**
+     * Get a registered provider by its full ID.
+     */
+    get(providerId: string): RegisteredProvider | undefined {
+        return this.providers.get(providerId);
+    }
+
+    /**
+     * Get a registered provider by plugin ID and provider ID.
+     */
+    getByPluginAndProviderId(pluginId: string, providerLocalId: string): RegisteredProvider | undefined {
+        const fullId = `plugin:${pluginId}:${providerLocalId}`;
+        return this.providers.get(fullId);
+    }
+
+    /**
+     * List all registered providers.
+     */
+    list(): RegisteredProvider[] {
+        return Array.from(this.providers.values());
+    }
+
+    /**
+     * Check if a provider ID is a plugin-registered provider.
+     */
+    isPluginProvider(providerId: string): boolean {
+        return providerId.startsWith('plugin:');
+    }
+
+    /**
+     * Get models from a plugin provider.
+     */
+    async getModels(providerId: string): Promise<ProviderModelInfo[]> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            throw new Error(`Provider '${providerId}' not found`);
+        }
+
+        return registered.definition.getModels();
+    }
+
+    /**
+     * Check if a provider is authenticated.
+     */
+    async isAuthenticated(providerId: string): Promise<boolean> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            return false;
+        }
+
+        return registered.definition.isAuthenticated();
+    }
+
+    /**
+     * Start authentication flow for a provider.
+     */
+    async authenticate(providerId: string): Promise<{ success: boolean; error?: string }> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            return { success: false, error: `Provider '${providerId}' not found` };
+        }
+
+        if (!registered.definition.authenticate) {
+            return { success: false, error: 'Provider does not support authentication' };
+        }
+
+        return registered.definition.authenticate();
+    }
+
+    /**
+     * Logout from a provider.
+     */
+    async logout(providerId: string): Promise<void> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            return;
+        }
+
+        if (registered.definition.logout) {
+            await registered.definition.logout();
+        }
+    }
+
+    /**
+     * Create a chat completion using a plugin provider.
+     */
+    async createChatCompletion(providerId: string, request: ProviderChatRequest): Promise<ReadableStream<Uint8Array> | ProviderChatResponse> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            throw new Error(`Provider '${providerId}' not found`);
+        }
+
+        // Check authentication
+        const isAuth = await registered.definition.isAuthenticated();
+        if (!isAuth) {
+            throw new Error(`Provider '${providerId}' is not authenticated. Please authenticate first.`);
+        }
+
+        return registered.definition.createChatCompletion(request);
+    }
+
+    // =========================================================================
+    // Event System
+    // =========================================================================
+
+    private changeListeners: Array<() => void> = [];
+
+    /**
+     * Subscribe to provider list changes.
+     */
+    onProvidersChanged(listener: () => void): Disposable {
+        this.changeListeners.push(listener);
+        return {
+            dispose: () => {
+                const index = this.changeListeners.indexOf(listener);
+                if (index !== -1) {
+                    this.changeListeners.splice(index, 1);
+                }
+            },
+        };
+    }
+
+    private notifyProvidersChanged(): void {
+        for (const listener of this.changeListeners) {
+            try {
+                listener();
+            } catch (error) {
+                console.error('Error in provider change listener:', error);
+            }
+        }
+    }
+
+    // =========================================================================
+    // Serialization for API
+    // =========================================================================
+
+    /**
+     * Get provider info suitable for API responses.
+     */
+    async getProviderInfo(providerId: string): Promise<{
+        id: string;
+        name: string;
+        icon?: string;
+        description?: string;
+        authType: string;
+        isAuthenticated: boolean;
+        pluginId: string;
+    } | null> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            return null;
+        }
+
+        const { definition, pluginId } = registered;
+        const isAuth = await definition.isAuthenticated();
+
+        return {
+            id: providerId,
+            name: definition.name,
+            icon: definition.icon,
+            description: definition.description,
+            authType: definition.authType,
+            isAuthenticated: isAuth,
+            pluginId,
+        };
+    }
+
+    /**
+     * Get all providers info for API responses.
+     */
+    async getAllProvidersInfo(): Promise<
+        Array<{
+            id: string;
+            name: string;
+            icon?: string;
+            description?: string;
+            authType: string;
+            isAuthenticated: boolean;
+            pluginId: string;
+        }>
+    > {
+        const results = [];
+        for (const [providerId] of this.providers) {
+            const info = await this.getProviderInfo(providerId);
+            if (info) {
+                results.push(info);
+            }
+        }
+        return results;
+    }
+}
+
+// Global singleton instance
+export const providerRegistry = new ProviderRegistry();
+
+// Export types
+export type { RegisteredProvider };

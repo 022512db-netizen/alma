@@ -6,6 +6,7 @@ import type { Disposable, PluginInfo, PluginPermission } from './types';
 import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 import { statusBarManager } from './statusBarManager';
+import { providerRegistry } from './providerRegistry';
 
 // ============================================================================
 // Global Command Registry
@@ -217,12 +218,139 @@ export interface Provider {
     enabled: boolean;
 }
 
-export interface ProviderDefinition {
+export interface ProviderModelInfo {
     id: string;
     name: string;
+    description?: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    capabilities?: {
+        vision?: boolean;
+        functionCalling?: boolean;
+        streaming?: boolean;
+        reasoning?: boolean;
+    };
+    /** Provider-specific options (e.g., reasoning effort level) */
+    providerOptions?: Record<string, unknown>;
+}
+
+export interface ProviderChatRequest {
+    model: string;
+    messages: Array<{
+        role: 'user' | 'assistant' | 'system';
+        content: string | Array<{ type: string; text?: string; image_url?: { url: string } }>;
+    }>;
+    stream?: boolean;
+    tools?: Array<{
+        type: 'function';
+        function: {
+            name: string;
+            description?: string;
+            parameters?: Record<string, unknown>;
+        };
+    }>;
+    temperature?: number;
+    maxTokens?: number;
+    /** Provider-specific options */
+    providerOptions?: Record<string, unknown>;
+}
+
+export interface ProviderChatResponse {
+    content: string;
+    usage?: {
+        inputTokens: number;
+        outputTokens: number;
+    };
+    finishReason?: 'stop' | 'length' | 'tool_calls' | 'content_filter';
+}
+
+export interface ProviderAuthResult {
+    success: boolean;
+    error?: string;
+}
+
+export interface ProviderDefinition {
+    /** Unique identifier for this provider */
+    id: string;
+    /** Display name */
+    name: string;
+    /** Icon URL or data URI */
     icon?: string;
-    getModels(): Promise<Array<{ id: string; name: string }>>;
-    createChatCompletion(request: { model: string; messages: Message[]; stream?: boolean }): Promise<ReadableStream | { content: string }>;
+    /** Description of the provider */
+    description?: string;
+
+    // =========================================================================
+    // Authentication
+    // =========================================================================
+
+    /** Authentication type required by this provider */
+    authType: 'none' | 'api-key' | 'oauth';
+
+    /** Check if the provider is currently authenticated */
+    isAuthenticated(): Promise<boolean>;
+
+    /**
+     * Start the authentication flow.
+     * For OAuth: Opens browser, shows input dialog for code, etc.
+     * For API key: Shows input dialog for API key.
+     */
+    authenticate?(): Promise<ProviderAuthResult>;
+
+    /** Clear authentication credentials */
+    logout?(): Promise<void>;
+
+    // =========================================================================
+    // Lifecycle
+    // =========================================================================
+
+    /**
+     * Called when the provider is registered.
+     * Use this to initialize token stores, load cached credentials, etc.
+     */
+    initialize?(context: ProviderInitContext): Promise<void>;
+
+    /**
+     * Called when the provider is unregistered.
+     * Use this to clean up resources.
+     */
+    dispose?(): Promise<void>;
+
+    // =========================================================================
+    // Models
+    // =========================================================================
+
+    /** Get available models from this provider */
+    getModels(): Promise<ProviderModelInfo[]>;
+
+    // =========================================================================
+    // Chat Completion
+    // =========================================================================
+
+    /**
+     * Create a chat completion.
+     * @returns A ReadableStream for streaming responses, or ProviderChatResponse for non-streaming.
+     */
+    createChatCompletion(request: ProviderChatRequest): Promise<ReadableStream<Uint8Array> | ProviderChatResponse>;
+}
+
+/** Context passed to provider's initialize method */
+export interface ProviderInitContext {
+    /** Secret storage for tokens and credentials */
+    secrets: SecretStorage;
+    /** Logger for this provider */
+    logger: Logger;
+    /** Storage for non-sensitive data */
+    storage: Storage;
+}
+
+/** Registered provider with metadata */
+export interface RegisteredProvider {
+    /** The provider definition */
+    definition: ProviderDefinition;
+    /** ID of the plugin that registered this provider */
+    pluginId: string;
+    /** When the provider was registered */
+    registeredAt: Date;
 }
 
 // ============================================================================
@@ -737,13 +865,54 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return providers.find(p => p.id === id);
             },
             register(provider: ProviderDefinition): Disposable {
-                void provider;
                 if (!checkPermission('providers:manage')) {
                     throw new Error('Missing providers:manage permission');
                 }
-                // TODO: Implement provider registration
-                logger.warn('Provider registration not yet implemented');
-                return { dispose: () => {} };
+
+                // Create init context for the provider
+                const providerStoragePath = path.join(pluginStoragePath, 'providers', provider.id);
+                fs.mkdirSync(providerStoragePath, { recursive: true });
+
+                const initContext: ProviderInitContext = {
+                    secrets: createSecretStorage(providerStoragePath),
+                    logger: {
+                        info: (message, ...args) => console.log(`[Provider:${provider.id}]`, message, ...args),
+                        warn: (message, ...args) => console.warn(`[Provider:${provider.id}]`, message, ...args),
+                        error: (message, ...args) => console.error(`[Provider:${provider.id}]`, message, ...args),
+                        debug: (message, ...args) => console.debug(`[Provider:${provider.id}]`, message, ...args),
+                    },
+                    storage: createFileStorage(providerStoragePath),
+                };
+
+                // Register asynchronously but return synchronous Disposable
+                let disposeFunc: (() => Promise<void>) | null = null;
+
+                // Start registration (async)
+                providerRegistry
+                    .register(plugin.id, provider, initContext)
+                    .then(disposable => {
+                        disposeFunc = disposable.dispose as () => Promise<void>;
+                        logger.info(`Provider '${provider.name}' registered successfully`);
+                    })
+                    .catch(error => {
+                        logger.error(`Failed to register provider '${provider.name}':`, error);
+                    });
+
+                return {
+                    dispose: () => {
+                        if (disposeFunc) {
+                            disposeFunc().catch(error => {
+                                logger.error(`Error disposing provider '${provider.id}':`, error);
+                            });
+                        } else {
+                            // If registration hasn't completed yet, unregister by ID
+                            const providerId = `plugin:${plugin.id}:${provider.id}`;
+                            providerRegistry.unregister(providerId).catch(error => {
+                                logger.error(`Error unregistering provider '${provider.id}':`, error);
+                            });
+                        }
+                    },
+                };
             },
         },
 

@@ -87,6 +87,7 @@ import { themeManager } from './plugins/themeManager';
 import { pluginHooks } from './plugins/hooks';
 import { setStatusBarCommandExecutor } from './plugins/statusBarManager';
 import { executeCommand } from './plugins/context';
+import { providerRegistry } from './plugins/providerRegistry';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
 import { workspaceFileWatcher, buildFileTree, getFileContent, touchFile, type FileChangeEvent } from './fileWatcher';
@@ -3723,6 +3724,11 @@ export class APIServer {
             }
             const { providerId, modelId } = parsedModel;
 
+            // Check if this is a plugin-registered provider
+            if (providerRegistry.isPluginProvider(providerId)) {
+                return this.handlePluginProviderCompletion(req, res, providerId, modelId, messages, stream);
+            }
+
             // Load provider configuration
             const provider = databaseService.getProviderById(providerId);
 
@@ -3898,6 +3904,137 @@ export class APIServer {
                     message: error instanceof Error ? error.message : 'Internal server error',
                     type: 'internal_server_error',
                     code: 'server_error',
+                },
+            });
+        }
+    }
+
+    /**
+     * Handle chat completion for plugin-registered providers.
+     * Plugin providers implement their own createChatCompletion method which returns
+     * either a ReadableStream<Uint8Array> for streaming or ProviderChatResponse for non-streaming.
+     */
+    private async handlePluginProviderCompletion(
+        req: express.Request,
+        res: express.Response,
+        providerId: string,
+        modelId: string,
+        messages: Array<{ role: string; content: string }>,
+        stream: boolean
+    ) {
+        const registered = providerRegistry.get(providerId);
+        if (!registered) {
+            return res.status(404).json({ error: `Plugin provider '${providerId}' not found` });
+        }
+
+        // Check authentication
+        const isAuth = await registered.definition.isAuthenticated();
+        if (!isAuth) {
+            return res.status(401).json({
+                error: `Provider '${registered.definition.name}' is not authenticated. Please authenticate first.`,
+                needsAuth: true,
+                providerId,
+            });
+        }
+
+        try {
+            // Build the request for the plugin provider
+            const request = {
+                model: modelId,
+                messages: messages.map(m => ({
+                    role: m.role as 'user' | 'assistant' | 'system',
+                    content: m.content,
+                })),
+                stream,
+                temperature: req.body.temperature,
+                maxTokens: req.body.max_tokens,
+                providerOptions: req.body.providerOptions,
+            };
+
+            const result = await registered.definition.createChatCompletion(request);
+
+            if (stream && result instanceof ReadableStream) {
+                // Handle streaming response
+                res.writeHead(200, {
+                    'Content-Type': 'text/plain; charset=utf-8',
+                    'Cache-Control': 'no-cache',
+                    Connection: 'keep-alive',
+                    'Access-Control-Allow-Origin': '*',
+                });
+
+                const completionId = `chatcmpl-plugin-${Date.now()}`;
+                const reader = result.getReader();
+                const decoder = new TextDecoder();
+
+                // Send initial chunk
+                const initialChunk = {
+                    id: completionId,
+                    object: 'chat.completion.chunk',
+                    created: Math.floor(Date.now() / 1000),
+                    model: modelId,
+                    choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }],
+                };
+                res.write(`data: ${JSON.stringify(initialChunk)}\n\n`);
+
+                // Stream the response
+                try {
+                    let readResult = await reader.read();
+                    while (!readResult.done) {
+                        const text = decoder.decode(readResult.value, { stream: true });
+                        const chunk = {
+                            id: completionId,
+                            object: 'chat.completion.chunk',
+                            created: Math.floor(Date.now() / 1000),
+                            model: modelId,
+                            choices: [{ index: 0, delta: { content: text }, finish_reason: null }],
+                        };
+                        res.write(`data: ${JSON.stringify(chunk)}\n\n`);
+                        readResult = await reader.read();
+                    }
+                } finally {
+                    reader.releaseLock();
+                }
+
+                // Send final chunk
+                const finalChunk = {
+                    id: completionId,
+                    object: 'chat.completion.chunk',
+                    created: Math.floor(Date.now() / 1000),
+                    model: modelId,
+                    choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+                };
+                res.write(`data: ${JSON.stringify(finalChunk)}\n\n`);
+                res.write('data: [DONE]\n\n');
+                res.end();
+            } else {
+                // Handle non-streaming response
+                const response = result as { content: string; usage?: { inputTokens: number; outputTokens: number } };
+                res.json({
+                    id: `chatcmpl-plugin-${Date.now()}`,
+                    object: 'chat.completion',
+                    created: Math.floor(Date.now() / 1000),
+                    model: modelId,
+                    choices: [
+                        {
+                            index: 0,
+                            message: { role: 'assistant', content: response.content },
+                            finish_reason: 'stop',
+                        },
+                    ],
+                    usage: {
+                        prompt_tokens: response.usage?.inputTokens ?? -1,
+                        completion_tokens: response.usage?.outputTokens ?? -1,
+                        total_tokens: (response.usage?.inputTokens ?? 0) + (response.usage?.outputTokens ?? 0),
+                    },
+                });
+            }
+        } catch (error) {
+            console.error('Plugin provider completion error:', error);
+            res.status(500).json({
+                error: {
+                    message: error instanceof Error ? error.message : 'Plugin provider completion failed',
+                    type: 'api_error',
+                    code: 'plugin_provider_error',
                 },
             });
         }
