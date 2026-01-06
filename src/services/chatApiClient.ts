@@ -58,12 +58,16 @@ class ChatAPIClient {
         this.threadSyncWs.onmessage = event => {
             // Try to quickly peek at message type to determine priority
             // Permission messages need immediate handling for responsive UI
+            // thread_generating and todo_update also need immediate handling for UI state updates
             const rawData = event.data;
             const isHighPriority =
                 typeof rawData === 'string' &&
                 (rawData.includes('"type":"permission_request"') ||
                     rawData.includes('"type":"permission_decision"') ||
-                    rawData.includes('"type":"generation_stopped"'));
+                    rawData.includes('"type":"generation_stopped"') ||
+                    rawData.includes('"type":"generation_error"') ||
+                    rawData.includes('"type":"thread_generating"') ||
+                    rawData.includes('"type":"todo_update"'));
 
             const processMessage = () => {
                 try {
