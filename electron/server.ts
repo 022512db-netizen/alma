@@ -4751,12 +4751,12 @@ export class APIServer {
 
             // Check if this is a plugin-registered provider
             if (providerRegistry.isPluginProvider(parsed.providerId)) {
-                // Try to get context window from plugin provider's model capabilities
+                // Try to get context window from plugin provider's model info
                 try {
                     const pluginModels = await providerRegistry.getModels(parsed.providerId);
                     const pluginModel = pluginModels.find(m => m.id === parsed.modelId);
-                    if (pluginModel?.capabilities?.contextWindow) {
-                        contextWindow = pluginModel.capabilities.contextWindow;
+                    if (pluginModel?.contextWindow) {
+                        contextWindow = pluginModel.contextWindow;
                     } else {
                         // Fall back to getModelCapabilities with 'plugin' type
                         const capabilities = await getModelCapabilities(parsed.modelId, 'plugin');
@@ -7484,16 +7484,26 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
 
-                // Inject memory context as a separate system message at the beginning of messages
-                // This improves prompt caching by keeping the main system prompt (instructions) stable
-                // Memory context changes frequently, so placing it in messages prevents cache invalidation
+                // Inject memory context as a system message BEFORE the last user message
+                // This improves prompt caching:
+                // - instructions (system prompt) stays stable and cacheable
+                // - older conversation history stays stable and cacheable
+                // - only memoryContext + latest user message are new each request
                 if (memoryContext) {
                     const memoryMessage: ModelMessage = {
                         role: 'system',
                         content: memoryContext,
                     };
-                    modelMessages = [memoryMessage, ...modelMessages];
-                    console.log('Injected memory context as system message for better prompt caching');
+                    // Find the last user message and insert memory context before it
+                    const lastUserIndex = modelMessages.findLastIndex(m => m.role === 'user');
+                    if (lastUserIndex > 0) {
+                        // Insert before the last user message
+                        modelMessages = [...modelMessages.slice(0, lastUserIndex), memoryMessage, ...modelMessages.slice(lastUserIndex)];
+                    } else {
+                        // Fallback: prepend if no prior messages
+                        modelMessages = [memoryMessage, ...modelMessages];
+                    }
+                    console.log('Injected memory context before last user message for better prompt caching');
                 }
 
                 console.log('Model messages after conversion:', modelMessages.length, 'messages');
