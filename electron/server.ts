@@ -7540,26 +7540,32 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
 
-                // Inject memory context as a system message BEFORE the last user message
+                // Prepend memory context to the last user message
                 // This improves prompt caching:
                 // - instructions (system prompt) stays stable and cacheable
                 // - older conversation history stays stable and cacheable
                 // - only memoryContext + latest user message are new each request
                 if (memoryContext) {
-                    const memoryMessage: ModelMessage = {
-                        role: 'system',
-                        content: memoryContext,
-                    };
-                    // Find the last user message and insert memory context before it
                     const lastUserIndex = modelMessages.findLastIndex(m => m.role === 'user');
-                    if (lastUserIndex > 0) {
-                        // Insert before the last user message
-                        modelMessages = [...modelMessages.slice(0, lastUserIndex), memoryMessage, ...modelMessages.slice(lastUserIndex)];
-                    } else {
-                        // Fallback: prepend if no prior messages
-                        modelMessages = [memoryMessage, ...modelMessages];
+                    if (lastUserIndex >= 0) {
+                        const lastUserMessage = modelMessages[lastUserIndex];
+                        const memoryPrefix = `<memory_context>\n${memoryContext}\n</memory_context>\n\n`;
+                        // Prepend memory context to the user message content
+                        if (typeof lastUserMessage.content === 'string') {
+                            lastUserMessage.content = memoryPrefix + lastUserMessage.content;
+                        } else if (Array.isArray(lastUserMessage.content)) {
+                            // For multi-part content, find the first text part and prepend
+                            const firstTextIndex = lastUserMessage.content.findIndex((p: any) => p.type === 'text');
+                            if (firstTextIndex >= 0) {
+                                const textPart = lastUserMessage.content[firstTextIndex] as any;
+                                textPart.text = memoryPrefix + (textPart.text || '');
+                            } else {
+                                // No text part, insert one at the beginning
+                                (lastUserMessage.content as any[]).unshift({ type: 'text', text: memoryPrefix });
+                            }
+                        }
+                        console.log('Prepended memory context to last user message for better prompt caching');
                     }
-                    console.log('Injected memory context before last user message for better prompt caching');
                 }
 
                 console.log('Model messages after conversion:', modelMessages.length, 'messages');
