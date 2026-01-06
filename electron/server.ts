@@ -1886,7 +1886,44 @@ export class APIServer {
                 })
             );
 
-            res.json({ data: models });
+            // Also include models from plugin providers
+            const pluginProviderModels: Array<{
+                providerId: string;
+                providerName: string;
+                providerType: string;
+                id: string;
+                name: string;
+                capabilities: Record<string, unknown>;
+            }> = [];
+
+            const pluginProvidersInfo = await providerRegistry.getAllProvidersInfo();
+            for (const info of pluginProvidersInfo) {
+                // Only include authenticated plugin providers
+                if (info.isAuthenticated) {
+                    try {
+                        const providerModels = await providerRegistry.getModels(info.id);
+                        for (const model of providerModels) {
+                            pluginProviderModels.push({
+                                providerId: info.id,
+                                providerName: info.name,
+                                providerType: 'plugin',
+                                id: model.id,
+                                name: model.name,
+                                capabilities: {
+                                    streaming: model.capabilities?.streaming ?? true,
+                                    reasoning: model.capabilities?.reasoning ?? false,
+                                    contextWindow: model.contextWindow,
+                                    maxOutputTokens: model.maxOutputTokens,
+                                },
+                            });
+                        }
+                    } catch (error) {
+                        console.error(`Error getting models from plugin provider ${info.id}:`, error);
+                    }
+                }
+            }
+
+            res.json({ data: [...models, ...pluginProviderModels] });
         } catch (error) {
             console.error('Error getting models:', error);
             res.status(500).json({ error: 'Failed to get models' });
@@ -4136,6 +4173,171 @@ export class APIServer {
                     code: 'plugin_provider_error',
                 },
             });
+        }
+    }
+
+    /**
+     * Handle WebSocket-based chat generation for plugin-registered providers.
+     * This is called from generateChatResponse when the provider is a plugin provider.
+     */
+    private async handlePluginProviderChatGeneration(
+        threadId: string,
+        providerId: string,
+        modelId: string,
+        messages: UIMessage[],
+        opts?: {
+            retryOfMessageId?: string | null;
+            replaceMessageId?: string | null;
+            toolKeys?: string[];
+            reasoningEffort?: 'off' | 'low' | 'medium' | 'high';
+            enabledMCPServerIds?: string[];
+            sourceClient?: WebSocket;
+        }
+    ) {
+        const registered = providerRegistry.get(providerId);
+        if (!registered) {
+            throw new Error(`Plugin provider '${providerId}' not found`);
+        }
+
+        // Check authentication
+        const isAuth = await registered.definition.isAuthenticated();
+        if (!isAuth) {
+            throw new Error(`Provider '${registered.definition.name}' is not authenticated. Please authenticate first.`);
+        }
+
+        // Create assistant message ID
+        const assistantMessageId = `assistant-${Date.now()}`;
+
+        // Create initial assistant message
+        const assistantMessage: UIMessage = {
+            id: assistantMessageId,
+            role: 'assistant',
+            parts: [{ type: 'text', text: '' }],
+        };
+
+        // Save initial empty assistant message to database
+        const [savedAssistantMessage] = databaseService.addMessage(threadId, assistantMessage, {
+            appendToActivePath: true,
+        });
+
+        // Broadcast message_added
+        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedAssistantMessage));
+
+        try {
+            // Convert UIMessage to simple format for plugin provider
+            const simpleMessages = messages.map(m => {
+                let content = '';
+                if (m.parts) {
+                    for (const part of m.parts) {
+                        if (part.type === 'text') {
+                            content += part.text;
+                        }
+                    }
+                }
+                return {
+                    role: m.role as 'user' | 'assistant' | 'system',
+                    content,
+                };
+            });
+
+            // Build request for plugin provider
+            const request = {
+                model: modelId,
+                messages: simpleMessages,
+                stream: true,
+                providerOptions: opts?.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : undefined,
+            };
+
+            const result = await registered.definition.createChatCompletion(request);
+
+            if (result instanceof ReadableStream) {
+                // Handle streaming response
+                const reader = result.getReader();
+                const decoder = new TextDecoder();
+                let fullContent = '';
+
+                try {
+                    let readResult = await reader.read();
+                    while (!readResult.done) {
+                        const chunk = decoder.decode(readResult.value, { stream: true });
+                        fullContent += chunk;
+
+                        // Update message content
+                        const updatedMessage: UIMessage = {
+                            id: assistantMessageId,
+                            role: 'assistant',
+                            parts: [{ type: 'text', text: fullContent }],
+                        };
+
+                        // Update in database
+                        databaseService.updateMessageContent(savedAssistantMessage.id, updatedMessage);
+
+                        // Broadcast update
+                        const dbMsg = databaseService.getMessageById(savedAssistantMessage.id);
+                        if (dbMsg) {
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(dbMsg));
+                        }
+
+                        readResult = await reader.read();
+                    }
+                } finally {
+                    reader.releaseLock();
+                }
+
+                // Final update
+                const finalMessage: UIMessage = {
+                    id: assistantMessageId,
+                    role: 'assistant',
+                    parts: [{ type: 'text', text: fullContent }],
+                };
+                databaseService.updateMessageContent(savedAssistantMessage.id, finalMessage);
+
+                const finalDbMsg = databaseService.getMessageById(savedAssistantMessage.id);
+                if (finalDbMsg) {
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(finalDbMsg));
+                }
+            } else {
+                // Handle non-streaming response
+                const response = result as { content: string; usage?: { inputTokens: number; outputTokens: number } };
+                const finalMessage: UIMessage = {
+                    id: assistantMessageId,
+                    role: 'assistant',
+                    parts: [{ type: 'text', text: response.content }],
+                };
+
+                databaseService.updateMessageContent(savedAssistantMessage.id, finalMessage);
+
+                const finalDbMsg = databaseService.getMessageById(savedAssistantMessage.id);
+                if (finalDbMsg) {
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(finalDbMsg));
+                }
+            }
+
+            // Mark generation as complete
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+        } catch (error) {
+            console.error('Plugin provider chat generation error:', error);
+
+            // Update message with error
+            const errorMessage: UIMessage = {
+                id: assistantMessageId,
+                role: 'assistant',
+                parts: [{ type: 'text', text: `Error: ${error instanceof Error ? error.message : 'Unknown error'}` }],
+            };
+            databaseService.updateMessageContent(savedAssistantMessage.id, errorMessage);
+
+            const errorDbMsg = databaseService.getMessageById(savedAssistantMessage.id);
+            if (errorDbMsg) {
+                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(errorDbMsg));
+            }
+
+            // Broadcast error
+            this.broadcastThreadSync('generation_error', {
+                threadId,
+                error: error instanceof Error ? error.message : 'Plugin provider error',
+            });
+
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
         }
     }
 
@@ -6622,6 +6824,11 @@ ${memoryList}`;
                     throw new Error('Invalid model format. Expected format: providerId:modelName');
                 }
                 const { providerId, modelId } = parsedModel;
+
+                // Check if this is a plugin-registered provider
+                if (providerRegistry.isPluginProvider(providerId)) {
+                    return this.handlePluginProviderChatGeneration(threadId, providerId, modelId, messages, opts);
+                }
 
                 // Load provider configuration
                 const provider = databaseService.getProviderById(providerId);

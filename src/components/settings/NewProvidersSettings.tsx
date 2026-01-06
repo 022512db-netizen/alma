@@ -3112,18 +3112,15 @@ export function NewProvidersSettings() {
                             >
                                 {isActive && (
                                     <Card className="flex h-full w-full flex-col overflow-hidden p-6">
-                                        <div className="flex items-start justify-between gap-4">
-                                            <div className="min-w-0 flex-1">
-                                                <h3 className="flex items-center gap-2 text-lg font-medium">
-                                                    {provider.name}
-                                                    <Badge variant="secondary" className="text-[10px] uppercase">
-                                                        Plugin
-                                                    </Badge>
-                                                    <Badge variant={provider.isAuthenticated ? 'default' : 'secondary'}>
-                                                        {provider.isAuthenticated ? 'Connected' : 'Not Connected'}
-                                                    </Badge>
-                                                </h3>
-                                                {provider.description && <p className="mt-1 text-sm text-gray-600">{provider.description}</p>}
+                                        <div className="flex items-center justify-between gap-4">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <h3 className="text-lg font-medium">{provider.name}</h3>
+                                                <Badge variant="secondary" className="text-[10px] uppercase">
+                                                    Plugin
+                                                </Badge>
+                                                <Badge variant={provider.isAuthenticated ? 'default' : 'secondary'}>
+                                                    {provider.isAuthenticated ? 'Connected' : 'Not Connected'}
+                                                </Badge>
                                             </div>
                                             <div className="flex items-center gap-2 flex-shrink-0">
                                                 {provider.isAuthenticated ? (
@@ -3169,6 +3166,7 @@ export function NewProvidersSettings() {
                                                 )}
                                             </div>
                                         </div>
+                                        {provider.description && <p className="mt-1 text-sm text-muted-foreground">{provider.description}</p>}
 
                                         {/* Models Section */}
                                         <div className="flex-1 min-h-0 overflow-hidden mt-6">
