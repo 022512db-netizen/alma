@@ -4747,14 +4747,37 @@ export class APIServer {
                 return res.status(400).json({ error: 'Invalid model format' });
             }
 
-            const provider = databaseService.getProviderById(parsed.providerId);
-            if (!provider) {
-                return res.status(404).json({ error: 'Provider not found' });
-            }
+            let contextWindow = 128000;
 
-            // Get model capabilities for context window
-            const capabilities = await getModelCapabilities(parsed.modelId, provider.type);
-            const contextWindow = capabilities.contextWindow || 128000;
+            // Check if this is a plugin-registered provider
+            if (providerRegistry.isPluginProvider(parsed.providerId)) {
+                // Try to get context window from plugin provider's model capabilities
+                try {
+                    const pluginModels = await providerRegistry.getModels(parsed.providerId);
+                    const pluginModel = pluginModels.find(m => m.id === parsed.modelId);
+                    if (pluginModel?.capabilities?.contextWindow) {
+                        contextWindow = pluginModel.capabilities.contextWindow;
+                    } else {
+                        // Fall back to getModelCapabilities with 'plugin' type
+                        const capabilities = await getModelCapabilities(parsed.modelId, 'plugin');
+                        contextWindow = capabilities.contextWindow || 128000;
+                    }
+                } catch (error) {
+                    console.error('Error getting plugin provider models:', error);
+                    // Fall back to default
+                    const capabilities = await getModelCapabilities(parsed.modelId, 'plugin');
+                    contextWindow = capabilities.contextWindow || 128000;
+                }
+            } else {
+                const provider = databaseService.getProviderById(parsed.providerId);
+                if (!provider) {
+                    return res.status(404).json({ error: 'Provider not found' });
+                }
+
+                // Get model capabilities for context window
+                const capabilities = await getModelCapabilities(parsed.modelId, provider.type);
+                contextWindow = capabilities.contextWindow || 128000;
+            }
 
             // Try to get actual token usage from the last assistant message's usage metadata
             // Use inputTokens + outputTokens to reflect total context after the response
@@ -6921,12 +6944,8 @@ IMPORTANT - Today's date is ${currentDate} (user's timezone: ${userTimezone}). T
 
 SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}`;
 
-                // Build combined system prompt with memory context
+                // System prompt without memory context (memory context is injected into messages for better prompt caching)
                 let systemPrompt = almaSystemPrompt;
-                if (memoryContext) {
-                    systemPrompt = `${almaSystemPrompt}\n\n${memoryContext}`;
-                    console.log('Injected memory context into system prompt');
-                }
 
                 // Load settings for infographic feature check
                 const infographicSettingsResult = databaseService.getSettings();
@@ -7464,6 +7483,19 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 const normalizedMessages = normalizeMessagesForConversion(messagesWithMemory);
                 let modelMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                 modelMessages = await this.processFilePartsToText(modelMessages);
+
+                // Inject memory context as a separate system message at the beginning of messages
+                // This improves prompt caching by keeping the main system prompt (instructions) stable
+                // Memory context changes frequently, so placing it in messages prevents cache invalidation
+                if (memoryContext) {
+                    const memoryMessage: ModelMessage = {
+                        role: 'system',
+                        content: memoryContext,
+                    };
+                    modelMessages = [memoryMessage, ...modelMessages];
+                    console.log('Injected memory context as system message for better prompt caching');
+                }
+
                 console.log('Model messages after conversion:', modelMessages.length, 'messages');
 
                 // Set thread as generating and update the model
