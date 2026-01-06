@@ -1799,10 +1799,13 @@ export function Chat({
     }
 
     return (
-        <div className="flex flex-col h-full px-3 pb-3 pt-0 min-w-0 relative">
+        <div className="flex flex-col h-full pl-3 pb-3 pt-0 min-w-0 relative">
             <div
                 ref={messagesContainerRef}
-                className={cn('flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-[margin] duration-300', showFloatingArtifactBar && 'mr-14')}
+                className={cn(
+                    'flex-1 overflow-y-auto overflow-x-hidden min-w-0 transition-[margin,padding] duration-300',
+                    showFloatingArtifactBar ? 'pr-14' : 'pr-3'
+                )}
                 style={{
                     opacity: messagesVisible && threadContentReady ? 1 : 0,
                     transition: threadContentReady ? 'opacity 500ms cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
@@ -1943,7 +1946,7 @@ export function Chat({
 
             <div
                 ref={inputContainerRef}
-                className="relative w-full transition-opacity ease-out"
+                className={cn('relative w-full transition-opacity ease-out', showFloatingArtifactBar ? 'pr-14' : 'pr-3')}
                 style={{
                     opacity: inputVisible ? 1 : 0,
                     transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,
