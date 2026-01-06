@@ -478,11 +478,17 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
             {testResult &&
                 (() => {
                     const totalTime = testResult.metrics.totalTimeMs;
+                    const inputPrice = testResult.pricing?.input;
+                    const outputPrice = testResult.pricing?.output;
                     const isUnusable = testResult.success && totalTime > 5000;
                     const isSlow = testResult.success && totalTime > 2500 && totalTime <= 5000;
+                    // Price threshold for expensive models - tool model is called frequently
+                    // Input > $0.80/M tokens or Output > $4.00/M tokens is considered expensive
+                    const isExpensive =
+                        testResult.success && ((inputPrice !== undefined && inputPrice > 0.8) || (outputPrice !== undefined && outputPrice > 4));
 
-                    // Determine status: failed, unusable (>5s), slow (>2.5s), or good
-                    const status = !testResult.success ? 'failed' : isUnusable ? 'unusable' : isSlow ? 'slow' : 'good';
+                    // Determine status: failed, unusable (>5s), expensive (high price), slow (>2.5s), or good
+                    const status = !testResult.success ? 'failed' : isUnusable ? 'unusable' : isExpensive ? 'expensive' : isSlow ? 'slow' : 'good';
 
                     const statusConfig = {
                         failed: {
@@ -496,6 +502,12 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                             icon: <XCircle className="h-4 w-4 text-destructive/70 mt-0.5 shrink-0" />,
                             title: t('settings.toolModel.testUnusable'),
                             titleClass: 'text-destructive/90 dark:text-destructive/80',
+                        },
+                        expensive: {
+                            border: 'border-border bg-muted/30',
+                            icon: <AlertTriangle className="h-4 w-4 text-amber-600/70 dark:text-amber-500/70 mt-0.5 shrink-0" />,
+                            title: t('settings.toolModel.testExpensive'),
+                            titleClass: 'text-amber-700/90 dark:text-amber-500/80',
                         },
                         slow: {
                             border: 'border-border bg-muted/30',
@@ -513,6 +525,12 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
 
                     const config = statusConfig[status];
 
+                    // Format price for display
+                    const formatPrice = (price: number | undefined) => {
+                        if (price === undefined) return '-';
+                        return `$${price.toFixed(2)}`;
+                    };
+
                     return (
                         <div className={cn('p-3 rounded-lg border text-sm', config.border)}>
                             <div className="flex items-start gap-2">
@@ -529,6 +547,16 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                                                 <span>
                                                     {t('settings.toolModel.totalTime')}: <span className="font-mono">{totalTime}ms</span>
                                                 </span>
+                                                {inputPrice !== undefined && (
+                                                    <span>
+                                                        Input: <span className="font-mono">{formatPrice(inputPrice)}/M</span>
+                                                    </span>
+                                                )}
+                                                {outputPrice !== undefined && (
+                                                    <span>
+                                                        Output: <span className="font-mono">{formatPrice(outputPrice)}/M</span>
+                                                    </span>
+                                                )}
                                             </div>
                                         </>
                                     ) : (

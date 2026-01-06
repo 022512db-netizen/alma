@@ -50,10 +50,17 @@ export type AnalyzableToolKey = keyof typeof TOOL_DESCRIPTIONS;
 
 export const ALL_ANALYZABLE_TOOL_KEYS = Object.keys(TOOL_DESCRIPTIONS) as AnalyzableToolKey[];
 
+export interface ToolAnalysisUsage {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+}
+
 export interface ToolAnalysisResult {
     tools: AnalyzableToolKey[];
     mcpTools: string[]; // MCP tool IDs in format serverName__toolName
     reasoning?: string;
+    usage?: ToolAnalysisUsage;
 }
 
 export interface MCPToolInfo {
@@ -297,10 +304,20 @@ Analyze this message and return the appropriate tools as JSON.`;
             selectedTools: [...validBuiltInTools, ...validMcpTools],
         });
 
+        // Extract usage information
+        const usage: ToolAnalysisUsage | undefined = result.usage
+            ? {
+                  promptTokens: result.usage.inputTokens ?? 0,
+                  completionTokens: result.usage.outputTokens ?? 0,
+                  totalTokens: (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0),
+              }
+            : undefined;
+
         return {
             tools: validBuiltInTools,
             mcpTools: validMcpTools,
             reasoning: parsed.reasoning,
+            usage,
         };
     } catch (error) {
         console.error('Tool analysis failed:', error);

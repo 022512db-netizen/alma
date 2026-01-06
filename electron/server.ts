@@ -99,7 +99,7 @@ import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult }
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens } from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
-import { getModelCapabilities } from './model-capabilities';
+import { getModelCapabilities, getModelPricing } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -5156,7 +5156,7 @@ export class APIServer {
                 return res.status(400).json({ error: 'Invalid tool model format' });
             }
 
-            const { providerId } = parsedToolModel;
+            const { providerId, modelId } = parsedToolModel;
             const provider = databaseService.getProviderById(providerId);
             if (!provider || !provider.enabled) {
                 return res.status(400).json({ error: 'Tool model provider not found or disabled' });
@@ -5179,6 +5179,9 @@ export class APIServer {
             const selectedTools = analysisResult.tools;
             const hasExpectedTool = selectedTools.includes(expectedTool as AnalyzableToolKey);
 
+            // Get model pricing (costs per million tokens)
+            const pricing = await getModelPricing(modelId, provider.type);
+
             if (!hasExpectedTool) {
                 // Model failed to identify the required tool - capability too weak
                 res.json({
@@ -5190,7 +5193,11 @@ export class APIServer {
                     reasoning: analysisResult.reasoning,
                     metrics: {
                         totalTimeMs: Math.round(totalTime),
+                        promptTokens: analysisResult.usage?.promptTokens,
+                        completionTokens: analysisResult.usage?.completionTokens,
+                        totalTokens: analysisResult.usage?.totalTokens,
                     },
+                    pricing,
                     model: toolModelString,
                 });
                 return;
@@ -5204,7 +5211,11 @@ export class APIServer {
                 reasoning: analysisResult.reasoning,
                 metrics: {
                     totalTimeMs: Math.round(totalTime),
+                    promptTokens: analysisResult.usage?.promptTokens,
+                    completionTokens: analysisResult.usage?.completionTokens,
+                    totalTokens: analysisResult.usage?.totalTokens,
                 },
+                pricing,
                 model: toolModelString,
             });
         } catch (error) {

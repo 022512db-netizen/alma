@@ -275,6 +275,14 @@ export interface ToolModelTestResult {
     error?: string;
     metrics: {
         totalTimeMs: number;
+        promptTokens?: number;
+        completionTokens?: number;
+        totalTokens?: number;
+    };
+    /** Model pricing - costs per million tokens in USD */
+    pricing?: {
+        input?: number;
+        output?: number;
     };
     model?: string;
 }

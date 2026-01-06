@@ -561,9 +561,11 @@
             "testFailed": "Test Failed",
             "testSlow": "Model Too Slow - Consider choosing a faster model",
             "testUnusable": "Model Unusable - Response time is too long, please choose another model",
+            "testExpensive": "Model Too Expensive - High pricing will add up quickly, consider a cheaper model",
             "generatedTitle": "Generated title",
             "selectedTools": "Selected tools",
             "totalTime": "Total time",
+            "cost": "Cost",
             "ttft": "TTFT",
             "tps": "TPS"
         },
