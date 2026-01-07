@@ -253,7 +253,19 @@ class PluginManager {
         }
 
         try {
-            await esbuild.initialize({});
+            // In production, the WASM binary is unpacked from ASAR and we need to specify its location
+            if (app.isPackaged) {
+                // When packaged, process.resourcesPath points to the resources directory
+                // The unpacked ASAR content is at app.asar.unpacked alongside app.asar
+                const wasmPath = path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'esbuild-wasm', 'esbuild.wasm');
+                console.log(`[Plugins] esbuild-wasm path: ${wasmPath}`);
+                await esbuild.initialize({
+                    wasmURL: `file://${wasmPath}`,
+                });
+            } else {
+                // In development, let esbuild-wasm find the binary automatically
+                await esbuild.initialize({});
+            }
             this.esbuildWasmInitialized = true;
             console.log('[Plugins] esbuild-wasm initialized successfully');
         } catch (error) {
