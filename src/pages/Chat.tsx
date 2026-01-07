@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
@@ -180,6 +180,7 @@ export function Chat({
 }: ChatProps) {
     const { t } = useI18n();
     const { settings } = useSettings();
+    const { mutate: globalMutate } = useSWRConfig();
     const { messagesVisible, inputVisible, fadeDuration, immediate } = useReveal();
     const { mcpServers } = useMCPServers();
     const { mcpTools: allMcpTools } = useMCPClientTools();
@@ -544,6 +545,9 @@ export function Chat({
             const persistedEffort = isCurrentThreadSynced ? (currentThread?.reasoningEffort as ReasoningEffort | undefined) : undefined;
             setReasoningEffort(persistedEffort ?? state.reasoningEffort ?? 'medium');
 
+            // Load tools from persisted thread data if available, otherwise use session state
+            const persistedTools = isCurrentThreadSynced ? currentThread?.tools : undefined;
+
             // Only reset input/loading/files/tools when actually switching threads
             // This prevents refetch-triggered currentThread updates from resetting localIsLoading
             // while user is in the middle of sending a message
@@ -570,18 +574,19 @@ export function Chat({
                         saveThreadState(threadId, { selectedTools: pendingState.selectedTools });
                         userHasModifiedToolsRef.current = true;
                     } else {
-                        setSelectedTools(state.selectedTools ?? getDefaultToolSelection());
-                        userHasModifiedToolsRef.current = state.selectedTools !== undefined;
+                        // Prefer persisted tools from database, then session state, then default
+                        setSelectedTools(persistedTools ?? state.selectedTools ?? getDefaultToolSelection());
+                        userHasModifiedToolsRef.current = persistedTools !== undefined || state.selectedTools !== undefined;
                     }
                     // Clear pending state after applying
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     delete (window as any).__pendingThreadState;
                 } else {
-                    // Use saved tools state if available, otherwise use default from settings
-                    setSelectedTools(state.selectedTools ?? getDefaultToolSelection());
+                    // Prefer persisted tools from database, then session state, then default from settings
+                    setSelectedTools(persistedTools ?? state.selectedTools ?? getDefaultToolSelection());
                     setSelectedMCPServers(state.selectedMCPServers ?? []);
-                    // If thread has saved tools state, mark as user-modified to prevent auto-switch
-                    userHasModifiedToolsRef.current = state.selectedTools !== undefined;
+                    // If thread has persisted or saved tools state, mark as user-modified to prevent auto-switch
+                    userHasModifiedToolsRef.current = persistedTools !== undefined || state.selectedTools !== undefined;
                 }
 
                 // Restore queuedMessages from new thread's state
@@ -601,7 +606,47 @@ export function Chat({
             setReasoningEffort('medium');
             setQueuedMessages([]);
         }
-    }, [threadId, getThreadState, saveThreadState, currentThread?.id, currentThread?.reasoningEffort, currentThread?.isGenerating, getDefaultToolSelection]);
+    }, [
+        threadId,
+        getThreadState,
+        saveThreadState,
+        currentThread?.id,
+        currentThread?.reasoningEffort,
+        currentThread?.tools,
+        currentThread?.isGenerating,
+        getDefaultToolSelection,
+    ]);
+
+    // Track if we've already applied persisted tools for this thread to avoid re-applying on every currentThread update
+    const appliedPersistedToolsForThreadRef = useRef<string | null>(null);
+
+    // Separate effect to apply persisted tools when currentThread loads for the first time
+    // This handles the case where currentThread?.tools loads after the initial thread switch
+    useEffect(() => {
+        // Only apply if:
+        // 1. We have a threadId and currentThread is synced
+        // 2. We haven't already applied persisted tools for this thread
+        // 3. currentThread has tools data
+        if (
+            threadId &&
+            currentThread?.id === threadId &&
+            appliedPersistedToolsForThreadRef.current !== threadId &&
+            currentThread?.tools !== undefined &&
+            currentThread?.tools !== null
+        ) {
+            appliedPersistedToolsForThreadRef.current = threadId;
+            setSelectedTools(currentThread.tools);
+            saveThreadState(threadId, { selectedTools: currentThread.tools });
+            userHasModifiedToolsRef.current = true;
+        }
+    }, [threadId, currentThread?.id, currentThread?.tools, saveThreadState]);
+
+    // Reset appliedPersistedToolsForThreadRef when switching to a new thread
+    useEffect(() => {
+        if (threadId !== appliedPersistedToolsForThreadRef.current) {
+            appliedPersistedToolsForThreadRef.current = null;
+        }
+    }, [threadId]);
 
     useEffect(() => {
         setGenerationError(null);
@@ -883,23 +928,37 @@ export function Chat({
     const handleSelectedToolsChange = useCallback(
         (tools: ExtendedToolSelectionMode) => {
             userHasModifiedToolsRef.current = true;
-            if (tools === AUTO_TOOL_SELECTION) {
-                setSelectedTools(AUTO_TOOL_SELECTION);
-                if (threadId) {
-                    saveThreadState(threadId, { selectedTools: AUTO_TOOL_SELECTION });
-                }
-            } else {
-                // Sort built-in tools, keep MCP tools at the end
-                const builtInTools = tools.filter(t => !t.includes('__')) as ToolKey[];
-                const mcpTools = tools.filter(t => t.includes('__'));
-                const sorted = [...sortToolKeys(builtInTools), ...mcpTools];
-                setSelectedTools(sorted);
-                if (threadId) {
-                    saveThreadState(threadId, { selectedTools: sorted });
-                }
+            // Mark that we've handled tools for this thread to prevent persisted tools from overwriting
+            if (threadId) {
+                appliedPersistedToolsForThreadRef.current = threadId;
+            }
+            const toolsToSave =
+                tools === AUTO_TOOL_SELECTION
+                    ? AUTO_TOOL_SELECTION
+                    : (() => {
+                          // Sort built-in tools, keep MCP tools at the end
+                          const builtInTools = tools.filter(t => !t.includes('__')) as ToolKey[];
+                          const mcpTools = tools.filter(t => t.includes('__'));
+                          return [...sortToolKeys(builtInTools), ...mcpTools];
+                      })();
+
+            setSelectedTools(toolsToSave);
+            if (threadId) {
+                saveThreadState(threadId, { selectedTools: toolsToSave });
+                // Persist to database
+                chatThreadManager.updateThread(threadId, { tools: toolsToSave });
+                // Update SWR cache to ensure the tools are persisted across thread switches
+                globalMutate(
+                    `thread-${threadId}`,
+                    (currentData: ChatThreadWithMessages | undefined) => {
+                        if (!currentData) return currentData;
+                        return { ...currentData, tools: toolsToSave };
+                    },
+                    { revalidate: false }
+                );
             }
         },
-        [threadId, saveThreadState]
+        [threadId, saveThreadState, globalMutate]
     );
 
     const handleSelectedMCPServersChange = useCallback(

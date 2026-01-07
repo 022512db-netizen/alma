@@ -187,6 +187,7 @@ export interface ChatThread {
     id: string;
     title: string;
     model?: string;
+    tools?: string[] | '__auto__'; // Tool selection: array of tool keys or '__auto__'
     promptAppId?: string | null;
     workspaceId?: string | null;
     artifactWorkspaceId?: string | null;
