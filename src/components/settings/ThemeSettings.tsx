@@ -160,23 +160,23 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
     const customLightThemes = useMemo(() => customThemes.filter(t => t.type === 'light'), [customThemes]);
 
     const handleThemeConfigUpdate = useCallback(
-        (field: keyof AppSettings['themeConfig'], value: string | null | AppSettings['themeConfig']['nvchad']) => {
+        (updates: Partial<AppSettings['themeConfig']>) => {
             // Update settings state
             onUpdate({
                 themeConfig: {
                     ...settings.themeConfig,
-                    [field]: value,
+                    ...updates,
                 },
             });
 
             // Immediately preview the theme if it matches the current mode
-            if (field === 'darkTheme' && effectiveTheme === 'dark') {
-                const themeName = typeof value === 'string' || value === null ? value : null;
+            if ('darkTheme' in updates && effectiveTheme === 'dark') {
+                const themeName = updates.darkTheme ?? null;
                 applyBase46Theme(themeName);
                 // Broadcast theme preview to other windows
                 settingsSyncClient.sendThemePreview(themeName);
-            } else if (field === 'lightTheme' && effectiveTheme === 'light') {
-                const themeName = typeof value === 'string' || value === null ? value : null;
+            } else if ('lightTheme' in updates && effectiveTheme === 'light') {
+                const themeName = updates.lightTheme ?? null;
                 applyBase46Theme(themeName);
                 // Broadcast theme preview to other windows
                 settingsSyncClient.sendThemePreview(themeName);
@@ -227,10 +227,10 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
         // Check if theme is currently selected
         const themePrefixedName = createCustomThemeName(themeToDelete.name);
         if (currentDarkTheme === themePrefixedName) {
-            handleThemeConfigUpdate('darkTheme', null);
+            handleThemeConfigUpdate({ darkTheme: null });
         }
         if (currentLightTheme === themePrefixedName) {
-            handleThemeConfigUpdate('lightTheme', null);
+            handleThemeConfigUpdate({ lightTheme: null });
         }
 
         await deleteTheme(themeToDelete.id);
@@ -244,9 +244,9 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
         (theme: CustomTheme, mode: 'dark' | 'light') => {
             const prefixedName = createCustomThemeName(theme.name);
             if (mode === 'dark') {
-                handleThemeConfigUpdate('darkTheme', prefixedName);
+                handleThemeConfigUpdate({ darkTheme: prefixedName });
             } else {
-                handleThemeConfigUpdate('lightTheme', prefixedName);
+                handleThemeConfigUpdate({ lightTheme: prefixedName });
             }
         },
         [handleThemeConfigUpdate]
@@ -257,21 +257,25 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
         async (theme: PluginThemeInfo) => {
             try {
                 await applyPluginTheme(theme.id);
+                // Also update settings to persist the selection
+                handleThemeConfigUpdate({ pluginThemeId: theme.id });
             } catch (error) {
                 console.error('Failed to apply plugin theme:', error);
             }
         },
-        [applyPluginTheme]
+        [applyPluginTheme, handleThemeConfigUpdate]
     );
 
     // Clear plugin theme
     const handleClearPluginTheme = useCallback(async () => {
         try {
             await clearPluginTheme();
+            // Also update settings to clear the persisted selection
+            handleThemeConfigUpdate({ pluginThemeId: null });
         } catch (error) {
             console.error('Failed to clear plugin theme:', error);
         }
-    }, [clearPluginTheme]);
+    }, [clearPluginTheme, handleThemeConfigUpdate]);
 
     return (
         <div className="space-y-6">
@@ -425,8 +429,13 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     themes={darkThemes}
                     selectedTheme={pluginThemeId || isCustomTheme(currentDarkTheme) ? null : currentDarkTheme}
                     onSelectTheme={async name => {
-                        if (pluginThemeId) await clearPluginTheme();
-                        handleThemeConfigUpdate('darkTheme', name);
+                        if (pluginThemeId) {
+                            await clearPluginTheme();
+                            // Update both pluginThemeId and darkTheme in one call to avoid state override
+                            handleThemeConfigUpdate({ pluginThemeId: null, darkTheme: name });
+                        } else {
+                            handleThemeConfigUpdate({ darkTheme: name });
+                        }
                     }}
                     searchQuery={searchQuery}
                     customThemeSelected={isCustomTheme(currentDarkTheme) || !!pluginThemeId}
@@ -443,8 +452,13 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     themes={lightThemes}
                     selectedTheme={pluginThemeId || isCustomTheme(currentLightTheme) ? null : currentLightTheme}
                     onSelectTheme={async name => {
-                        if (pluginThemeId) await clearPluginTheme();
-                        handleThemeConfigUpdate('lightTheme', name);
+                        if (pluginThemeId) {
+                            await clearPluginTheme();
+                            // Update both pluginThemeId and lightTheme in one call to avoid state override
+                            handleThemeConfigUpdate({ pluginThemeId: null, lightTheme: name });
+                        } else {
+                            handleThemeConfigUpdate({ lightTheme: name });
+                        }
                     }}
                     searchQuery={searchQuery}
                     customThemeSelected={isCustomTheme(currentLightTheme) || !!pluginThemeId}

@@ -156,6 +156,8 @@ export interface AppSettings {
         darkTheme: string | null;
         // base46 theme for light mode (null = use default built-in light theme)
         lightTheme: string | null;
+        // Plugin theme ID (null = no plugin theme applied)
+        pluginThemeId: string | null;
         // NvChad configuration sync
         nvchad: {
             enabled: boolean;

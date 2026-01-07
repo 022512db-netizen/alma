@@ -435,6 +435,7 @@ interface AppSettings {
   themeConfig: {
     darkTheme: string | null;
     lightTheme: string | null;
+    pluginThemeId: string | null;
     nvchad: {
       enabled: boolean;
       configPath: string | null;

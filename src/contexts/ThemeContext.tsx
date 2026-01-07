@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { useCustomThemes } from '@/hooks/useCustomThemes';
+import { usePluginThemes } from '@/hooks/usePluginThemes';
 import { ThemeContext, Theme, ThemeContextType } from './theme-context';
 import {
     applyBase46Theme,
@@ -57,11 +58,38 @@ const densityTokenMap: Record<'compact' | 'comfortable' | 'spacious', Record<str
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const { settings, updateSettings } = useSettings();
     const { themes: customThemes } = useCustomThemes();
+    const { applyTheme: applyPluginTheme, themes: pluginThemes, isLoading: pluginThemesLoading } = usePluginThemes();
+    const pluginThemeRestoredRef = useRef(false);
 
     // Update custom themes cache whenever custom themes change
     useEffect(() => {
         setCustomThemesCache(customThemes);
     }, [customThemes]);
+
+    // Restore plugin theme from settings on app startup
+    useEffect(() => {
+        const pluginThemeId = settings?.themeConfig?.pluginThemeId;
+
+        // Only restore once, when settings and plugin themes are loaded
+        if (pluginThemeRestoredRef.current || pluginThemesLoading || !settings) {
+            return;
+        }
+
+        // Check if the saved plugin theme still exists
+        if (pluginThemeId && pluginThemes.length > 0) {
+            const themeExists = pluginThemes.some(t => t.id === pluginThemeId);
+            if (themeExists) {
+                console.log('[ThemeContext] Restoring plugin theme from settings:', pluginThemeId);
+                applyPluginTheme(pluginThemeId).catch(error => {
+                    console.error('[ThemeContext] Failed to restore plugin theme:', error);
+                });
+            } else {
+                console.warn('[ThemeContext] Saved plugin theme not found:', pluginThemeId);
+            }
+        }
+
+        pluginThemeRestoredRef.current = true;
+    }, [settings?.themeConfig?.pluginThemeId, pluginThemes, pluginThemesLoading, applyPluginTheme, settings]);
 
     // Get current theme from settings, default to 'system'
     const theme = settings?.general?.theme ?? 'system';

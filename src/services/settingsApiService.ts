@@ -119,6 +119,7 @@ const defaultSettings: AppSettings = {
     themeConfig: {
         darkTheme: null,
         lightTheme: null,
+        pluginThemeId: null,
         nvchad: {
             enabled: false,
             configPath: null,
