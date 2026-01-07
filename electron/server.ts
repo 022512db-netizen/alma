@@ -3908,7 +3908,7 @@ export class APIServer {
 
     private async chatCompletions(req: express.Request, res: express.Response) {
         try {
-            const { messages, model, stream = true, tools: requestedToolKeys } = req.body;
+            const { messages, model, stream = true, tools: requestedToolKeys, threadId, workspacePath } = req.body;
 
             if (!messages || !Array.isArray(messages)) {
                 return res.status(400).json({ error: 'Messages array is required' });
@@ -3954,6 +3954,9 @@ export class APIServer {
                 // Get AI model instance
                 aiModel = await this.getAIModel(provider, modelId, {
                     withTools: !!selectedTools && Object.keys(selectedTools).length > 0,
+                    // ACP-specific options
+                    threadId,
+                    workspacePath: workspacePath || undefined,
                 });
                 providerType = provider.type;
             }
@@ -7309,7 +7312,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 `[AutoCompact] Summary provider: ${parsedSummaryModel.providerId}, found: ${!!summaryProvider}, enabled: ${summaryProvider?.enabled}`
                             );
                             if (summaryProvider && summaryProvider.enabled) {
-                                summaryAiModel = await this.getAIModel(summaryProvider, parsedSummaryModel.modelId);
+                                // Pass threadId for ACP providers (if summary model is ACP)
+                                summaryAiModel = await this.getAIModel(summaryProvider, parsedSummaryModel.modelId, {
+                                    threadId,
+                                    workspacePath: workspacePath || undefined,
+                                });
                                 console.log(`[AutoCompact] Summary AI model initialized: ${!!summaryAiModel}`);
                             }
                         } else {
