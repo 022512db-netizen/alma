@@ -40,6 +40,8 @@ const TOOL_DESCRIPTIONS = {
 
     // Memory Tools
     Recall: 'Search and retrieve memories from past conversations - useful when user asks about previous discussions, wants to recall stored information, or when automatically retrieved memories are insufficient',
+    OperateMemory:
+        'Add or delete memories - useful when user explicitly asks to remember something ("remember that I...", "save this preference"), forget something ("forget that...", "delete the memory about..."), or correct stored information ("that\'s no longer true", "update my...")',
 
     // Tool Discovery
     ToolSearch:
@@ -137,9 +139,10 @@ Guidelines:
 6. IMPORTANT: Always include TodoWrite for: (a) tasks requiring 3+ steps, (b) bug fixes or feature implementations, (c) user requests with multiple items like "fix these issues: 1. ..., 2. ...", (d) refactoring or changes across multiple files, (e) any task involving build/test/fix cycles
 7. Be conservative - only include tools that are likely needed
 8. For questions about past conversations, user preferences, or stored knowledge, include Recall
-9. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
-10. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
-11. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput${MACOS_OSASCRIPT_GUIDELINES}
+9. For explicit requests to remember, forget, or update stored information, include OperateMemory
+10. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
+11. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
+12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput${MACOS_OSASCRIPT_GUIDELINES}
 
 Example responses:
 - User asks "What is the weather today?": {"tools": ["WebSearch", "WebFetch"], "reasoning": "Web tools needed for current information - both WebSearch and WebFetch are required for web tasks"}
@@ -150,6 +153,9 @@ Example responses:
 - User asks "What did we discuss about the API design?": {"tools": ["Recall"], "reasoning": "User asking about past conversations requires memory retrieval"}
 - User asks "Do you remember my preferences for code style?": {"tools": ["Recall"], "reasoning": "User asking about stored preferences requires memory retrieval"}
 - User asks "What was the solution we came up with last time?": {"tools": ["Recall"], "reasoning": "User referencing past discussions requires memory retrieval"}
+- User asks "Remember that I prefer TypeScript over JavaScript": {"tools": ["OperateMemory"], "reasoning": "User explicitly asking to store a preference"}
+- User asks "Forget my email address": {"tools": ["OperateMemory"], "reasoning": "User explicitly asking to delete stored information"}
+- User asks "I no longer work at Google, update that": {"tools": ["OperateMemory"], "reasoning": "User asking to correct/update stored information"}
 - User asks "Add dark mode support to the app": {"tools": ["Read", "Edit", "Write", "Grep", "Glob", "TodoWrite"], "reasoning": "Feature implementation requires multiple steps - TodoWrite tracks progress"}
 - User asks "Run the tests and fix any failures": {"tools": ["Bash", "Read", "Edit", "TodoWrite"], "reasoning": "Test-fix cycle is multi-step - TodoWrite tracks each fix"}
 - User asks "Refactor the authentication module": {"tools": ["Read", "Edit", "Grep", "Glob", "TodoWrite"], "reasoning": "Refactoring involves multiple files and steps - TodoWrite tracks progress"}
