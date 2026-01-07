@@ -20,11 +20,13 @@ class DeltaAccumulatorClass {
      * Initialize accumulator with a full message (from message_added)
      */
     initMessage(message: ChatMessage): void {
+        console.log(`[DELTA_ACC_DEBUG] initMessage called, id=${message.id}, existingKeys=${Array.from(this.accumulators.keys()).join(',')}`);
         this.accumulators.set(message.id, {
             message: structuredClone(message),
             lastSeq: 0,
             pendingDeltas: [],
         });
+        console.log(`[DELTA_ACC_DEBUG] initMessage done, accumulatorSize=${this.accumulators.size}`);
     }
 
     /**
@@ -40,11 +42,16 @@ class DeltaAccumulatorClass {
      */
     applyDeltas(payload: MessageDeltaPayload): ChatMessage | null {
         const { messageId, deltas } = payload;
+        console.log(
+            `[DELTA_ACC_DEBUG] applyDeltas called, messageId=${messageId}, deltasCount=${deltas.length}, existingKeys=${Array.from(this.accumulators.keys()).join(',')}`
+        );
         const acc = this.accumulators.get(messageId);
 
         if (!acc) {
             // Message not initialized, can't apply deltas
-            console.warn(`[DeltaAccumulator] Message ${messageId} not found, cannot apply deltas`);
+            console.warn(
+                `[DELTA_ACC_DEBUG] Message ${messageId} not found in accumulator, cannot apply deltas. Available keys: ${Array.from(this.accumulators.keys()).join(',')}`
+            );
             return null;
         }
 
@@ -52,9 +59,12 @@ class DeltaAccumulatorClass {
         const sorted = [...deltas].sort((a, b) => a.seq - b.seq);
 
         let hasChanges = false;
+        let skippedCount = 0;
+        let appliedCount = 0;
         for (const delta of sorted) {
             // Skip if already applied
             if (delta.seq <= acc.lastSeq) {
+                skippedCount++;
                 continue;
             }
 
@@ -62,6 +72,7 @@ class DeltaAccumulatorClass {
             // But if lastSeq is 0, this is the first delta - accept any seq to sync with backend
             if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) {
                 // Store for later processing
+                console.log(`[DELTA_ACC_DEBUG] Out of order delta, seq=${delta.seq}, lastSeq=${acc.lastSeq}, storing for later`);
                 acc.pendingDeltas.push(delta);
                 continue;
             }
@@ -69,10 +80,12 @@ class DeltaAccumulatorClass {
             this.applyDelta(acc.message, delta);
             acc.lastSeq = delta.seq;
             hasChanges = true;
+            appliedCount++;
 
             // Process any pending deltas that are now in order
             this.processPendingDeltas(acc);
         }
+        console.log(`[DELTA_ACC_DEBUG] applyDeltas result: hasChanges=${hasChanges}, applied=${appliedCount}, skipped=${skippedCount}, lastSeq=${acc.lastSeq}`);
 
         // Clone parts BEFORE returning to ensure React state doesn't share references with accumulator
         // This is critical: we modify acc.message in place, so we need to clone parts
