@@ -443,7 +443,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                     // Find optimistic message at the same depth to replace
                     // Optimistic messages have IDs starting with "optimistic-"
-                    const optimisticIndex = prevThread.messages.findIndex(m => m.id.startsWith('optimistic-') && m.metadata?.depth === newDepth);
+                    let optimisticIndex = prevThread.messages.findIndex(m => m.id.startsWith('optimistic-') && m.metadata?.depth === newDepth);
+
+                    // Fallback: if depth doesn't match (can happen due to activePath vs messages.length mismatch),
+                    // find the last optimistic message with the same role
+                    if (optimisticIndex === -1) {
+                        optimisticIndex = prevThread.messages.findLastIndex(m => m.id.startsWith('optimistic-') && m.message.role === newMessage.message.role);
+                    }
 
                     let messageWithSlotId = newMessage;
 
