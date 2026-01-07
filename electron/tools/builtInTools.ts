@@ -17,6 +17,7 @@ import { exitPlanModeTool } from './exitPlanMode';
 import { skillTool } from './skill';
 import { slashCommandTool } from './slashCommand';
 import { recallTool } from './recall';
+import { operateMemoryTool } from './operateMemory';
 import { toolSearchTool } from './toolSearch';
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
@@ -41,6 +42,7 @@ const rawBuiltInTools = {
     Skill: skillTool,
     SlashCommand: slashCommandTool,
     Recall: recallTool,
+    OperateMemory: operateMemoryTool,
     ToolSearch: toolSearchTool,
 };
 
