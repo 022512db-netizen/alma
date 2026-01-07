@@ -51,20 +51,23 @@ export function LightboxWindow() {
     // Current image metadata from array
     const imageMetadata = images[currentIndex] || null;
 
-    // Zoom state
-    const [scale, setScale] = useState(1);
-    const [position, setPosition] = useState({ x: 0, y: 0 });
+    // Zoom state - combined to reduce renders
+    const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
     const [isDraggingState, setIsDraggingState] = useState(false);
     const imageContainerRef = useRef<HTMLDivElement>(null);
     const lastTouchDistance = useRef<number | null>(null);
     const lastTouchCenter = useRef<{ x: number; y: number } | null>(null);
     const isDragging = useRef(false);
     const lastDragPosition = useRef<{ x: number; y: number } | null>(null);
+    const isPinching = useRef(false);
+
+    // Derived values for compatibility
+    const scale = transform.scale;
+    const position = { x: transform.x, y: transform.y };
 
     // Reset zoom when image changes
     useEffect(() => {
-        setScale(1);
-        setPosition({ x: 0, y: 0 });
+        setTransform({ scale: 1, x: 0, y: 0 });
     }, [currentIndex]);
 
     // Initialize API base URL on mount
@@ -202,82 +205,111 @@ export function LightboxWindow() {
     const handleWheel = useCallback((e: React.WheelEvent) => {
         e.preventDefault();
         const delta = e.deltaY > 0 ? 0.9 : 1.1;
-        setScale(prev => Math.min(Math.max(prev * delta, 0.5), 5));
+        setTransform(prev => ({
+            ...prev,
+            scale: Math.min(Math.max(prev.scale * delta, 0.5), 5),
+        }));
     }, []);
 
-    const handleTouchStart = useCallback(
-        (e: React.TouchEvent) => {
-            if (e.touches.length === 2) {
-                // Pinch start
-                const touch1 = e.touches[0];
-                const touch2 = e.touches[1];
-                const distance = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
-                lastTouchDistance.current = distance;
-                lastTouchCenter.current = {
-                    x: (touch1.clientX + touch2.clientX) / 2,
-                    y: (touch1.clientY + touch2.clientY) / 2,
-                };
-            } else if (e.touches.length === 1 && scale > 1) {
-                // Pan start (only when zoomed in)
-                isDragging.current = true;
-                lastDragPosition.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-            }
-        },
-        [scale]
-    );
+    const handleTouchStart = useCallback((e: React.TouchEvent) => {
+        if (e.touches.length === 2) {
+            e.preventDefault();
+            // Pinch start
+            isPinching.current = true;
+            const touch1 = e.touches[0];
+            const touch2 = e.touches[1];
+            const distance = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
+            lastTouchDistance.current = distance;
+            lastTouchCenter.current = {
+                x: (touch1.clientX + touch2.clientX) / 2,
+                y: (touch1.clientY + touch2.clientY) / 2,
+            };
+        } else if (e.touches.length === 1) {
+            // Pan start
+            isDragging.current = true;
+            lastDragPosition.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+    }, []);
 
-    const handleTouchMove = useCallback(
-        (e: React.TouchEvent) => {
-            if (e.touches.length === 2 && lastTouchDistance.current !== null) {
-                // Pinch zoom
-                const touch1 = e.touches[0];
-                const touch2 = e.touches[1];
-                const distance = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
-                const delta = distance / lastTouchDistance.current;
-                lastTouchDistance.current = distance;
-                setScale(prev => Math.min(Math.max(prev * delta, 0.5), 5));
-            } else if (e.touches.length === 1 && isDragging.current && lastDragPosition.current && scale > 1) {
-                // Pan
-                const deltaX = e.touches[0].clientX - lastDragPosition.current.x;
-                const deltaY = e.touches[0].clientY - lastDragPosition.current.y;
-                lastDragPosition.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-                setPosition(prev => ({ x: prev.x + deltaX, y: prev.y + deltaY }));
+    const handleTouchMove = useCallback((e: React.TouchEvent) => {
+        if (e.touches.length === 2 && lastTouchDistance.current !== null && lastTouchCenter.current !== null) {
+            e.preventDefault();
+            // Pinch zoom with position adjustment to zoom around pinch center
+            const touch1 = e.touches[0];
+            const touch2 = e.touches[1];
+            const distance = Math.hypot(touch2.clientX - touch1.clientX, touch2.clientY - touch1.clientY);
+            const currentCenter = {
+                x: (touch1.clientX + touch2.clientX) / 2,
+                y: (touch1.clientY + touch2.clientY) / 2,
+            };
+
+            // Calculate scale change
+            const scaleRatio = distance / lastTouchDistance.current;
+
+            // Calculate pan from center movement
+            const panDeltaX = currentCenter.x - lastTouchCenter.current.x;
+            const panDeltaY = currentCenter.y - lastTouchCenter.current.y;
+
+            // Get container center for coordinate transformation
+            const container = imageContainerRef.current;
+            if (container) {
+                const rect = container.getBoundingClientRect();
+                const containerCenterX = rect.left + rect.width / 2;
+                const containerCenterY = rect.top + rect.height / 2;
+
+                // Pinch center relative to container center
+                const pinchX = currentCenter.x - containerCenterX;
+                const pinchY = currentCenter.y - containerCenterY;
+
+                // Update transform in a single state update for better performance
+                setTransform(prev => {
+                    const newScale = Math.min(Math.max(prev.scale * scaleRatio, 0.5), 5);
+                    const actualRatio = newScale / prev.scale;
+
+                    return {
+                        scale: newScale,
+                        x: pinchX * (1 - actualRatio) + prev.x * actualRatio + panDeltaX,
+                        y: pinchY * (1 - actualRatio) + prev.y * actualRatio + panDeltaY,
+                    };
+                });
             }
-        },
-        [scale]
-    );
+
+            lastTouchDistance.current = distance;
+            lastTouchCenter.current = currentCenter;
+        } else if (e.touches.length === 1 && isDragging.current && lastDragPosition.current) {
+            e.preventDefault();
+            // Pan
+            const deltaX = e.touches[0].clientX - lastDragPosition.current.x;
+            const deltaY = e.touches[0].clientY - lastDragPosition.current.y;
+            lastDragPosition.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            setTransform(prev => ({ ...prev, x: prev.x + deltaX, y: prev.y + deltaY }));
+        }
+    }, []);
 
     const handleTouchEnd = useCallback(() => {
         lastTouchDistance.current = null;
         lastTouchCenter.current = null;
         isDragging.current = false;
         lastDragPosition.current = null;
+        isPinching.current = false;
     }, []);
 
     // Mouse drag handlers
-    const handleMouseDown = useCallback(
-        (e: React.MouseEvent) => {
-            if (scale > 1) {
-                e.preventDefault();
-                isDragging.current = true;
-                setIsDraggingState(true);
-                lastDragPosition.current = { x: e.clientX, y: e.clientY };
-            }
-        },
-        [scale]
-    );
+    const handleMouseDown = useCallback((e: React.MouseEvent) => {
+        e.preventDefault();
+        isDragging.current = true;
+        setIsDraggingState(true);
+        lastDragPosition.current = { x: e.clientX, y: e.clientY };
+    }, []);
 
-    const handleMouseMove = useCallback(
-        (e: React.MouseEvent) => {
-            if (isDragging.current && lastDragPosition.current && scale > 1) {
-                const deltaX = e.clientX - lastDragPosition.current.x;
-                const deltaY = e.clientY - lastDragPosition.current.y;
-                lastDragPosition.current = { x: e.clientX, y: e.clientY };
-                setPosition(prev => ({ x: prev.x + deltaX, y: prev.y + deltaY }));
-            }
-        },
-        [scale]
-    );
+    const handleMouseMove = useCallback((e: React.MouseEvent) => {
+        if (isDragging.current && lastDragPosition.current) {
+            const deltaX = e.clientX - lastDragPosition.current.x;
+            const deltaY = e.clientY - lastDragPosition.current.y;
+            lastDragPosition.current = { x: e.clientX, y: e.clientY };
+            setTransform(prev => ({ ...prev, x: prev.x + deltaX, y: prev.y + deltaY }));
+        }
+    }, []);
 
     const handleMouseUp = useCallback(() => {
         isDragging.current = false;
@@ -288,14 +320,16 @@ export function LightboxWindow() {
     // Double tap to reset zoom
     const lastTapTime = useRef(0);
     const handleDoubleTap = useCallback(() => {
+        // Don't trigger double tap right after pinching
+        if (isPinching.current) return;
+
         const now = Date.now();
         if (now - lastTapTime.current < 300) {
             // Double tap - toggle zoom
             if (scale > 1) {
-                setScale(1);
-                setPosition({ x: 0, y: 0 });
+                setTransform({ scale: 1, x: 0, y: 0 });
             } else {
-                setScale(2);
+                setTransform(prev => ({ ...prev, scale: 2 }));
             }
         }
         lastTapTime.current = now;
@@ -415,6 +449,7 @@ export function LightboxWindow() {
             <div
                 ref={imageContainerRef}
                 className="flex-1 min-h-0 flex items-center justify-center p-4 relative z-10 overflow-hidden"
+                style={{ touchAction: 'none' }}
                 onWheel={handleWheel}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
@@ -453,7 +488,8 @@ export function LightboxWindow() {
                         style={{
                             transform: `scale(${scale}) translate(${position.x / scale}px, ${position.y / scale}px)`,
                             transition: scale === 1 ? 'transform 0.2s ease-out' : 'none',
-                            cursor: isDraggingState ? 'grabbing' : scale > 1 ? 'grab' : 'default',
+                            cursor: isDraggingState ? 'grabbing' : 'grab',
+                            willChange: 'transform',
                         }}
                         draggable={false}
                     />
