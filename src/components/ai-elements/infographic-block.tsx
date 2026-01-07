@@ -6,6 +6,7 @@ import { Infographic } from '@antv/infographic';
 import { useTheme, useSettings } from '@/hooks';
 import { Check, Copy, Download, Image, RotateCcw, ZoomIn, ZoomOut, Maximize2, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { settingsSyncClient } from '@/lib/settingsSync';
 
 interface InfographicBlockProps {
     code: string;
@@ -242,24 +243,33 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
         };
     }, [isFullscreen, handleCloseFullscreen]);
 
-    // Listen for plugin theme changes via IPC events
-    // This ensures infographic updates immediately when plugin theme is applied/cleared
+    // Listen for theme changes via IPC events and WebSocket messages
+    // This ensures infographic updates immediately when theme is applied/cleared
     useEffect(() => {
-        if (typeof window === 'undefined' || !window.pluginTheme) {
-            return;
-        }
-
         const handleThemeChange = () => {
             // Increment version to trigger re-render and theme update
             setPluginThemeVersion(v => v + 1);
         };
 
-        const unsubscribeApply = window.pluginTheme.onApply(handleThemeChange);
-        const unsubscribeClear = window.pluginTheme.onClear(handleThemeChange);
+        // Listen for plugin theme IPC events
+        let unsubscribeApply: (() => void) | undefined;
+        let unsubscribeClear: (() => void) | undefined;
+        if (typeof window !== 'undefined' && window.pluginTheme) {
+            unsubscribeApply = window.pluginTheme.onApply(handleThemeChange);
+            unsubscribeClear = window.pluginTheme.onClear(handleThemeChange);
+        }
+
+        // Listen for built-in theme preview WebSocket messages
+        const unsubscribeSettings = settingsSyncClient.addSettingsListener(message => {
+            if (message.type === 'theme_preview') {
+                handleThemeChange();
+            }
+        });
 
         return () => {
-            unsubscribeApply();
-            unsubscribeClear();
+            unsubscribeApply?.();
+            unsubscribeClear?.();
+            unsubscribeSettings();
         };
     }, []);
 
