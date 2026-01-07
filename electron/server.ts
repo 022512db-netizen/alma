@@ -7725,7 +7725,15 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 // Google provider options (skip for plugin providers)
                 if (provider?.type === 'google') {
-                    const googleOptions: Record<string, any> = {};
+                    const googleOptions: Record<string, any> = {
+                        // Safety settings: disable all harm categories
+                        safetySettings: [
+                            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'OFF' },
+                            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'OFF' },
+                            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'OFF' },
+                            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'OFF' },
+                        ],
+                    };
                     if (modelSupportsImageOutput) {
                         googleOptions.responseModalities = ['TEXT', 'IMAGE'];
                         googleOptions.imageConfig = {
@@ -7738,9 +7746,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             includeThoughts: true,
                         };
                     }
-                    if (Object.keys(googleOptions).length > 0) {
-                        providerOptions.google = googleOptions;
-                    }
+                    providerOptions.google = googleOptions;
                 }
 
                 // Anthropic provider options (extended thinking) - skip for plugin providers
