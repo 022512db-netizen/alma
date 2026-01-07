@@ -2003,7 +2003,7 @@ export class APIServer {
                 })
             );
 
-            // Also include models from plugin providers
+            // Also include models from plugin providers (only enabled models)
             const pluginProviderModels: Array<{
                 providerId: string;
                 providerName: string;
@@ -2018,21 +2018,35 @@ export class APIServer {
                 // Include plugin providers that are authenticated or don't require authentication
                 if (info.isAuthenticated || info.authType === 'none') {
                     try {
-                        const providerModels = await providerRegistry.getModels(info.id);
-                        for (const model of providerModels) {
+                        // Get enabled models from storage instead of all available models
+                        const enabledModels = this.getPluginProviderEnabledModels(info.id);
+
+                        // If no models are enabled, skip this provider
+                        if (enabledModels.length === 0) {
+                            continue;
+                        }
+
+                        // Get all available models to merge capabilities
+                        const allModels = await providerRegistry.getModels(info.id);
+
+                        for (const enabledModel of enabledModels) {
+                            // Find the full model info from available models
+                            const fullModelInfo = allModels.find(m => m.id === enabledModel.id);
+                            const model = fullModelInfo || enabledModel;
+
                             pluginProviderModels.push({
                                 providerId: info.id,
                                 providerName: info.name,
                                 providerType: 'plugin',
                                 id: model.id,
-                                name: model.name,
+                                name: model.name || enabledModel.name,
                                 capabilities: {
-                                    streaming: model.capabilities?.streaming ?? true,
-                                    reasoning: model.capabilities?.reasoning ?? false,
-                                    functionCalling: model.capabilities?.functionCalling ?? false,
-                                    vision: model.capabilities?.vision ?? false,
-                                    contextWindow: model.contextWindow,
-                                    maxOutputTokens: model.maxOutputTokens,
+                                    streaming: fullModelInfo?.capabilities?.streaming ?? true,
+                                    reasoning: fullModelInfo?.capabilities?.reasoning ?? false,
+                                    functionCalling: fullModelInfo?.capabilities?.functionCalling ?? false,
+                                    vision: fullModelInfo?.capabilities?.vision ?? false,
+                                    contextWindow: fullModelInfo?.contextWindow,
+                                    maxOutputTokens: fullModelInfo?.maxOutputTokens,
                                 },
                             });
                         }
