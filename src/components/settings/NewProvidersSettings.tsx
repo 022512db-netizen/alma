@@ -3182,146 +3182,142 @@ export function NewProvidersSettings() {
                                                 )}
                                             </div>
                                         </div>
-                                        {provider.description && <p className="mt-1 text-sm text-muted-foreground">{provider.description}</p>}
 
-                                        {/* Multi-Account Section */}
-                                        {provider.supportsMultiAccount && provider.isAuthenticated && (
-                                            <div className="mt-4 space-y-3">
-                                                <div className="flex items-center justify-between">
-                                                    <label className="text-sm font-medium">Connected Accounts ({provider.accounts?.length || 0})</label>
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        disabled={connectingPluginProvider === provider.id}
-                                                        onClick={async () => {
-                                                            setConnectingPluginProvider(provider.id);
-                                                            try {
-                                                                const result = await apiClient.authenticatePluginProvider(provider.id);
-                                                                if (result.success) {
-                                                                    toast.success('Account added successfully');
-                                                                    await refreshProviders();
-                                                                } else {
-                                                                    toast.error(result.error || 'Failed to add account');
-                                                                }
-                                                            } catch (error) {
-                                                                console.error('Failed to add account:', error);
-                                                                toast.error('Failed to add account');
-                                                            } finally {
-                                                                setConnectingPluginProvider(null);
-                                                            }
-                                                        }}
-                                                    >
-                                                        {connectingPluginProvider === provider.id ? (
-                                                            <>
-                                                                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                                                                Adding...
-                                                            </>
-                                                        ) : (
-                                                            <>
-                                                                <Plus className="h-4 w-4 mr-1" />
-                                                                Add Account
-                                                            </>
-                                                        )}
-                                                    </Button>
-                                                </div>
+                                        {/* Scrollable content area */}
+                                        <div className="flex-1 min-h-0 overflow-y-auto mt-4">
+                                            {provider.description && <p className="text-sm text-muted-foreground">{provider.description}</p>}
 
-                                                {/* Account List */}
-                                                {provider.accounts && provider.accounts.length > 0 && (
-                                                    <div className="space-y-2 max-h-[200px] overflow-y-auto">
-                                                        {provider.accounts.map(account => (
-                                                            <div
-                                                                key={account.id}
-                                                                className="flex items-center justify-between p-3 rounded-lg border bg-muted/30"
-                                                            >
-                                                                <div className="flex items-center gap-3">
-                                                                    <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
-                                                                        <User className="h-4 w-4" />
-                                                                    </div>
-                                                                    <div>
-                                                                        <p className="text-sm font-medium">
-                                                                            {account.email || account.label || `Account ${account.id}`}
-                                                                        </p>
-                                                                        {account.isRateLimited && (
-                                                                            <p className="text-xs text-amber-500 flex items-center gap-1">
-                                                                                <Clock className="h-3 w-3" />
-                                                                                Rate limited
-                                                                                {account.rateLimitResetAt && (
-                                                                                    <span>
-                                                                                        (resets in{' '}
-                                                                                        {Math.ceil((account.rateLimitResetAt - Date.now()) / 1000 / 60)} min)
-                                                                                    </span>
-                                                                                )}
-                                                                            </p>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                                <Button
-                                                                    variant="ghost"
-                                                                    size="sm"
-                                                                    onClick={async () => {
-                                                                        try {
-                                                                            await apiClient.removeProviderAccount(provider.id, account.id);
-                                                                            toast.success('Account removed');
-                                                                            refreshProviders();
-                                                                        } catch (error) {
-                                                                            console.error('Failed to remove account:', error);
-                                                                            toast.error('Failed to remove account');
-                                                                        }
-                                                                    }}
-                                                                    disabled={(provider.accounts?.length || 0) <= 1}
-                                                                    title={
-                                                                        (provider.accounts?.length || 0) <= 1
-                                                                            ? 'Cannot remove the only account. Use Logout to disconnect.'
-                                                                            : 'Remove account'
+                                            {/* Multi-Account Section */}
+                                            {provider.supportsMultiAccount && provider.isAuthenticated && (
+                                                <div className="mt-4 space-y-3">
+                                                    <div className="flex items-center justify-between">
+                                                        <label className="text-sm font-medium">Connected Accounts ({provider.accounts?.length || 0})</label>
+                                                        <Button
+                                                            variant="outline"
+                                                            size="sm"
+                                                            disabled={connectingPluginProvider === provider.id}
+                                                            onClick={async () => {
+                                                                setConnectingPluginProvider(provider.id);
+                                                                try {
+                                                                    const result = await apiClient.authenticatePluginProvider(provider.id);
+                                                                    if (result.success) {
+                                                                        toast.success('Account added successfully');
+                                                                        await refreshProviders();
+                                                                    } else {
+                                                                        toast.error(result.error || 'Failed to add account');
                                                                     }
-                                                                >
-                                                                    <Trash2 className="h-4 w-4 text-muted-foreground" />
-                                                                </Button>
-                                                            </div>
-                                                        ))}
+                                                                } catch (error) {
+                                                                    console.error('Failed to add account:', error);
+                                                                    toast.error('Failed to add account');
+                                                                } finally {
+                                                                    setConnectingPluginProvider(null);
+                                                                }
+                                                            }}
+                                                        >
+                                                            {connectingPluginProvider === provider.id ? (
+                                                                <>
+                                                                    <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                                                                    Adding...
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <Plus className="h-4 w-4 mr-1" />
+                                                                    Add Account
+                                                                </>
+                                                            )}
+                                                        </Button>
                                                     </div>
-                                                )}
-                                            </div>
-                                        )}
 
-                                        {/* Models Section */}
-                                        <div className="flex-1 min-h-0 overflow-hidden mt-6">
-                                            <div className="h-full space-y-4 overflow-y-auto p-1 pb-3 pr-3">
-                                                <div>
-                                                    <label className="block text-sm font-medium mb-2">Available Models</label>
-                                                    {provider.availableModels && provider.availableModels.length > 0 ? (
-                                                        <div className="space-y-2">
-                                                            {provider.availableModels.map(model => (
+                                                    {/* Account List */}
+                                                    {provider.accounts && provider.accounts.length > 0 && (
+                                                        <div className="space-y-2 max-h-[200px] overflow-y-auto">
+                                                            {provider.accounts.map(account => (
                                                                 <div
-                                                                    key={model.id}
-                                                                    className="flex items-center justify-between p-2 rounded border bg-muted/30"
+                                                                    key={account.id}
+                                                                    className="flex items-center justify-between p-3 rounded-lg border bg-muted/30"
                                                                 >
-                                                                    <div>
-                                                                        <p className="text-sm font-medium">{model.name}</p>
-                                                                        <p className="text-xs text-muted-foreground">{model.id}</p>
+                                                                    <div className="flex items-center gap-3">
+                                                                        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+                                                                            <User className="h-4 w-4" />
+                                                                        </div>
+                                                                        <div>
+                                                                            <p className="text-sm font-medium">
+                                                                                {account.email || account.label || `Account ${account.id}`}
+                                                                            </p>
+                                                                            {account.isRateLimited && (
+                                                                                <p className="text-xs text-amber-500 flex items-center gap-1">
+                                                                                    <Clock className="h-3 w-3" />
+                                                                                    Rate limited
+                                                                                    {account.rateLimitResetAt && (
+                                                                                        <span>
+                                                                                            (resets in{' '}
+                                                                                            {Math.ceil((account.rateLimitResetAt - Date.now()) / 1000 / 60)}{' '}
+                                                                                            min)
+                                                                                        </span>
+                                                                                    )}
+                                                                                </p>
+                                                                            )}
+                                                                        </div>
                                                                     </div>
+                                                                    <Button
+                                                                        variant="ghost"
+                                                                        size="sm"
+                                                                        onClick={async () => {
+                                                                            try {
+                                                                                await apiClient.removeProviderAccount(provider.id, account.id);
+                                                                                toast.success('Account removed');
+                                                                                refreshProviders();
+                                                                            } catch (error) {
+                                                                                console.error('Failed to remove account:', error);
+                                                                                toast.error('Failed to remove account');
+                                                                            }
+                                                                        }}
+                                                                        disabled={(provider.accounts?.length || 0) <= 1}
+                                                                        title={
+                                                                            (provider.accounts?.length || 0) <= 1
+                                                                                ? 'Cannot remove the only account. Use Logout to disconnect.'
+                                                                                : 'Remove account'
+                                                                        }
+                                                                    >
+                                                                        <Trash2 className="h-4 w-4 text-muted-foreground" />
+                                                                    </Button>
                                                                 </div>
                                                             ))}
                                                         </div>
-                                                    ) : (
-                                                        <p className="text-sm text-muted-foreground">
-                                                            No models available. Connect first to see available models.
-                                                        </p>
                                                     )}
                                                 </div>
+                                            )}
 
-                                                {/* Plugin Info */}
-                                                {provider.pluginId && (
-                                                    <div className="text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
-                                                        <p>
-                                                            <strong>Plugin ID:</strong> {provider.pluginId}
-                                                        </p>
-                                                        <p>
-                                                            <strong>Auth Type:</strong> {provider.authType || 'N/A'}
-                                                        </p>
+                                            {/* Models Section */}
+                                            <div className="mt-6">
+                                                <label className="block text-sm font-medium mb-2">Available Models</label>
+                                                {provider.availableModels && provider.availableModels.length > 0 ? (
+                                                    <div className="space-y-2">
+                                                        {provider.availableModels.map(model => (
+                                                            <div key={model.id} className="flex items-center justify-between p-2 rounded border bg-muted/30">
+                                                                <div>
+                                                                    <p className="text-sm font-medium">{model.name}</p>
+                                                                    <p className="text-xs text-muted-foreground">{model.id}</p>
+                                                                </div>
+                                                            </div>
+                                                        ))}
                                                     </div>
+                                                ) : (
+                                                    <p className="text-sm text-muted-foreground">No models available. Connect first to see available models.</p>
                                                 )}
                                             </div>
+
+                                            {/* Plugin Info */}
+                                            {provider.pluginId && (
+                                                <div className="mt-4 text-xs text-muted-foreground bg-muted/50 rounded-md p-3">
+                                                    <p>
+                                                        <strong>Plugin ID:</strong> {provider.pluginId}
+                                                    </p>
+                                                    <p>
+                                                        <strong>Auth Type:</strong> {provider.authType || 'N/A'}
+                                                    </p>
+                                                </div>
+                                            )}
                                         </div>
                                     </Card>
                                 )}
