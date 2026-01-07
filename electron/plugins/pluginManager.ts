@@ -1252,7 +1252,9 @@ export default _default;
         await this.deactivateAllPlugins();
         this.plugins.clear();
         this.initialized = false;
-        return this.loadPlugins(workspacePath);
+        const plugins = await this.loadPlugins(workspacePath);
+        await this.activateEnabledPlugins();
+        return plugins;
     }
 
     /**

@@ -9295,6 +9295,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             .catch(error => {
                 console.error('[Plugins] Background initialization failed:', error);
             });
+
+        // Subscribe to provider registry changes to auto-broadcast when plugin providers are registered/unregistered
+        providerRegistry.onProvidersChanged(() => {
+            this.broadcastProviderSync('provider_updated', {});
+        });
         logServer('Background tasks scheduled');
 
         // Find an available port before starting
@@ -11958,6 +11963,9 @@ Rules:
 
             // Broadcast plugins refresh
             this.broadcastPluginsSync('plugins_refreshed', plugins);
+
+            // Also broadcast provider sync to refresh models list (plugin may have providers)
+            this.broadcastProviderSync('provider_updated', {});
 
             res.json({ plugins });
         } catch (error) {

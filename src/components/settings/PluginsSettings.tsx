@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { usePlugins } from '@/hooks/usePlugins';
 import { useI18n } from '@/hooks';
 import { pluginsApiClient } from '@/services';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -99,6 +99,7 @@ const fetchMarketplaceRegistry = async (): Promise<MarketplaceRegistry> => {
 
 export function PluginsSettings() {
     const { t } = useI18n();
+    const { mutate: globalMutate } = useSWRConfig();
     const { plugins, isLoading, enablePlugin, disablePlugin, uninstallPlugin, refreshPlugins, mutate } = usePlugins();
     const { data: pluginsPath } = useSWR('plugins-path', () => pluginsApiClient.getPluginsPath());
 
@@ -217,6 +218,11 @@ export function PluginsSettings() {
         try {
             // Force revalidate marketplace by passing undefined and revalidate option
             await Promise.all([refreshPlugins(), mutateMarketplace(undefined, { revalidate: true }), mutateUpdates(undefined, { revalidate: true })]);
+            // Also refresh providers cache since plugins may have registered/unregistered providers
+            // Use a small delay to allow async provider registration to complete
+            setTimeout(() => {
+                globalMutate('/api/providers');
+            }, 500);
         } catch (err) {
             console.error('Failed to refresh:', err);
         } finally {
