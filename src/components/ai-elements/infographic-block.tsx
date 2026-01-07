@@ -31,6 +31,9 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
     const { settings } = useSettings();
     // Track theme config to re-render when theme changes
     const currentThemeName = isDark ? settings?.themeConfig?.darkTheme : settings?.themeConfig?.lightTheme;
+    const pluginThemeId = settings?.themeConfig?.pluginThemeId;
+    // Track plugin theme changes via IPC events (for immediate updates before settings are saved)
+    const [pluginThemeVersion, setPluginThemeVersion] = useState(0);
 
     // Track the last rendered code to avoid duplicate renders
     const lastRenderedCodeRef = useRef<string>('');
@@ -239,6 +242,27 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
         };
     }, [isFullscreen, handleCloseFullscreen]);
 
+    // Listen for plugin theme changes via IPC events
+    // This ensures infographic updates immediately when plugin theme is applied/cleared
+    useEffect(() => {
+        if (typeof window === 'undefined' || !window.pluginTheme) {
+            return;
+        }
+
+        const handleThemeChange = () => {
+            // Increment version to trigger re-render and theme update
+            setPluginThemeVersion(v => v + 1);
+        };
+
+        const unsubscribeApply = window.pluginTheme.onApply(handleThemeChange);
+        const unsubscribeClear = window.pluginTheme.onClear(handleThemeChange);
+
+        return () => {
+            unsubscribeApply();
+            unsubscribeClear();
+        };
+    }, []);
+
     // Initialize infographic instance synchronously using useLayoutEffect
     // This ensures the instance is ready before any render effects run
     // Re-create instance when theme changes to apply the correct built-in theme
@@ -445,7 +469,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
         requestAnimationFrame(() => {
             requestAnimationFrame(updateTheme);
         });
-    }, [code, isDark, currentThemeName]);
+    }, [code, isDark, currentThemeName, pluginThemeId, pluginThemeVersion]);
 
     return (
         <div
