@@ -238,6 +238,7 @@ export interface PluginInfo {
     type: PluginType | PluginType[];
     source: PluginSource;
     sourcePath: string;
+    installUrl?: string; // Original install URL for update checks (GitHub URL or marketplace URL)
     manifest: PluginManifest;
     status: PluginStatus;
     enabled: boolean;
@@ -257,11 +258,23 @@ export interface PluginDBRecord {
     icon?: string;
     source: PluginSource;
     sourcePath: string;
+    installUrl?: string; // Original install URL for update checks
     manifest: string; // JSON stringified PluginManifest
     enabled: boolean;
     settings: string; // JSON stringified settings
     installedAt: string;
     updatedAt: string;
+}
+
+// ============================================================================
+// Plugin Update Types
+// ============================================================================
+
+export interface PluginUpdateInfo {
+    pluginId: string;
+    currentVersion: string;
+    latestVersion: string;
+    updateSource: string; // GitHub URL to download the update from
 }
 
 // ============================================================================

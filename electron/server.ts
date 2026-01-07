@@ -1371,6 +1371,8 @@ export class APIServer {
         this.app.get('/api/plugins/:id/permissions', this.getPluginPermissions.bind(this));
         this.app.put('/api/plugins/:id/permissions', this.updatePluginPermissions.bind(this));
         this.app.post('/api/plugins/refresh', this.refreshPlugins.bind(this));
+        this.app.get('/api/plugins/updates', this.checkPluginUpdates.bind(this));
+        this.app.post('/api/plugins/:id/update', this.updatePlugin.bind(this));
         this.app.get('/api/plugins-path', this.getPluginsPath.bind(this));
 
         // Plugin themes routes
@@ -11960,6 +11962,31 @@ Rules:
         } catch (error) {
             console.error('Error refreshing plugins:', error);
             res.status(500).json({ error: 'Failed to refresh plugins' });
+        }
+    }
+
+    private async checkPluginUpdates(_req: express.Request, res: express.Response) {
+        try {
+            const updates = await pluginManager.checkForUpdates();
+            res.json({ updates });
+        } catch (error) {
+            console.error('Error checking plugin updates:', error);
+            res.status(500).json({ error: 'Failed to check for plugin updates' });
+        }
+    }
+
+    private async updatePlugin(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const plugin = await pluginManager.updatePlugin(id);
+
+            // Broadcast plugin update
+            this.broadcastPluginsSync('plugin_updated', plugin);
+
+            res.json(plugin);
+        } catch (error) {
+            console.error('Error updating plugin:', error);
+            res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to update plugin' });
         }
     }
 

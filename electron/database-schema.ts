@@ -590,6 +590,7 @@ export const plugins = sqliteTable('plugins', {
     icon: text('icon'),
     source: text('source', { enum: ['local', 'global', 'npm', 'url', 'marketplace'] }).notNull(),
     sourcePath: text('source_path').notNull(),
+    installUrl: text('install_url'), // Original install URL for update checks (GitHub URL or marketplace URL)
     manifest: text('manifest').notNull(), // JSON stringified manifest
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     settings: text('settings').notNull().default('{}'), // JSON stringified plugin-specific settings

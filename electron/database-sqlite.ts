@@ -3508,6 +3508,7 @@ export class DatabaseService {
         icon?: string;
         source: 'local' | 'global' | 'npm' | 'url' | 'marketplace';
         sourcePath: string;
+        installUrl?: string;
         manifest: string;
         enabled: boolean;
         settings: string;
@@ -3532,6 +3533,7 @@ export class DatabaseService {
                     icon: data.icon,
                     source: data.source,
                     sourcePath: data.sourcePath,
+                    installUrl: data.installUrl,
                     manifest: data.manifest,
                     enabled: data.enabled,
                     settings: data.settings,
@@ -3551,6 +3553,7 @@ export class DatabaseService {
                 icon: data.icon,
                 source: data.source,
                 sourcePath: data.sourcePath,
+                installUrl: data.installUrl,
                 manifest: data.manifest,
                 enabled: data.enabled,
                 settings: data.settings,

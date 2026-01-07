@@ -74,6 +74,7 @@ export interface PluginInfo {
     type: PluginType | PluginType[];
     source: PluginSource;
     sourcePath: string;
+    installUrl?: string;
     manifest: PluginManifest;
     status: PluginStatus;
     enabled: boolean;
@@ -82,6 +83,13 @@ export interface PluginInfo {
     installedAt: string;
     updatedAt: string;
     error?: string;
+}
+
+export interface PluginUpdateInfo {
+    pluginId: string;
+    currentVersion: string;
+    latestVersion: string;
+    updateSource: string;
 }
 
 export interface InstallPluginInput {
@@ -100,6 +108,10 @@ export interface PluginsPathResponse {
 
 export interface PluginsRefreshResponse {
     plugins: PluginInfo[];
+}
+
+export interface PluginUpdatesResponse {
+    updates: PluginUpdateInfo[];
 }
 
 class PluginsAPIClient {
@@ -212,6 +224,18 @@ class PluginsAPIClient {
     async getPluginsPath(): Promise<string> {
         const response = await this.request<PluginsPathResponse>('/api/plugins-path');
         return response.globalPath;
+    }
+
+    // Plugin updates
+    async checkForUpdates(): Promise<PluginUpdateInfo[]> {
+        const response = await this.request<PluginUpdatesResponse>('/api/plugins/updates');
+        return response.updates;
+    }
+
+    async updatePlugin(id: string): Promise<PluginInfo> {
+        return this.request<PluginInfo>(`/api/plugins/${encodeURIComponent(id)}/update`, {
+            method: 'POST',
+        });
     }
 }
 

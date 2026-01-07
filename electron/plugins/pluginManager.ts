@@ -11,6 +11,7 @@ import {
     type PluginPermission,
     type PluginPermissionRecord,
     type PluginActivation,
+    type PluginUpdateInfo,
     type Disposable,
     PluginManifestSchema,
 } from './types';
@@ -132,6 +133,7 @@ interface PluginDBState {
     icon?: string;
     source: PluginSource;
     sourcePath: string;
+    installUrl?: string;
     manifest: string;
     enabled: boolean;
     settings: string;
@@ -514,6 +516,7 @@ export default _default;
                 type: manifest.type,
                 source,
                 sourcePath: pluginPath,
+                installUrl: dbState?.installUrl,
                 manifest,
                 status: isEnabled ? 'enabled' : 'disabled',
                 enabled: isEnabled,
@@ -907,14 +910,41 @@ export default _default;
             const manifestContent = await manifestResponse.text();
             fs.writeFileSync(path.join(tempDir, 'manifest.json'), manifestContent);
 
-            // Parse manifest to validate
-            JSON.parse(manifestContent) as PluginManifest;
+            // Parse manifest to validate and get main file
+            const manifest = JSON.parse(manifestContent) as PluginManifest;
 
             // Download entire plugin directory recursively using GitHub API
             const basePath = pluginPath || '';
             console.log(`[Plugins] Downloading plugin directory: ${basePath}`);
 
             await this.downloadGitHubDirectory(owner, repo, branch, basePath, tempDir);
+
+            // Fallback: if main file wasn't downloaded (e.g., due to API rate limit), try raw download
+            const mainFile = manifest.main || 'main.js';
+            const mainPath = path.join(tempDir, mainFile);
+            const mainTsPath = mainPath.replace(/\.js$/, '.ts');
+
+            if (!fs.existsSync(mainPath) && !fs.existsSync(mainTsPath)) {
+                console.log(`[Plugins] Main file not found after directory download, trying raw fallback`);
+
+                // Try downloading main.js first, then main.ts
+                const filesToTry = [mainFile, mainFile.replace(/\.js$/, '.ts')];
+                for (const file of filesToTry) {
+                    const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${basePath ? basePath + '/' : ''}${file}`;
+                    console.log(`[Plugins] Trying to download: ${rawUrl}`);
+
+                    const fileResponse = await fetch(rawUrl);
+                    if (fileResponse.ok) {
+                        const content = await fileResponse.text();
+                        const targetPath = path.join(tempDir, file);
+                        // Ensure directory exists for nested paths like src/main.ts
+                        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+                        fs.writeFileSync(targetPath, content);
+                        console.log(`[Plugins] Downloaded main file via fallback: ${file}`);
+                        break;
+                    }
+                }
+            }
 
             console.log(`[Plugins] Downloaded plugin to: ${tempDir}`);
             return tempDir;
@@ -935,6 +965,7 @@ export default _default;
     async installPlugin(sourcePath: string, source: PluginSource = 'global'): Promise<PluginInfo> {
         let localPath = sourcePath;
         let tempDir: string | null = null;
+        let installUrl: string | undefined;
 
         // Handle GitHub URLs
         if (this.isGitHubUrl(sourcePath)) {
@@ -942,6 +973,7 @@ export default _default;
             tempDir = await this.downloadFromGitHub(sourcePath);
             localPath = tempDir;
             source = 'marketplace';
+            installUrl = sourcePath; // Store original GitHub URL for update checks
         }
 
         try {
@@ -982,6 +1014,27 @@ export default _default;
             const plugin = this.plugins.get(id);
             if (!plugin) {
                 throw new Error(`Failed to load plugin after installation: ${id}`);
+            }
+
+            // Update plugin with installUrl if it was from a URL
+            if (installUrl && this.savePluginState) {
+                plugin.installUrl = installUrl;
+                await this.savePluginState({
+                    id: plugin.id,
+                    name: plugin.name,
+                    version: plugin.version,
+                    description: plugin.description,
+                    author: typeof plugin.author === 'string' ? plugin.author : plugin.author.name,
+                    icon: plugin.icon,
+                    source: plugin.source,
+                    sourcePath: plugin.sourcePath,
+                    installUrl,
+                    manifest: JSON.stringify(plugin.manifest),
+                    enabled: plugin.enabled,
+                    settings: JSON.stringify(plugin.settings),
+                    installedAt: plugin.installedAt,
+                    updatedAt: new Date().toISOString(),
+                });
             }
 
             // Activate the plugin if it's enabled (which is the default for new plugins)
@@ -1266,6 +1319,249 @@ export default _default;
      */
     getPluginContext(id: string): PluginContext | undefined {
         return this.pluginContexts.get(id);
+    }
+
+    // ============================================================================
+    // Plugin Update Methods
+    // ============================================================================
+
+    /**
+     * Marketplace registry URL
+     */
+    private readonly MARKETPLACE_REGISTRY_URL = 'https://raw.githubusercontent.com/yetone/alma-plugins/main/registry.json';
+
+    /**
+     * Fetch the latest version from a GitHub URL by reading the manifest.json
+     */
+    private async fetchLatestVersionFromGitHub(url: string): Promise<string | null> {
+        try {
+            const parsed = this.parseGitHubUrl(url);
+            if (!parsed) return null;
+
+            const { owner, repo, branch, path: pluginPath } = parsed;
+            const manifestUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${pluginPath ? pluginPath + '/' : ''}manifest.json`;
+
+            const response = await fetch(manifestUrl);
+            if (!response.ok) return null;
+
+            const manifest = (await response.json()) as PluginManifest;
+            return manifest.version;
+        } catch (error) {
+            console.error(`[Plugins] Failed to fetch latest version from ${url}:`, error);
+            return null;
+        }
+    }
+
+    /**
+     * Fetch marketplace registry
+     */
+    private async fetchMarketplaceRegistry(): Promise<Map<string, { version: string; url: string }>> {
+        const registry = new Map<string, { version: string; url: string }>();
+
+        try {
+            const response = await fetch(this.MARKETPLACE_REGISTRY_URL, { cache: 'no-store' });
+            if (!response.ok) {
+                console.error(`[Plugins] Failed to fetch marketplace registry: ${response.status}`);
+                return registry;
+            }
+
+            const data = (await response.json()) as {
+                plugins: Array<{
+                    id: string;
+                    version: string;
+                    repository: string;
+                    path: string;
+                }>;
+            };
+
+            for (const plugin of data.plugins) {
+                // Build GitHub URL from repository and path
+                const url = `${plugin.repository}/tree/main/${plugin.path}`;
+                registry.set(plugin.id, { version: plugin.version, url });
+            }
+        } catch (error) {
+            console.error('[Plugins] Failed to fetch marketplace registry:', error);
+        }
+
+        return registry;
+    }
+
+    /**
+     * Compare semver versions
+     * Returns: -1 if v1 < v2, 0 if v1 == v2, 1 if v1 > v2
+     */
+    private compareVersions(v1: string, v2: string): number {
+        const parts1 = v1.replace(/^v/, '').split('.').map(Number);
+        const parts2 = v2.replace(/^v/, '').split('.').map(Number);
+
+        for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
+            const p1 = parts1[i] || 0;
+            const p2 = parts2[i] || 0;
+            if (p1 < p2) return -1;
+            if (p1 > p2) return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * Check for available updates for all installed plugins
+     */
+    async checkForUpdates(): Promise<PluginUpdateInfo[]> {
+        const updates: PluginUpdateInfo[] = [];
+        const marketplaceRegistry = await this.fetchMarketplaceRegistry();
+
+        for (const plugin of this.plugins.values()) {
+            let latestVersion: string | null = null;
+            let updateSource: string | null = null;
+
+            // Check marketplace registry first (for marketplace plugins)
+            const marketplaceInfo = marketplaceRegistry.get(plugin.id);
+            if (marketplaceInfo) {
+                latestVersion = marketplaceInfo.version;
+                updateSource = marketplaceInfo.url;
+            }
+            // If plugin has an installUrl, check that for updates
+            else if (plugin.installUrl && this.isGitHubUrl(plugin.installUrl)) {
+                latestVersion = await this.fetchLatestVersionFromGitHub(plugin.installUrl);
+                updateSource = plugin.installUrl;
+            }
+
+            // Compare versions
+            if (latestVersion && updateSource && this.compareVersions(plugin.version, latestVersion) < 0) {
+                updates.push({
+                    pluginId: plugin.id,
+                    currentVersion: plugin.version,
+                    latestVersion,
+                    updateSource,
+                });
+            }
+        }
+
+        console.log(`[Plugins] Found ${updates.length} updates available`);
+        return updates;
+    }
+
+    /**
+     * Update a plugin to the latest version
+     */
+    async updatePlugin(id: string): Promise<PluginInfo> {
+        const plugin = this.plugins.get(id);
+        if (!plugin) {
+            throw new Error(`Plugin not found: ${id}`);
+        }
+
+        // Determine the update source
+        let updateSource: string | null = null;
+
+        // Check marketplace registry first
+        const marketplaceRegistry = await this.fetchMarketplaceRegistry();
+        const marketplaceInfo = marketplaceRegistry.get(id);
+        if (marketplaceInfo) {
+            updateSource = marketplaceInfo.url;
+        } else if (plugin.installUrl && this.isGitHubUrl(plugin.installUrl)) {
+            updateSource = plugin.installUrl;
+        }
+
+        if (!updateSource) {
+            throw new Error(`No update source available for plugin: ${id}`);
+        }
+
+        console.log(`[Plugins] Updating plugin ${id} from ${updateSource}`);
+
+        // Backup settings and permissions
+        const savedSettings = plugin.settings;
+        const savedPermissions = plugin.permissions;
+        const savedInstallUrl = plugin.installUrl || updateSource;
+
+        // Deactivate the plugin
+        await this.deactivatePlugin(id);
+
+        // Remove old files (but keep database record)
+        if (plugin.source === 'global' || plugin.source === 'marketplace') {
+            try {
+                fs.rmSync(plugin.sourcePath, { recursive: true, force: true });
+            } catch (error) {
+                console.error(`[Plugins] Failed to remove old plugin files:`, error);
+            }
+        }
+
+        // Download and install new version
+        const tempDir = await this.downloadFromGitHub(updateSource);
+        try {
+            const manifestPath = path.join(tempDir, 'manifest.json');
+            const manifest = this.parseManifest(manifestPath);
+            if (!manifest) {
+                throw new Error(`Invalid manifest.json in update`);
+            }
+
+            // Copy to target directory
+            const targetDir = path.join(this.globalPluginsPath, manifest.id.replace(/[/@]/g, '-'));
+            fs.cpSync(tempDir, targetDir, { recursive: true });
+
+            // Reload plugins
+            await this.loadPlugins();
+
+            const updatedPlugin = this.plugins.get(id);
+            if (!updatedPlugin) {
+                throw new Error(`Failed to reload plugin after update: ${id}`);
+            }
+
+            // Restore settings
+            updatedPlugin.settings = savedSettings;
+            updatedPlugin.installUrl = savedInstallUrl;
+
+            // Save to database with restored settings and installUrl
+            if (this.savePluginState) {
+                await this.savePluginState({
+                    id: updatedPlugin.id,
+                    name: updatedPlugin.name,
+                    version: updatedPlugin.version,
+                    description: updatedPlugin.description,
+                    author: typeof updatedPlugin.author === 'string' ? updatedPlugin.author : updatedPlugin.author.name,
+                    icon: updatedPlugin.icon,
+                    source: updatedPlugin.source,
+                    sourcePath: updatedPlugin.sourcePath,
+                    installUrl: savedInstallUrl,
+                    manifest: JSON.stringify(updatedPlugin.manifest),
+                    enabled: updatedPlugin.enabled,
+                    settings: JSON.stringify(savedSettings),
+                    installedAt: updatedPlugin.installedAt,
+                    updatedAt: new Date().toISOString(),
+                });
+            }
+
+            // Restore permissions
+            if (this.savePluginPermission) {
+                for (const perm of savedPermissions) {
+                    try {
+                        await this.savePluginPermission({
+                            pluginId: id,
+                            permission: perm.permission,
+                            status: perm.status,
+                            grantedAt: perm.grantedAt,
+                        });
+                    } catch (error) {
+                        console.error(`[Plugins] Failed to restore permission:`, error);
+                    }
+                }
+            }
+            updatedPlugin.permissions = savedPermissions;
+
+            // Reactivate if it was enabled
+            if (updatedPlugin.enabled) {
+                await this.activatePlugin(id);
+            }
+
+            console.log(`[Plugins] Successfully updated plugin ${id} to version ${updatedPlugin.version}`);
+            return updatedPlugin;
+        } finally {
+            // Clean up temp directory
+            try {
+                fs.rmSync(tempDir, { recursive: true, force: true });
+            } catch {
+                // Ignore cleanup errors
+            }
+        }
     }
 }
 

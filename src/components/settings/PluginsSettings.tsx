@@ -46,8 +46,9 @@ import {
     Check,
     ExternalLink,
     Search,
+    ArrowUpCircle,
 } from 'lucide-react';
-import type { PluginInfo, PluginSource } from '@/services/pluginsApiClient';
+import type { PluginInfo, PluginSource, PluginUpdateInfo } from '@/services/pluginsApiClient';
 
 // Marketplace plugin type from registry
 interface MarketplacePlugin {
@@ -121,6 +122,20 @@ export function PluginsSettings() {
     const [marketplaceSearch, setMarketplaceSearch] = useState('');
     const [installingPlugins, setInstallingPlugins] = useState<Set<string>>(new Set());
     const [marketplaceInstallError, setMarketplaceInstallError] = useState<string | null>(null);
+    const [updatingPlugins, setUpdatingPlugins] = useState<Set<string>>(new Set());
+
+    // Check for plugin updates
+    const { data: availableUpdates, mutate: mutateUpdates } = useSWR<PluginUpdateInfo[]>(
+        plugins.length > 0 ? 'plugin-updates' : null,
+        () => pluginsApiClient.checkForUpdates(),
+        {
+            revalidateOnFocus: false,
+            dedupingInterval: 300000, // 5 minutes
+        }
+    );
+
+    // Create a map of plugin ID to update info for quick lookup
+    const updatesMap = new Map(availableUpdates?.map(u => [u.pluginId, u]) || []);
 
     // Install dialog state
     const [isInstallDialogOpen, setIsInstallDialogOpen] = useState(false);
@@ -201,11 +216,27 @@ export function PluginsSettings() {
         setIsRefreshing(true);
         try {
             // Force revalidate marketplace by passing undefined and revalidate option
-            await Promise.all([refreshPlugins(), mutateMarketplace(undefined, { revalidate: true })]);
+            await Promise.all([refreshPlugins(), mutateMarketplace(undefined, { revalidate: true }), mutateUpdates(undefined, { revalidate: true })]);
         } catch (err) {
             console.error('Failed to refresh:', err);
         } finally {
             setIsRefreshing(false);
+        }
+    };
+
+    const handleUpdatePlugin = async (pluginId: string) => {
+        setUpdatingPlugins(prev => new Set(prev).add(pluginId));
+        try {
+            await pluginsApiClient.updatePlugin(pluginId);
+            await Promise.all([mutate(), mutateUpdates(undefined, { revalidate: true })]);
+        } catch (err) {
+            console.error('Failed to update plugin:', err);
+        } finally {
+            setUpdatingPlugins(prev => {
+                const next = new Set(prev);
+                next.delete(pluginId);
+                return next;
+            });
         }
     };
 
@@ -327,9 +358,12 @@ export function PluginsSettings() {
     const renderPluginCard = (plugin: PluginInfo) => {
         const SourceIcon = sourceIcons[plugin.source];
         const isToggling = togglingPlugins.has(plugin.id);
+        const isUpdating = updatingPlugins.has(plugin.id);
         const hasError = plugin.status === 'error';
         const grantedPermissions = plugin.permissions.filter(p => p.status === 'granted').length;
         const totalPermissions = plugin.manifest.permissions?.length ?? 0;
+        const updateInfo = updatesMap.get(plugin.id);
+        const hasUpdate = !!updateInfo;
 
         return (
             <Card key={plugin.id} className={`gap-2 py-3 ${hasError ? 'border-destructive/50' : ''}`}>
@@ -341,6 +375,11 @@ export function PluginsSettings() {
                                 <Badge variant="outline" className="text-xs shrink-0">
                                     v{plugin.version}
                                 </Badge>
+                                {hasUpdate && (
+                                    <Badge variant="default" className="text-xs shrink-0 bg-primary">
+                                        <ArrowUpCircle size={10} className="mr-1" />v{updateInfo.latestVersion}
+                                    </Badge>
+                                )}
                                 {getPluginTypes(plugin).map(type => (
                                     <Badge key={type} variant="secondary" className="text-xs shrink-0">
                                         {type}
@@ -408,6 +447,18 @@ export function PluginsSettings() {
                             <div className="flex items-center gap-1">
                                 <SourceIcon size={12} className="text-muted-foreground" />
                                 <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-[200px]">{plugin.sourcePath}</code>
+                                {hasUpdate && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-6 px-2 text-xs text-primary hover:text-primary"
+                                        onClick={() => handleUpdatePlugin(plugin.id)}
+                                        disabled={isUpdating}
+                                    >
+                                        {isUpdating ? <Loader2 size={12} className="mr-1 animate-spin" /> : <ArrowUpCircle size={12} className="mr-1" />}
+                                        {t('settings.plugins.update', 'Update')}
+                                    </Button>
+                                )}
                                 {(plugin.source === 'global' || plugin.source === 'marketplace') && (
                                     <Button
                                         variant="ghost"
