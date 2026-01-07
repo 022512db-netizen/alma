@@ -445,6 +445,25 @@ export default _default;
             const id = manifest.id || this.generatePluginId(pluginPath);
             const dbState = dbStates.get(id);
 
+            // Save plugin to DB first if new (required before saving permissions due to foreign key constraint)
+            if (!dbState && this.savePluginState) {
+                await this.savePluginState({
+                    id,
+                    name: manifest.name,
+                    version: manifest.version,
+                    description: manifest.description,
+                    author: typeof manifest.author === 'string' ? manifest.author : manifest.author.name,
+                    icon: manifest.icon,
+                    source,
+                    sourcePath: pluginPath,
+                    manifest: JSON.stringify(manifest),
+                    enabled: true,
+                    settings: '{}',
+                    installedAt: now,
+                    updatedAt: now,
+                });
+            }
+
             // Get permissions from database
             let permissions: PluginPermissionRecord[] = [];
             if (this.getPluginPermissions) {
@@ -505,25 +524,6 @@ export default _default;
             };
 
             this.plugins.set(id, pluginInfo);
-
-            // Save to DB if new
-            if (!dbState && this.savePluginState) {
-                await this.savePluginState({
-                    id,
-                    name: manifest.name,
-                    version: manifest.version,
-                    description: manifest.description,
-                    author: typeof manifest.author === 'string' ? manifest.author : manifest.author.name,
-                    icon: manifest.icon,
-                    source,
-                    sourcePath: pluginPath,
-                    manifest: JSON.stringify(manifest),
-                    enabled: true,
-                    settings: '{}',
-                    installedAt: now,
-                    updatedAt: now,
-                });
-            }
         }
 
         this.initialized = true;
