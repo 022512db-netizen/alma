@@ -4,6 +4,7 @@ import * as os from 'os';
 import { app } from 'electron';
 import { createHash } from 'crypto';
 import { execSync } from 'child_process';
+import JSZip from 'jszip';
 import {
     type PluginManifest,
     type PluginInfo,
@@ -820,71 +821,7 @@ export default _default;
     }
 
     /**
-     * Download a file from GitHub raw content
-     */
-    private async downloadGitHubFile(owner: string, repo: string, branch: string, filePath: string, localPath: string): Promise<void> {
-        const url = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${filePath}`;
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`Failed to fetch ${filePath}: ${response.status} ${response.statusText}`);
-        }
-        const content = await response.text();
-        fs.writeFileSync(localPath, content);
-    }
-
-    /**
-     * Recursively download all files from a GitHub directory using the GitHub API
-     */
-    private async downloadGitHubDirectory(owner: string, repo: string, branch: string, dirPath: string, localDir: string): Promise<void> {
-        // Use GitHub API to list directory contents
-        const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${dirPath}?ref=${branch}`;
-        console.log(`[Plugins] Listing directory: ${apiUrl}`);
-
-        const response = await fetch(apiUrl, {
-            headers: {
-                Accept: 'application/vnd.github.v3+json',
-                'User-Agent': 'Alma-Plugin-Manager',
-            },
-        });
-
-        if (!response.ok) {
-            // If API fails (rate limit, etc.), try to get just the main file
-            console.warn(`[Plugins] GitHub API failed: ${response.status}, falling back to raw download`);
-            return;
-        }
-
-        const contents = (await response.json()) as Array<{
-            type: 'file' | 'dir';
-            name: string;
-            path: string;
-            download_url?: string;
-        }>;
-
-        for (const item of contents) {
-            const localPath = path.join(localDir, item.name);
-
-            if (item.type === 'file') {
-                // Download file
-                console.log(`[Plugins] Downloading file: ${item.path}`);
-                if (item.download_url) {
-                    const fileResponse = await fetch(item.download_url);
-                    if (fileResponse.ok) {
-                        const content = await fileResponse.text();
-                        fs.writeFileSync(localPath, content);
-                    }
-                } else {
-                    await this.downloadGitHubFile(owner, repo, branch, item.path, localPath);
-                }
-            } else if (item.type === 'dir') {
-                // Create directory and recurse
-                fs.mkdirSync(localPath, { recursive: true });
-                await this.downloadGitHubDirectory(owner, repo, branch, item.path, localPath);
-            }
-        }
-    }
-
-    /**
-     * Download a plugin from GitHub to a temporary directory
+     * Download a plugin from GitHub to a temporary directory using zipball
      */
     private async downloadFromGitHub(url: string): Promise<string> {
         const parsed = this.parseGitHubUrl(url);
@@ -898,52 +835,63 @@ export default _default;
         const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-plugin-'));
 
         try {
-            // First, fetch the manifest.json to validate it's a plugin
-            const manifestUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${pluginPath ? pluginPath + '/' : ''}manifest.json`;
-            console.log(`[Plugins] Fetching manifest from: ${manifestUrl}`);
+            // Download repository zipball (no rate limit issues)
+            const zipUrl = `https://github.com/${owner}/${repo}/archive/refs/heads/${branch}.zip`;
+            console.log(`[Plugins] Downloading zipball from: ${zipUrl}`);
 
-            const manifestResponse = await fetch(manifestUrl);
-            if (!manifestResponse.ok) {
-                throw new Error(`Failed to fetch manifest.json: ${manifestResponse.status} ${manifestResponse.statusText}`);
+            const zipResponse = await fetch(zipUrl);
+            if (!zipResponse.ok) {
+                throw new Error(`Failed to download zipball: ${zipResponse.status} ${zipResponse.statusText}`);
             }
 
-            const manifestContent = await manifestResponse.text();
-            fs.writeFileSync(path.join(tempDir, 'manifest.json'), manifestContent);
+            const zipBuffer = await zipResponse.arrayBuffer();
+            const zip = await JSZip.loadAsync(zipBuffer);
 
-            // Parse manifest to validate and get main file
-            const manifest = JSON.parse(manifestContent) as PluginManifest;
+            // GitHub zipball extracts to {repo}-{branch}/ directory
+            const zipRootPrefix = `${repo}-${branch}/`;
+            // If pluginPath is specified, we need to extract from that subdirectory
+            const extractPrefix = pluginPath ? `${zipRootPrefix}${pluginPath}/` : zipRootPrefix;
 
-            // Download entire plugin directory recursively using GitHub API
-            const basePath = pluginPath || '';
-            console.log(`[Plugins] Downloading plugin directory: ${basePath}`);
+            console.log(`[Plugins] Extracting files from: ${extractPrefix}`);
 
-            await this.downloadGitHubDirectory(owner, repo, branch, basePath, tempDir);
+            let hasManifest = false;
+            const extractPromises: Promise<void>[] = [];
 
-            // Fallback: if main file wasn't downloaded (e.g., due to API rate limit), try raw download
-            const mainFile = manifest.main || 'main.js';
-            const mainPath = path.join(tempDir, mainFile);
-            const mainTsPath = mainPath.replace(/\.js$/, '.ts');
-
-            if (!fs.existsSync(mainPath) && !fs.existsSync(mainTsPath)) {
-                console.log(`[Plugins] Main file not found after directory download, trying raw fallback`);
-
-                // Try downloading main.js first, then main.ts
-                const filesToTry = [mainFile, mainFile.replace(/\.js$/, '.ts')];
-                for (const file of filesToTry) {
-                    const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${basePath ? basePath + '/' : ''}${file}`;
-                    console.log(`[Plugins] Trying to download: ${rawUrl}`);
-
-                    const fileResponse = await fetch(rawUrl);
-                    if (fileResponse.ok) {
-                        const content = await fileResponse.text();
-                        const targetPath = path.join(tempDir, file);
-                        // Ensure directory exists for nested paths like src/main.ts
-                        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-                        fs.writeFileSync(targetPath, content);
-                        console.log(`[Plugins] Downloaded main file via fallback: ${file}`);
-                        break;
-                    }
+            zip.forEach((relativePath, zipEntry) => {
+                // Skip if not under our target prefix
+                if (!relativePath.startsWith(extractPrefix)) {
+                    return;
                 }
+
+                // Get the path relative to the plugin directory
+                const localRelativePath = relativePath.slice(extractPrefix.length);
+                if (!localRelativePath) {
+                    return; // Skip the directory entry itself
+                }
+
+                const localPath = path.join(tempDir, localRelativePath);
+
+                if (zipEntry.dir) {
+                    // Create directory
+                    fs.mkdirSync(localPath, { recursive: true });
+                } else {
+                    // Extract file
+                    if (localRelativePath === 'manifest.json') {
+                        hasManifest = true;
+                    }
+
+                    const promise = zipEntry.async('nodebuffer').then(content => {
+                        fs.mkdirSync(path.dirname(localPath), { recursive: true });
+                        fs.writeFileSync(localPath, content);
+                    });
+                    extractPromises.push(promise);
+                }
+            });
+
+            await Promise.all(extractPromises);
+
+            if (!hasManifest) {
+                throw new Error(`No manifest.json found in ${pluginPath || 'repository root'}`);
             }
 
             console.log(`[Plugins] Downloaded plugin to: ${tempDir}`);
