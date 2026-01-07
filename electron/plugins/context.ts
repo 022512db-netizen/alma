@@ -949,6 +949,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return new Promise(resolve => {
                     let server: http.Server | null = null;
                     let timeoutId: NodeJS.Timeout | null = null;
+                    const sockets = new Set<import('net').Socket>();
 
                     const cleanup = () => {
                         if (timeoutId) {
@@ -956,6 +957,11 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                             timeoutId = null;
                         }
                         if (server) {
+                            // Destroy all active connections first
+                            for (const socket of sockets) {
+                                socket.destroy();
+                            }
+                            sockets.clear();
                             server.close();
                             server = null;
                         }
@@ -1035,6 +1041,14 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         logger.error('OAuth server error:', err);
                         cleanup();
                         resolve(null);
+                    });
+
+                    // Track all connections so we can destroy them on cleanup
+                    server.on('connection', socket => {
+                        sockets.add(socket);
+                        socket.on('close', () => {
+                            sockets.delete(socket);
+                        });
                     });
 
                     server.listen(callbackPort, '127.0.0.1', () => {
