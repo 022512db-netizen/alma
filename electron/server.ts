@@ -1572,13 +1572,16 @@ export class APIServer {
                     console.error(`Failed to get models for plugin provider ${info.id}:`, error);
                 }
 
+                // Get enabled models from storage (defaults to empty array)
+                const enabledModels = this.getPluginProviderEnabledModels(info.id);
+
                 return {
                     id: info.id,
                     name: info.name,
                     type: 'plugin' as const,
                     apiKey: '', // Plugin providers don't use API keys
                     baseURL: null,
-                    models: availableModels,
+                    models: enabledModels,
                     availableModels,
                     enabled: true,
                     createdAt: now,
@@ -1597,6 +1600,48 @@ export class APIServer {
         );
 
         return pluginProviders;
+    }
+
+    /**
+     * Storage key for plugin provider enabled models
+     */
+    private getPluginProviderModelsKey(providerId: string): string {
+        return `plugin-provider-models:${providerId}`;
+    }
+
+    /**
+     * Get enabled models for a plugin provider from app settings
+     */
+    private getPluginProviderEnabledModels(providerId: string): Array<{ id: string; name: string; capabilities?: Record<string, unknown> }> {
+        try {
+            const settings = databaseService.getAppSettings();
+            if (!settings?.settingsData) return [];
+
+            const parsed = JSON.parse(settings.settingsData);
+            const key = this.getPluginProviderModelsKey(providerId);
+            return parsed[key] || [];
+        } catch (error) {
+            console.error(`Failed to get enabled models for plugin provider ${providerId}:`, error);
+            return [];
+        }
+    }
+
+    /**
+     * Save enabled models for a plugin provider to app settings
+     */
+    private savePluginProviderEnabledModels(providerId: string, models: Array<{ id: string; name: string; capabilities?: Record<string, unknown> }>): void {
+        try {
+            const settings = databaseService.getAppSettings();
+            const parsed = settings?.settingsData ? JSON.parse(settings.settingsData) : {};
+
+            const key = this.getPluginProviderModelsKey(providerId);
+            parsed[key] = models;
+
+            databaseService.saveAppSettings(JSON.stringify(parsed));
+        } catch (error) {
+            console.error(`Failed to save enabled models for plugin provider ${providerId}:`, error);
+            throw error;
+        }
     }
 
     /**
@@ -3151,6 +3196,24 @@ export class APIServer {
 
             if (!models || !Array.isArray(models)) {
                 return res.status(400).json({ error: 'Models array is required' });
+            }
+
+            // Check if this is a plugin provider
+            if (providerRegistry.isPluginProvider(providerId)) {
+                // Save to app settings instead of database
+                this.savePluginProviderEnabledModels(providerId, models);
+
+                // Get updated plugin provider info for response
+                const pluginProviders = await this.getPluginProvidersForAPI();
+                const updatedProvider = pluginProviders.find(p => p.id === providerId);
+
+                if (updatedProvider) {
+                    // Broadcast provider update to all connected clients
+                    this.broadcastProviderSync('provider_updated', updatedProvider);
+                    return res.json(updatedProvider);
+                }
+
+                return res.status(404).json({ error: 'Plugin provider not found' });
             }
 
             // Update provider models in database
