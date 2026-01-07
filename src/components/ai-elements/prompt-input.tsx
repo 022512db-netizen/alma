@@ -490,7 +490,19 @@ const PromptInputTextareaInner = forwardRef<PromptInputTextareaRef, PromptInputT
                 range.setEnd(textNode, offset);
 
                 // Get the caret rect - this respects bidi text layout
-                const rangeRect = range.getBoundingClientRect();
+                let rangeRect = range.getBoundingClientRect();
+
+                // When the caret is at the start of an empty line (e.g., after pressing Shift+Enter),
+                // the range rect may have zero dimensions. Insert a temporary marker to get the correct position.
+                if (rangeRect.width === 0 && rangeRect.height === 0) {
+                    // Insert a temporary span at the caret position to measure
+                    const marker = document.createElement('span');
+                    marker.textContent = '\u200B'; // Zero-width space
+                    range.insertNode(marker);
+                    rangeRect = marker.getBoundingClientRect();
+                    marker.remove();
+                }
+
                 const mirrorRect = mirror.getBoundingClientRect();
 
                 // Calculate position relative to wrapper
