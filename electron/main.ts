@@ -220,6 +220,44 @@ function saveWindowState(window: BrowserWindow): void {
     }
 }
 
+// Quick Chat window state management
+const QUICK_CHAT_WINDOW_STATE_FILE = 'quick-chat-window-state.json';
+
+function getQuickChatWindowStatePath(): string {
+    return path.join(app.getPath('userData'), QUICK_CHAT_WINDOW_STATE_FILE);
+}
+
+interface QuickChatWindowState {
+    width: number;
+    height: number;
+}
+
+function loadQuickChatWindowState(): QuickChatWindowState | null {
+    try {
+        const statePath = getQuickChatWindowStatePath();
+        if (fs.existsSync(statePath)) {
+            const data = fs.readFileSync(statePath, 'utf-8');
+            return JSON.parse(data) as QuickChatWindowState;
+        }
+    } catch (error) {
+        console.error('Failed to load quick chat window state:', error);
+    }
+    return null;
+}
+
+function saveQuickChatWindowState(window: BrowserWindow): void {
+    try {
+        const bounds = window.getBounds();
+        const state: QuickChatWindowState = {
+            width: bounds.width,
+            height: bounds.height,
+        };
+        fs.writeFileSync(getQuickChatWindowStatePath(), JSON.stringify(state, null, 2));
+    } catch (error) {
+        console.error('Failed to save quick chat window state:', error);
+    }
+}
+
 function openSettingsWindow(initialTab?: string): string {
     if (settingsWin && !settingsWin.isDestroyed()) {
         // Restore if minimized, then show and focus
@@ -718,9 +756,10 @@ function createQuickChatWindow() {
     const primaryDisplay = screen.getPrimaryDisplay();
     const { width: screenWidth, height: screenHeight } = primaryDisplay.workAreaSize;
 
-    // Window dimensions for quick chat
-    const windowWidth = 600;
-    const windowHeight = 400;
+    // Load saved window state or use defaults
+    const savedState = loadQuickChatWindowState();
+    const windowWidth = savedState?.width ?? 600;
+    const windowHeight = savedState?.height ?? 400;
 
     // Position near bottom of screen (50px from bottom)
     const x = Math.round((screenWidth - windowWidth) / 2);
@@ -778,6 +817,13 @@ function createQuickChatWindow() {
 
     // Note: blur handling is controlled by the renderer process based on settings
     // (settings.general.quickChatHideOnBlur). Do not add a blur handler here.
+
+    // Save window state before closing
+    quickChatWin.on('close', () => {
+        if (quickChatWin && !quickChatWin.isDestroyed()) {
+            saveQuickChatWindowState(quickChatWin);
+        }
+    });
 
     // Clean up reference when window is closed
     quickChatWin.on('closed', () => {
