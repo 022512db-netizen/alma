@@ -740,6 +740,8 @@ export function NewProvidersSettings() {
     const [providers, setProviders] = useState<ProviderWithModels[]>([]);
     const [activeTab, setActiveTab] = useState('');
     const activeTabInitialized = useRef(false);
+    // Track providers currently being updated to prevent race condition with WebSocket sync
+    const updatingProvidersRef = useRef<Set<string>>(new Set());
     const [showCustomDialog, setShowCustomDialog] = useState(false);
     const [customProvider, setCustomProvider] = useState<{
         name: string;
@@ -830,6 +832,12 @@ export function NewProvidersSettings() {
         setProviders(prevTransformedProviders => {
             const transformedProviders = rawProviders.map(provider => {
                 const transformed = prevTransformedProviders.find(p => p.id === provider.id);
+
+                // Skip updating providers that are currently being updated (optimistic update in progress)
+                // This prevents race condition where WebSocket sync overwrites the optimistic update
+                if (updatingProvidersRef.current.has(provider.id) && transformed) {
+                    return transformed;
+                }
 
                 // Initialize from provider.availableModels stored in database
                 const storedAvailableModels = provider.availableModels || [];
@@ -1181,6 +1189,9 @@ export function NewProvidersSettings() {
     };
 
     const handleModelToggle = async (providerId: string, modelId: string, enabled: boolean) => {
+        // Mark provider as updating to prevent WebSocket sync from overwriting optimistic update
+        updatingProvidersRef.current.add(providerId);
+
         // Update local state immediately for responsive UI
         let updatedModels: ProviderModel[] = [];
         setProviders(prev =>
@@ -1232,6 +1243,11 @@ export function NewProvidersSettings() {
                     return p;
                 })
             );
+        } finally {
+            // Clear the updating flag after a short delay to ensure WebSocket sync has settled
+            setTimeout(() => {
+                updatingProvidersRef.current.delete(providerId);
+            }, 500);
         }
     };
 
