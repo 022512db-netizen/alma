@@ -1359,10 +1359,14 @@ export class APIServer {
         this.app.post('/api/skills/refresh', this.refreshSkills.bind(this));
         this.app.get('/api/skills-path', this.getSkillsPath.bind(this));
 
-        // Plugin routes
+        // Plugin routes - IMPORTANT: specific routes must come before :id routes
         this.app.get('/api/plugins', this.getPlugins.bind(this));
-        this.app.get('/api/plugins/:id', this.getPlugin.bind(this));
         this.app.post('/api/plugins', this.installPlugin.bind(this));
+        this.app.post('/api/plugins/refresh', this.refreshPlugins.bind(this));
+        this.app.get('/api/plugins/updates', this.checkPluginUpdates.bind(this));
+        this.app.get('/api/plugins-path', this.getPluginsPath.bind(this));
+        // Routes with :id parameter must come after specific routes
+        this.app.get('/api/plugins/:id', this.getPlugin.bind(this));
         this.app.delete('/api/plugins/:id', this.uninstallPlugin.bind(this));
         this.app.post('/api/plugins/:id/enable', this.enablePlugin.bind(this));
         this.app.post('/api/plugins/:id/disable', this.disablePlugin.bind(this));
@@ -1370,10 +1374,7 @@ export class APIServer {
         this.app.put('/api/plugins/:id/settings', this.updatePluginSettings.bind(this));
         this.app.get('/api/plugins/:id/permissions', this.getPluginPermissions.bind(this));
         this.app.put('/api/plugins/:id/permissions', this.updatePluginPermissions.bind(this));
-        this.app.post('/api/plugins/refresh', this.refreshPlugins.bind(this));
-        this.app.get('/api/plugins/updates', this.checkPluginUpdates.bind(this));
         this.app.post('/api/plugins/:id/update', this.updatePlugin.bind(this));
-        this.app.get('/api/plugins-path', this.getPluginsPath.bind(this));
 
         // Plugin themes routes
         this.app.get('/api/plugin-themes', this.getPluginThemes.bind(this));
@@ -11966,8 +11967,11 @@ Rules:
     }
 
     private async checkPluginUpdates(_req: express.Request, res: express.Response) {
+        console.log('[Server] checkPluginUpdates called');
         try {
+            console.log('[Server] Calling pluginManager.checkForUpdates()...');
             const updates = await pluginManager.checkForUpdates();
+            console.log('[Server] checkForUpdates returned:', updates.length, 'updates');
             res.json({ updates });
         } catch (error) {
             console.error('Error checking plugin updates:', error);

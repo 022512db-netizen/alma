@@ -1307,6 +1307,7 @@ export default _default;
         const registry = new Map<string, { version: string; url: string }>();
 
         try {
+            console.log(`[Plugins] Fetching marketplace registry from ${this.MARKETPLACE_REGISTRY_URL}`);
             const response = await fetch(this.MARKETPLACE_REGISTRY_URL, { cache: 'no-store' });
             if (!response.ok) {
                 console.error(`[Plugins] Failed to fetch marketplace registry: ${response.status}`);
@@ -1321,6 +1322,8 @@ export default _default;
                     path: string;
                 }>;
             };
+
+            console.log(`[Plugins] Registry fetched successfully, ${data.plugins?.length || 0} plugins found`);
 
             for (const plugin of data.plugins) {
                 // Build GitHub URL from repository and path
@@ -1358,30 +1361,45 @@ export default _default;
         const updates: PluginUpdateInfo[] = [];
         const marketplaceRegistry = await this.fetchMarketplaceRegistry();
 
+        console.log(`[Plugins] Checking updates. Registry size: ${marketplaceRegistry.size}, Installed plugins: ${this.plugins.size}`);
+        console.log(`[Plugins] Registry IDs: ${Array.from(marketplaceRegistry.keys()).join(', ')}`);
+        console.log(`[Plugins] Installed plugin IDs: ${Array.from(this.plugins.keys()).join(', ')}`);
+
         for (const plugin of this.plugins.values()) {
             let latestVersion: string | null = null;
             let updateSource: string | null = null;
 
             // Check marketplace registry first (for marketplace plugins)
             const marketplaceInfo = marketplaceRegistry.get(plugin.id);
+            console.log(
+                `[Plugins] Checking ${plugin.id} (v${plugin.version}), found in registry: ${!!marketplaceInfo}, installUrl: ${plugin.installUrl || 'none'}`
+            );
             if (marketplaceInfo) {
                 latestVersion = marketplaceInfo.version;
                 updateSource = marketplaceInfo.url;
+                console.log(`[Plugins] ${plugin.id}: registry version ${latestVersion}`);
             }
             // If plugin has an installUrl, check that for updates
             else if (plugin.installUrl && this.isGitHubUrl(plugin.installUrl)) {
                 latestVersion = await this.fetchLatestVersionFromGitHub(plugin.installUrl);
                 updateSource = plugin.installUrl;
+                console.log(`[Plugins] ${plugin.id}: GitHub version ${latestVersion}`);
+            } else {
+                console.log(`[Plugins] ${plugin.id}: no update source found`);
             }
 
             // Compare versions
-            if (latestVersion && updateSource && this.compareVersions(plugin.version, latestVersion) < 0) {
-                updates.push({
-                    pluginId: plugin.id,
-                    currentVersion: plugin.version,
-                    latestVersion,
-                    updateSource,
-                });
+            if (latestVersion && updateSource) {
+                const comparison = this.compareVersions(plugin.version, latestVersion);
+                console.log(`[Plugins] ${plugin.id}: comparing ${plugin.version} vs ${latestVersion}, result: ${comparison}`);
+                if (comparison < 0) {
+                    updates.push({
+                        pluginId: plugin.id,
+                        currentVersion: plugin.version,
+                        latestVersion,
+                        updateSource,
+                    });
+                }
             }
         }
 
