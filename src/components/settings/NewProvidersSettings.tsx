@@ -3227,7 +3227,7 @@ export function NewProvidersSettings() {
 
                                                 {/* Account List */}
                                                 {provider.accounts && provider.accounts.length > 0 && (
-                                                    <div className="space-y-2">
+                                                    <div className="space-y-2 max-h-[200px] overflow-y-auto">
                                                         {provider.accounts.map(account => (
                                                             <div
                                                                 key={account.id}
