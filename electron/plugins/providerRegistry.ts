@@ -6,7 +6,7 @@
  * the core Alma codebase.
  */
 
-import type { ProviderDefinition, ProviderModelInfo, ProviderSDKConfig, RegisteredProvider, ProviderInitContext } from './context';
+import type { ProviderDefinition, ProviderModelInfo, ProviderSDKConfig, RegisteredProvider, ProviderInitContext, ProviderAccountInfo } from './context';
 import type { Disposable } from './types';
 
 // ============================================================================
@@ -164,7 +164,14 @@ class ProviderRegistry {
         }
 
         console.log('[ProviderRegistry] Calling provider.authenticate()');
-        return registered.definition.authenticate();
+        const result = await registered.definition.authenticate();
+
+        // Notify listeners that provider state changed after authentication
+        if (result.success) {
+            this.notifyProvidersChanged();
+        }
+
+        return result;
     }
 
     /**
@@ -178,6 +185,8 @@ class ProviderRegistry {
 
         if (registered.definition.logout) {
             await registered.definition.logout();
+            // Notify listeners that provider state changed after logout
+            this.notifyProvidersChanged();
         }
     }
 
@@ -212,6 +221,56 @@ class ProviderRegistry {
         }
 
         return registered.definition.sdkType ?? 'openai';
+    }
+
+    // =========================================================================
+    // Multi-Account Support
+    // =========================================================================
+
+    /**
+     * Check if a provider supports multiple accounts.
+     */
+    supportsMultiAccount(providerId: string): boolean {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            return false;
+        }
+        return registered.definition.supportsMultiAccount === true;
+    }
+
+    /**
+     * Get accounts for a multi-account provider.
+     */
+    async getAccounts(providerId: string): Promise<ProviderAccountInfo[]> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            throw new Error(`Provider '${providerId}' not found`);
+        }
+
+        if (!registered.definition.supportsMultiAccount || !registered.definition.getAccounts) {
+            return [];
+        }
+
+        return registered.definition.getAccounts();
+    }
+
+    /**
+     * Remove a specific account from a multi-account provider.
+     */
+    async removeAccount(providerId: string, accountId: string): Promise<void> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            throw new Error(`Provider '${providerId}' not found`);
+        }
+
+        if (!registered.definition.supportsMultiAccount || !registered.definition.removeAccount) {
+            throw new Error(`Provider '${providerId}' does not support account removal`);
+        }
+
+        await registered.definition.removeAccount(accountId);
+
+        // Notify listeners that provider state changed
+        this.notifyProvidersChanged();
     }
 
     // =========================================================================
@@ -260,6 +319,8 @@ class ProviderRegistry {
         authType: string;
         isAuthenticated: boolean;
         pluginId: string;
+        supportsMultiAccount: boolean;
+        accounts: ProviderAccountInfo[];
     } | null> {
         const registered = this.providers.get(providerId);
         if (!registered) {
@@ -268,6 +329,8 @@ class ProviderRegistry {
 
         const { definition, pluginId } = registered;
         const isAuth = await definition.isAuthenticated();
+        const supportsMulti = definition.supportsMultiAccount === true;
+        const accounts = supportsMulti && definition.getAccounts ? await definition.getAccounts() : [];
 
         return {
             id: providerId,
@@ -277,6 +340,8 @@ class ProviderRegistry {
             authType: definition.authType,
             isAuthenticated: isAuth,
             pluginId,
+            supportsMultiAccount: supportsMulti,
+            accounts,
         };
     }
 
@@ -292,6 +357,8 @@ class ProviderRegistry {
             authType: string;
             isAuthenticated: boolean;
             pluginId: string;
+            supportsMultiAccount: boolean;
+            accounts: ProviderAccountInfo[];
         }>
     > {
         const results = [];

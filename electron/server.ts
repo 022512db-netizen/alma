@@ -1207,6 +1207,8 @@ export class APIServer {
         this.app.post('/api/providers/:id/test', this.testProvider.bind(this));
         this.app.post('/api/providers/:id/authenticate', this.authenticatePluginProvider.bind(this));
         this.app.post('/api/providers/:id/logout', this.logoutPluginProvider.bind(this));
+        this.app.get('/api/providers/:id/accounts', this.getProviderAccounts.bind(this));
+        this.app.delete('/api/providers/:id/accounts/:accountId', this.removeProviderAccount.bind(this));
 
         // Chat thread routes
         this.app.get('/api/threads', this.getThreads.bind(this));
@@ -1584,6 +1586,9 @@ export class APIServer {
                     isAuthenticated: info.isAuthenticated,
                     description: info.description,
                     icon: info.icon,
+                    // Multi-account support
+                    supportsMultiAccount: info.supportsMultiAccount,
+                    accounts: info.accounts,
                 };
             })
         );
@@ -1608,6 +1613,12 @@ export class APIServer {
             console.log('[Server] Starting authentication for provider:', id);
             const result = await providerRegistry.authenticate(id);
             console.log('[Server] Authentication result:', result);
+
+            // Broadcast provider update to refresh UI after authentication
+            if (result.success) {
+                this.broadcastProviderSync('provider_updated', { id });
+            }
+
             res.json(result);
         } catch (error) {
             console.error('Error authenticating plugin provider:', error);
@@ -1628,10 +1639,68 @@ export class APIServer {
             }
 
             await providerRegistry.logout(id);
+
+            // Broadcast provider update to refresh UI after logout
+            this.broadcastProviderSync('provider_updated', { id });
+
             res.json({ success: true });
         } catch (error) {
             console.error('Error logging out plugin provider:', error);
             res.status(500).json({ error: 'Failed to logout from provider' });
+        }
+    }
+
+    /**
+     * Get accounts for a multi-account plugin provider
+     */
+    private async getProviderAccounts(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            // Check if this is a plugin provider
+            if (!providerRegistry.isPluginProvider(id)) {
+                return res.status(400).json({ error: 'Not a plugin provider' });
+            }
+
+            // Check if provider supports multi-account
+            if (!providerRegistry.supportsMultiAccount(id)) {
+                return res.status(400).json({ error: 'Provider does not support multiple accounts' });
+            }
+
+            const accounts = await providerRegistry.getAccounts(id);
+            res.json({ accounts });
+        } catch (error) {
+            console.error('Error getting provider accounts:', error);
+            res.status(500).json({ error: 'Failed to get provider accounts' });
+        }
+    }
+
+    /**
+     * Remove a specific account from a multi-account plugin provider
+     */
+    private async removeProviderAccount(req: express.Request, res: express.Response) {
+        try {
+            const { id, accountId } = req.params;
+
+            // Check if this is a plugin provider
+            if (!providerRegistry.isPluginProvider(id)) {
+                return res.status(400).json({ error: 'Not a plugin provider' });
+            }
+
+            // Check if provider supports multi-account
+            if (!providerRegistry.supportsMultiAccount(id)) {
+                return res.status(400).json({ error: 'Provider does not support multiple accounts' });
+            }
+
+            await providerRegistry.removeAccount(id, accountId);
+
+            // Broadcast provider update to refresh UI after account removal
+            this.broadcastProviderSync('provider_updated', { id });
+
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error removing provider account:', error);
+            res.status(500).json({ error: 'Failed to remove provider account' });
         }
     }
 

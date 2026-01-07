@@ -1,4 +1,4 @@
-import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest, APIServerInfo, ModelWithCapabilities } from '@/types';
+import { ModelWithProvider, ProviderModel, ProviderConfig, ChatCompletionRequest, APIServerInfo, ModelWithCapabilities, ProviderAccountInfo } from '@/types';
 import type { ACPCommandsResponse } from '@/types/acp';
 
 class APIClient {
@@ -90,6 +90,17 @@ class APIClient {
     async logoutPluginProvider(id: string): Promise<{ success: boolean }> {
         return this.request<{ success: boolean }>(`/api/providers/${encodeURIComponent(id)}/logout`, {
             method: 'POST',
+        });
+    }
+
+    // Multi-account provider management
+    async getProviderAccounts(id: string): Promise<{ accounts: ProviderAccountInfo[] }> {
+        return this.request<{ accounts: ProviderAccountInfo[] }>(`/api/providers/${encodeURIComponent(id)}/accounts`);
+    }
+
+    async removeProviderAccount(providerId: string, accountId: string): Promise<{ success: boolean }> {
+        return this.request<{ success: boolean }>(`/api/providers/${encodeURIComponent(providerId)}/accounts/${encodeURIComponent(accountId)}`, {
+            method: 'DELETE',
         });
     }
 

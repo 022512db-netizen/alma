@@ -177,6 +177,7 @@ export type {
     APIServerInfo,
     ModelCapabilities,
     ModelWithCapabilities,
+    ProviderAccountInfo,
 } from './api';
 
 // Re-export Chat types

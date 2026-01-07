@@ -51,6 +51,20 @@ export interface ModelWithCapabilities {
     isManual?: boolean;
 }
 
+/** Account information for multi-account providers */
+export interface ProviderAccountInfo {
+    /** Unique identifier for this account */
+    id: string;
+    /** Account email address */
+    email?: string;
+    /** Display label for the account */
+    label?: string;
+    /** Whether this account is currently rate limited */
+    isRateLimited?: boolean;
+    /** Timestamp when rate limit expires (ms since epoch) */
+    rateLimitResetAt?: number;
+}
+
 export interface ProviderConfig {
     id: string;
     name: string;
@@ -99,6 +113,9 @@ export interface ProviderConfig {
     authType?: 'none' | 'api-key' | 'oauth'; // Authentication type for plugin providers
     isAuthenticated?: boolean; // Whether the plugin provider is authenticated
     description?: string; // Provider description
+    // Multi-account support for plugin providers
+    supportsMultiAccount?: boolean; // Whether the provider supports multiple accounts
+    accounts?: ProviderAccountInfo[]; // List of connected accounts
 }
 
 export interface APIChatMessage {

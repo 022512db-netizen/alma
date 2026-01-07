@@ -293,6 +293,20 @@ export interface ProviderAuthResult {
     error?: string;
 }
 
+/** Account information for multi-account providers */
+export interface ProviderAccountInfo {
+    /** Unique identifier for this account */
+    id: string;
+    /** Account email address */
+    email?: string;
+    /** Display label for the account */
+    label?: string;
+    /** Whether this account is currently rate limited */
+    isRateLimited?: boolean;
+    /** Timestamp when rate limit expires (ms since epoch) */
+    rateLimitResetAt?: number;
+}
+
 export interface ProviderDefinition {
     /** Unique identifier for this provider */
     id: string;
@@ -333,6 +347,25 @@ export interface ProviderDefinition {
 
     /** Clear authentication credentials */
     logout?(): Promise<void>;
+
+    // =========================================================================
+    // Multi-Account Support (Optional)
+    // =========================================================================
+
+    /** Whether this provider supports multiple accounts */
+    supportsMultiAccount?: boolean;
+
+    /**
+     * Get list of connected accounts.
+     * Only available when supportsMultiAccount is true.
+     */
+    getAccounts?(): Promise<ProviderAccountInfo[]>;
+
+    /**
+     * Remove a specific account by ID.
+     * Only available when supportsMultiAccount is true.
+     */
+    removeAccount?(accountId: string): Promise<void>;
 
     // =========================================================================
     // Lifecycle

@@ -45,6 +45,8 @@ import {
     Code2,
     RotateCcw,
     LogOut,
+    User,
+    Clock,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { ProviderLogo } from '@/components/ui/provider-logo';
@@ -1508,6 +1510,7 @@ export function NewProvidersSettings() {
     const [manualModelInput, setManualModelInput] = useState<Record<string, { id: string; name: string }>>({});
     const [testingProvider, setTestingProvider] = useState<Record<string, boolean>>({});
     const [testResult, setTestResult] = useState<Record<string, { success: boolean; error?: string; latencyMs?: number; modelId?: string } | null>>({});
+    const [connectingPluginProvider, setConnectingPluginProvider] = useState<string | null>(null);
 
     const handleAddManualModel = async (providerId: string) => {
         const input = manualModelInput[providerId];
@@ -3145,28 +3148,141 @@ export function NewProvidersSettings() {
                                                     <Button
                                                         variant="default"
                                                         size="sm"
+                                                        disabled={connectingPluginProvider === provider.id}
                                                         onClick={async () => {
+                                                            setConnectingPluginProvider(provider.id);
                                                             try {
                                                                 const result = await apiClient.authenticatePluginProvider(provider.id);
                                                                 if (result.success) {
                                                                     toast.success('Authentication successful');
-                                                                    refreshProviders();
+                                                                    await refreshProviders();
                                                                 } else {
                                                                     toast.error(result.error || 'Authentication failed');
                                                                 }
                                                             } catch (error) {
                                                                 console.error('Authentication failed:', error);
                                                                 toast.error('Authentication failed');
+                                                            } finally {
+                                                                setConnectingPluginProvider(null);
                                                             }
                                                         }}
                                                     >
-                                                        <Zap className="h-4 w-4 mr-2" />
-                                                        Connect
+                                                        {connectingPluginProvider === provider.id ? (
+                                                            <>
+                                                                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                                                                Connecting...
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Zap className="h-4 w-4 mr-2" />
+                                                                Connect
+                                                            </>
+                                                        )}
                                                     </Button>
                                                 )}
                                             </div>
                                         </div>
                                         {provider.description && <p className="mt-1 text-sm text-muted-foreground">{provider.description}</p>}
+
+                                        {/* Multi-Account Section */}
+                                        {provider.supportsMultiAccount && provider.isAuthenticated && (
+                                            <div className="mt-4 space-y-3">
+                                                <div className="flex items-center justify-between">
+                                                    <label className="text-sm font-medium">Connected Accounts ({provider.accounts?.length || 0})</label>
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        disabled={connectingPluginProvider === provider.id}
+                                                        onClick={async () => {
+                                                            setConnectingPluginProvider(provider.id);
+                                                            try {
+                                                                const result = await apiClient.authenticatePluginProvider(provider.id);
+                                                                if (result.success) {
+                                                                    toast.success('Account added successfully');
+                                                                    await refreshProviders();
+                                                                } else {
+                                                                    toast.error(result.error || 'Failed to add account');
+                                                                }
+                                                            } catch (error) {
+                                                                console.error('Failed to add account:', error);
+                                                                toast.error('Failed to add account');
+                                                            } finally {
+                                                                setConnectingPluginProvider(null);
+                                                            }
+                                                        }}
+                                                    >
+                                                        {connectingPluginProvider === provider.id ? (
+                                                            <>
+                                                                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                                                                Adding...
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Plus className="h-4 w-4 mr-1" />
+                                                                Add Account
+                                                            </>
+                                                        )}
+                                                    </Button>
+                                                </div>
+
+                                                {/* Account List */}
+                                                {provider.accounts && provider.accounts.length > 0 && (
+                                                    <div className="space-y-2">
+                                                        {provider.accounts.map(account => (
+                                                            <div
+                                                                key={account.id}
+                                                                className="flex items-center justify-between p-3 rounded-lg border bg-muted/30"
+                                                            >
+                                                                <div className="flex items-center gap-3">
+                                                                    <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
+                                                                        <User className="h-4 w-4" />
+                                                                    </div>
+                                                                    <div>
+                                                                        <p className="text-sm font-medium">
+                                                                            {account.email || account.label || `Account ${account.id}`}
+                                                                        </p>
+                                                                        {account.isRateLimited && (
+                                                                            <p className="text-xs text-amber-500 flex items-center gap-1">
+                                                                                <Clock className="h-3 w-3" />
+                                                                                Rate limited
+                                                                                {account.rateLimitResetAt && (
+                                                                                    <span>
+                                                                                        (resets in{' '}
+                                                                                        {Math.ceil((account.rateLimitResetAt - Date.now()) / 1000 / 60)} min)
+                                                                                    </span>
+                                                                                )}
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    onClick={async () => {
+                                                                        try {
+                                                                            await apiClient.removeProviderAccount(provider.id, account.id);
+                                                                            toast.success('Account removed');
+                                                                            refreshProviders();
+                                                                        } catch (error) {
+                                                                            console.error('Failed to remove account:', error);
+                                                                            toast.error('Failed to remove account');
+                                                                        }
+                                                                    }}
+                                                                    disabled={(provider.accounts?.length || 0) <= 1}
+                                                                    title={
+                                                                        (provider.accounts?.length || 0) <= 1
+                                                                            ? 'Cannot remove the only account. Use Logout to disconnect.'
+                                                                            : 'Remove account'
+                                                                    }
+                                                                >
+                                                                    <Trash2 className="h-4 w-4 text-muted-foreground" />
+                                                                </Button>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
 
                                         {/* Models Section */}
                                         <div className="flex-1 min-h-0 overflow-hidden mt-6">
