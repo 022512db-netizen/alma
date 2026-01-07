@@ -3292,16 +3292,12 @@ export function NewProvidersSettings() {
                                             <div className="mt-6">
                                                 <label className="block text-sm font-medium mb-2">Available Models</label>
                                                 {provider.availableModels && provider.availableModels.length > 0 ? (
-                                                    <div className="space-y-2">
-                                                        {provider.availableModels.map(model => (
-                                                            <div key={model.id} className="flex items-center justify-between p-2 rounded border bg-muted/30">
-                                                                <div>
-                                                                    <p className="text-sm font-medium">{model.name}</p>
-                                                                    <p className="text-xs text-muted-foreground">{model.id}</p>
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
+                                                    <VirtualModelsList
+                                                        models={provider.availableModels}
+                                                        enabledModels={provider.models}
+                                                        modelsWithCapabilities={provider.availableModelsWithCapabilities || []}
+                                                        onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
+                                                    />
                                                 ) : (
                                                     <p className="text-sm text-muted-foreground">No models available. Connect first to see available models.</p>
                                                 )}
