@@ -1898,8 +1898,8 @@ export class APIServer {
 
             const pluginProvidersInfo = await providerRegistry.getAllProvidersInfo();
             for (const info of pluginProvidersInfo) {
-                // Only include authenticated plugin providers
-                if (info.isAuthenticated) {
+                // Include plugin providers that are authenticated or don't require authentication
+                if (info.isAuthenticated || info.authType === 'none') {
                     try {
                         const providerModels = await providerRegistry.getModels(info.id);
                         for (const model of providerModels) {
@@ -11646,6 +11646,9 @@ Rules:
             // Broadcast plugin installation
             this.broadcastPluginsSync('plugin_installed', plugin);
 
+            // Also broadcast provider sync to refresh models list (plugin may have providers)
+            this.broadcastProviderSync('provider_updated', {});
+
             res.status(201).json(plugin);
         } catch (error) {
             console.error('Error installing plugin:', error);
@@ -11666,6 +11669,9 @@ Rules:
 
             // Broadcast plugin uninstallation
             this.broadcastPluginsSync('plugin_uninstalled', { id });
+
+            // Also broadcast provider sync to refresh models list (plugin may have providers)
+            this.broadcastProviderSync('provider_deleted', { id });
 
             res.status(204).send();
         } catch (error) {
@@ -11689,6 +11695,9 @@ Rules:
             // Broadcast plugin enabled
             this.broadcastPluginsSync('plugin_enabled', plugin);
 
+            // Also broadcast provider sync to refresh models list (plugin may have providers)
+            this.broadcastProviderSync('provider_updated', {});
+
             res.json(plugin);
         } catch (error) {
             console.error('Error enabling plugin:', error);
@@ -11710,6 +11719,9 @@ Rules:
 
             // Broadcast plugin disabled
             this.broadcastPluginsSync('plugin_disabled', plugin);
+
+            // Also broadcast provider sync to refresh models list (plugin may have providers)
+            this.broadcastProviderSync('provider_deleted', { id });
 
             res.json(plugin);
         } catch (error) {
