@@ -600,6 +600,10 @@ export class DatabaseService {
         try {
             this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN skill_ids TEXT');
         } catch {}
+        // Migration: Add tools_compact_view column to chat_threads for tool selector view preference
+        try {
+            this.sqlite.exec('ALTER TABLE chat_threads ADD COLUMN tools_compact_view INTEGER');
+        } catch {}
         // Migration: Create preview_servers table for artifact workspace live preview
         try {
             this.sqlite.exec(`

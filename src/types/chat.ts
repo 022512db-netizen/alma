@@ -188,6 +188,7 @@ export interface ChatThread {
     title: string;
     model?: string;
     tools?: string[] | '__auto__'; // Tool selection: array of tool keys or '__auto__'
+    toolsCompactView?: boolean; // Tool selector compact view preference
     promptAppId?: string | null;
     workspaceId?: string | null;
     artifactWorkspaceId?: string | null;

@@ -116,6 +116,7 @@ export const chatThreads = sqliteTable('chat_threads', {
     title: text('title').notNull(),
     model: text('model'),
     tools: text('tools', { mode: 'json' }).$type<string[] | '__auto__'>(), // Tool selection: array of tool keys or '__auto__'
+    toolsCompactView: integer('tools_compact_view', { mode: 'boolean' }), // Tool selector compact view preference
     promptAppId: text('prompt_app_id').references(() => promptApps.id, { onDelete: 'set null' }),
     workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }), // Workspace for tool execution context
     artifactWorkspaceId: text('artifact_workspace_id').references(() => workspaces.id, { onDelete: 'set null' }), // Dedicated workspace for artifact file operations

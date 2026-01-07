@@ -100,6 +100,9 @@ type ToolSelectorActionProps = {
     onMCPServersChange: (serverIds: string[]) => void;
     // Callback for hover card open/close state changes
     onOpenChange?: (open: boolean) => void;
+    // Compact view preference (per-thread persistence)
+    isCompactView?: boolean;
+    onCompactViewChange?: (value: boolean) => void;
 };
 
 export const ToolSelectorAction = memo(function ToolSelectorAction({
@@ -109,9 +112,14 @@ export const ToolSelectorAction = memo(function ToolSelectorAction({
     selectedMCPServers,
     onMCPServersChange,
     onOpenChange,
+    isCompactView: isCompactViewProp,
+    onCompactViewChange,
 }: ToolSelectorActionProps) {
     const { t } = useI18n();
-    const [isCompactView, setIsCompactView] = useState(false);
+    // Use prop if provided, otherwise use local state for backwards compatibility
+    const [localCompactView, setLocalCompactView] = useState(false);
+    const isCompactView = isCompactViewProp ?? localCompactView;
+    const setIsCompactView = onCompactViewChange ?? setLocalCompactView;
     const [isRefreshingMCP, setIsRefreshingMCP] = useState(false);
     const [isMCPSectionOpen, setIsMCPSectionOpen] = useState(false);
     const [isOpen, setIsOpen] = useState(false);

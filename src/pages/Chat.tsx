@@ -214,6 +214,7 @@ export function Chat({
     const [generationError, setGenerationError] = useState<string | null>(null);
     const [attachedFiles, setAttachedFiles] = useState<AttachmentDraft[]>([]);
     const [selectedTools, setSelectedTools] = useState<ExtendedToolSelectionMode>([]);
+    const [toolsCompactView, setToolsCompactView] = useState(false);
     const userHasModifiedToolsRef = useRef(false);
     const prevModelSupportedToolsRef = useRef(false);
 
@@ -547,6 +548,7 @@ export function Chat({
 
             // Load tools from persisted thread data if available, otherwise use session state
             const persistedTools = isCurrentThreadSynced ? currentThread?.tools : undefined;
+            const persistedToolsCompactView = isCurrentThreadSynced ? currentThread?.toolsCompactView : undefined;
 
             // Only reset input/loading/files/tools when actually switching threads
             // This prevents refetch-triggered currentThread updates from resetting localIsLoading
@@ -589,6 +591,11 @@ export function Chat({
                     userHasModifiedToolsRef.current = persistedTools !== undefined || state.selectedTools !== undefined;
                 }
 
+                // Load tools compact view preference from database
+                if (persistedToolsCompactView !== undefined) {
+                    setToolsCompactView(persistedToolsCompactView);
+                }
+
                 // Restore queuedMessages from new thread's state
                 setQueuedMessages(state.queuedMessages ?? []);
             }
@@ -601,6 +608,7 @@ export function Chat({
             setLocalIsLoading(false);
             setAttachedFiles([]);
             setSelectedTools(getDefaultToolSelection());
+            setToolsCompactView(false);
             setSelectedMCPServers([]);
             userHasModifiedToolsRef.current = false;
             setReasoningEffort('medium');
@@ -613,6 +621,7 @@ export function Chat({
         currentThread?.id,
         currentThread?.reasoningEffort,
         currentThread?.tools,
+        currentThread?.toolsCompactView,
         currentThread?.isGenerating,
         getDefaultToolSelection,
     ]);
@@ -626,20 +635,22 @@ export function Chat({
         // Only apply if:
         // 1. We have a threadId and currentThread is synced
         // 2. We haven't already applied persisted tools for this thread
-        // 3. currentThread has tools data
-        if (
-            threadId &&
-            currentThread?.id === threadId &&
-            appliedPersistedToolsForThreadRef.current !== threadId &&
-            currentThread?.tools !== undefined &&
-            currentThread?.tools !== null
-        ) {
-            appliedPersistedToolsForThreadRef.current = threadId;
-            setSelectedTools(currentThread.tools);
-            saveThreadState(threadId, { selectedTools: currentThread.tools });
-            userHasModifiedToolsRef.current = true;
+        // 3. currentThread has tools data or toolsCompactView data
+        if (threadId && currentThread?.id === threadId && appliedPersistedToolsForThreadRef.current !== threadId) {
+            // Apply tools if available
+            if (currentThread?.tools !== undefined && currentThread?.tools !== null) {
+                appliedPersistedToolsForThreadRef.current = threadId;
+                setSelectedTools(currentThread.tools);
+                saveThreadState(threadId, { selectedTools: currentThread.tools });
+                userHasModifiedToolsRef.current = true;
+            }
+            // Apply toolsCompactView if available
+            if (currentThread?.toolsCompactView !== undefined && currentThread?.toolsCompactView !== null) {
+                appliedPersistedToolsForThreadRef.current = threadId;
+                setToolsCompactView(currentThread.toolsCompactView);
+            }
         }
-    }, [threadId, currentThread?.id, currentThread?.tools, saveThreadState]);
+    }, [threadId, currentThread?.id, currentThread?.tools, currentThread?.toolsCompactView, saveThreadState]);
 
     // Reset appliedPersistedToolsForThreadRef when switching to a new thread
     useEffect(() => {
@@ -959,6 +970,26 @@ export function Chat({
             }
         },
         [threadId, saveThreadState, globalMutate]
+    );
+
+    const handleToolsCompactViewChange = useCallback(
+        (value: boolean) => {
+            setToolsCompactView(value);
+            if (threadId) {
+                // Persist to database
+                chatThreadManager.updateThread(threadId, { toolsCompactView: value });
+                // Update SWR cache
+                globalMutate(
+                    `thread-${threadId}`,
+                    (currentData: ChatThreadWithMessages | undefined) => {
+                        if (!currentData) return currentData;
+                        return { ...currentData, toolsCompactView: value };
+                    },
+                    { revalidate: false }
+                );
+            }
+        },
+        [threadId, globalMutate]
     );
 
     const handleSelectedMCPServersChange = useCallback(
@@ -2147,6 +2178,8 @@ export function Chat({
                                         onChange={handleSelectedToolsChange}
                                         selectedMCPServers={selectedMCPServers}
                                         onMCPServersChange={handleSelectedMCPServersChange}
+                                        isCompactView={toolsCompactView}
+                                        onCompactViewChange={handleToolsCompactViewChange}
                                     />
                                 )}
                                 {selectedModelSupportsTools && (
