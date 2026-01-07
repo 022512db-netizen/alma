@@ -5,6 +5,7 @@ import { type ComponentProps, memo, useCallback, useEffect, useMemo, useRef, use
 import { Streamdown, defaultRemarkPlugins, defaultRehypePlugins } from 'streamdown';
 import { chatSynthManager } from '@/hooks/useChatSynth';
 import { useSettings } from '@/hooks/useSettings';
+import { ImageContextMenuProvider, useImageContextMenuHandler } from '@/hooks/useImageContextMenu';
 import remarkMath from 'remark-math';
 import { AsyncCode } from './async-code-block';
 import { visit } from 'unist-util-visit';
@@ -57,6 +58,7 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [originalFileUrl, setOriginalFileUrl] = useState<string | null>(null);
+    const contextMenu = useImageContextMenuHandler();
 
     useEffect(() => {
         if (!src) return;
@@ -134,6 +136,17 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         }
     }, [src]);
 
+    const handleContextMenu = useCallback(
+        (event: React.MouseEvent<HTMLImageElement>) => {
+            if (contextMenu && imageSrc) {
+                // Extract filename from originalFileUrl or src
+                const filename = originalFileUrl ? originalFileUrl.split('/').pop() : src?.split('/').pop();
+                contextMenu.handleImageContextMenu(event, imageSrc, filename);
+            }
+        },
+        [contextMenu, imageSrc, originalFileUrl, src]
+    );
+
     if (isLoading) {
         return (
             <span className={cn('inline-block rounded-md bg-muted animate-pulse', className)} style={{ width: 200, height: 150 }}>
@@ -154,7 +167,7 @@ const LocalImage = ({ src, alt, className, ...props }: React.ImgHTMLAttributes<H
         return null;
     }
 
-    return <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} {...props} />;
+    return <img src={imageSrc} alt={alt} className={cn('max-w-full h-auto rounded-md', className)} onContextMenu={handleContextMenu} {...props} />;
 };
 
 // Custom link component that opens URLs in the default browser
@@ -408,16 +421,18 @@ export const Response = memo(
         }, [isStreaming]);
 
         return (
-            <div ref={containerRef} className="relative">
-                <Streamdown
-                    key={`streamdown-${singleDollarTextMath}`}
-                    className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
-                    components={mergedComponents}
-                    remarkPlugins={remarkPlugins}
-                    rehypePlugins={rehypePlugins}
-                    {...props}
-                />
-            </div>
+            <ImageContextMenuProvider>
+                <div ref={containerRef} className="relative">
+                    <Streamdown
+                        key={`streamdown-${singleDollarTextMath}`}
+                        className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                        components={mergedComponents}
+                        remarkPlugins={remarkPlugins}
+                        rehypePlugins={rehypePlugins}
+                        {...props}
+                    />
+                </div>
+            </ImageContextMenuProvider>
         );
     },
     (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.isStreaming === nextProps.isStreaming

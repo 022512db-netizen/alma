@@ -21,3 +21,4 @@ export { useSkills, useSkill, useSkillsPath } from './useSkills';
 export { useACPCommands } from './useACPCommands';
 export { useThreadTodos } from './useThreadTodos';
 export type { TodoItem, TodoStatus, TodoState } from './useThreadTodos';
+export { ImageContextMenuProvider, useImageContextMenuHandler } from './useImageContextMenu';
