@@ -7847,7 +7847,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             imageSize: '4K',
                         };
                     }
-                    if (modelSupportsReasoning && reasoningEnabled) {
+                    // For plugin providers with Google SDK type (e.g., antigravity-auth),
+                    // only add thinkingConfig if the model name contains "thinking".
+                    // This is because Claude models like "claude-sonnet-4-5" don't support thinking,
+                    // only "claude-sonnet-4-5-thinking" variants do.
+                    const modelNameHasThinking = modelId.toLowerCase().includes('thinking');
+                    const isThinkingModel = pluginSdkType === 'google' ? modelNameHasThinking : modelSupportsReasoning;
+                    if (isThinkingModel && reasoningEnabled) {
                         googleOptions.thinkingConfig = {
                             thinkingBudget: getThinkingBudget(effectiveReasoningEffort),
                             includeThoughts: true,
