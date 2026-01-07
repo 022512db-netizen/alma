@@ -386,12 +386,25 @@ export function PluginsSettings() {
                     )}
                     <Collapsible open={expandedPlugin === plugin.id} onOpenChange={open => setExpandedPlugin(open ? plugin.id : null)}>
                         <div className="flex items-center justify-between">
-                            <CollapsibleTrigger asChild>
-                                <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground">
-                                    <ChevronDown size={12} className={`mr-1 transition-transform ${expandedPlugin === plugin.id ? 'rotate-180' : ''}`} />
-                                    {t('settings.plugins.viewDetails', 'View Details')}
-                                </Button>
-                            </CollapsibleTrigger>
+                            <div className="flex items-center gap-1">
+                                <CollapsibleTrigger asChild>
+                                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground">
+                                        <ChevronDown size={12} className={`mr-1 transition-transform ${expandedPlugin === plugin.id ? 'rotate-180' : ''}`} />
+                                        {t('settings.plugins.viewDetails', 'View Details')}
+                                    </Button>
+                                </CollapsibleTrigger>
+                                {plugin.manifest.contributes?.configuration && (
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-6 px-2 text-xs text-muted-foreground"
+                                        onClick={() => handleOpenConfiguration(plugin)}
+                                    >
+                                        <Settings2 size={12} className="mr-1" />
+                                        {t('settings.plugins.configuration', 'Configuration')}
+                                    </Button>
+                                )}
+                            </div>
                             <div className="flex items-center gap-1">
                                 <SourceIcon size={12} className="text-muted-foreground" />
                                 <code className="text-xs bg-muted px-1.5 py-0.5 rounded truncate max-w-[200px]">{plugin.sourcePath}</code>
@@ -444,18 +457,6 @@ export function PluginsSettings() {
                                                 );
                                             })}
                                         </div>
-                                    </div>
-                                )}
-                                {plugin.manifest.contributes?.configuration && (
-                                    <div className="space-y-1 cursor-pointer hover:opacity-80" onClick={() => handleOpenConfiguration(plugin)}>
-                                        <div className="text-xs font-medium flex items-center gap-1">
-                                            <Settings2 size={12} />
-                                            {t('settings.plugins.configuration', 'Configuration')}
-                                        </div>
-                                        <p className="text-xs text-muted-foreground">
-                                            {Object.keys(plugin.manifest.contributes.configuration.properties || {}).length}{' '}
-                                            {t('settings.plugins.settingsAvailable', 'settings available')}
-                                        </p>
                                     </div>
                                 )}
                                 <div className="p-2 bg-muted/50 rounded text-xs font-mono">
