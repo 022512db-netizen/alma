@@ -62,9 +62,15 @@ When adding memories:
 - Be selective - only store truly valuable, reusable information
 
 When deleting memories:
-- Provide a natural language description of what to forget (e.g., "user's job", "favorite color")
+- Provide a natural language description of what to forget
 - The tool will semantically search and delete matching memories
-- Use higher threshold (0.8-0.9) for precise deletion, lower (0.5-0.7) for broader deletion`,
+- Use higher threshold (0.8-0.9) for precise deletion, lower (0.5-0.7) for broader deletion
+
+Examples:
+- Add: { operation: "add", content: "User prefers dark mode and minimal UI", durability: "permanent" }
+- Add temporary: { operation: "add", content: "User is working on a React migration project", durability: "temporary" }
+- Delete: { operation: "delete", content: "user's job or occupation", threshold: 0.7 }
+- Precise delete: { operation: "delete", content: "user lives in Tokyo", threshold: 0.9, limit: 1 }`,
     inputSchema: zodSchema(operateMemoryInputSchema),
     outputSchema: zodSchema(operateMemoryOutputSchema),
     execute: async ({ operation, content, durability = 'permanent', tags, source = 'manual', importance = 0.5, threshold = 0.7, limit = 5 }) => {
