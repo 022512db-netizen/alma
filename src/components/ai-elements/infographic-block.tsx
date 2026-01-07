@@ -3,7 +3,7 @@
 import { cn } from '@/lib/utils';
 import { memo, useEffect, useRef, useState, useCallback, useId, useLayoutEffect } from 'react';
 import { Infographic } from '@antv/infographic';
-import { useTheme } from '@/hooks';
+import { useTheme, useSettings } from '@/hooks';
 import { Check, Copy, Download, Image, RotateCcw, ZoomIn, ZoomOut, Maximize2, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
@@ -28,6 +28,9 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
     const [copiedPng, setCopiedPng] = useState(false);
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
+    const { settings } = useSettings();
+    // Track theme config to re-render when theme changes
+    const currentThemeName = isDark ? settings?.themeConfig?.darkTheme : settings?.themeConfig?.lightTheme;
 
     // Track the last rendered code to avoid duplicate renders
     const lastRenderedCodeRef = useRef<string>('');
@@ -238,19 +241,23 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
 
     // Initialize infographic instance synchronously using useLayoutEffect
     // This ensures the instance is ready before any render effects run
+    // Re-create instance when theme changes to apply the correct built-in theme
     useLayoutEffect(() => {
         if (!containerRef.current) return;
 
-        // Create new Infographic instance
+        // Create new Infographic instance with the correct theme
+        // Use container width or default to a reasonable size
+        const containerWidth = containerRef.current.clientWidth || 600;
         infographicRef.current = new Infographic({
             container: containerRef.current,
-            width: 500,
-            padding: 0,
+            width: Math.max(containerWidth, 400),
+            padding: 20,
             editable: false,
+            theme: isDark ? 'dark' : 'default',
         });
 
         return () => {
-            // Cleanup on unmount
+            // Cleanup on unmount or theme change
             if (infographicRef.current) {
                 try {
                     infographicRef.current.destroy?.();
@@ -261,7 +268,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             }
             lastRenderedCodeRef.current = '';
         };
-    }, [containerId]);
+    }, [containerId, isDark]);
 
     // Render/update infographic when code or theme changes
     useEffect(() => {
@@ -344,57 +351,107 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
             }
         }
 
-        // Inject custom Alma theme if no theme is specified
-        // Check for 'theme' keyword anywhere in the DSL
-        const hasTheme = finalCode.split('\n').some(line => line.trim() === 'theme' || line.trim().startsWith('theme '));
-        if (!hasTheme) {
-            const updatedLines = finalCode.split('\n');
-            const infographicLineIndex = updatedLines.findIndex(line => line.trim().startsWith('infographic '));
-            if (infographicLineIndex !== -1) {
-                // Use Alma's color palette with correct DSL syntax
-                // Dark: background #282c34, foreground #dcdfe4, primary #61afef
-                // Light: background #f8fafc, foreground #1a1a1a, primary #7299a0
-                const themeLines = isDark
-                    ? [
-                          'theme',
-                          '  colorBg transparent',
-                          '  colorPrimary #61afef',
-                          '  palette #61afef #98c379 #c678dd #e06c75 #d19a66',
-                          '  base',
-                          '    text',
-                          '      fill #dcdfe4',
-                      ]
-                    : [
-                          'theme',
-                          '  colorBg transparent',
-                          '  colorPrimary #7299a0',
-                          '  palette #7299a0 #50a14f #a626a4 #e45649 #c18401',
-                          '  base',
-                          '    text',
-                          '      fill #1a1a1a',
-                      ];
-                updatedLines.splice(infographicLineIndex + 1, 0, ...themeLines);
-                finalCode = updatedLines.join('\n');
+        // Always apply the correct theme based on current mode
+        // First, remove any existing theme block to replace it
+        {
+            const codeLines = finalCode.split('\n');
+            // Find theme at root level (not inside data block)
+            let themeStartIndex = -1;
+            let themeEndIndex = -1;
+            for (let i = 0; i < codeLines.length; i++) {
+                const line = codeLines[i];
+                const trimmedLine = line.trim();
+                const lineIndent = line.match(/^(\s*)/)?.[1]?.length || 0;
+                // Theme at root level (indent 0)
+                if (lineIndent === 0 && (trimmedLine === 'theme' || trimmedLine.startsWith('theme '))) {
+                    themeStartIndex = i;
+                    // Find end of theme block
+                    for (let j = i + 1; j < codeLines.length; j++) {
+                        const nextLine = codeLines[j];
+                        const nextIndent = nextLine.match(/^(\s*)/)?.[1]?.length || 0;
+                        const nextTrimmed = nextLine.trim();
+                        // Theme block ends when we hit a non-empty line at indent 0
+                        if (nextTrimmed && nextIndent === 0) {
+                            themeEndIndex = j;
+                            break;
+                        }
+                    }
+                    if (themeEndIndex === -1) themeEndIndex = codeLines.length;
+                    break;
+                }
+            }
+            // Remove existing theme block if found
+            if (themeStartIndex !== -1) {
+                codeLines.splice(themeStartIndex, themeEndIndex - themeStartIndex);
+                finalCode = codeLines.join('\n');
             }
         }
 
-        // Skip if code hasn't changed (avoid duplicate renders)
-        if (finalCode === lastRenderedCodeRef.current) return;
+        // Don't inject theme in DSL - let the API handle it
+        // Theme is set via constructor and update() call
 
-        try {
-            // Render the infographic DSL
-            // The library is designed to handle streaming/incomplete DSL gracefully
-            infographicRef.current.render(finalCode);
-            lastRenderedCodeRef.current = finalCode;
-            setError(null);
-        } catch (err) {
-            // Don't show errors during streaming - the DSL might be incomplete
-            console.debug('Infographic render error (may be incomplete DSL):', err);
+        // Only re-render if code has changed
+        const codeChanged = finalCode !== lastRenderedCodeRef.current;
+        if (codeChanged) {
+            try {
+                // Render the infographic DSL
+                // The library is designed to handle streaming/incomplete DSL gracefully
+                infographicRef.current.render(finalCode);
+                lastRenderedCodeRef.current = finalCode;
+                setError(null);
+            } catch (err) {
+                // Don't show errors during streaming - the DSL might be incomplete
+                console.debug('Infographic render error (may be incomplete DSL):', err);
+                return;
+            }
         }
-    }, [code, isDark]);
+
+        // Always update theme colors (even if code hasn't changed)
+        // This ensures theme changes are applied immediately
+        // Use requestAnimationFrame to ensure CSS variables are updated
+        const updateTheme = () => {
+            try {
+                if (!infographicRef.current) return;
+
+                const computedStyle = getComputedStyle(document.documentElement);
+                const getVar = (name: string) => computedStyle.getPropertyValue(name).trim();
+
+                const colorPrimary = getVar('--primary') || (isDark ? '#61afef' : '#7299a0');
+                const palette = [
+                    getVar('--chart-1') || colorPrimary,
+                    getVar('--chart-4') || (isDark ? '#98c379' : '#50a14f'), // green
+                    getVar('--chart-2') || (isDark ? '#c678dd' : '#a626a4'), // purple
+                    getVar('--chart-5') || (isDark ? '#e06c75' : '#e45649'), // red
+                    getVar('--chart-3') || (isDark ? '#d19a66' : '#c18401'), // yellow
+                ];
+
+                // Get background color - use popover for light mode (matches page background)
+                const colorBg = isDark ? getVar('--background') || '#282c34' : getVar('--popover') || '#eef2f6';
+
+                infographicRef.current.update({
+                    theme: isDark ? 'dark' : 'default',
+                    themeConfig: {
+                        colorBg,
+                        colorPrimary,
+                        palette,
+                    },
+                });
+            } catch (err) {
+                console.debug('Infographic theme update error:', err);
+            }
+        };
+
+        // Delay theme update to ensure CSS variables are applied
+        requestAnimationFrame(() => {
+            requestAnimationFrame(updateTheme);
+        });
+    }, [code, isDark, currentThemeName]);
 
     return (
-        <div className={cn('my-4 w-full overflow-hidden rounded-xl border border-border bg-background', className)} data-streamdown="infographic-block">
+        <div
+            className={cn('my-4 w-full overflow-hidden rounded-xl border border-border bg-popover dark:bg-background', className)}
+            data-streamdown="infographic-block"
+        >
             <div className="flex items-center justify-between bg-muted/80 p-3 text-muted-foreground text-xs" data-streamdown="infographic-block-header">
                 <span className="ml-1 font-mono lowercase">infographic</span>
                 <div className="flex items-center gap-1">
@@ -454,7 +511,7 @@ export const InfographicBlock = memo(function InfographicBlock({ code, className
                 </div>
             </div>
             <div
-                className="overflow-hidden flex justify-center"
+                className="overflow-auto flex justify-center"
                 data-streamdown="infographic-block-body"
                 ref={wrapperRef}
                 onWheel={handleWheel}
