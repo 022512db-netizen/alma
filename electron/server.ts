@@ -1614,7 +1614,7 @@ export class APIServer {
      */
     private getPluginProviderEnabledModels(providerId: string): Array<{ id: string; name: string; capabilities?: Record<string, unknown> }> {
         try {
-            const settings = databaseService.getAppSettings();
+            const settings = databaseService.getSettings();
             if (!settings?.settingsData) return [];
 
             const parsed = JSON.parse(settings.settingsData);
@@ -1631,13 +1631,13 @@ export class APIServer {
      */
     private savePluginProviderEnabledModels(providerId: string, models: Array<{ id: string; name: string; capabilities?: Record<string, unknown> }>): void {
         try {
-            const settings = databaseService.getAppSettings();
+            const settings = databaseService.getSettings();
             const parsed = settings?.settingsData ? JSON.parse(settings.settingsData) : {};
 
             const key = this.getPluginProviderModelsKey(providerId);
             parsed[key] = models;
 
-            databaseService.saveAppSettings(JSON.stringify(parsed));
+            databaseService.saveSettings(JSON.stringify(parsed));
         } catch (error) {
             console.error(`Failed to save enabled models for plugin provider ${providerId}:`, error);
             throw error;
