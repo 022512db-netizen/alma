@@ -253,6 +253,7 @@ export interface ProviderModelInfo {
         functionCalling?: boolean;
         streaming?: boolean;
         reasoning?: boolean;
+        imageOutput?: boolean;
     };
     /** Provider-specific options (e.g., reasoning effort level) */
     providerOptions?: Record<string, unknown>;

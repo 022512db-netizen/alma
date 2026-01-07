@@ -7696,11 +7696,35 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 };
 
                 // Determine if model supports image output for responseModalities
-                // For plugin providers, use 'openai' as the provider type for capability checks
-                const providerTypeForCapabilities = provider?.type ?? 'openai';
-                const modelSupportsImageOutput = await supportsImageOutput(modelId, providerTypeForCapabilities);
-                // Determine if model supports reasoning/thinking
-                const modelSupportsReasoning = await supportsReasoning(modelId, providerTypeForCapabilities);
+                // For plugin providers, check model capabilities from the plugin provider first
+                let modelSupportsImageOutput = false;
+                let modelSupportsReasoning = false;
+                // Define providerTypeForCapabilities for later use (e.g., pricing info lookup)
+                const providerTypeForCapabilities = isPluginProvider ? 'plugin' : (provider?.type ?? 'openai');
+
+                if (isPluginProvider) {
+                    // Try to get capabilities from plugin provider's model info
+                    try {
+                        const pluginModels = await providerRegistry.getModels(providerId);
+                        const pluginModel = pluginModels.find(m => m.id === modelId);
+                        if (pluginModel?.capabilities) {
+                            modelSupportsImageOutput = pluginModel.capabilities.imageOutput ?? false;
+                            modelSupportsReasoning = pluginModel.capabilities.reasoning ?? false;
+                        }
+                    } catch (error) {
+                        console.error('Error getting plugin provider model capabilities:', error);
+                    }
+                    // If not found in plugin model info, fall back to global capability detection
+                    if (!modelSupportsImageOutput) {
+                        modelSupportsImageOutput = await supportsImageOutput(modelId, 'google');
+                    }
+                    if (!modelSupportsReasoning) {
+                        modelSupportsReasoning = await supportsReasoning(modelId, 'google');
+                    }
+                } else {
+                    modelSupportsImageOutput = await supportsImageOutput(modelId, providerTypeForCapabilities);
+                    modelSupportsReasoning = await supportsReasoning(modelId, providerTypeForCapabilities);
+                }
 
                 // Determine effective reasoning effort based on model capability and user preference
                 const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
@@ -7801,7 +7825,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // This is required because Gemini API requires thought signatures on all content parts
                 // when using models with thinking enabled (which includes image generation models)
                 // See: https://ai.google.dev/gemini-api/docs/thought-signatures
-                if (provider?.type === 'google' && modelSupportsImageOutput) {
+                // Also apply to plugin providers with Google SDK type
+                if ((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput) {
                     modelMessages = this.injectThoughtSignaturesForGemini(modelMessages);
                     console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${modelId}`);
                 }
