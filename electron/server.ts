@@ -7848,11 +7848,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         };
                     }
                     // For plugin providers with Google SDK type (e.g., antigravity-auth),
-                    // only add thinkingConfig if the model name contains "thinking".
-                    // This is because Claude models like "claude-sonnet-4-5" don't support thinking,
-                    // only "claude-sonnet-4-5-thinking" variants do.
+                    // determine if the model supports thinking based on:
+                    // - Claude models: require "thinking" in model name (claude-sonnet-4-5-thinking vs claude-sonnet-4-5)
+                    // - Other models (Gemini, image models): use the reasoning capability from plugin
                     const modelNameHasThinking = modelId.toLowerCase().includes('thinking');
-                    const isThinkingModel = pluginSdkType === 'google' ? modelNameHasThinking : modelSupportsReasoning;
+                    const isClaudeModel = modelId.toLowerCase().includes('claude');
+                    const isThinkingModel =
+                        pluginSdkType === 'google' ? (isClaudeModel ? modelNameHasThinking : modelSupportsReasoning) : modelSupportsReasoning;
                     if (isThinkingModel && reasoningEnabled) {
                         googleOptions.thinkingConfig = {
                             thinkingBudget: getThinkingBudget(effectiveReasoningEffort),
