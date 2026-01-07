@@ -356,6 +356,7 @@ export class DatabaseService {
                 icon TEXT,
                 source TEXT NOT NULL,
                 source_path TEXT NOT NULL,
+                install_url TEXT,
                 manifest TEXT NOT NULL,
                 enabled INTEGER NOT NULL DEFAULT 1,
                 settings TEXT NOT NULL DEFAULT '{}',
@@ -657,6 +658,13 @@ export class DatabaseService {
                 "UPDATE providers SET api_format = CASE WHEN is_response_api = 1 THEN 'openai-responses' ELSE 'openai-chat' END WHERE type = 'custom' AND api_format IS NULL"
             );
         } catch {}
+        // Migration: Add install_url column to plugins table for update checks
+        try {
+            this.sqlite.exec('ALTER TABLE plugins ADD COLUMN install_url TEXT');
+        } catch {
+            // Column may already exist
+        }
+
         // Migration: Recreate plugin_permissions table with new schema (TEXT id, created_at, updated_at)
         try {
             // Check if table exists with old schema (INTEGER id, no created_at)
