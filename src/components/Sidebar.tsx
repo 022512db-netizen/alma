@@ -557,7 +557,12 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                             onBlur={() => {
                                                                                 // Delay blur handling to avoid race conditions
                                                                                 setTimeout(() => {
-                                                                                    if (isRenameFocusedRef.current) {
+                                                                                    // Only submit if focus was established and the input is no longer active
+                                                                                    // This prevents spurious blur events during initial render from triggering submit
+                                                                                    if (
+                                                                                        isRenameFocusedRef.current &&
+                                                                                        document.activeElement !== renameInputRef.current
+                                                                                    ) {
                                                                                         void handleRenameSubmit();
                                                                                     }
                                                                                 }, 100);
