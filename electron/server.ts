@@ -7723,8 +7723,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Build provider options based on provider type
                 const providerOptions: Record<string, any> = {};
 
-                // Google provider options (skip for plugin providers)
-                if (provider?.type === 'google') {
+                // Get SDK type for plugin providers (used for provider options)
+                const pluginSdkType = isPluginProvider ? providerRegistry.getSDKType(providerId) : null;
+
+                // Google provider options (for both database providers and plugin providers with google SDK type)
+                if (provider?.type === 'google' || pluginSdkType === 'google') {
                     const googleOptions: Record<string, any> = {
                         // Safety settings: disable all harm categories
                         safetySettings: [
