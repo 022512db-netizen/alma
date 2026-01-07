@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { app } from 'electron';
 import { createHash } from 'crypto';
-import * as esbuild from 'esbuild-wasm';
+import * as esbuild from 'esbuild';
 import {
     type PluginManifest,
     type PluginInfo,
@@ -176,7 +176,6 @@ class PluginManager {
     private globalPluginsPath: string;
     private npmCachePath: string;
     private initialized = false;
-    private esbuildWasmInitialized = false;
 
     // Database callbacks
     private getPluginStates: GetPluginStatesCallback | null = null;
@@ -245,37 +244,7 @@ class PluginManager {
     }
 
     /**
-     * Initialize esbuild-wasm
-     */
-    private async initEsbuildWasm(): Promise<void> {
-        if (this.esbuildWasmInitialized) {
-            return;
-        }
-
-        try {
-            // In production, the WASM binary is unpacked from ASAR and we need to specify its location
-            if (app.isPackaged) {
-                // When packaged, process.resourcesPath points to the resources directory
-                // The unpacked ASAR content is at app.asar.unpacked alongside app.asar
-                const wasmPath = path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules', 'esbuild-wasm', 'esbuild.wasm');
-                console.log(`[Plugins] esbuild-wasm path: ${wasmPath}`);
-                await esbuild.initialize({
-                    wasmURL: `file://${wasmPath}`,
-                });
-            } else {
-                // In development, let esbuild-wasm find the binary automatically
-                await esbuild.initialize({});
-            }
-            this.esbuildWasmInitialized = true;
-            console.log('[Plugins] esbuild-wasm initialized successfully');
-        } catch (error) {
-            console.error('[Plugins] Failed to initialize esbuild-wasm:', error);
-            throw error;
-        }
-    }
-
-    /**
-     * Compile TypeScript file to JavaScript using esbuild-wasm
+     * Compile TypeScript file to JavaScript using esbuild
      */
     private async compileTypeScript(tsPath: string): Promise<string> {
         const cacheDir = path.join(app.getPath('userData'), 'plugin-cache');
@@ -308,8 +277,6 @@ const __filename = __esm_fileURLToPath(import.meta.url);
 const __dirname = __esm_dirname(__filename);
 `
             : '';
-
-        await this.initEsbuildWasm();
 
         const result = await esbuild.build({
             entryPoints: [tsPath],
