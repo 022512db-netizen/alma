@@ -74,7 +74,9 @@ class ChatAPIClient {
                     rawData.includes('"type":"generation_stopped"') ||
                     rawData.includes('"type":"generation_error"') ||
                     rawData.includes('"type":"thread_generating"') ||
-                    rawData.includes('"type":"todo_update"'));
+                    rawData.includes('"type":"todo_update"') ||
+                    rawData.includes('"type":"message_added"') ||
+                    rawData.includes('"type":"message_delta"'));
 
             const processMessage = () => {
                 try {
