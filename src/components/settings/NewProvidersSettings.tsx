@@ -1186,12 +1186,13 @@ export function NewProvidersSettings() {
         setProviders(prev =>
             prev.map(p => {
                 if (p.id === providerId) {
+                    const currentModels = p.models || [];
                     if (enabled) {
                         // Get model info from availableModels to preserve display name, providerOptions, and capabilities
-                        const modelInfo = p.availableModels.find(m => m.id === modelId);
+                        const modelInfo = p.availableModels?.find(m => m.id === modelId);
                         const modelName = modelInfo?.name || modelId;
                         updatedModels = [
-                            ...p.models,
+                            ...currentModels,
                             {
                                 id: modelId,
                                 name: modelName,
@@ -1200,7 +1201,7 @@ export function NewProvidersSettings() {
                             },
                         ];
                     } else {
-                        updatedModels = p.models.filter(m => m.id !== modelId);
+                        updatedModels = currentModels.filter(m => m.id !== modelId);
                     }
                     return { ...p, models: updatedModels };
                 }
@@ -1217,14 +1218,15 @@ export function NewProvidersSettings() {
             setProviders(prev =>
                 prev.map(p => {
                     if (p.id === providerId) {
+                        const currentModels = p.models || [];
                         if (enabled) {
                             // Revert: remove the model we just added
-                            return { ...p, models: p.models.filter(m => m.id !== modelId) };
+                            return { ...p, models: currentModels.filter(m => m.id !== modelId) };
                         } else {
                             // Revert: add back the model we just removed
-                            const modelInfo = p.availableModels.find(m => m.id === modelId);
+                            const modelInfo = p.availableModels?.find(m => m.id === modelId);
                             const modelName = modelInfo?.name || modelId;
-                            return { ...p, models: [...p.models, { id: modelId, name: modelName }] };
+                            return { ...p, models: [...currentModels, { id: modelId, name: modelName }] };
                         }
                     }
                     return p;
@@ -3294,7 +3296,7 @@ export function NewProvidersSettings() {
                                                 {provider.availableModels && provider.availableModels.length > 0 ? (
                                                     <VirtualModelsList
                                                         models={provider.availableModels}
-                                                        enabledModels={provider.models}
+                                                        enabledModels={provider.models || []}
                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities || []}
                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
                                                     />
