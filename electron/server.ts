@@ -53,7 +53,7 @@ import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './da
 import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
-import { toolHooksContext } from './tools/toolHooks';
+import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
@@ -3864,16 +3864,26 @@ export class APIServer {
             toolEntries.push([key, builtInTools[key]]);
         }
 
-        // Add MCP tools
+        // Add MCP tools (wrapped with hooks to enable plugin event tracking)
         const mcpToolSet = mcpClientManager.getMCPToolSet();
         console.log('[Tools] Available MCP tools from mcpClientManager:', Object.keys(mcpToolSet));
 
+        // Collect MCP tools to wrap
+        const mcpToolsToWrap: Record<string, any> = {};
         for (const key of mcpToolKeys) {
             if (mcpToolSet[key]) {
-                toolEntries.push([key, mcpToolSet[key]]);
+                mcpToolsToWrap[key] = mcpToolSet[key];
                 console.log('[Tools] Added MCP tool:', key);
             } else {
                 console.log('[Tools] MCP tool not found:', key);
+            }
+        }
+
+        // Wrap MCP tools with hooks (like built-in tools) so plugin events are triggered
+        if (Object.keys(mcpToolsToWrap).length > 0) {
+            const wrappedMcpTools = wrapToolsWithHooks(mcpToolsToWrap);
+            for (const [key, tool] of Object.entries(wrappedMcpTools)) {
+                toolEntries.push([key, tool]);
             }
         }
 
@@ -6932,8 +6942,9 @@ ${memoryList}`;
                         }
 
                         if (Object.keys(selectedMcpTools).length > 0) {
-                            // Wrap MCP tools with acpTools() - it handles merging with provider tools internally
-                            selectedTools = acpTools(selectedMcpTools);
+                            // First wrap with hooks for plugin event tracking, then wrap with acpTools
+                            const wrappedMcpTools = wrapToolsWithHooks(selectedMcpTools);
+                            selectedTools = acpTools(wrappedMcpTools);
                             console.log('[ACP] Using acpTools() for MCP tools:', Object.keys(selectedMcpTools));
                         } else {
                             // No valid MCP tools found, use ACP provider's built-in tools
@@ -7868,7 +7879,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 console.log(
                     `[Chat] streamTextOptions.maxOutputTokens=${'maxOutputTokens' in streamTextOptions ? streamTextOptions.maxOutputTokens : 'not set'}`
                 );
-                const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
                 const toolTimingTracker: ToolCallTimingTracker = {
                     startTimes: new Map(),
@@ -7879,12 +7889,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 const messageStorageId = `${threadId}--${uiMessageId}`;
 
                 // Set the permission manager context so tools can access threadId and messageId
+                // IMPORTANT: Must be set BEFORE streamText() so tools have context when executed
                 toolPermissionManager.setContext({
                     threadId,
                     messageId: messageStorageId,
                 });
 
                 // Set the tool hooks context so plugin hooks can access threadId and messageId
+                // IMPORTANT: Must be set BEFORE streamText() so hooks are triggered for tool executions
                 toolHooksContext.setContext({
                     threadId,
                     messageId: messageStorageId,
@@ -7892,6 +7904,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 // Set the current thread ID for todo management
                 setCurrentThreadId(threadId);
+
+                const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
                 // Set up subagent context for Task tool streaming
                 const subagentRuntimeContext: SubagentRuntimeContext = {
