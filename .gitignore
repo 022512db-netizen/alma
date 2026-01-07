@@ -34,6 +34,9 @@ out
 
 .beads/
 
+# Vendor binaries (downloaded during build)
+vendor/
+
 # VitePress
 .vitepress/dist
 .vitepress/cache

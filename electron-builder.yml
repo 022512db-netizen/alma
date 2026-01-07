@@ -29,6 +29,11 @@ extraResources:
   - from: public/AppIcons
     to: AppIcons
 mac:
+  extraResources:
+    - from: vendor/bun/darwin-${arch}
+      to: bun
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.icns
   identity: EFC178AB995E84BF989204E183F764BD8FCB9BB6
   notarize: true
@@ -45,6 +50,11 @@ mac:
 dmg:
   artifactName: '${name}-${version}-${os}-${arch}.${ext}'
 win:
+  extraResources:
+    - from: vendor/bun/win32-${arch}
+      to: bun
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.ico
   target:
     - target: nsis
@@ -57,6 +67,11 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
 linux:
+  extraResources:
+    - from: vendor/bun/linux-${arch}
+      to: bun
+      filter:
+        - "**/*"
   icon: public/AppIcons/alma.png
   target:
     - target: deb

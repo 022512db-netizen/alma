@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import { app } from 'electron';
 import { createHash } from 'crypto';
-import * as esbuild from 'esbuild';
+import { execSync } from 'child_process';
 import {
     type PluginManifest,
     type PluginInfo,
@@ -244,7 +244,29 @@ class PluginManager {
     }
 
     /**
-     * Compile TypeScript file to JavaScript using esbuild
+     * Get path to bundled Bun binary
+     */
+    private getBunPath(): string {
+        const platform = process.platform;
+        const arch = process.arch;
+        const bunFilename = platform === 'win32' ? 'bun.exe' : 'bun';
+
+        if (app.isPackaged) {
+            // In production, Bun binary is in extraResources
+            return path.join(process.resourcesPath, 'bun', bunFilename);
+        } else {
+            // In development, use system bun or vendor bun
+            const vendorBunPath = path.join(process.cwd(), 'vendor', 'bun', `${platform}-${arch}`, bunFilename);
+            if (fs.existsSync(vendorBunPath)) {
+                return vendorBunPath;
+            }
+            // Fall back to system bun
+            return 'bun';
+        }
+    }
+
+    /**
+     * Compile TypeScript file to JavaScript using Bun
      */
     private async compileTypeScript(tsPath: string): Promise<string> {
         const cacheDir = path.join(app.getPath('userData'), 'plugin-cache');
@@ -268,34 +290,51 @@ class PluginManager {
         const sourceContent = fs.readFileSync(tsPath, 'utf-8');
         const needsFilenameShim = sourceContent.includes('__filename') || sourceContent.includes('__dirname');
 
-        // Only add ESM compatibility banner if the plugin actually uses __filename/__dirname
-        const esmBanner = needsFilenameShim
-            ? `
+        const bunPath = this.getBunPath();
+        console.log(`[Plugins] Using Bun at: ${bunPath}`);
+
+        // Create a temporary wrapper file if we need the ESM shim
+        let entryPath = tsPath;
+        let tempWrapperPath: string | null = null;
+
+        if (needsFilenameShim) {
+            // Create a wrapper that adds the shim
+            const shimCode = `
 import { fileURLToPath as __esm_fileURLToPath } from 'url';
 import { dirname as __esm_dirname } from 'path';
 const __filename = __esm_fileURLToPath(import.meta.url);
 const __dirname = __esm_dirname(__filename);
-`
-            : '';
 
-        const result = await esbuild.build({
-            entryPoints: [tsPath],
-            bundle: true,
-            format: 'esm',
-            platform: 'node',
-            target: 'node18',
-            outfile: cachedPath,
-            external: ['electron', 'zod'],
-            logLevel: 'warning',
-            ...(esmBanner ? { banner: { js: esmBanner } } : {}),
-        });
-
-        if (result.errors.length > 0) {
-            throw new Error(`TypeScript compilation failed: ${result.errors.map(e => e.text).join('\n')}`);
+export * from '${tsPath.replace(/\\/g, '/')}';
+import _default from '${tsPath.replace(/\\/g, '/')}';
+export default _default;
+`;
+            tempWrapperPath = path.join(cacheDir, `${cacheKey}-wrapper.ts`);
+            fs.writeFileSync(tempWrapperPath, shimCode);
+            entryPath = tempWrapperPath;
         }
 
-        console.log(`[Plugins] Compiled TypeScript to: ${cachedPath}`);
-        return cachedPath;
+        try {
+            // Use Bun to build the TypeScript file
+            const cmd = `"${bunPath}" build "${entryPath}" --outfile "${cachedPath}" --target node --format esm --external electron --external zod`;
+            console.log(`[Plugins] Running: ${cmd}`);
+
+            execSync(cmd, {
+                encoding: 'utf-8',
+                stdio: ['pipe', 'pipe', 'pipe'],
+            });
+
+            console.log(`[Plugins] Compiled TypeScript to: ${cachedPath}`);
+            return cachedPath;
+        } catch (error) {
+            const err = error as { stderr?: string; message?: string };
+            throw new Error(`TypeScript compilation failed: ${err.stderr || err.message}`);
+        } finally {
+            // Clean up temporary wrapper
+            if (tempWrapperPath && fs.existsSync(tempWrapperPath)) {
+                fs.unlinkSync(tempWrapperPath);
+            }
+        }
     }
 
     /**

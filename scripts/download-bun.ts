@@ -1,0 +1,165 @@
+/**
+ * Download Bun binaries for bundling with Electron app.
+ * Run this script before building to ensure Bun binaries are available.
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import * as https from 'https';
+import { execSync } from 'child_process';
+
+const BUN_VERSION = '1.1.42';
+
+interface BunBinary {
+    platform: string;
+    arch: string;
+    url: string;
+    filename: string;
+}
+
+const BINARIES: BunBinary[] = [
+    {
+        platform: 'darwin',
+        arch: 'arm64',
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-darwin-aarch64.zip`,
+        filename: 'bun',
+    },
+    {
+        platform: 'darwin',
+        arch: 'x64',
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-darwin-x64.zip`,
+        filename: 'bun',
+    },
+    {
+        platform: 'linux',
+        arch: 'x64',
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-linux-x64.zip`,
+        filename: 'bun',
+    },
+    {
+        platform: 'win32',
+        arch: 'x64',
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${BUN_VERSION}/bun-windows-x64.zip`,
+        filename: 'bun.exe',
+    },
+];
+
+const VENDOR_DIR = path.join(process.cwd(), 'vendor', 'bun');
+
+async function downloadFile(url: string, dest: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+        const file = fs.createWriteStream(dest);
+
+        const request = (urlStr: string) => {
+            https
+                .get(urlStr, response => {
+                    // Handle redirects
+                    if (response.statusCode === 302 || response.statusCode === 301) {
+                        const redirectUrl = response.headers.location;
+                        if (redirectUrl) {
+                            request(redirectUrl);
+                            return;
+                        }
+                    }
+
+                    if (response.statusCode !== 200) {
+                        reject(new Error(`Failed to download: ${response.statusCode}`));
+                        return;
+                    }
+
+                    response.pipe(file);
+                    file.on('finish', () => {
+                        file.close();
+                        resolve();
+                    });
+                })
+                .on('error', err => {
+                    fs.unlinkSync(dest);
+                    reject(err);
+                });
+        };
+
+        request(url);
+    });
+}
+
+async function downloadBunBinary(binary: BunBinary): Promise<void> {
+    const platformDir = path.join(VENDOR_DIR, `${binary.platform}-${binary.arch}`);
+    const binaryPath = path.join(platformDir, binary.filename);
+    const zipPath = path.join(platformDir, 'bun.zip');
+
+    // Check if binary already exists
+    if (fs.existsSync(binaryPath)) {
+        console.log(`✓ ${binary.filename} already exists`);
+        return;
+    }
+
+    console.log(`Downloading ${binary.filename}...`);
+
+    // Create directory
+    fs.mkdirSync(platformDir, { recursive: true });
+
+    // Download zip
+    await downloadFile(binary.url, zipPath);
+
+    // Extract zip
+    console.log(`Extracting ${binary.filename}...`);
+
+    if (process.platform === 'win32') {
+        execSync(`powershell -command "Expand-Archive -Path '${zipPath}' -DestinationPath '${platformDir}' -Force"`, {
+            stdio: 'inherit',
+        });
+    } else {
+        execSync(`unzip -o "${zipPath}" -d "${platformDir}"`, { stdio: 'inherit' });
+    }
+
+    // Find and rename the extracted binary
+    const extractedDir = fs.readdirSync(platformDir).find(f => f.startsWith('bun-') && fs.statSync(path.join(platformDir, f)).isDirectory());
+
+    if (extractedDir) {
+        const extractedBinaryName = binary.platform === 'win32' ? 'bun.exe' : 'bun';
+        const extractedBinaryPath = path.join(platformDir, extractedDir, extractedBinaryName);
+        if (fs.existsSync(extractedBinaryPath)) {
+            // Copy instead of rename to avoid issues
+            fs.copyFileSync(extractedBinaryPath, binaryPath);
+            // Clean up extracted directory and __MACOSX
+            fs.rmSync(path.join(platformDir, extractedDir), { recursive: true, force: true });
+            const macosxDir = path.join(platformDir, '__MACOSX');
+            if (fs.existsSync(macosxDir)) {
+                fs.rmSync(macosxDir, { recursive: true, force: true });
+            }
+        }
+    }
+
+    // Make executable (Unix only)
+    if (binary.platform !== 'win32') {
+        fs.chmodSync(binaryPath, 0o755);
+    }
+
+    // Clean up zip
+    fs.unlinkSync(zipPath);
+
+    console.log(`✓ ${binary.filename} downloaded and extracted`);
+}
+
+async function main() {
+    console.log(`Downloading Bun v${BUN_VERSION} binaries...`);
+    console.log(`Target directory: ${VENDOR_DIR}\n`);
+
+    // Create vendor directory
+    fs.mkdirSync(VENDOR_DIR, { recursive: true });
+
+    // Download all binaries
+    for (const binary of BINARIES) {
+        try {
+            await downloadBunBinary(binary);
+        } catch (error) {
+            console.error(`Failed to download ${binary.filename}:`, error);
+            process.exit(1);
+        }
+    }
+
+    console.log('\n✓ All Bun binaries downloaded successfully');
+}
+
+main().catch(console.error);
