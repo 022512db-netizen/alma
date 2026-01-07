@@ -52,14 +52,16 @@ const operateMemoryOutputSchema = z.object({
 export const operateMemoryTool = tool<z.infer<typeof operateMemoryInputSchema>, z.infer<typeof operateMemoryOutputSchema>>({
     description: `Manage memories by adding new memories or deleting existing ones.
 
-Use this tool when you need to:
-- Store important information about the user for future conversations (add operation)
-- Remove outdated or incorrect memories (delete operation)
+IMPORTANT: Only use this tool when the user EXPLICITLY asks you to:
+- Remember something (e.g., "remember that I...", "save this preference", "keep this in mind")
+- Forget something (e.g., "forget that...", "delete the memory about...", "remove what you know about...")
+- Update stored information (e.g., "that's no longer true", "update my...", "I changed my...")
 
-When adding memories:
+Do NOT use this tool proactively to store information from conversations. The system has a separate auto-summarization feature for that. Only respond to explicit user requests.
+
+When adding memories (only if user explicitly requests):
 - Use "permanent" durability for stable facts (user preferences, identity, skills)
 - Use "temporary" durability for time-sensitive info (ongoing projects, deadlines)
-- Be selective - only store truly valuable, reusable information
 
 When deleting memories:
 - Provide a natural language description of what to forget
