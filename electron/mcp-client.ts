@@ -157,20 +157,40 @@ class MCPClientManager extends EventEmitter {
 
         try {
             let transport: Transport;
+            let client: Client;
+            let connected = false;
 
             if (isMCPStdioConfig(config)) {
                 transport = await this.createStdioTransport(name, config);
+                client = new Client({
+                    name: 'alma',
+                    version: '1.0.0',
+                });
+
+                // Connect and initialize with timeout
+                const connectWithTimeout = async (t: Transport, c: Client) => {
+                    const timeoutPromise = new Promise<never>((_, reject) =>
+                        setTimeout(() => reject(new Error(`Connection timeout after ${CONNECTION_TIMEOUT / 1000}s`)), CONNECTION_TIMEOUT)
+                    );
+                    await Promise.race([c.connect(t), timeoutPromise]);
+                };
+
+                await connectWithTimeout(transport, client);
+                connected = true;
             } else if (isRemote) {
-                transport = await this.createRemoteTransport(name, config);
+                // Try Streamable HTTP first, fall back to SSE on connection failure
+                const result = await this.connectRemoteServer(name, config, CONNECTION_TIMEOUT);
+                transport = result.transport;
+                client = result.client;
+                connected = true;
             } else {
                 console.error(`[MCP:${name}] Unknown config type`);
                 return;
             }
 
-            const client = new Client({
-                name: 'alma',
-                version: '1.0.0',
-            });
+            if (!connected) {
+                throw new Error('Failed to connect');
+            }
 
             const instance: MCPServerInstance = {
                 name,
@@ -182,16 +202,6 @@ class MCPClientManager extends EventEmitter {
             };
 
             this.servers.set(name, instance);
-
-            // Connect and initialize with timeout
-            const connectWithTimeout = async () => {
-                const timeoutPromise = new Promise<never>((_, reject) =>
-                    setTimeout(() => reject(new Error(`Connection timeout after ${CONNECTION_TIMEOUT / 1000}s`)), CONNECTION_TIMEOUT)
-                );
-                await Promise.race([client.connect(transport), timeoutPromise]);
-            };
-
-            await connectWithTimeout();
             console.log(`[MCP:${name}] Connected`);
 
             // Discover tools (with a shorter timeout)
@@ -265,7 +275,7 @@ class MCPClientManager extends EventEmitter {
         return transport;
     }
 
-    private async createRemoteTransport(name: string, config: MCPRemoteConfigData): Promise<Transport> {
+    private async connectRemoteServer(name: string, config: MCPRemoteConfigData, connectionTimeout: number): Promise<{ transport: Transport; client: Client }> {
         const url = new URL(config.url);
 
         // Get OAuth provider for this server (will be used if server requires OAuth)
@@ -281,26 +291,70 @@ class MCPClientManager extends EventEmitter {
             mcpOAuthManager.notifyNeedsReauth(name, name);
         }
 
-        // Try Streamable HTTP first (new protocol), fall back to SSE
+        const connectWithTimeout = async (transport: Transport, client: Client) => {
+            const timeoutPromise = new Promise<never>((_, reject) =>
+                setTimeout(() => reject(new Error(`Connection timeout after ${connectionTimeout / 1000}s`)), connectionTimeout)
+            );
+            await Promise.race([client.connect(transport), timeoutPromise]);
+        };
+
+        // Try Streamable HTTP first (new protocol)
+        console.log(`[MCP:${name}] Trying Streamable HTTP transport...`);
+        const streamableTransport = new StreamableHTTPClientTransport(url, {
+            requestInit: {
+                headers: config.headers,
+            },
+            authProvider,
+        });
+        const streamableClient = new Client({
+            name: 'alma',
+            version: '1.0.0',
+        });
+
         try {
-            console.log(`[MCP:${name}] Trying Streamable HTTP transport...`);
-            const transport = new StreamableHTTPClientTransport(url, {
-                requestInit: {
-                    headers: config.headers,
-                },
-                authProvider, // SDK will automatically handle OAuth if server returns 401
-            });
-            return transport;
-        } catch (error) {
-            console.log(`[MCP:${name}] Streamable HTTP failed, trying SSE transport...`);
+            await connectWithTimeout(streamableTransport, streamableClient);
+            console.log(`[MCP:${name}] Connected via Streamable HTTP`);
+            return { transport: streamableTransport, client: streamableClient };
+        } catch (streamableError) {
+            console.log(`[MCP:${name}] Streamable HTTP failed: ${streamableError instanceof Error ? streamableError.message : streamableError}`);
+            console.log(`[MCP:${name}] Trying SSE transport...`);
+
+            // Close the failed client
+            try {
+                await streamableClient.close();
+            } catch {
+                // Ignore close errors
+            }
+
             // Fall back to SSE transport
-            const transport = new SSEClientTransport(url, {
+            const sseTransport = new SSEClientTransport(url, {
                 requestInit: {
                     headers: config.headers,
                 },
-                authProvider, // SDK will automatically handle OAuth if server returns 401
+                authProvider,
             });
-            return transport;
+            const sseClient = new Client({
+                name: 'alma',
+                version: '1.0.0',
+            });
+
+            try {
+                await connectWithTimeout(sseTransport, sseClient);
+                console.log(`[MCP:${name}] Connected via SSE`);
+                return { transport: sseTransport, client: sseClient };
+            } catch (sseError) {
+                // Close the failed client
+                try {
+                    await sseClient.close();
+                } catch {
+                    // Ignore close errors
+                }
+
+                // Both transports failed, throw with combined error info
+                const streamableMsg = streamableError instanceof Error ? streamableError.message : String(streamableError);
+                const sseMsg = sseError instanceof Error ? sseError.message : String(sseError);
+                throw new Error(`Streamable HTTP error: ${streamableMsg}; SSE error: ${sseMsg}`);
+            }
         }
     }
 
