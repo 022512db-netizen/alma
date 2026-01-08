@@ -239,6 +239,10 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
     const sdkConfig = await providerRegistry.getSDKConfig(providerId);
     const sdkType = providerRegistry.getSDKType(providerId);
 
+    console.log(
+        `[AIModel] Creating model for plugin provider: ${providerId}, model: ${modelId}, sdkType: ${sdkType}, useResponsesAPI: ${sdkConfig.useResponsesAPI}`
+    );
+
     // Create model using the appropriate SDK based on provider's sdkType
     // The custom fetch wrapper handles OAuth headers, request transformation, etc.
     switch (sdkType) {
@@ -325,8 +329,14 @@ export async function getProviderTypeById(providerId: string): Promise<string | 
  * @returns The AI model instance, or null if provider not found/disabled/not authenticated
  */
 export async function getAIModelByProviderId(providerId: string, modelId: string) {
+    console.log(`[AIModel] getAIModelByProviderId called: providerId=${providerId}, modelId=${modelId}, isPlugin=${isPluginProvider(providerId)}`);
     if (isPluginProvider(providerId)) {
-        // Plugin provider - get AI model directly
+        // Plugin provider - check authentication first
+        const isAuth = await providerRegistry.isAuthenticated(providerId);
+        console.log(`[AIModel] Plugin provider authentication check: ${isAuth}`);
+        if (!isAuth) {
+            return null;
+        }
         return getAIModelForPluginProvider(providerId, modelId);
     } else {
         // Database provider

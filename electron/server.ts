@@ -6124,31 +6124,35 @@ English only. Match the storage format. No quotes around output.`,
     // Generate a concise title for a thread based on conversation content
     private async generateThreadTitle(threadId: string, messages: UIMessage[]): Promise<string | null> {
         const startTime = performance.now();
+        console.log(`[TitleGen] Starting title generation for thread ${threadId}`);
         try {
             // Get the tool model for title generation
+            console.log('[TitleGen] Getting effective tool model...');
             const toolModelResult = await getEffectiveToolModel();
+            console.log(`[TitleGen] Tool model result:`, JSON.stringify(toolModelResult));
             if (!toolModelResult.model) {
-                console.log('[ToolModel] No tool model available for title generation');
+                console.log('[TitleGen] No tool model available for title generation');
                 return null;
             }
 
             const parsedToolModel = parseModelString(toolModelResult.model);
+            console.log(`[TitleGen] Parsed tool model:`, JSON.stringify(parsedToolModel));
             if (!parsedToolModel) {
-                console.log('[ToolModel] Invalid tool model format');
+                console.log('[TitleGen] Invalid tool model format');
                 return null;
             }
             const { providerId, modelId } = parsedToolModel;
 
             // Get AI model (handles both database and plugin providers)
+            console.log(`[TitleGen] Getting AI model for provider=${providerId}, model=${modelId}...`);
             const aiModel = await getAIModelByProviderId(providerId, modelId);
+            console.log(`[TitleGen] AI model obtained: ${aiModel ? 'yes' : 'no'}`);
             if (!aiModel) {
-                console.log('[ToolModel] Tool model provider not found, disabled, or not authenticated');
+                console.log('[TitleGen] Tool model provider not found, disabled, or not authenticated');
                 return null;
             }
 
-            console.log(
-                `[ToolModel] Generating title for thread ${threadId} using ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`
-            );
+            console.log(`[TitleGen] Generating title for thread ${threadId} using ${toolModelResult.model} (auto-detected: ${toolModelResult.isAutoDetected})`);
 
             // Broadcast that title generation has started
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: true });
@@ -6162,6 +6166,7 @@ English only. Match the storage format. No quotes around output.`,
                 })
                 .join('\n\n');
 
+            console.log(`[TitleGen] Calling generateText with conversation text (${conversationText.length} chars)...`);
             const result = await generateText({
                 model: aiModel,
                 messages: [
@@ -6179,11 +6184,12 @@ Do NOT include any explanation, just output the title directly.`,
                     },
                 ],
             });
+            console.log(`[TitleGen] generateText returned:`, JSON.stringify({ text: result.text, finishReason: result.finishReason }));
 
             const title = result.text.trim().replace(/^["']|["']$/g, ''); // Remove any surrounding quotes
             const duration = ((performance.now() - startTime) / 1000).toFixed(2);
-            console.log(`[ToolModel] Title generation completed in ${duration}s`);
-            console.log(`[ToolModel] Generated title: "${title}"`);
+            console.log(`[TitleGen] Title generation completed in ${duration}s`);
+            console.log(`[TitleGen] Generated title: "${title}"`);
 
             // Update the thread with the new title
             if (title && title.length > 0 && title.length <= 100) {
@@ -6193,12 +6199,13 @@ Do NOT include any explanation, just output the title directly.`,
                 return title;
             }
 
+            console.log(`[TitleGen] Title invalid or empty, not updating thread`);
             // Broadcast that title generation has finished (even if no title was generated)
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
         } catch (error) {
             const duration = ((performance.now() - startTime) / 1000).toFixed(2);
-            console.error(`[ToolModel] Title generation failed after ${duration}s:`, error);
+            console.error(`[TitleGen] Title generation failed after ${duration}s:`, error);
             // Broadcast that title generation has finished due to error
             this.broadcastThreadSync('title_generating', { id: threadId, isGeneratingTitle: false });
             return null;
