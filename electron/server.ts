@@ -6700,15 +6700,6 @@ ${memoryList}`;
             sourceClient?: WebSocket;
         }
     ) {
-        console.log('=== GENERATE CHAT RESPONSE DEBUG ===');
-        console.log('Thread ID:', threadId);
-        console.log('Model:', model);
-        console.log('Mode:', userMessage ? 'new message' : 'retry');
-        if (userMessage) {
-            console.log('User message role:', userMessage.role);
-            console.log('User message parts count:', userMessage.parts?.length);
-        }
-
         // Step 1: If new message mode, save the user message to the database
         if (userMessage) {
             const uiMessage: UIMessage = {
@@ -6776,7 +6767,6 @@ ${memoryList}`;
             }
         }
         const messages: UIMessage[] = dbMessages.map(m => m.message);
-        console.log('Messages count from DB:', messages.length);
 
         // DEBUG: Check for duplicate toolCallIds in messages loaded from database
         debugCheckDuplicateToolCallIds('DB_READ', messages);
@@ -8505,6 +8495,12 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 console.log(`[STREAM_DEBUG] Stream loop finished, total iterations: ${streamLoopIterationCount}`);
 
+                // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
+                if (streamLoopIterationCount === 0 && !abortController.signal.aborted) {
+                    console.error(`[STREAM_ERROR] LLM returned empty stream for thread: ${threadId}, model: ${model}`);
+                    throw new Error('LLM_EMPTY_STREAM');
+                }
+
                 // Skip post-generation processing if aborted
                 if (abortController.signal.aborted) {
                     console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
@@ -8771,6 +8767,12 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             } catch (error) {
                 console.error('Chat generation error:', error);
 
+                // Re-throw LLM_EMPTY_STREAM immediately to let outer retry logic handle it
+                // Don't do cleanup here - the retry logic will handle it or cleanup on final failure
+                if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM') {
+                    throw error;
+                }
+
                 // Clean up
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
@@ -8814,13 +8816,56 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         };
 
         // Execute within workspace context if workspace is set
-        if (workspacePath) {
-            console.log(`[Workspace] Executing generation with workspace: ${workspacePath}`);
-            await runWithWorkspaceAsync(workspacePath, executeGeneration);
-        } else {
-            console.log('[Workspace] No workspace set, executing with default workspace');
-            await executeGeneration();
-        }
+        // Add retry logic for LLM_EMPTY_STREAM errors
+        const MAX_EMPTY_STREAM_RETRIES = 3;
+        let emptyStreamRetryCount = 0;
+
+        const executeWithRetry = async () => {
+            while (emptyStreamRetryCount < MAX_EMPTY_STREAM_RETRIES) {
+                try {
+                    if (workspacePath) {
+                        console.log(`[Workspace] Executing generation with workspace: ${workspacePath}`);
+                        await runWithWorkspaceAsync(workspacePath, executeGeneration);
+                    } else {
+                        console.log('[Workspace] No workspace set, executing with default workspace');
+                        await executeGeneration();
+                    }
+                    // Success - exit the retry loop
+                    return;
+                } catch (error) {
+                    if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM') {
+                        emptyStreamRetryCount++;
+                        console.log(`[RETRY] LLM returned empty stream, retry attempt ${emptyStreamRetryCount}/${MAX_EMPTY_STREAM_RETRIES}`);
+                        if (emptyStreamRetryCount >= MAX_EMPTY_STREAM_RETRIES) {
+                            console.error(`[RETRY] Max retries (${MAX_EMPTY_STREAM_RETRIES}) exceeded for empty stream`);
+                            // Clean up
+                            this.activeGenerations.delete(threadId);
+                            toolPermissionManager.setContext(null);
+                            toolHooksContext.clearContext();
+                            clearCurrentModelContext(threadId);
+                            clearSubagentContextForThread(threadId);
+                            toolPermissionManager.cancelRequestsByThread(threadId);
+                            // Set thread as not generating
+                            databaseService.updateThread(threadId, { isGenerating: false });
+                            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                            // Broadcast error to frontend
+                            this.broadcastThreadSync('generation_error', {
+                                threadId,
+                                error: 'LLM returned empty response after multiple retries. Please try again.',
+                            });
+                            return;
+                        }
+                        // Small delay before retry
+                        await new Promise(resolve => setTimeout(resolve, 500));
+                        continue;
+                    }
+                    // Re-throw other errors
+                    throw error;
+                }
+            }
+        };
+
+        await executeWithRetry();
     }
 
     // Memory API handlers
