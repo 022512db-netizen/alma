@@ -273,6 +273,25 @@ class ProviderRegistry {
         this.notifyProvidersChanged();
     }
 
+    /**
+     * Refresh quotas for a multi-account provider.
+     */
+    async refreshQuotas(providerId: string): Promise<void> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            throw new Error(`Provider '${providerId}' not found`);
+        }
+
+        if (!registered.definition.supportsMultiAccount || !registered.definition.refreshQuotas) {
+            throw new Error(`Provider '${providerId}' does not support quota refresh`);
+        }
+
+        await registered.definition.refreshQuotas();
+
+        // Notify listeners that provider state changed
+        this.notifyProvidersChanged();
+    }
+
     // =========================================================================
     // Event System
     // =========================================================================

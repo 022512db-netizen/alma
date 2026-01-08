@@ -104,6 +104,12 @@ class APIClient {
         });
     }
 
+    async refreshProviderQuotas(providerId: string): Promise<{ success: boolean }> {
+        return this.request<{ success: boolean }>(`/api/providers/${encodeURIComponent(providerId)}/refresh-quotas`, {
+            method: 'POST',
+        });
+    }
+
     // Models
     async getModels(): Promise<{ data: Array<ModelWithProvider> }> {
         return this.request<{ data: Array<ModelWithProvider> }>('/api/models');

@@ -420,6 +420,12 @@ export interface ProviderDefinition {
      */
     removeAccount?(accountId: string): Promise<void>;
 
+    /**
+     * Refresh quota information for all accounts.
+     * Only available when supportsMultiAccount is true.
+     */
+    refreshQuotas?(): Promise<void>;
+
     // =========================================================================
     // Lifecycle
     // =========================================================================

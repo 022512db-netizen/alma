@@ -49,6 +49,7 @@ import {
     Clock,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { ProviderLogo } from '@/components/ui/provider-logo';
 import { GithubCopilotSettings } from './GithubCopilotSettings';
 import { ClaudeSubscriptionSettings } from './ClaudeSubscriptionSettings';
@@ -162,6 +163,65 @@ function getModelCapabilityBadges(capabilities: ModelCapabilities | undefined) {
     }
 
     return badges;
+}
+
+// Format reset time for quota display
+function formatQuotaTimeRemaining(dateStr: string): string {
+    const targetDate = new Date(dateStr);
+    const now = new Date();
+    const diffMs = targetDate.getTime() - now.getTime();
+
+    if (diffMs <= 0) return 'now';
+
+    const diffHrs = Math.floor(diffMs / (1000 * 60 * 60));
+    const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+
+    if (diffHrs >= 24) {
+        const diffDays = Math.floor(diffHrs / 24);
+        const remainingHrs = diffHrs % 24;
+        return `${diffDays}d ${remainingHrs}h`;
+    }
+
+    return `${diffHrs}h ${diffMins}m`;
+}
+
+// Summarize quota by model family (Claude/Gemini)
+interface QuotaSummary {
+    family: string;
+    minPercentage: number;
+    minModel: string;
+    resetTime: string;
+}
+
+function summarizeQuotaByFamily(models: Array<{ name: string; percentage: number; resetTime: string }>): QuotaSummary[] {
+    const families: Record<string, { minPercentage: number; minModel: string; resetTime: string }> = {};
+
+    for (const model of models) {
+        const modelName = model.name.toLowerCase();
+        let family: string;
+        if (modelName.includes('claude')) {
+            family = 'Claude';
+        } else if (modelName.includes('gemini')) {
+            family = 'Gemini';
+        } else if (modelName.includes('imagen')) {
+            family = 'Imagen';
+        } else {
+            family = 'Other';
+        }
+
+        if (!families[family] || model.percentage < families[family].minPercentage) {
+            families[family] = {
+                minPercentage: model.percentage,
+                minModel: model.name.replace(/^models\//, ''),
+                resetTime: model.resetTime,
+            };
+        }
+    }
+
+    return Object.entries(families).map(([family, data]) => ({
+        family,
+        ...data,
+    }));
 }
 
 const PREDEFINED_PROVIDERS = [
@@ -1529,6 +1589,7 @@ export function NewProvidersSettings() {
     const [testingProvider, setTestingProvider] = useState<Record<string, boolean>>({});
     const [testResult, setTestResult] = useState<Record<string, { success: boolean; error?: string; latencyMs?: number; modelId?: string } | null>>({});
     const [connectingPluginProvider, setConnectingPluginProvider] = useState<string | null>(null);
+    const [refreshingQuotasProvider, setRefreshingQuotasProvider] = useState<string | null>(null);
 
     const handleAddManualModel = async (providerId: string) => {
         const input = manualModelInput[providerId];
@@ -3210,40 +3271,65 @@ export function NewProvidersSettings() {
                                                 <div className="mt-4 space-y-3">
                                                     <div className="flex items-center justify-between">
                                                         <label className="text-sm font-medium">Connected Accounts ({provider.accounts?.length || 0})</label>
-                                                        <Button
-                                                            variant="outline"
-                                                            size="sm"
-                                                            disabled={connectingPluginProvider === provider.id}
-                                                            onClick={async () => {
-                                                                setConnectingPluginProvider(provider.id);
-                                                                try {
-                                                                    const result = await apiClient.authenticatePluginProvider(provider.id);
-                                                                    if (result.success) {
-                                                                        toast.success('Account added successfully');
+                                                        <div className="flex items-center gap-2">
+                                                            <Button
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                disabled={refreshingQuotasProvider === provider.id}
+                                                                onClick={async () => {
+                                                                    setRefreshingQuotasProvider(provider.id);
+                                                                    try {
+                                                                        await apiClient.refreshProviderQuotas(provider.id);
+                                                                        toast.success('Quotas refreshed');
                                                                         await refreshProviders();
-                                                                    } else {
-                                                                        toast.error(result.error || 'Failed to add account');
+                                                                    } catch (error) {
+                                                                        console.error('Failed to refresh quotas:', error);
+                                                                        toast.error('Failed to refresh quotas');
+                                                                    } finally {
+                                                                        setRefreshingQuotasProvider(null);
                                                                     }
-                                                                } catch (error) {
-                                                                    console.error('Failed to add account:', error);
-                                                                    toast.error('Failed to add account');
-                                                                } finally {
-                                                                    setConnectingPluginProvider(null);
-                                                                }
-                                                            }}
-                                                        >
-                                                            {connectingPluginProvider === provider.id ? (
-                                                                <>
-                                                                    <Loader2 className="h-4 w-4 mr-1 animate-spin" />
-                                                                    Adding...
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <Plus className="h-4 w-4 mr-1" />
-                                                                    Add Account
-                                                                </>
-                                                            )}
-                                                        </Button>
+                                                                }}
+                                                                title="Refresh quotas"
+                                                            >
+                                                                <RefreshCw
+                                                                    className={`h-4 w-4 ${refreshingQuotasProvider === provider.id ? 'animate-spin' : ''}`}
+                                                                />
+                                                            </Button>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                disabled={connectingPluginProvider === provider.id}
+                                                                onClick={async () => {
+                                                                    setConnectingPluginProvider(provider.id);
+                                                                    try {
+                                                                        const result = await apiClient.authenticatePluginProvider(provider.id);
+                                                                        if (result.success) {
+                                                                            toast.success('Account added successfully');
+                                                                            await refreshProviders();
+                                                                        } else {
+                                                                            toast.error(result.error || 'Failed to add account');
+                                                                        }
+                                                                    } catch (error) {
+                                                                        console.error('Failed to add account:', error);
+                                                                        toast.error('Failed to add account');
+                                                                    } finally {
+                                                                        setConnectingPluginProvider(null);
+                                                                    }
+                                                                }}
+                                                            >
+                                                                {connectingPluginProvider === provider.id ? (
+                                                                    <>
+                                                                        <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                                                                        Adding...
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <Plus className="h-4 w-4 mr-1" />
+                                                                        Add Account
+                                                                    </>
+                                                                )}
+                                                            </Button>
+                                                        </div>
                                                     </div>
 
                                                     {/* Account List */}
@@ -3258,23 +3344,98 @@ export function NewProvidersSettings() {
                                                                         <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center">
                                                                             <User className="h-4 w-4" />
                                                                         </div>
-                                                                        <div>
+                                                                        <div className="min-w-0 flex-1">
                                                                             <p className="text-sm font-medium">
                                                                                 {account.email || account.label || `Account ${account.id}`}
                                                                             </p>
-                                                                            {account.isRateLimited && (
-                                                                                <p className="text-xs text-amber-500 flex items-center gap-1">
-                                                                                    <Clock className="h-3 w-3" />
-                                                                                    Rate limited
-                                                                                    {account.rateLimitResetAt && (
-                                                                                        <span>
-                                                                                            (resets in{' '}
-                                                                                            {Math.ceil((account.rateLimitResetAt - Date.now()) / 1000 / 60)}{' '}
-                                                                                            min)
-                                                                                        </span>
-                                                                                    )}
-                                                                                </p>
-                                                                            )}
+                                                                            {/* Show quota information if available - summary by default, full list on hover */}
+                                                                            {account.quota?.models &&
+                                                                                account.quota.models.length > 0 &&
+                                                                                (() => {
+                                                                                    const summary = summarizeQuotaByFamily(account.quota.models);
+                                                                                    return (
+                                                                                        <HoverCard openDelay={200} closeDelay={100}>
+                                                                                            <HoverCardTrigger asChild>
+                                                                                                <div className="mt-1 flex items-center gap-2 cursor-pointer">
+                                                                                                    {summary.map(s => (
+                                                                                                        <span
+                                                                                                            key={s.family}
+                                                                                                            className="text-xs flex items-center gap-0.5"
+                                                                                                        >
+                                                                                                            <span className="text-muted-foreground">
+                                                                                                                {s.family}
+                                                                                                            </span>
+                                                                                                            <span
+                                                                                                                className={`font-medium ${
+                                                                                                                    s.minPercentage >= 50
+                                                                                                                        ? 'text-emerald-400/70'
+                                                                                                                        : s.minPercentage >= 20
+                                                                                                                          ? 'text-amber-400/70'
+                                                                                                                          : 'text-rose-400/70'
+                                                                                                                }`}
+                                                                                                            >
+                                                                                                                {s.minPercentage}%
+                                                                                                            </span>
+                                                                                                        </span>
+                                                                                                    ))}
+                                                                                                </div>
+                                                                                            </HoverCardTrigger>
+                                                                                            <HoverCardContent className="w-80" align="start">
+                                                                                                <div className="space-y-2">
+                                                                                                    <p className="text-sm font-medium">Quota Details</p>
+                                                                                                    <div className="space-y-1">
+                                                                                                        {account.quota.models.map(model => (
+                                                                                                            <div
+                                                                                                                key={model.name}
+                                                                                                                className="text-xs flex items-center justify-between gap-2"
+                                                                                                            >
+                                                                                                                <span
+                                                                                                                    className="text-muted-foreground truncate max-w-[160px]"
+                                                                                                                    title={model.name}
+                                                                                                                >
+                                                                                                                    {model.name.replace(/^models\//, '')}
+                                                                                                                </span>
+                                                                                                                <span className="flex items-center gap-1.5 shrink-0">
+                                                                                                                    <span
+                                                                                                                        className={`font-medium ${
+                                                                                                                            model.percentage >= 50
+                                                                                                                                ? 'text-emerald-400/70'
+                                                                                                                                : model.percentage >= 20
+                                                                                                                                  ? 'text-amber-400/70'
+                                                                                                                                  : 'text-rose-400/70'
+                                                                                                                        }`}
+                                                                                                                    >
+                                                                                                                        {model.percentage}%
+                                                                                                                    </span>
+                                                                                                                    <span className="text-muted-foreground">
+                                                                                                                        {formatQuotaTimeRemaining(
+                                                                                                                            model.resetTime
+                                                                                                                        )}
+                                                                                                                    </span>
+                                                                                                                </span>
+                                                                                                            </div>
+                                                                                                        ))}
+                                                                                                    </div>
+                                                                                                </div>
+                                                                                            </HoverCardContent>
+                                                                                        </HoverCard>
+                                                                                    );
+                                                                                })()}
+                                                                            {/* Fallback to old rate limit display if no quota data */}
+                                                                            {account.isRateLimited &&
+                                                                                (!account.quota?.models || account.quota.models.length === 0) && (
+                                                                                    <p className="text-xs text-amber-500 flex items-center gap-1">
+                                                                                        <Clock className="h-3 w-3" />
+                                                                                        Rate limited
+                                                                                        {account.rateLimitResetAt && (
+                                                                                            <span>
+                                                                                                (resets in{' '}
+                                                                                                {Math.ceil((account.rateLimitResetAt - Date.now()) / 1000 / 60)}{' '}
+                                                                                                min)
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </p>
+                                                                                )}
                                                                         </div>
                                                                     </div>
                                                                     <Button

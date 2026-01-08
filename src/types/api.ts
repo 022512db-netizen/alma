@@ -51,6 +51,16 @@ export interface ModelWithCapabilities {
     isManual?: boolean;
 }
 
+/** Model quota information */
+export interface ModelQuota {
+    /** Model name */
+    name: string;
+    /** Remaining percentage (0-100) */
+    percentage: number;
+    /** Reset time in ISO 8601 format */
+    resetTime: string;
+}
+
 /** Account information for multi-account providers */
 export interface ProviderAccountInfo {
     /** Unique identifier for this account */
@@ -63,6 +73,11 @@ export interface ProviderAccountInfo {
     isRateLimited?: boolean;
     /** Timestamp when rate limit expires (ms since epoch) */
     rateLimitResetAt?: number;
+    /** Model quota information */
+    quota?: {
+        models: ModelQuota[];
+        lastUpdated?: number;
+    };
 }
 
 export interface ProviderConfig {

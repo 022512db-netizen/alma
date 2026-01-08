@@ -1210,6 +1210,7 @@ export class APIServer {
         this.app.post('/api/providers/:id/logout', this.logoutPluginProvider.bind(this));
         this.app.get('/api/providers/:id/accounts', this.getProviderAccounts.bind(this));
         this.app.delete('/api/providers/:id/accounts/:accountId', this.removeProviderAccount.bind(this));
+        this.app.post('/api/providers/:id/refresh-quotas', this.refreshProviderQuotas.bind(this));
 
         // Chat thread routes
         this.app.get('/api/threads', this.getThreads.bind(this));
@@ -1750,6 +1751,35 @@ export class APIServer {
         } catch (error) {
             console.error('Error removing provider account:', error);
             res.status(500).json({ error: 'Failed to remove provider account' });
+        }
+    }
+
+    /**
+     * Refresh quotas for a multi-account plugin provider
+     */
+    private async refreshProviderQuotas(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+
+            // Check if this is a plugin provider
+            if (!providerRegistry.isPluginProvider(id)) {
+                return res.status(400).json({ error: 'Not a plugin provider' });
+            }
+
+            // Check if provider supports multi-account
+            if (!providerRegistry.supportsMultiAccount(id)) {
+                return res.status(400).json({ error: 'Provider does not support multiple accounts' });
+            }
+
+            await providerRegistry.refreshQuotas(id);
+
+            // Broadcast provider update to refresh UI after quota refresh
+            this.broadcastProviderSync('provider_updated', { id });
+
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error refreshing provider quotas:', error);
+            res.status(500).json({ error: 'Failed to refresh provider quotas' });
         }
     }
 
