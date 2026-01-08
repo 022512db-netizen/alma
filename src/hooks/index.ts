@@ -19,6 +19,8 @@ export { useMCPOAuth } from './useMCPOAuth';
 export { usePrompts } from './usePrompts';
 export { useSkills, useSkill, useSkillsPath } from './useSkills';
 export { useACPCommands } from './useACPCommands';
+export { usePluginCommands } from './usePluginCommands';
+export type { PluginCommand } from './usePluginCommands';
 export { useThreadTodos } from './useThreadTodos';
 export type { TodoItem, TodoStatus, TodoState } from './useThreadTodos';
 export { ImageContextMenuProvider, useImageContextMenuHandler } from './useImageContextMenu';

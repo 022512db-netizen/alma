@@ -81,6 +81,21 @@ function ensureInputBoxHandler() {
             resolve(value === null ? undefined : value);
         }
     });
+
+    // IPC handler to get all plugin commands
+    ipcMain.handle('plugin-get-commands', () => {
+        return getAllCommands().map(cmd => ({
+            id: cmd.id,
+            pluginId: cmd.pluginId,
+            title: cmd.title,
+            description: cmd.description,
+        }));
+    });
+
+    // IPC handler to execute a plugin command
+    ipcMain.handle('plugin-execute-command', async (_, commandId: string, ...args: unknown[]) => {
+        return executeCommand(commandId, ...args);
+    });
 }
 
 // ============================================================================

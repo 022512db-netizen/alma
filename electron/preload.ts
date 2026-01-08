@@ -159,6 +159,19 @@ contextBridge.exposeInMainWorld('almaApp', {
     getAutoStart: () => ipcRenderer.invoke('get-auto-start') as Promise<boolean>,
 });
 
+// Plugin commands API
+export interface PluginCommand {
+    id: string;
+    pluginId: string;
+    title?: string;
+    description?: string;
+}
+
+contextBridge.exposeInMainWorld('pluginCommands', {
+    getAll: () => ipcRenderer.invoke('plugin-get-commands') as Promise<PluginCommand[]>,
+    execute: (commandId: string, ...args: unknown[]) => ipcRenderer.invoke('plugin-execute-command', commandId, ...args),
+});
+
 // Playwright browser installation status
 export type PlaywrightInstallStatus = {
     installed: boolean;

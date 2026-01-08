@@ -58,7 +58,7 @@ import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
 import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
 import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
-import { useACPCommands } from '@/hooks';
+import { useACPCommands, usePluginCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
 import { settingsSyncClient } from '@/lib/settingsSync';
 import { pluginsApiClient } from '@/services/pluginsApiClient';
@@ -394,6 +394,9 @@ export function Chat({
     // Fetch ACP commands if the current provider is ACP
     const { commands: acpCommands } = useACPCommands(threadId ?? null, selectedProviderInfo.providerId, selectedProviderInfo.isAcp);
 
+    // Fetch plugin commands
+    const { commands: pluginCommands, executeCommand: executePluginCommand } = usePluginCommands();
+
     // Memoize model options for the combobox to prevent re-renders during streaming
     const modelOptions = useMemo(
         () =>
@@ -725,9 +728,9 @@ export function Chat({
             }
 
             // Detect "/" trigger for prompts picker
-            // Only trigger when "/" is at start or after whitespace, and there are prompts available
+            // Only trigger when "/" is at start or after whitespace, and there are prompts or plugin commands available
             const match = value.match(/(?:^|\s)\/(\S*)$/);
-            if (match && prompts.length > 0) {
+            if (match && (prompts.length > 0 || pluginCommands.length > 0)) {
                 setPromptsSearchValue(match[1] || '');
                 setPromptsPickerOpen(true);
             } else {
@@ -746,7 +749,7 @@ export function Chat({
                 setFilesSearchValue('');
             }
         },
-        [threadId, saveThreadState, prompts.length, workspaceId, fileTree.length]
+        [threadId, saveThreadState, prompts.length, pluginCommands.length, workspaceId, fileTree.length]
     );
 
     // Stable callback for textarea onChange to avoid unnecessary re-renders
@@ -781,7 +784,7 @@ export function Chat({
                         form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                     }
                 }, 50);
-            } else {
+            } else if (result.type === 'acp-command') {
                 // For ACP commands: insert command text
                 const command = result.command;
                 const commandText = `/${command.name}`;
@@ -806,9 +809,20 @@ export function Chat({
                     }, 50);
                 }
                 // If has input hint, user will type the input and submit manually
+            } else {
+                // For plugin commands: execute immediately
+                const command = result.command;
+                setInput(baseInput); // Clear the /command text
+                setPromptsPickerOpen(false);
+                setPromptsSearchValue('');
+
+                // Execute the plugin command
+                executePluginCommand(command.id).catch(err => {
+                    console.error('Failed to execute plugin command:', err);
+                });
             }
         },
-        [input]
+        [input, executePluginCommand]
     );
 
     // Handle file selection from workspace files picker
@@ -2264,6 +2278,7 @@ export function Chat({
                             onSelect={handlePromptSelect}
                             searchValue={promptsSearchValue}
                             acpCommands={acpCommands}
+                            pluginCommands={pluginCommands}
                         />
                         {/* Workspace Files Picker */}
                         <WorkspaceFilesPicker

@@ -1,15 +1,15 @@
 import { useMemo, useEffect, useState, useCallback, useRef } from 'react';
 import { Popover, PopoverContent, PopoverAnchor } from '@/components/ui/popover';
-import { usePrompts, useI18n } from '@/hooks';
-import { Sparkles, Terminal } from 'lucide-react';
+import { usePrompts, useI18n, type PluginCommand } from '@/hooks';
+import { Sparkles, Terminal, Plug } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Prompt } from '@/types/prompt';
 import type { ACPAvailableCommand } from '@/types/acp';
 
 /**
- * Unified item type for the picker (can be either a prompt or an ACP command)
+ * Unified item type for the picker (can be either a prompt, an ACP command, or a plugin command)
  */
-type PickerItem = { type: 'prompt'; data: Prompt } | { type: 'acp-command'; data: ACPAvailableCommand };
+type PickerItem = { type: 'prompt'; data: Prompt } | { type: 'acp-command'; data: ACPAvailableCommand } | { type: 'plugin-command'; data: PluginCommand };
 
 export interface PromptSelectResult {
     type: 'prompt';
@@ -21,7 +21,12 @@ export interface ACPCommandSelectResult {
     command: ACPAvailableCommand;
 }
 
-export type PickerSelectResult = PromptSelectResult | ACPCommandSelectResult;
+export interface PluginCommandSelectResult {
+    type: 'plugin-command';
+    command: PluginCommand;
+}
+
+export type PickerSelectResult = PromptSelectResult | ACPCommandSelectResult | PluginCommandSelectResult;
 
 export interface PromptsPickerProps {
     open: boolean;
@@ -30,15 +35,17 @@ export interface PromptsPickerProps {
     searchValue: string;
     /** ACP commands from the current provider (if ACP) */
     acpCommands?: ACPAvailableCommand[];
+    /** Plugin commands */
+    pluginCommands?: PluginCommand[];
 }
 
-export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCommands = [] }: PromptsPickerProps) {
+export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCommands = [], pluginCommands = [] }: PromptsPickerProps) {
     const { t } = useI18n();
     const { prompts } = usePrompts();
     const [selectedIndex, setSelectedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 
-    // Combine and filter prompts and ACP commands based on search value
+    // Combine and filter prompts, ACP commands, and plugin commands based on search value
     const filteredItems = useMemo((): PickerItem[] => {
         const search = searchValue.toLowerCase();
 
@@ -48,13 +55,24 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
             .map(p => ({ type: 'prompt' as const, data: p }));
 
         // Filter ACP commands
-        const filteredCommands: PickerItem[] = acpCommands
+        const filteredACPCommands: PickerItem[] = acpCommands
             .filter(c => !searchValue || c.name.toLowerCase().includes(search) || c.description.toLowerCase().includes(search))
             .map(c => ({ type: 'acp-command' as const, data: c }));
 
-        // Show ACP commands first (they're more relevant for ACP sessions), then prompts
-        return [...filteredCommands, ...filteredPrompts];
-    }, [prompts, acpCommands, searchValue]);
+        // Filter plugin commands
+        const filteredPluginCommands: PickerItem[] = pluginCommands
+            .filter(
+                c =>
+                    !searchValue ||
+                    c.id.toLowerCase().includes(search) ||
+                    c.title?.toLowerCase().includes(search) ||
+                    c.description?.toLowerCase().includes(search)
+            )
+            .map(c => ({ type: 'plugin-command' as const, data: c }));
+
+        // Show ACP commands first, then plugin commands, then prompts
+        return [...filteredACPCommands, ...filteredPluginCommands, ...filteredPrompts];
+    }, [prompts, acpCommands, pluginCommands, searchValue]);
 
     // Reset selection when filtered list changes or picker opens
     useEffect(() => {
@@ -76,8 +94,10 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
         (item: PickerItem) => {
             if (item.type === 'prompt') {
                 onSelect({ type: 'prompt', prompt: item.data });
-            } else {
+            } else if (item.type === 'acp-command') {
                 onSelect({ type: 'acp-command', command: item.data });
+            } else {
+                onSelect({ type: 'plugin-command', command: item.data });
             }
             onOpenChange(false);
         },
@@ -135,12 +155,12 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
     }, [open, onOpenChange, filteredItems, selectedIndex, handleSelect]);
 
     // Don't render if there are no items to show
-    if (prompts.length === 0 && acpCommands.length === 0) {
+    if (prompts.length === 0 && acpCommands.length === 0 && pluginCommands.length === 0) {
         return null;
     }
 
     // Determine header text based on what we're showing
-    const hasCommands = acpCommands.length > 0;
+    const hasCommands = acpCommands.length > 0 || pluginCommands.length > 0;
     const hasPrompts = prompts.length > 0;
     const headerText = hasCommands && hasPrompts ? t('chat.commandsAndPrompts') : hasCommands ? t('chat.commands') : t('settings.prompts.title');
 
@@ -165,7 +185,13 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                         ) : (
                             filteredItems.map((item, index) => (
                                 <div
-                                    key={item.type === 'prompt' ? `prompt-${item.data.id}` : `cmd-${item.data.name}`}
+                                    key={
+                                        item.type === 'prompt'
+                                            ? `prompt-${item.data.id}`
+                                            : item.type === 'acp-command'
+                                              ? `acp-${item.data.name}`
+                                              : `plugin-${item.data.id}`
+                                    }
                                     data-index={index}
                                     onClick={() => handleSelect(item)}
                                     onMouseEnter={() => setSelectedIndex(index)}
@@ -186,7 +212,7 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                                 <p className="text-xs text-gray-500 truncate mt-0.5">{item.data.content}</p>
                                             </div>
                                         </>
-                                    ) : (
+                                    ) : item.type === 'acp-command' ? (
                                         <>
                                             <Terminal size={14} className="text-muted-foreground flex-shrink-0" />
                                             <div className="flex-1 min-w-0">
@@ -197,6 +223,18 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                                     )}
                                                 </div>
                                                 <p className="text-xs text-gray-500 truncate mt-0.5">{item.data.description}</p>
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Plug size={14} className="text-blue-500 flex-shrink-0" />
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-mono text-xs text-primary">/{item.data.id}</span>
+                                                </div>
+                                                <p className="text-xs text-gray-500 truncate mt-0.5">
+                                                    {item.data.description || item.data.title || 'Plugin command'}
+                                                </p>
                                             </div>
                                         </>
                                     )}

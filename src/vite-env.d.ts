@@ -162,4 +162,8 @@ interface Window {
         ) => () => void;
         respond: (requestId: string, value: string | null) => Promise<void>;
     };
+    pluginCommands?: {
+        getAll: () => Promise<{ id: string; pluginId: string; title?: string; description?: string }[]>;
+        execute: (commandId: string, ...args: unknown[]) => Promise<unknown>;
+    };
 }
