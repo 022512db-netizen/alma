@@ -1,11 +1,10 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { generateText, type LanguageModel } from 'ai';
+import { generateText } from 'ai';
 import { mcpClientManager, toDnsFormat } from '../mcp-client';
-import { databaseService } from '../database-sqlite';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
-import { getAIModel } from '../ai-model';
+import { getAIModelByProviderId } from '../ai-model';
 import { builtInTools } from './builtInTools';
 
 // Tool type enum
@@ -143,7 +142,7 @@ This tool uses AI to understand your query and find matching tools semantically.
     execute: async ({ query, type = 'all', limit = 20 }) => {
         try {
             // Get tool model
-            const toolModelResult = getEffectiveToolModel();
+            const toolModelResult = await getEffectiveToolModel();
             const toolModelString = toolModelResult.model ?? undefined;
 
             if (!toolModelString) {
@@ -166,8 +165,10 @@ This tool uses AI to understand your query and find matching tools semantically.
             }
 
             const { providerId, modelId } = parsedModel;
-            const provider = databaseService.getProviderById(providerId);
-            if (!provider || !provider.enabled) {
+
+            // Get AI model (handles both database and plugin providers)
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) {
                 return {
                     query,
                     found: 0,
@@ -181,9 +182,6 @@ This tool uses AI to understand your query and find matching tools semantically.
 
             // Build search prompt
             const systemPrompt = buildToolSearchPrompt(mcpTools, type);
-
-            // Call LLM for semantic search
-            const aiModel = (await getAIModel(provider, modelId)) as LanguageModel;
             const result = await generateText({
                 model: aiModel,
                 system: systemPrompt,

@@ -49,12 +49,22 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const previousEffectiveValue = useRef<string | null | undefined>(undefined);
 
     const hasConfiguredProviders = useMemo(() => {
-        return providers.some(p => p.enabled && p.apiKey);
+        return providers.some(p => {
+            if (!p.enabled) return false;
+            // For plugin providers, check isAuthenticated instead of apiKey
+            if (p.type === 'plugin') return p.isAuthenticated;
+            return !!p.apiKey;
+        });
     }, [providers]);
 
     // Fetch all available models for each enabled provider
     useEffect(() => {
-        const enabledProviders = providers.filter(p => p.enabled && p.apiKey);
+        const enabledProviders = providers.filter(p => {
+            if (!p.enabled) return false;
+            // For plugin providers, check isAuthenticated instead of apiKey
+            if (p.type === 'plugin') return p.isAuthenticated;
+            return !!p.apiKey;
+        });
         if (enabledProviders.length === 0) {
             setAllProviderModels({});
             return;
@@ -92,9 +102,15 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
     const allModels = useMemo(() => {
         const models: ModelOption[] = [];
         for (const provider of providers) {
-            if (!provider.enabled || !provider.apiKey) continue;
+            if (!provider.enabled) continue;
             // Skip ACP providers - they manage their own tools and are not suitable as tool models
             if (provider.type === 'acp') continue;
+            // For plugin providers, check isAuthenticated instead of apiKey
+            if (provider.type === 'plugin') {
+                if (!provider.isAuthenticated) continue;
+            } else {
+                if (!provider.apiKey) continue;
+            }
             const providerModels = allProviderModels[provider.id] || [];
             for (const model of providerModels) {
                 models.push({

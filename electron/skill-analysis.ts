@@ -1,8 +1,7 @@
-import { generateText, type LanguageModel } from 'ai';
-import { databaseService } from './database-sqlite';
+import { generateText } from 'ai';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
-import { getAIModel } from './ai-model';
+import { getAIModelByProviderId } from './ai-model';
 import { type Skill } from './skills/skillsManager';
 
 export interface SkillAnalysisResult {
@@ -82,7 +81,7 @@ export async function analyzeSkillsForMessage(
     if (modelOverride) {
         toolModelString = modelOverride;
     } else {
-        const toolModelResult = getEffectiveToolModel();
+        const toolModelResult = await getEffectiveToolModel();
         toolModelString = toolModelResult.model ?? undefined;
     }
 
@@ -98,9 +97,11 @@ export async function analyzeSkillsForMessage(
     }
 
     const { providerId, modelId } = parsedModel;
-    const provider = databaseService.getProviderById(providerId);
-    if (!provider || !provider.enabled) {
-        console.warn('Tool model provider not found or disabled');
+
+    // Get AI model (handles both database and plugin providers)
+    const aiModel = await getAIModelByProviderId(providerId, modelId);
+    if (!aiModel) {
+        console.warn('Tool model provider not found, disabled, or not authenticated');
         return { skillIds: [], reasoning: 'Tool model provider not available' };
     }
 
@@ -118,9 +119,6 @@ export async function analyzeSkillsForMessage(
     const skillSuffixToId = new Map(skills.filter(s => s.id.includes(':')).map(s => [s.id.split(':').pop()!.toLowerCase(), s.id]));
 
     try {
-        // Type assertion needed for providers that haven't upgraded to AI SDK v3 types yet
-        const aiModel = (await getAIModel(provider, modelId)) as LanguageModel;
-
         // Build dynamic system prompt with skills
         const systemPrompt = buildSkillAnalysisPrompt(skills);
 

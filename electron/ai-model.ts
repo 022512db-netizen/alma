@@ -15,6 +15,7 @@ import { type Provider } from './database-sqlite';
 import { networkFetch } from './network';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
+import { providerRegistry } from './plugins/providerRegistry';
 
 /**
  * Create an AI model instance for the given provider and model ID.
@@ -222,5 +223,113 @@ export async function getAIModel(provider: Provider, modelId: string) {
         }
         default:
             throw new Error(`Unsupported provider type: ${provider.type}`);
+    }
+}
+
+/**
+ * Create an AI model instance for a plugin-registered provider.
+ * Uses the plugin's getSDKConfig() to get { apiKey, baseURL, fetch } and creates
+ * a model using the appropriate AI SDK based on the provider's sdkType.
+ *
+ * Note: This function uses the chat completions API (not responses API),
+ * suitable for simple generation tasks like tool analysis, title generation, etc.
+ */
+async function getAIModelForPluginProvider(providerId: string, modelId: string) {
+    // Get SDK config and type from plugin provider
+    const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+    const sdkType = providerRegistry.getSDKType(providerId);
+
+    // Create model using the appropriate SDK based on provider's sdkType
+    // The custom fetch wrapper handles OAuth headers, request transformation, etc.
+    switch (sdkType) {
+        case 'google': {
+            // Google Generative AI SDK (Gemini format)
+            const google = createGoogleGenerativeAI({
+                apiKey: sdkConfig.apiKey,
+                baseURL: sdkConfig.baseURL,
+                fetch: sdkConfig.fetch ?? networkFetch,
+                headers: sdkConfig.headers,
+            });
+            return google(modelId);
+        }
+
+        case 'anthropic': {
+            // Anthropic SDK
+            const anthropic = createAnthropic({
+                apiKey: sdkConfig.apiKey,
+                baseURL: sdkConfig.baseURL,
+                fetch: sdkConfig.fetch ?? networkFetch,
+                headers: sdkConfig.headers,
+            });
+            return anthropic(modelId);
+        }
+
+        case 'openai':
+        default: {
+            // OpenAI SDK (default) - use chat completions API for simple generation tasks
+            const openai = createOpenAI({
+                apiKey: sdkConfig.apiKey,
+                baseURL: sdkConfig.baseURL,
+                fetch: sdkConfig.fetch ?? networkFetch,
+                headers: sdkConfig.headers,
+            });
+            return openai(modelId);
+        }
+    }
+}
+
+/**
+ * Check if a provider ID is a plugin-registered provider.
+ */
+export function isPluginProvider(providerId: string): boolean {
+    return providerRegistry.isPluginProvider(providerId);
+}
+
+/**
+ * Get provider type by provider ID.
+ * Returns the SDK type for plugin providers, or the database provider type.
+ *
+ * @param providerId - The provider ID
+ * @returns The provider type string, or null if provider not found/disabled/not authenticated
+ */
+export async function getProviderTypeById(providerId: string): Promise<string | null> {
+    if (isPluginProvider(providerId)) {
+        // Plugin provider - check if authenticated first
+        const isAuth = await providerRegistry.isAuthenticated(providerId);
+        if (!isAuth) {
+            return null;
+        }
+        return providerRegistry.getSDKType(providerId);
+    } else {
+        // Database provider
+        const { databaseService } = await import('./database-sqlite');
+        const provider = databaseService.getProviderById(providerId);
+        if (!provider || !provider.enabled) {
+            return null;
+        }
+        return provider.type;
+    }
+}
+
+/**
+ * Unified function to get an AI model by provider ID.
+ * Automatically handles both database providers and plugin providers.
+ *
+ * @param providerId - The provider ID (can be database provider ID or plugin provider ID like "plugin:xxx:yyy")
+ * @param modelId - The model ID to use
+ * @returns The AI model instance, or null if provider not found/disabled/not authenticated
+ */
+export async function getAIModelByProviderId(providerId: string, modelId: string) {
+    if (isPluginProvider(providerId)) {
+        // Plugin provider - get AI model directly
+        return getAIModelForPluginProvider(providerId, modelId);
+    } else {
+        // Database provider
+        const { databaseService } = await import('./database-sqlite');
+        const provider = databaseService.getProviderById(providerId);
+        if (!provider || !provider.enabled) {
+            return null;
+        }
+        return getAIModel(provider, modelId);
     }
 }

@@ -77,6 +77,7 @@ import {
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
+import { getProviderTypeById } from './ai-model';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
@@ -5318,9 +5319,9 @@ export class APIServer {
     }
 
     // Tool model endpoints
-    private getToolModel(_req: express.Request, res: express.Response) {
+    private async getToolModel(_req: express.Request, res: express.Response) {
         try {
-            const result = getEffectiveToolModel();
+            const result = await getEffectiveToolModel();
             res.json(result);
         } catch (error) {
             console.error('Error getting tool model:', error);
@@ -5328,9 +5329,9 @@ export class APIServer {
         }
     }
 
-    private getMemoryToolModelEndpoint(_req: express.Request, res: express.Response) {
+    private async getMemoryToolModelEndpoint(_req: express.Request, res: express.Response) {
         try {
-            const result = getMemoryToolModel();
+            const result = await getMemoryToolModel();
             res.json(result);
         } catch (error) {
             console.error('Error getting memory tool model:', error);
@@ -5352,7 +5353,7 @@ export class APIServer {
             if (modelOverride) {
                 toolModelString = modelOverride;
             } else {
-                const toolModelResult = getEffectiveToolModel();
+                const toolModelResult = await getEffectiveToolModel();
                 toolModelString = toolModelResult.model ?? undefined;
             }
 
@@ -5366,9 +5367,11 @@ export class APIServer {
             }
 
             const { providerId, modelId } = parsedToolModel;
-            const provider = databaseService.getProviderById(providerId);
-            if (!provider || !provider.enabled) {
-                return res.status(400).json({ error: 'Tool model provider not found or disabled' });
+
+            // Get provider type (handles both database and plugin providers)
+            const providerType = await getProviderTypeById(providerId);
+            if (!providerType) {
+                return res.status(400).json({ error: 'Tool model provider not found, disabled, or not authenticated' });
             }
 
             // Test message that should require Bash tool
@@ -5389,7 +5392,7 @@ export class APIServer {
             const hasExpectedTool = selectedTools.includes(expectedTool as AnalyzableToolKey);
 
             // Get model pricing (costs per million tokens)
-            const pricing = await getModelPricing(modelId, provider.type);
+            const pricing = await getModelPricing(modelId, providerType);
 
             if (!hasExpectedTool) {
                 // Model failed to identify the required tool - capability too weak
@@ -6048,7 +6051,7 @@ export class APIServer {
         const startTime = performance.now();
         try {
             // Get the memory tool model (or fallback to general tool model)
-            const toolModelResult = getMemoryToolModel();
+            const toolModelResult = await getMemoryToolModel();
             if (!toolModelResult.model) {
                 console.log('[Memory] No tool model available for query rewriting, using original query');
                 return userMessage;
@@ -6184,7 +6187,7 @@ English only. Match the storage format. No quotes around output.`,
         const startTime = performance.now();
         try {
             // Get the tool model for title generation
-            const toolModelResult = getEffectiveToolModel();
+            const toolModelResult = await getEffectiveToolModel();
             if (!toolModelResult.model) {
                 console.log('[ToolModel] No tool model available for title generation');
                 return null;
@@ -6310,7 +6313,7 @@ Do NOT include any explanation, just output the title directly.`,
         console.log(`[Memory] Using embedding provider: ${embeddingProvider.type}, model: ${embeddingProvider.model}`);
 
         // Get the memory tool model
-        const toolModelResult = getMemoryToolModel();
+        const toolModelResult = await getMemoryToolModel();
         if (!toolModelResult.model) {
             console.log('[ToolModel] No tool model available for memory extraction');
             return emptyResult;
@@ -11394,7 +11397,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
 
             // Get tool model for LLM
-            const toolModelResult = getEffectiveToolModel();
+            const toolModelResult = await getEffectiveToolModel();
             if (!toolModelResult.model) {
                 return res.status(400).json({ error: 'No tool model configured. Please configure a model in settings.' });
             }

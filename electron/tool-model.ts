@@ -1,4 +1,5 @@
 import { databaseService, type Provider } from './database-sqlite';
+import { providerRegistry } from './plugins/providerRegistry';
 
 // Preferred tool models for each provider type (fast models that maintain quality)
 // These are exact model IDs or patterns - ordered by preference (cost-effective + fast first)
@@ -8,8 +9,8 @@ const PREFERRED_TOOL_MODELS: Record<string, string[]> = {
     google: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-exp', 'gemini-1.5-flash'],
 };
 
-// Provider type priority order for auto-detection
-const PROVIDER_PRIORITY: Array<Provider['type']> = ['openai', 'anthropic', 'google', 'openrouter', 'custom'];
+// Provider type priority order for auto-detection (plugin providers are included via their SDK type)
+const PROVIDER_PRIORITY: Array<Provider['type'] | 'plugin'> = ['openai', 'anthropic', 'google', 'openrouter', 'custom', 'plugin'];
 
 export interface ToolModelResult {
     model: string | null; // format: providerId:modelId
@@ -19,7 +20,7 @@ export interface ToolModelResult {
 /**
  * Get the effective tool model - either user-configured or auto-detected
  */
-export function getEffectiveToolModel(): ToolModelResult {
+export async function getEffectiveToolModel(): Promise<ToolModelResult> {
     // First check if user has manually configured a tool model
     const settings = databaseService.getSettings();
     if (settings) {
@@ -37,31 +38,68 @@ export function getEffectiveToolModel(): ToolModelResult {
     }
 
     // Auto-detect based on enabled providers
-    const autoDetected = getAutoDetectedToolModel();
+    const autoDetected = await getAutoDetectedToolModel();
     return {
         model: autoDetected,
         isAutoDetected: true,
     };
 }
 
+// Extended provider info for unified handling of database and plugin providers
+interface ExtendedProviderInfo {
+    id: string;
+    type: Provider['type'] | 'plugin';
+    enabled: boolean;
+    hasCredentials: boolean; // apiKey for DB providers, isAuthenticated for plugin providers
+    sdkType?: 'openai' | 'google' | 'anthropic'; // SDK type for plugin providers
+}
+
 /**
  * Auto-detect the best tool model based on enabled providers
  */
-export function getAutoDetectedToolModel(): string | null {
-    const providers = databaseService.getAllProviders();
+export async function getAutoDetectedToolModel(): Promise<string | null> {
+    const dbProviders = databaseService.getAllProviders();
+
+    // Convert database providers to extended format
+    const extendedDbProviders: ExtendedProviderInfo[] = dbProviders.map((p: Provider) => ({
+        id: p.id,
+        type: p.type,
+        enabled: p.enabled,
+        hasCredentials: !!p.apiKey,
+    }));
+
+    // Get plugin providers
+    const pluginProvidersList = providerRegistry.list();
+    const extendedPluginProviders: ExtendedProviderInfo[] = await Promise.all(
+        pluginProvidersList.map(async registered => {
+            const isAuth = await registered.definition.isAuthenticated();
+            return {
+                id: `plugin:${registered.pluginId}:${registered.definition.id}`,
+                type: 'plugin' as const,
+                enabled: true, // Plugin providers are always enabled when registered
+                hasCredentials: isAuth,
+                sdkType: registered.definition.sdkType ?? 'openai',
+            };
+        })
+    );
+
+    // Combine all providers
+    const allProviders = [...extendedDbProviders, ...extendedPluginProviders];
 
     // Get enabled providers sorted by priority
     // Filter out ACP providers as they manage their own tools and are not suitable as tool models
-    const enabledProviders = providers
-        .filter((p: Provider) => p.enabled && p.apiKey && p.type !== 'acp')
-        .sort((a: Provider, b: Provider) => {
+    const enabledProviders = allProviders
+        .filter(p => p.enabled && p.hasCredentials && p.type !== 'acp')
+        .sort((a, b) => {
             const aIndex = PROVIDER_PRIORITY.indexOf(a.type);
             const bIndex = PROVIDER_PRIORITY.indexOf(b.type);
             return aIndex - bIndex;
         });
 
     for (const provider of enabledProviders) {
-        const preferredModels = PREFERRED_TOOL_MODELS[provider.type];
+        // For plugin providers, use their SDK type to find preferred models
+        const providerTypeForModels = provider.type === 'plugin' ? provider.sdkType : provider.type;
+        const preferredModels = providerTypeForModels ? PREFERRED_TOOL_MODELS[providerTypeForModels] : undefined;
         if (!preferredModels || preferredModels.length === 0) continue;
 
         // Use the first (most preferred) model for this provider type
@@ -76,7 +114,7 @@ export function getAutoDetectedToolModel(): string | null {
 /**
  * Get memory-specific tool model (falls back to general tool model)
  */
-export function getMemoryToolModel(): ToolModelResult {
+export async function getMemoryToolModel(): Promise<ToolModelResult> {
     // First check if user has configured a memory-specific tool model
     const settings = databaseService.getSettings();
     if (settings) {

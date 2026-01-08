@@ -1,8 +1,8 @@
-import { generateText, type LanguageModel } from 'ai';
+import { generateText } from 'ai';
 import { databaseService } from '../database-sqlite';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
-import { getAIModel } from '../ai-model';
+import { getAIModelByProviderId } from '../ai-model';
 
 export interface BashAnalysisResult {
     needsPermission: boolean;
@@ -220,7 +220,7 @@ export async function analyzeBashCommand(command: string): Promise<BashAnalysisR
     console.log('[BashAnalyzer] Local analysis inconclusive, using AI analysis');
 
     // Get the tool model for AI analysis
-    const toolModelResult = getEffectiveToolModel();
+    const toolModelResult = await getEffectiveToolModel();
     console.log('[BashAnalyzer] Tool model result:', toolModelResult);
 
     if (!toolModelResult.model) {
@@ -246,9 +246,10 @@ export async function analyzeBashCommand(command: string): Promise<BashAnalysisR
     const { providerId, modelId } = parsedModel;
     console.log('[BashAnalyzer] Using provider:', providerId, 'model:', modelId);
 
-    const provider = databaseService.getProviderById(providerId);
-    if (!provider || !provider.enabled) {
-        console.warn('[BashAnalyzer] Tool model provider not found or disabled');
+    // Get AI model (handles both database and plugin providers)
+    const aiModel = await getAIModelByProviderId(providerId, modelId);
+    if (!aiModel) {
+        console.warn('[BashAnalyzer] Tool model provider not found, disabled, or not authenticated');
         return {
             needsPermission: true,
             description: `Execute command: ${command}`,
@@ -256,11 +257,7 @@ export async function analyzeBashCommand(command: string): Promise<BashAnalysisR
         };
     }
 
-    console.log('[BashAnalyzer] Provider found:', provider.name, 'type:', provider.type);
-
     try {
-        // Type assertion needed for providers that haven't upgraded to AI SDK v3 types yet
-        const aiModel = (await getAIModel(provider, modelId)) as LanguageModel;
         const language = getUserLanguage();
         console.log('[BashAnalyzer] Calling AI model for analysis... (language:', language, ')');
 
