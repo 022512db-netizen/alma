@@ -4,6 +4,7 @@ import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
 import { newChatThreadManager as chatThreadManager, ChatThreadWithMessages, ChatThread, ChatMessage } from '@/lib/newChatThreads';
+import { ConversationTimeline } from '@/components/ConversationTimeline';
 import { chatApiClient } from '@/services';
 import { BroadcastMessage } from '@/services';
 import type {
@@ -305,6 +306,11 @@ export function Chat({
     const [followBottom, setFollowBottom] = useState(true);
     const followBottomRef = useRef(followBottom);
     followBottomRef.current = followBottom;
+
+    // Conversation Timeline state
+    const [showTimeline, setShowTimeline] = useState(false);
+    const [currentVisibleMessageId, setCurrentVisibleMessageId] = useState<string | null>(null);
+    const messageRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
 
     // Thread content visibility state - used to hide content during thread switch to prevent flicker
     // Initialize as false so content is hidden until scroll completes
@@ -1481,6 +1487,112 @@ export function Chat({
         }
     }, []);
 
+    // Scroll to a specific message (used by ConversationTimeline)
+    const scrollToMessage = useCallback((messageId: string) => {
+        const element = messageRefsMap.current.get(messageId);
+        if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            setFollowBottom(false); // Disable follow-bottom when user navigates manually
+            setCurrentVisibleMessageId(messageId); // Immediately highlight the target message
+        }
+    }, []);
+
+    // Register message element ref (used by ChatMessageCard wrapper)
+    const registerMessageRef = useCallback((messageId: string, element: HTMLDivElement | null) => {
+        if (element) {
+            messageRefsMap.current.set(messageId, element);
+        } else {
+            messageRefsMap.current.delete(messageId);
+        }
+    }, []);
+
+    // Auto-show timeline when content exceeds viewport
+    useEffect(() => {
+        const container = messagesContainerRef.current;
+        const content = messagesContentRef.current;
+        if (!container) return;
+
+        const checkOverflow = () => {
+            const hasOverflow = container.scrollHeight > container.clientHeight + 100; // Add buffer
+            setShowTimeline(hasOverflow);
+        };
+
+        // Check on resize and content changes
+        const resizeObserver = new ResizeObserver(checkOverflow);
+        resizeObserver.observe(container);
+        // Also observe content element for height changes (when messages are added/rendered)
+        if (content) {
+            resizeObserver.observe(content);
+        }
+
+        // Initial check
+        checkOverflow();
+
+        return () => resizeObserver.disconnect();
+    }, [currentThread?.id]); // Re-run when thread changes
+
+    // Track current visible message for timeline highlighting using IntersectionObserver
+    useEffect(() => {
+        const container = messagesContainerRef.current;
+        if (!container || visibleMessages.length === 0) return;
+
+        // Filter to get only user/assistant messages for timeline
+        const timelineMessages = visibleMessages.filter(m => m.message.role === 'user' || m.message.role === 'assistant');
+        if (timelineMessages.length === 0) return;
+
+        const observerCallback: IntersectionObserverCallback = entries => {
+            // Find the most visible entry that is intersecting
+            let bestEntry: IntersectionObserverEntry | null = null;
+            let bestRatio = 0;
+
+            for (const entry of entries) {
+                if (entry.isIntersecting && entry.intersectionRatio > bestRatio) {
+                    bestRatio = entry.intersectionRatio;
+                    bestEntry = entry;
+                }
+            }
+
+            if (bestEntry) {
+                const messageId = (bestEntry.target as HTMLElement).dataset.messageId;
+                if (messageId) {
+                    setCurrentVisibleMessageId(messageId);
+                }
+            }
+        };
+
+        const observer = new IntersectionObserver(observerCallback, {
+            root: container,
+            rootMargin: '-20% 0px -60% 0px', // Favor items in upper portion of viewport
+            threshold: [0, 0.25, 0.5, 0.75, 1],
+        });
+
+        // Observe all message elements
+        messageRefsMap.current.forEach(element => {
+            observer.observe(element);
+        });
+
+        // Handle edge cases: scrolled to top or bottom
+        const handleScroll = () => {
+            if (container.scrollTop <= 10) {
+                // At the top, highlight first message
+                setCurrentVisibleMessageId(timelineMessages[0].id);
+            } else if (container.scrollTop + container.clientHeight >= container.scrollHeight - 10) {
+                // At the bottom, highlight last message
+                setCurrentVisibleMessageId(timelineMessages[timelineMessages.length - 1].id);
+            }
+        };
+
+        container.addEventListener('scroll', handleScroll);
+
+        // Initial check
+        handleScroll();
+
+        return () => {
+            observer.disconnect();
+            container.removeEventListener('scroll', handleScroll);
+        };
+    }, [visibleMessages, currentThread?.id]);
+
     // Monitor messages container height changes (for Markdown rendering completion)
     // Observe content height changes (e.g., streaming tokens, images loading)
     // Use ref to always read the latest followBottom value without recreating the observer
@@ -1914,26 +2026,27 @@ export function Chat({
                         const showRetrievedMemories = isLastAssistant && retrievedMemories.length > 0;
 
                         return (
-                            <ChatMessageCard
-                                key={message.metadata?.slotId || message.id}
-                                currentThread={currentThread}
-                                message={message}
-                                isLoading={localIsLoading}
-                                selectedModel={selectedModel}
-                                selectedTools={selectedTools}
-                                selectedMCPServers={selectedMCPServers}
-                                reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
-                                autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
-                                autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
-                                retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
-                                pendingPermissionRequests={pendingPermissionRequests}
-                                subagentMessages={subagentMessages}
-                                isDeleting={Boolean(deletingMessageIds?.has(message.id))}
-                                onEditRequest={handleEditRequest}
-                                onBranchRequest={handleBranchRequest}
-                                onRetryStart={handleRetryStart}
-                                onPermissionDecision={handlePermissionDecision}
-                            />
+                            <div key={message.metadata?.slotId || message.id} ref={el => registerMessageRef(message.id, el)} data-message-id={message.id}>
+                                <ChatMessageCard
+                                    currentThread={currentThread}
+                                    message={message}
+                                    isLoading={localIsLoading}
+                                    selectedModel={selectedModel}
+                                    selectedTools={selectedTools}
+                                    selectedMCPServers={selectedMCPServers}
+                                    reasoningEffort={selectedModelSupportsReasoning ? reasoningEffort : undefined}
+                                    autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
+                                    autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
+                                    retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
+                                    pendingPermissionRequests={pendingPermissionRequests}
+                                    subagentMessages={subagentMessages}
+                                    isDeleting={Boolean(deletingMessageIds?.has(message.id))}
+                                    onEditRequest={handleEditRequest}
+                                    onBranchRequest={handleBranchRequest}
+                                    onRetryStart={handleRetryStart}
+                                    onPermissionDecision={handlePermissionDecision}
+                                />
+                            </div>
                         );
                     })}
                     {/* Standalone permission requests - those without a corresponding tool part */}
@@ -2295,6 +2408,17 @@ export function Chat({
                     </PromptInput>
                 </div>
             </div>
+
+            {/* Conversation Timeline - absolutely positioned on the right, vertically centered in messages area */}
+            {showTimeline && (
+                <ConversationTimeline
+                    messages={visibleMessages}
+                    currentMessageId={currentVisibleMessageId ?? undefined}
+                    onMessageClick={scrollToMessage}
+                    className="absolute right-3 -translate-y-1/2"
+                    style={{ top: `calc(50% - ${inputHeight / 2}px)` }}
+                />
+            )}
         </div>
     );
 }
