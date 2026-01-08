@@ -81,6 +81,14 @@ function ensureInputBoxHandler() {
             resolve(value === null ? undefined : value);
         }
     });
+}
+
+// Register plugin commands IPC handlers (called once on module load)
+let pluginCommandsHandlerRegistered = false;
+
+function ensurePluginCommandsHandler() {
+    if (pluginCommandsHandlerRegistered) return;
+    pluginCommandsHandlerRegistered = true;
 
     // IPC handler to get all plugin commands
     ipcMain.handle('plugin-get-commands', () => {
@@ -97,6 +105,9 @@ function ensureInputBoxHandler() {
         return executeCommand(commandId, ...args);
     });
 }
+
+// Register handlers immediately when module is loaded
+ensurePluginCommandsHandler();
 
 // ============================================================================
 // Logger Interface
