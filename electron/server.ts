@@ -4065,6 +4065,42 @@ export class APIServer {
         return finalTools;
     }
 
+    /**
+     * Load ALL available tools (built-in + MCP) for use with activeTools filtering.
+     * This enables ToolSearch to dynamically activate tools discovered during execution.
+     */
+    private resolveAllAvailableTools(threadId?: string): Record<string, any> {
+        console.log('[Tools] resolveAllAvailableTools called');
+
+        const toolEntries: [string, any][] = [];
+
+        // Add ALL built-in tools
+        for (const [key, tool] of Object.entries(builtInTools)) {
+            toolEntries.push([key, tool]);
+        }
+
+        // Add ALL MCP tools (wrapped with hooks)
+        const mcpToolSet = mcpClientManager.getMCPToolSet();
+        if (Object.keys(mcpToolSet).length > 0) {
+            const wrappedMcpTools = wrapToolsWithHooks(mcpToolSet);
+            for (const [key, tool] of Object.entries(wrappedMcpTools)) {
+                toolEntries.push([key, tool]);
+            }
+        }
+
+        // Auto-inject Recall if memory is enabled and not incognito
+        const memorySettings = this.getMemorySettings();
+        const isIncognito = threadId ? databaseService.getThreadById(threadId)?.isIncognito : false;
+        const hasRecall = toolEntries.some(([key]) => key === 'Recall');
+        if (memorySettings.enabled && !isIncognito && !hasRecall) {
+            toolEntries.push(['Recall', builtInTools.Recall]);
+        }
+
+        const allTools = Object.fromEntries(toolEntries);
+        console.log('[Tools] All available tools loaded:', Object.keys(allTools).length, 'tools');
+        return allTools;
+    }
+
     private async chatCompletions(req: express.Request, res: express.Response) {
         try {
             const { messages, model, stream = true, tools: requestedToolKeys, threadId, workspacePath } = req.body;
@@ -7071,8 +7107,9 @@ ${memoryList}`;
                 }
 
                 // For ACP providers, use acpTools() for MCP tools (it handles merging internally)
-                // For other providers (including plugin providers), resolve tools from effectiveToolKeys
+                // For other providers (including plugin providers), load ALL tools and use activeTools for filtering
                 let selectedTools: Record<string, any> | undefined;
+                let initialActiveTools: string[] | undefined;
                 if (provider?.type === 'acp') {
                     const acpSession = acpSessionManager.getSession(threadId, provider.id);
 
@@ -7104,7 +7141,18 @@ ${memoryList}`;
                         selectedTools = acpSession?.provider.tools;
                     }
                 } else {
-                    selectedTools = this.resolveToolSelection(effectiveToolKeys, threadId);
+                    // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic activation
+                    selectedTools = this.resolveAllAvailableTools(threadId);
+
+                    // Use activeTools to limit initially available tools to effectiveToolKeys
+                    // ToolSearch can expand this list in prepareStep
+                    if (effectiveToolKeys.length > 0) {
+                        // Ensure ToolSearch is always available (needed for tool discovery)
+                        const activeToolsSet = new Set(effectiveToolKeys);
+                        activeToolsSet.add('ToolSearch');
+                        initialActiveTools = Array.from(activeToolsSet);
+                        console.log('[Tools] Using activeTools for initial filtering:', initialActiveTools);
+                    }
                 }
 
                 // === PROCESS MEMORY RETRIEVAL RESULT (from parallel analysis) ===
@@ -7972,12 +8020,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Capture broadcastThreadSync for use in prepareStep callback
                 const broadcastThreadSync = this.broadcastThreadSync.bind(this);
 
+                // Track dynamically activated tools from ToolSearch results
+                const dynamicallyActivatedTools = new Set<string>();
+
                 const streamTextOptions = {
                     model: aiModel,
                     system: systemPrompt,
                     messages: modelMessages,
                     abortSignal: abortController.signal,
                     tools: selectedTools,
+                    // Use activeTools to limit initially available tools (ToolSearch can expand this)
+                    ...(initialActiveTools ? { activeTools: initialActiveTools } : {}),
                     // Set maxOutputTokens to ensure full output for Claude models
                     ...(maxOutputTokens ? { maxOutputTokens } : {}),
                     // ACP: maxSteps=1 to disable auto-continue (ACP handles tools internally)
@@ -7989,23 +8042,57 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     onError: ({ error }: any) => {
                         capturedStreamError = error;
                     },
-                    // prepareStep hook for multi-turn auto compaction
+                    // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
                     prepareStep: async ({ steps, stepNumber, messages }: { steps: any[]; stepNumber: number; messages: ModelMessage[] }) => {
-                        // Skip step 0 (already checked before streamText call)
+                        const result: { messages?: ModelMessage[]; activeTools?: string[] } = {};
+
+                        // === TOOL SEARCH DYNAMIC ACTIVATION ===
+                        // Check if the last step called ToolSearch and discovered new tools
+                        if (stepNumber > 0 && initialActiveTools && selectedTools) {
+                            const lastStep = steps[steps.length - 1];
+                            if (lastStep?.toolCalls) {
+                                for (const toolCall of lastStep.toolCalls) {
+                                    if (toolCall.toolName === 'ToolSearch' && lastStep.toolResults) {
+                                        // Find the corresponding tool result
+                                        const toolResult = lastStep.toolResults.find((r: any) => r.toolCallId === toolCall.toolCallId);
+                                        if (toolResult?.result?.tools && Array.isArray(toolResult.result.tools)) {
+                                            // Extract discovered tool IDs
+                                            for (const discoveredTool of toolResult.result.tools) {
+                                                if (discoveredTool.id && selectedTools[discoveredTool.id]) {
+                                                    dynamicallyActivatedTools.add(discoveredTool.id);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // If new tools were discovered, expand activeTools
+                            if (dynamicallyActivatedTools.size > 0) {
+                                const expandedActiveTools = new Set(initialActiveTools);
+                                for (const toolId of dynamicallyActivatedTools) {
+                                    expandedActiveTools.add(toolId);
+                                }
+                                result.activeTools = Array.from(expandedActiveTools);
+                                console.log('[ToolSearch:prepareStep] Dynamically activated tools:', Array.from(dynamicallyActivatedTools));
+                            }
+                        }
+
+                        // Skip auto-compact for step 0 (already checked before streamText call)
                         if (stepNumber === 0) {
-                            return {};
+                            return result;
                         }
 
                         // Check if auto compact is enabled and we have required context
                         if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
-                            return {};
+                            return result;
                         }
 
                         // Get last step's total tokens (inputTokens + outputTokens)
-                        const lastStep = steps[steps.length - 1];
-                        const usage = lastStep?.usage;
+                        const lastStepForUsage = steps[steps.length - 1];
+                        const usage = lastStepForUsage?.usage;
                         if (!usage?.inputTokens) {
-                            return {};
+                            return result;
                         }
                         const totalTokens = usage.inputTokens + (usage.outputTokens || 0);
 
@@ -8014,7 +8101,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         const usagePercent = (totalTokens / contextWindow) * 100;
 
                         if (usagePercent < threshold) {
-                            return {};
+                            return result;
                         }
 
                         console.log(
@@ -8032,25 +8119,26 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
 
                             // Use compactModelMessages to directly handle ModelMessage[]
-                            const result = await compactModelMessages(messages, systemPrompt, {
+                            const compactionResult = await compactModelMessages(messages, systemPrompt, {
                                 targetTokenLimit: Math.floor(contextWindow * 0.6),
                                 keepRecentMessages,
                                 model: summaryAiModel,
                                 onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
                             });
 
-                            if (result) {
-                                console.log(`[AutoCompact:prepareStep] Compacted ${result.compactedCount} messages`);
+                            if (compactionResult) {
+                                console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
 
                                 // Broadcast compaction result via websocket
                                 broadcastThreadSync('context_compacted', {
                                     threadId,
-                                    compactedMessageCount: result.compactedCount,
+                                    compactedMessageCount: compactionResult.compactedCount,
                                     success: true,
                                     duringMultiTurn: true,
                                 });
 
-                                return { messages: result.messages };
+                                result.messages = compactionResult.messages;
+                                return result;
                             }
                         } catch (error) {
                             console.error('[AutoCompact:prepareStep] Compaction failed:', error);
@@ -8060,11 +8148,12 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             if (messages.length > keepCount + 1) {
                                 const truncatedMessages = messages.slice(-keepCount);
                                 console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
-                                return { messages: truncatedMessages };
+                                result.messages = truncatedMessages;
+                                return result;
                             }
                         }
 
-                        return {};
+                        return result;
                     },
                 };
                 console.log(
