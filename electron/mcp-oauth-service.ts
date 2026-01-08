@@ -446,6 +446,10 @@ class MCPOAuthManager {
 
         const provider = this.getProviderForServer(serverId, serverUrl);
 
+        // Clear any previous error when starting a new OAuth flow
+        // This ensures that a previously cancelled/failed auth doesn't block retry attempts
+        this.clearError(serverId);
+
         // Check if we need to re-authorize (token expired or needs reauth)
         // If so, clear client information to force re-registration with current redirect_uri
         // This fixes redirect_uri mismatch errors when server port changes
