@@ -231,8 +231,8 @@ export async function getAIModel(provider: Provider, modelId: string) {
  * Uses the plugin's getSDKConfig() to get { apiKey, baseURL, fetch } and creates
  * a model using the appropriate AI SDK based on the provider's sdkType.
  *
- * Note: This function uses the chat completions API (not responses API),
- * suitable for simple generation tasks like tool analysis, title generation, etc.
+ * For OpenAI SDK type, uses either Chat Completions API or Responses API
+ * based on the sdkConfig.useResponsesAPI flag.
  */
 async function getAIModelForPluginProvider(providerId: string, modelId: string) {
     // Get SDK config and type from plugin provider
@@ -266,13 +266,18 @@ async function getAIModelForPluginProvider(providerId: string, modelId: string) 
 
         case 'openai':
         default: {
-            // OpenAI SDK (default) - use chat completions API for simple generation tasks
+            // OpenAI SDK (default)
             const openai = createOpenAI({
                 apiKey: sdkConfig.apiKey,
                 baseURL: sdkConfig.baseURL,
                 fetch: sdkConfig.fetch ?? networkFetch,
                 headers: sdkConfig.headers,
             });
+            // Use Responses API if explicitly requested by the plugin
+            // (e.g., for Codex providers that require /responses endpoint)
+            if (sdkConfig.useResponsesAPI) {
+                return openai.responses(modelId);
+            }
             return openai(modelId);
         }
     }

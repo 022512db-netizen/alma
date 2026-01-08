@@ -3785,69 +3785,6 @@ export class APIServer {
         return model;
     }
 
-    /**
-     * Get AI model for a plugin-registered provider.
-     * Uses the plugin's getSDKConfig() to get { apiKey, baseURL, fetch } and creates
-     * an OpenAI-compatible model using AI SDK.
-     *
-     * This follows the opencode-openai-codex-auth pattern EXACTLY:
-     * - Plugin returns SDK config with custom fetch
-     * - Uses sdk.responses(modelId) for Responses API (NOT sdk(modelId) for Chat API)
-     * - Custom fetch intercepts requests to add OAuth headers, transform format, etc.
-     * - AI SDK handles all request/response logic
-     *
-     * CRITICAL: opencode uses sdk.responses(modelId) which sends requests to /responses
-     * The plugin's fetch wrapper rewrites /responses -> /codex/responses
-     * Using sdk(modelId) would use /chat/completions which won't match the URL pattern!
-     */
-    private async getAIModelForPluginProvider(providerId: string, modelId: string): Promise<LanguageModel> {
-        // Get SDK config and type from plugin provider
-        const sdkConfig = await providerRegistry.getSDKConfig(providerId);
-        const sdkType = providerRegistry.getSDKType(providerId);
-
-        // Create model using the appropriate SDK based on provider's sdkType
-        // The custom fetch wrapper handles OAuth headers, request transformation, etc.
-        switch (sdkType) {
-            case 'google': {
-                // Google Generative AI SDK (Gemini format)
-                // Used by providers like Antigravity that use Gemini-style API
-                const google = createGoogleGenerativeAI({
-                    apiKey: sdkConfig.apiKey,
-                    baseURL: sdkConfig.baseURL,
-                    fetch: sdkConfig.fetch ?? networkFetch,
-                    headers: sdkConfig.headers,
-                });
-                return google(modelId);
-            }
-
-            case 'anthropic': {
-                // Anthropic SDK
-                const anthropic = createAnthropic({
-                    apiKey: sdkConfig.apiKey,
-                    baseURL: sdkConfig.baseURL,
-                    fetch: sdkConfig.fetch ?? networkFetch,
-                    headers: sdkConfig.headers,
-                });
-                return anthropic(modelId);
-            }
-
-            case 'openai':
-            default: {
-                // OpenAI SDK (default)
-                const openai = createOpenAI({
-                    apiKey: sdkConfig.apiKey,
-                    baseURL: sdkConfig.baseURL,
-                    fetch: sdkConfig.fetch ?? networkFetch,
-                    headers: sdkConfig.headers,
-                });
-                // IMPORTANT: Use responses API (not chat API) to match opencode pattern
-                // opencode: sdk.responses(modelId) - sends to /responses endpoint
-                // NOT: sdk(modelId) - would send to /chat/completions endpoint
-                return openai.responses(modelId);
-            }
-        }
-    }
-
     // Provider-agnostic improvement for text files and documents:
     // - Text files (text/*, application/json): decode and convert to TextPart
     // - DOCX files: extract text using mammoth and convert to TextPart
@@ -4129,9 +4066,12 @@ export class APIServer {
 
             // Check if this is a plugin-registered provider
             if (providerRegistry.isPluginProvider(providerId)) {
-                // Plugin providers use getSDKConfig() pattern - AI SDK handles all request/response logic
-                // The plugin's custom fetch wrapper handles OAuth headers, request transformation, etc.
-                aiModel = await this.getAIModelForPluginProvider(providerId, modelId);
+                // Plugin providers use unified getAIModelByProviderId from ai-model.ts
+                const pluginModel = await getAIModelByProviderId(providerId, modelId);
+                if (!pluginModel) {
+                    return res.status(404).json({ error: 'Plugin provider not found or not authenticated' });
+                }
+                aiModel = pluginModel;
                 providerType = 'plugin';
             } else {
                 // Load provider configuration from database
@@ -7974,10 +7914,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 const disableParallelToolCalls = provider?.type === 'openrouter' && reasoningEnabled && selectedTools && Object.keys(selectedTools).length > 0;
                 const hasTools = !!selectedTools && Object.keys(selectedTools).length > 0;
 
-                // Get AI model - use plugin provider method or standard method
+                // Get AI model - use unified function for plugin providers, standard method for database providers
                 let aiModel: LanguageModel;
                 if (isPluginProvider) {
-                    aiModel = await this.getAIModelForPluginProvider(providerId, modelId);
+                    const pluginModel = await getAIModelByProviderId(providerId, modelId);
+                    if (!pluginModel) {
+                        throw new Error('Plugin provider not found or not authenticated');
+                    }
+                    aiModel = pluginModel;
                 } else {
                     aiModel = await this.getAIModel(provider!, modelId, {
                         parallelToolCalls: disableParallelToolCalls ? false : undefined,

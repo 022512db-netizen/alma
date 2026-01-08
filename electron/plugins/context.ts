@@ -460,6 +460,13 @@ export interface ProviderSDKConfig {
     fetch?: typeof globalThis.fetch;
     /** Additional headers to include in requests */
     headers?: Record<string, string>;
+    /**
+     * Whether to use OpenAI's Responses API instead of Chat Completions API.
+     * Only applies when sdkType is 'openai'.
+     * Set to true for providers that require the /responses endpoint (e.g., Codex).
+     * @default false
+     */
+    useResponsesAPI?: boolean;
 }
 
 /** Context passed to provider's initialize method */
