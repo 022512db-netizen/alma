@@ -228,7 +228,7 @@ function AppWithProviders() {
                                         <ArtifactWorkspaceProvider>
                                             <ChristmasProvider>
                                                 <AppContent />
-                                                <Toaster richColors position="top-center" />
+                                                <Toaster position="top-center" theme="system" />
                                                 <PluginInputBoxModal />
                                             </ChristmasProvider>
                                         </ArtifactWorkspaceProvider>
