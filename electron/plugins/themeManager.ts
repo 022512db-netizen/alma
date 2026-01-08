@@ -284,12 +284,14 @@ class ThemeManager {
         // Send to all browser windows
         const windows = BrowserWindow.getAllWindows();
         for (const win of windows) {
-            win.webContents.send('plugin-theme-apply', {
-                themeId,
-                themeName: theme.displayName,
-                type: theme.type,
-                cssVariables: cssVars,
-            });
+            if (!win.isDestroyed()) {
+                win.webContents.send('plugin-theme-apply', {
+                    themeId,
+                    themeName: theme.displayName,
+                    type: theme.type,
+                    cssVariables: cssVars,
+                });
+            }
         }
 
         console.log(`[ThemeManager] Applied theme: ${theme.displayName} (${themeId})`);
@@ -304,7 +306,9 @@ class ThemeManager {
 
         const windows = BrowserWindow.getAllWindows();
         for (const win of windows) {
-            win.webContents.send('plugin-theme-clear');
+            if (!win.isDestroyed()) {
+                win.webContents.send('plugin-theme-clear');
+            }
         }
 
         console.log(`[ThemeManager] Cleared plugin theme`);
