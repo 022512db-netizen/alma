@@ -13,8 +13,34 @@ import { providerRegistry } from './providerRegistry';
 // Global Command Registry
 // ============================================================================
 
+// Command metadata interface
+export interface CommandMetadata {
+    id: string;
+    pluginId: string;
+    title?: string;
+    description?: string;
+    handler: (...args: unknown[]) => Promise<unknown> | unknown;
+}
+
 // Global registry for all plugin commands
 const globalCommandRegistry = new Map<string, (...args: unknown[]) => Promise<unknown> | unknown>();
+
+// Global registry for command metadata
+const globalCommandMetadata = new Map<string, CommandMetadata>();
+
+/**
+ * Get all registered commands with their metadata
+ */
+export function getAllCommands(): CommandMetadata[] {
+    return Array.from(globalCommandMetadata.values());
+}
+
+/**
+ * Get command metadata by ID
+ */
+export function getCommandMetadata(commandId: string): CommandMetadata | undefined {
+    return globalCommandMetadata.get(commandId);
+}
 
 /**
  * Execute a command by its full ID (e.g., "toolMonitor.showStats")
@@ -552,7 +578,16 @@ export interface PluginContext {
 
     // Command registration
     readonly commands: {
-        register(id: string, handler: (...args: unknown[]) => Promise<unknown> | unknown): Disposable;
+        register(
+            id: string,
+            handlerOrOptions:
+                | ((...args: unknown[]) => Promise<unknown> | unknown)
+                | {
+                      handler: (...args: unknown[]) => Promise<unknown> | unknown;
+                      title?: string;
+                      description?: string;
+                  }
+        ): Disposable;
         execute<T>(id: string, ...args: unknown[]): Promise<T>;
     };
 
@@ -803,16 +838,40 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
         },
 
         commands: {
-            register(id: string, handler: (...args: unknown[]) => Promise<unknown> | unknown): Disposable {
+            register(
+                id: string,
+                handlerOrOptions:
+                    | ((...args: unknown[]) => Promise<unknown> | unknown)
+                    | {
+                          handler: (...args: unknown[]) => Promise<unknown> | unknown;
+                          title?: string;
+                          description?: string;
+                      }
+            ): Disposable {
                 const fullId = `${plugin.id}.${id}`;
+
+                // Support both simple handler and options object
+                const isOptions = typeof handlerOrOptions === 'object' && 'handler' in handlerOrOptions;
+                const handler = isOptions ? handlerOrOptions.handler : handlerOrOptions;
+                const title = isOptions ? handlerOrOptions.title : undefined;
+                const description = isOptions ? handlerOrOptions.description : undefined;
+
                 registeredCommands.set(fullId, handler);
-                globalCommandRegistry.set(fullId, handler); // Also register globally
-                logger.info(`Registered command: ${fullId}`);
+                globalCommandRegistry.set(fullId, handler);
+                globalCommandMetadata.set(fullId, {
+                    id: fullId,
+                    pluginId: plugin.id,
+                    title,
+                    description,
+                    handler,
+                });
+                logger.info(`Registered command: ${fullId}${title ? ` (${title})` : ''}`);
 
                 return {
                     dispose: () => {
                         registeredCommands.delete(fullId);
-                        globalCommandRegistry.delete(fullId); // Also remove from global
+                        globalCommandRegistry.delete(fullId);
+                        globalCommandMetadata.delete(fullId);
                         logger.info(`Unregistered command: ${fullId}`);
                     },
                 };
