@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { toast } from 'sonner';
 import useSWR, { useSWRConfig } from 'swr';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
@@ -816,9 +817,12 @@ export function Chat({
                 setPromptsPickerOpen(false);
                 setPromptsSearchValue('');
 
-                // Execute the plugin command
-                executePluginCommand(command.id).catch(err => {
-                    console.error('Failed to execute plugin command:', err);
+                // Execute the plugin command with toast feedback
+                const commandName = command.title || command.id;
+                toast.promise(executePluginCommand(command.id), {
+                    loading: `Running ${commandName}...`,
+                    success: `${commandName} completed`,
+                    error: err => `${commandName} failed: ${err?.message || 'Unknown error'}`,
                 });
             }
         },
