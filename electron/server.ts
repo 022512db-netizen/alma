@@ -77,7 +77,7 @@ import {
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
-import { getProviderTypeById } from './ai-model';
+import { getProviderTypeById, getAIModelByProviderId } from './ai-model';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
@@ -6064,13 +6064,12 @@ export class APIServer {
             }
             const { providerId, modelId } = parsedToolModel;
 
-            const provider = databaseService.getProviderById(providerId);
-            if (!provider || !provider.enabled) {
-                console.log('[Memory] Tool model provider not found or disabled for query rewriting');
+            // Get AI model (handles both database and plugin providers)
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) {
+                console.log('[Memory] Tool model provider not found, disabled, or not authenticated for query rewriting');
                 return userMessage;
             }
-
-            const aiModel = await this.getAIModel(provider, modelId);
 
             const result = await generateText({
                 model: aiModel,
@@ -6200,9 +6199,10 @@ English only. Match the storage format. No quotes around output.`,
             }
             const { providerId, modelId } = parsedToolModel;
 
-            const provider = databaseService.getProviderById(providerId);
-            if (!provider || !provider.enabled) {
-                console.log('[ToolModel] Tool model provider not found or disabled');
+            // Get AI model (handles both database and plugin providers)
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) {
+                console.log('[ToolModel] Tool model provider not found, disabled, or not authenticated');
                 return null;
             }
 
@@ -6221,8 +6221,6 @@ English only. Match the storage format. No quotes around output.`,
                     return `${m.role}: ${text.substring(0, 500)}`; // Limit text length
                 })
                 .join('\n\n');
-
-            const aiModel = await this.getAIModel(provider, modelId);
 
             const result = await generateText({
                 model: aiModel,
@@ -6326,9 +6324,10 @@ Do NOT include any explanation, just output the title directly.`,
         }
         const { providerId, modelId } = parsedToolModel;
 
-        const provider = databaseService.getProviderById(providerId);
-        if (!provider || !provider.enabled) {
-            console.log('[ToolModel] Tool model provider not found or disabled for memory extraction');
+        // Get AI model (handles both database and plugin providers)
+        const aiModel = await getAIModelByProviderId(providerId, modelId);
+        if (!aiModel) {
+            console.log('[ToolModel] Tool model provider not found, disabled, or not authenticated for memory extraction');
             return emptyResult;
         }
 
@@ -6355,9 +6354,6 @@ Do NOT include any explanation, just output the title directly.`,
                     return `${m.role}: ${text}`;
                 })
                 .join('\n\n');
-
-            // Use tool model to extract memories
-            const aiModel = await this.getAIModel(provider, modelId);
 
             const result = await generateText({
                 model: aiModel,
@@ -11408,9 +11404,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
 
             const { providerId, modelId } = parsedToolModel;
-            const provider = databaseService.getProviderById(providerId);
-            if (!provider || !provider.enabled) {
-                return res.status(400).json({ error: 'Tool model provider not found or disabled' });
+
+            // Get AI model (handles both database and plugin providers)
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) {
+                return res.status(400).json({ error: 'Tool model provider not found, disabled, or not authenticated' });
             }
 
             // Get staged diff
@@ -11422,8 +11420,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             // Limit diff size to avoid token limits
             const maxDiffLength = 8000;
             const truncatedDiff = diff.length > maxDiffLength ? diff.substring(0, maxDiffLength) + '\n\n... (diff truncated)' : diff;
-
-            const aiModel = await this.getAIModel(provider, modelId);
 
             const result = await generateText({
                 model: aiModel,
