@@ -1042,6 +1042,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 return new Promise(resolve => {
                     let server: http.Server | null = null;
                     let timeoutId: NodeJS.Timeout | null = null;
+                    let isResolved = false;
                     const sockets = new Set<import('net').Socket>();
 
                     const cleanup = () => {
@@ -1050,21 +1051,30 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                             timeoutId = null;
                         }
                         if (server) {
+                            const serverToClose = server;
+                            server = null;
                             // Destroy all active connections first
                             for (const socket of sockets) {
                                 socket.destroy();
                             }
                             sockets.clear();
-                            server.close();
-                            server = null;
+                            // Close the server (async but we don't need to wait)
+                            serverToClose.close();
+                        }
+                    };
+
+                    const safeResolve = (value: { code: string; state?: string } | null) => {
+                        if (!isResolved) {
+                            isResolved = true;
+                            cleanup();
+                            resolve(value);
                         }
                     };
 
                     // Set timeout
                     timeoutId = setTimeout(() => {
                         logger.warn('OAuth flow timed out');
-                        cleanup();
-                        resolve(null);
+                        safeResolve(null);
                     }, timeout);
 
                     // Create HTTP server for callback
@@ -1098,8 +1108,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                                 </body>
                                 </html>
                             `);
-                            cleanup();
-                            resolve(null);
+                            safeResolve(null);
                             return;
                         }
 
@@ -1126,14 +1135,12 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                             </html>
                         `);
 
-                        cleanup();
-                        resolve({ code, state: state || undefined });
+                        safeResolve({ code, state: state || undefined });
                     });
 
                     server.on('error', err => {
                         logger.error('OAuth server error:', err);
-                        cleanup();
-                        resolve(null);
+                        safeResolve(null);
                     });
 
                     // Track all connections so we can destroy them on cleanup
@@ -1150,8 +1157,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                         // Open browser to auth URL
                         shell.openExternal(authUrl).catch(err => {
                             logger.error('Failed to open browser:', err);
-                            cleanup();
-                            resolve(null);
+                            safeResolve(null);
                         });
                     });
                 });
