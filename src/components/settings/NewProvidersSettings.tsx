@@ -3308,10 +3308,18 @@ export function NewProvidersSettings() {
 
                                             {/* Models Section */}
                                             <div className="mt-6">
-                                                <label className="block text-sm font-medium mb-2">Available Models</label>
+                                                <label className="block text-sm font-medium mb-2">
+                                                    Available Models
+                                                    {provider.availableModels && provider.availableModels.length > 0 && (
+                                                        <span className="text-xs text-muted-foreground font-normal ml-2">
+                                                            Showing {filteredModels(provider.availableModels, provider.models || []).length} models (enabled
+                                                            first)
+                                                        </span>
+                                                    )}
+                                                </label>
                                                 {provider.availableModels && provider.availableModels.length > 0 ? (
                                                     <VirtualModelsList
-                                                        models={provider.availableModels}
+                                                        models={filteredModels(provider.availableModels, provider.models || [])}
                                                         enabledModels={provider.models || []}
                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities || []}
                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
