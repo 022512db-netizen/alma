@@ -835,7 +835,7 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
     return (
         <Layout chatThreadInfo={chatThreadInfo} showBottomShadow={showBottomShadow} rightPanel={rightPanelContent}>
-            <div className="h-full" key={threadId}>
+            <div className="h-full">
                 {React.isValidElement(children)
                     ? React.cloneElement(children, {
                           currentThread,
