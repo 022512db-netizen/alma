@@ -122,7 +122,7 @@ class ProviderRegistry {
     }
 
     /**
-     * Get models from a plugin provider.
+     * Get models from a plugin provider (may return cached data).
      */
     async getModels(providerId: string): Promise<ProviderModelInfo[]> {
         const registered = this.providers.get(providerId);
@@ -130,6 +130,23 @@ class ProviderRegistry {
             throw new Error(`Provider '${providerId}' not found`);
         }
 
+        return registered.definition.getModels();
+    }
+
+    /**
+     * Fetch fresh models from a plugin provider's backend API.
+     * Falls back to getModels() if fetchModels is not implemented.
+     */
+    async fetchModels(providerId: string): Promise<ProviderModelInfo[]> {
+        const registered = this.providers.get(providerId);
+        if (!registered) {
+            throw new Error(`Provider '${providerId}' not found`);
+        }
+
+        // Use fetchModels if available, otherwise fall back to getModels
+        if (registered.definition.fetchModels) {
+            return registered.definition.fetchModels();
+        }
         return registered.definition.getModels();
     }
 

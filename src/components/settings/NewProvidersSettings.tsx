@@ -3279,7 +3279,7 @@ export function NewProvidersSettings() {
                                         </div>
 
                                         {/* Scrollable content area */}
-                                        <div className="flex-1 min-h-0 overflow-y-auto mt-4">
+                                        <div className="flex-1 min-h-0 overflow-y-auto mt-4 -mx-1 px-1">
                                             {provider.description && <p className="text-sm text-muted-foreground">{provider.description}</p>}
 
                                             {/* Multi-Account Section */}
@@ -3538,6 +3538,20 @@ export function NewProvidersSettings() {
                                                                 {provider.modelsErrorDetails}
                                                             </div>
                                                         )}
+                                                    </div>
+                                                )}
+
+                                                {(provider.availableModels?.length > 0 || (provider.models?.length ?? 0) > 0) && (
+                                                    <div className="mb-3">
+                                                        <div className="relative">
+                                                            <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
+                                                            <Input
+                                                                placeholder="Search models..."
+                                                                value={searchQuery}
+                                                                onChange={e => setSearchQuery(e.target.value)}
+                                                                className="pl-10"
+                                                            />
+                                                        </div>
                                                     </div>
                                                 )}
 

@@ -446,8 +446,15 @@ export interface ProviderDefinition {
     // Models
     // =========================================================================
 
-    /** Get available models from this provider */
+    /** Get available models from this provider (may return cached data) */
     getModels(): Promise<ProviderModelInfo[]>;
+
+    /**
+     * Fetch fresh models from the provider's backend API.
+     * Called when user clicks the "Fetch" button.
+     * If not implemented, falls back to getModels().
+     */
+    fetchModels?(): Promise<ProviderModelInfo[]>;
 
     // =========================================================================
     // SDK Configuration (like opencode's loader pattern)

@@ -2342,6 +2342,41 @@ export class APIServer {
     private async fetchProviderModels(req: express.Request, res: express.Response) {
         try {
             const providerId = req.params.id;
+
+            // Check if this is a plugin provider
+            if (providerRegistry.isPluginProvider(providerId)) {
+                try {
+                    // Use fetchModels to get fresh data from the plugin's backend API
+                    const models = await providerRegistry.fetchModels(providerId);
+                    const sdkType = providerRegistry.getSDKType(providerId);
+
+                    // Convert to ModelWithCapabilities format
+                    const modelsWithCapabilities: ModelWithCapabilities[] = await Promise.all(
+                        models.map(async m => ({
+                            id: m.id,
+                            name: m.name || m.id,
+                            capabilities: await getModelCapabilitiesForApi(m.id, sdkType),
+                            autoDetectedCapabilities: await getModelCapabilitiesForApi(m.id, sdkType),
+                        }))
+                    );
+
+                    // Get updated plugin provider info for response
+                    const pluginProviders = await this.getPluginProvidersForAPI();
+                    const updatedProvider = pluginProviders.find(p => p.id === providerId);
+
+                    if (updatedProvider) {
+                        // Broadcast provider update to all connected clients
+                        this.broadcastProviderSync('provider_updated', updatedProvider);
+                    }
+
+                    return res.json({ models: modelsWithCapabilities });
+                } catch (error) {
+                    console.error('Error fetching plugin provider models:', error);
+                    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+                    return res.status(500).json({ error: `Failed to fetch models: ${errorMessage}` });
+                }
+            }
+
             const provider = databaseService.getProviderById(providerId);
 
             if (!provider) {
@@ -5438,8 +5473,25 @@ export class APIServer {
                 needsEmbeddingRebuild = storedModelId !== null && storedModelId !== newModelId;
             }
 
+            // Preserve plugin provider models when updating settings
+            // These are stored with keys like "plugin-provider-models:{providerId}"
+            // and would be lost if we completely replace the settings
+            const existingSettings = databaseService.getSettings();
+            const existingData = existingSettings?.settingsData ? JSON.parse(existingSettings.settingsData) : {};
+
+            // Extract plugin provider model keys from existing settings
+            const pluginProviderKeys: Record<string, unknown> = {};
+            for (const key of Object.keys(existingData)) {
+                if (key.startsWith('plugin-provider-models:')) {
+                    pluginProviderKeys[key] = existingData[key];
+                }
+            }
+
+            // Merge: new settings take precedence, but preserve plugin provider models
+            const mergedSettings = { ...pluginProviderKeys, ...settingsData };
+
             // Save settings as JSON string
-            const settingsJson = JSON.stringify(settingsData);
+            const settingsJson = JSON.stringify(mergedSettings);
             const savedSettings = databaseService.saveSettings(settingsJson);
             invalidateNetworkSettingsCache();
 
