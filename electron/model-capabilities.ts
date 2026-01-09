@@ -286,15 +286,6 @@ export async function initializeCapabilitiesCache(): Promise<void> {
     await ensureCacheLoaded();
 }
 
-// Debug counter for database lookups
-let dbLookupCount = 0;
-export function getDbLookupCount(): number {
-    return dbLookupCount;
-}
-export function resetDbLookupCount(): void {
-    dbLookupCount = 0;
-}
-
 /**
  * Get capabilities from cache (memory first, then database)
  */
@@ -315,7 +306,6 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
     // Fall back to database lookup for individual model (handles cases where
     // model wasn't in the bulk load, e.g., newly added models)
     try {
-        dbLookupCount++;
         const dbEntry = databaseService.getModelCapabilitiesFromCache(modelId);
         if (dbEntry) {
             // Add to memory cache for future lookups
@@ -450,52 +440,6 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
 }
 
 /**
- * Get capabilities for a model (sync version)
- * Only use this after ensureCacheLoaded() has been called
- * Skips database lookups and expensive extractKnownModelId for better performance
- */
-export function getModelCapabilitiesSync(modelId: string, providerType?: string): ModelCapabilities {
-    // Check hardcoded capabilities first (regex matching)
-    for (const { pattern, capabilities } of HARDCODED_CAPABILITIES) {
-        if (pattern.test(modelId)) {
-            return applyCapabilityOverrides(modelId, capabilities);
-        }
-    }
-
-    // Look up from memory cache only (no database lookup for performance)
-    if (capabilitiesCache) {
-        // Try exact match first
-        if (capabilitiesCache.data[modelId]) {
-            return applyCapabilityOverrides(modelId, capabilitiesCache.data[modelId]);
-        }
-
-        // Try with provider prefix
-        if (providerType && capabilitiesCache.data[`${providerType}:${modelId}`]) {
-            return applyCapabilityOverrides(modelId, capabilitiesCache.data[`${providerType}:${modelId}`]);
-        }
-    }
-
-    // Skip extractKnownModelId for sync version - it's O(n) per call and causes performance issues
-    // For unknown models, just return defaults
-    return applyCapabilityOverrides(modelId, DEFAULT_CAPABILITIES);
-}
-
-/**
- * Get capabilities for API response (sync version)
- * Only use this after ensureCacheLoaded() has been called
- */
-export function getModelCapabilitiesForApiSync(modelId: string, providerType?: string): ModelCapabilities {
-    const capabilities = getModelCapabilitiesSync(modelId, providerType);
-    if (!capabilities.functionCalling) {
-        return {
-            ...capabilities,
-            functionCallingViaXml: true,
-        };
-    }
-    return capabilities;
-}
-
-/**
  * Get capabilities for a model for API response (async)
  * Sets functionCallingViaXml: true when model doesn't natively support function calling,
  * since we have middleware that enables tool support for all models via XML
@@ -569,51 +513,6 @@ export async function getModelCapabilitiesWithOverrides(modelId: string, provide
 
     // Get auto-detected capabilities (with hardcoded overrides applied)
     const autoCapabilities = forApiResponse ? await getModelCapabilitiesForApi(modelId, providerType) : await getModelCapabilities(modelId, providerType);
-
-    // If no user customizations, return auto capabilities
-    if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
-        return autoCapabilities;
-    }
-
-    // Check if user explicitly set functionCalling
-    const userSetFunctionCalling = 'functionCalling' in userCapabilities;
-
-    // Merge capabilities: auto first, then user customizations
-    const mergedCapabilities: ModelCapabilities = {
-        ...autoCapabilities,
-        ...userCapabilities,
-    };
-
-    // Special handling for functionCalling/functionCallingViaXml
-    if (userSetFunctionCalling) {
-        mergedCapabilities.functionCalling = userCapabilities.functionCalling;
-        // Recompute functionCallingViaXml based on user's functionCalling value
-        if (forApiResponse) {
-            mergedCapabilities.functionCallingViaXml = !userCapabilities.functionCalling ? true : undefined;
-        }
-    } else {
-        // Use auto capabilities for functionCalling/functionCallingViaXml
-        mergedCapabilities.functionCalling = autoCapabilities.functionCalling;
-        mergedCapabilities.functionCallingViaXml = autoCapabilities.functionCallingViaXml;
-    }
-
-    // Clean up: remove functionCallingViaXml if it's falsy
-    if (!mergedCapabilities.functionCallingViaXml) {
-        delete mergedCapabilities.functionCallingViaXml;
-    }
-
-    return mergedCapabilities;
-}
-
-/**
- * Sync version of getModelCapabilitiesWithOverrides.
- * Only use this after ensureCacheLoaded() has been called.
- */
-export function getModelCapabilitiesWithOverridesSync(modelId: string, providerType?: string, options?: GetCapabilitiesOptions): ModelCapabilities {
-    const { userCapabilities, forApiResponse = true } = options || {};
-
-    // Get auto-detected capabilities (with hardcoded overrides applied)
-    const autoCapabilities = forApiResponse ? getModelCapabilitiesForApiSync(modelId, providerType) : getModelCapabilitiesSync(modelId, providerType);
 
     // If no user customizations, return auto capabilities
     if (!userCapabilities || Object.keys(userCapabilities).length === 0) {
