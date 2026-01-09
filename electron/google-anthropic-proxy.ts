@@ -149,6 +149,35 @@ function generateUniqueId(prefix: string): string {
     return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
 }
 
+/**
+ * Strip JSON Schema fields that Gemini doesn't support.
+ * Gemini only accepts a subset of JSON Schema for function parameters.
+ */
+function stripUnsupportedSchemaFields(schema: Record<string, unknown>): Record<string, unknown> {
+    // Fields that Gemini doesn't support
+    const unsupportedFields = ['$schema', 'propertyNames', 'additionalProperties', '$id', '$ref', 'definitions', '$defs'];
+
+    const result: Record<string, unknown> = {};
+
+    for (const [key, value] of Object.entries(schema)) {
+        if (unsupportedFields.includes(key)) {
+            continue;
+        }
+
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+            // Recursively strip from nested objects
+            result[key] = stripUnsupportedSchemaFields(value as Record<string, unknown>);
+        } else if (Array.isArray(value)) {
+            // Process arrays (e.g., for anyOf, oneOf, allOf)
+            result[key] = value.map(item => (item && typeof item === 'object' ? stripUnsupportedSchemaFields(item as Record<string, unknown>) : item));
+        } else {
+            result[key] = value;
+        }
+    }
+
+    return result;
+}
+
 // ============================================================================
 // Conversion: Anthropic → Google Gemini
 // ============================================================================
@@ -261,7 +290,8 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
                 functionDeclarations: body.tools.map(tool => ({
                     name: tool.name,
                     description: tool.description,
-                    parameters: tool.input_schema as Record<string, unknown>,
+                    // Strip unsupported JSON Schema fields that Gemini doesn't accept
+                    parameters: stripUnsupportedSchemaFields(tool.input_schema as Record<string, unknown>),
                 })),
             },
         ];
