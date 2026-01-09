@@ -3498,25 +3498,59 @@ export function NewProvidersSettings() {
 
                                             {/* Models Section */}
                                             <div className="mt-6">
-                                                <label className="block text-sm font-medium mb-2">
-                                                    Available Models
-                                                    {provider.availableModels && provider.availableModels.length > 0 && (
-                                                        <span className="text-xs text-muted-foreground font-normal ml-2">
-                                                            Showing {filteredModels(provider.availableModels, provider.models || []).length} models (enabled
-                                                            first)
-                                                        </span>
-                                                    )}
-                                                </label>
-                                                {provider.availableModels && provider.availableModels.length > 0 ? (
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <label className="block text-sm font-medium">
+                                                        Available Models
+                                                        {provider.availableModels && provider.availableModels.length > 0 && (
+                                                            <span className="text-xs text-muted-foreground font-normal ml-2">
+                                                                Showing {filteredModels(provider.availableModels, provider.models || []).length} models (enabled
+                                                                first)
+                                                            </span>
+                                                        )}
+                                                    </label>
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() => fetchProviderModels(provider.id)}
+                                                        disabled={provider.isLoadingModels}
+                                                    >
+                                                        {provider.isLoadingModels ? (
+                                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                                        ) : (
+                                                            <Download className="h-4 w-4" />
+                                                        )}
+                                                        Fetch
+                                                    </Button>
+                                                </div>
+
+                                                {provider.isLoadingModels && (
+                                                    <div className="flex items-center justify-center py-4">
+                                                        <RefreshCw className="h-5 w-5 animate-spin text-gray-400" />
+                                                        <span className="ml-2 text-sm text-gray-600">Loading models...</span>
+                                                    </div>
+                                                )}
+
+                                                {provider.modelsError && (
+                                                    <div className="text-red-600 text-sm py-2">
+                                                        Error: {provider.modelsError}
+                                                        {provider.modelsErrorDetails && (
+                                                            <div className="mt-1 text-xs text-red-500 whitespace-pre-wrap break-all">
+                                                                {provider.modelsErrorDetails}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {!provider.isLoadingModels && provider.availableModels && provider.availableModels.length > 0 ? (
                                                     <VirtualModelsList
                                                         models={filteredModels(provider.availableModels, provider.models || [])}
                                                         enabledModels={provider.models || []}
                                                         modelsWithCapabilities={provider.availableModelsWithCapabilities || []}
                                                         onToggle={(modelId, enabled) => handleModelToggle(provider.id, modelId, enabled)}
                                                     />
-                                                ) : (
+                                                ) : !provider.isLoadingModels && !provider.modelsError ? (
                                                     <p className="text-sm text-muted-foreground">No models available. Connect first to see available models.</p>
-                                                )}
+                                                ) : null}
                                             </div>
 
                                             {/* Plugin Info */}
