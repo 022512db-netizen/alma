@@ -3,18 +3,14 @@
  *
  * This module provides proxy functionality to convert Anthropic Messages API requests
  * to Google Gemini API format for plugin providers using the Google SDK.
+ *
+ * Unlike the AI SDK approach, this directly calls the Gemini API using the plugin's
+ * custom fetch function, which allows proper URL construction and authentication.
  */
 
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { streamText, generateText } from 'ai';
 import type { Request, Response as ExpressResponse } from 'express';
 import type { ProxyOptions } from './responses-api';
 import { anthropicMessagesRequestSchema, type AnthropicMessagesRequestInput } from './anthropic-api';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AIMessage = any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AITool = any;
 
 // ============================================================================
 // Types
@@ -81,6 +77,68 @@ interface AnthropicStreamEvent {
     usage?: { input_tokens?: number; output_tokens?: number };
 }
 
+// Google Gemini API types
+interface GeminiPart {
+    text?: string;
+    inlineData?: {
+        mimeType: string;
+        data: string;
+    };
+    functionCall?: {
+        name: string;
+        args: Record<string, unknown>;
+    };
+    functionResponse?: {
+        name: string;
+        response: {
+            content: string;
+        };
+    };
+}
+
+interface GeminiContent {
+    role: 'user' | 'model';
+    parts: GeminiPart[];
+}
+
+interface GeminiRequest {
+    contents: GeminiContent[];
+    systemInstruction?: {
+        parts: Array<{ text: string }>;
+    };
+    generationConfig?: {
+        maxOutputTokens?: number;
+        temperature?: number;
+        topP?: number;
+        topK?: number;
+        stopSequences?: string[];
+    };
+    tools?: Array<{
+        functionDeclarations: Array<{
+            name: string;
+            description?: string;
+            parameters?: Record<string, unknown>;
+        }>;
+    }>;
+}
+
+interface GeminiCandidate {
+    content: {
+        role: string;
+        parts: GeminiPart[];
+    };
+    finishReason: string;
+}
+
+interface GeminiResponse {
+    candidates: GeminiCandidate[];
+    usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        totalTokenCount?: number;
+    };
+}
+
 // ============================================================================
 // Utilities
 // ============================================================================
@@ -92,42 +150,37 @@ function generateUniqueId(prefix: string): string {
 }
 
 // ============================================================================
-// Conversion: Anthropic → AI SDK Core Messages
+// Conversion: Anthropic → Google Gemini
 // ============================================================================
 
-function convertAnthropicToCore(body: AnthropicMessagesRequestInput): {
-    messages: AIMessage[];
-    system?: string;
-} {
-    const messages: AIMessage[] = [];
+function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRequest {
+    const contents: GeminiContent[] = [];
 
-    // Convert system message
-    let system: string | undefined;
-    if (body.system) {
-        system = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
-    }
+    // Track tool names for tool_result mapping
+    const toolCallNames = new Map<string, string>();
 
     // Convert messages
     for (const msg of body.messages) {
         if (msg.role === 'user') {
+            const parts: GeminiPart[] = [];
+
             if (typeof msg.content === 'string') {
-                messages.push({ role: 'user', content: msg.content });
+                parts.push({ text: msg.content });
             } else {
-                // Convert content blocks to AI SDK format
-                const parts: Array<{ type: 'text'; text: string } | { type: 'image'; image: string; mimeType?: string }> = [];
                 for (const block of msg.content) {
                     if (block.type === 'text') {
-                        parts.push({ type: 'text', text: block.text });
+                        parts.push({ text: block.text });
                     } else if (block.type === 'image') {
                         const imageBlock = block as AnthropicImageBlock;
                         parts.push({
-                            type: 'image',
-                            image: `data:${imageBlock.source.media_type};base64,${imageBlock.source.data}`,
-                            mimeType: imageBlock.source.media_type,
+                            inlineData: {
+                                mimeType: imageBlock.source.media_type,
+                                data: imageBlock.source.data,
+                            },
                         });
                     } else if (block.type === 'tool_result') {
                         const toolResult = block as AnthropicToolResultBlock;
-                        // Tool results need special handling - add as a tool message
+                        const toolName = toolCallNames.get(toolResult.tool_use_id) || 'unknown_tool';
                         const resultContent =
                             typeof toolResult.content === 'string'
                                 ? toolResult.content
@@ -137,73 +190,150 @@ function convertAnthropicToCore(body: AnthropicMessagesRequestInput): {
                                         .map(b => b.text)
                                         .join('\n')
                                   : '';
-                        messages.push({
-                            role: 'tool',
-                            content: [
-                                {
-                                    type: 'tool-result',
-                                    toolCallId: toolResult.tool_use_id,
-                                    toolName: '', // Will be filled in by the SDK
-                                    result: resultContent,
-                                    isError: toolResult.is_error,
-                                },
-                            ],
+                        parts.push({
+                            functionResponse: {
+                                name: toolName,
+                                response: { content: resultContent },
+                            },
                         });
-                        continue; // Don't add to parts
                     }
                 }
-                if (parts.length > 0) {
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    messages.push({ role: 'user', content: parts as any });
-                }
+            }
+
+            if (parts.length > 0) {
+                contents.push({ role: 'user', parts });
             }
         } else if (msg.role === 'assistant') {
-            if (typeof msg.content === 'string') {
-                messages.push({ role: 'assistant', content: msg.content });
-            } else {
-                // Check for tool calls
-                const toolCalls = msg.content.filter((b): b is AnthropicToolUseBlock => b.type === 'tool_use');
-                const textBlocks = msg.content.filter((b): b is AnthropicTextBlock => b.type === 'text');
+            const parts: GeminiPart[] = [];
 
-                if (toolCalls.length > 0) {
-                    messages.push({
-                        role: 'assistant',
-                        content: [
-                            ...textBlocks.map(t => ({ type: 'text' as const, text: t.text })),
-                            ...toolCalls.map(tc => ({
-                                type: 'tool-call' as const,
-                                toolCallId: tc.id,
-                                toolName: tc.name,
-                                args: tc.input,
-                            })),
-                        ],
+            if (typeof msg.content === 'string') {
+                parts.push({ text: msg.content });
+            } else {
+                for (const block of msg.content) {
+                    if (block.type === 'text') {
+                        parts.push({ text: block.text });
+                    } else if (block.type === 'tool_use') {
+                        const toolUse = block as AnthropicToolUseBlock;
+                        // Track tool call for later tool_result mapping
+                        toolCallNames.set(toolUse.id, toolUse.name);
+                        parts.push({
+                            functionCall: {
+                                name: toolUse.name,
+                                args: toolUse.input,
+                            },
+                        });
+                    }
+                }
+            }
+
+            if (parts.length > 0) {
+                contents.push({ role: 'model', parts });
+            }
+        }
+    }
+
+    // Build request
+    const request: GeminiRequest = {
+        contents,
+    };
+
+    // Add system instruction
+    if (body.system) {
+        const systemText = typeof body.system === 'string' ? body.system : body.system.map(block => block.text).join('\n');
+        request.systemInstruction = {
+            parts: [{ text: systemText }],
+        };
+    }
+
+    // Add generation config
+    request.generationConfig = {
+        maxOutputTokens: body.max_tokens,
+        temperature: body.temperature,
+        topP: body.top_p,
+        topK: body.top_k,
+        stopSequences: body.stop_sequences,
+    };
+
+    // Add tools
+    if (body.tools && body.tools.length > 0) {
+        request.tools = [
+            {
+                functionDeclarations: body.tools.map(tool => ({
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.input_schema as Record<string, unknown>,
+                })),
+            },
+        ];
+    }
+
+    return request;
+}
+
+// ============================================================================
+// Conversion: Google Gemini → Anthropic
+// ============================================================================
+
+function convertGeminiToAnthropic(geminiResponse: GeminiResponse, model: string, messageId: string): AnthropicResponseMessage {
+    const content: AnthropicContentBlock[] = [];
+    let stopReason: AnthropicResponseMessage['stop_reason'] = 'end_turn';
+
+    if (geminiResponse.candidates && geminiResponse.candidates.length > 0) {
+        const candidate = geminiResponse.candidates[0];
+
+        // Map finish reason
+        switch (candidate.finishReason) {
+            case 'MAX_TOKENS':
+                stopReason = 'max_tokens';
+                break;
+            case 'STOP':
+                stopReason = 'end_turn';
+                break;
+            case 'SAFETY':
+            case 'RECITATION':
+            case 'OTHER':
+                stopReason = 'end_turn';
+                break;
+            default:
+                stopReason = 'end_turn';
+        }
+
+        // Check for function calls to set stop_reason
+        const hasFunctionCalls = candidate.content?.parts?.some(p => p.functionCall);
+        if (hasFunctionCalls) {
+            stopReason = 'tool_use';
+        }
+
+        // Convert parts to Anthropic content blocks
+        if (candidate.content?.parts) {
+            for (const part of candidate.content.parts) {
+                if (part.text) {
+                    content.push({ type: 'text', text: part.text });
+                } else if (part.functionCall) {
+                    content.push({
+                        type: 'tool_use',
+                        id: generateUniqueId('toolu'),
+                        name: part.functionCall.name,
+                        input: part.functionCall.args || {},
                     });
-                } else {
-                    const text = textBlocks.map(b => b.text).join('');
-                    messages.push({ role: 'assistant', content: text });
                 }
             }
         }
     }
 
-    return { messages, system };
-}
-
-// ============================================================================
-// Convert Anthropic tools to AI SDK tools
-// ============================================================================
-
-function convertAnthropicTools(tools?: AnthropicMessagesRequestInput['tools']): Record<string, AITool> | undefined {
-    if (!tools || tools.length === 0) return undefined;
-
-    const result: Record<string, AITool> = {};
-    for (const tool of tools) {
-        result[tool.name] = {
-            description: tool.description,
-            parameters: tool.input_schema,
-        };
-    }
-    return result;
+    return {
+        id: messageId,
+        type: 'message',
+        role: 'assistant',
+        content,
+        model,
+        stop_reason: stopReason,
+        stop_sequence: null,
+        usage: {
+            input_tokens: geminiResponse.usageMetadata?.promptTokenCount || 0,
+            output_tokens: geminiResponse.usageMetadata?.candidatesTokenCount || 0,
+        },
+    };
 }
 
 // ============================================================================
@@ -213,6 +343,7 @@ function convertAnthropicTools(tools?: AnthropicMessagesRequestInput['tools']): 
 export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResponse, options: ProxyOptions): Promise<void> {
     const startTime = Date.now();
     console.log(`[Google Anthropic Proxy] Request started at ${startTime}`);
+    console.log(`[Google Anthropic Proxy] baseUrl: ${options.baseUrl}, hasCustomFetch: ${!!options.customFetch}`);
 
     // Validate request body
     const parseResult = anthropicMessagesRequestSchema.safeParse(req.body);
@@ -232,19 +363,31 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
     const body = parseResult.data;
     console.log(`[Google Anthropic Proxy] Model: ${body.model}, Stream: ${body.stream}`);
 
-    // Create Google provider with custom fetch
-    const google = createGoogleGenerativeAI({
-        apiKey: options.apiKey,
-        baseURL: options.baseUrl,
-        fetch: options.customFetch,
-        headers: options.headers,
-    });
-
-    // Convert Anthropic request to AI SDK format
-    const { messages, system } = convertAnthropicToCore(body);
-    const tools = convertAnthropicTools(body.tools);
-
+    // Convert Anthropic request to Gemini format
+    const geminiRequest = convertAnthropicToGemini(body);
     const messageId = generateUniqueId('msg');
+
+    // Use the plugin's custom fetch if available, otherwise use global fetch
+    const fetchFn = options.customFetch || globalThis.fetch;
+
+    // Construct the API URL
+    // The plugin's custom fetch will handle URL transformation if needed
+    const baseUrl = options.baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
+    const endpoint = body.stream ? 'streamGenerateContent' : 'generateContent';
+    const apiUrl = `${baseUrl}/models/${body.model}:${endpoint}`;
+
+    console.log(`[Google Anthropic Proxy] API URL: ${apiUrl}`);
+
+    // Build headers
+    const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...options.headers,
+    };
+
+    // Add API key if provided and not using custom fetch (custom fetch handles auth)
+    if (options.apiKey && !options.customFetch) {
+        headers['x-goog-api-key'] = options.apiKey;
+    }
 
     if (body.stream) {
         // Streaming response
@@ -254,17 +397,17 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
         res.flushHeaders();
 
         try {
-            const result = streamText({
-                model: google(body.model),
-                messages,
-                system,
-                tools,
-                maxOutputTokens: body.max_tokens,
-                temperature: body.temperature,
-                topP: body.top_p,
-                topK: body.top_k,
-                stopSequences: body.stop_sequences,
+            const response = await fetchFn(apiUrl + '?alt=sse', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(geminiRequest),
             });
+
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error(`[Google Anthropic Proxy] API error: ${response.status} ${errorText}`);
+                throw new Error(`API error: ${response.status} - ${errorText}`);
+            }
 
             // Emit message_start
             const messageStart: AnthropicStreamEvent = {
@@ -284,110 +427,148 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
 
             let contentBlockIndex = 0;
             let currentTextBlock = false;
+            let inputTokens = 0;
             let outputTokens = 0;
+            let stopReason: AnthropicResponseMessage['stop_reason'] = 'end_turn';
 
-            for await (const part of result.fullStream) {
-                if (part.type === 'text-delta') {
-                    if (!currentTextBlock) {
-                        // Start new text block
-                        const blockStart: AnthropicStreamEvent = {
-                            type: 'content_block_start',
-                            index: contentBlockIndex,
-                            content_block: { type: 'text', text: '' },
-                        };
-                        res.write(`event: content_block_start\ndata: ${JSON.stringify(blockStart)}\n\n`);
-                        currentTextBlock = true;
-                    }
+            // Process SSE stream
+            const reader = response.body?.getReader();
+            if (!reader) {
+                throw new Error('No response body');
+            }
 
-                    // AI SDK uses 'text' property for text-delta
-                    const delta: AnthropicStreamEvent = {
-                        type: 'content_block_delta',
-                        index: contentBlockIndex,
-                        delta: { type: 'text_delta', text: part.text },
-                    };
-                    res.write(`event: content_block_delta\ndata: ${JSON.stringify(delta)}\n\n`);
-                } else if (part.type === 'tool-call') {
-                    // Close text block if open
-                    if (currentTextBlock) {
-                        const blockStop: AnthropicStreamEvent = {
-                            type: 'content_block_stop',
-                            index: contentBlockIndex,
-                        };
-                        res.write(`event: content_block_stop\ndata: ${JSON.stringify(blockStop)}\n\n`);
-                        contentBlockIndex++;
-                        currentTextBlock = false;
-                    }
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let readerDone = false;
 
-                    // Emit tool use block
-                    const toolBlockStart: AnthropicStreamEvent = {
-                        type: 'content_block_start',
-                        index: contentBlockIndex,
-                        content_block: {
-                            type: 'tool_use',
-                            id: part.toolCallId,
-                            name: part.toolName,
-                            input: {},
-                        },
-                    };
-                    res.write(`event: content_block_start\ndata: ${JSON.stringify(toolBlockStart)}\n\n`);
+            while (!readerDone) {
+                const { done, value } = await reader.read();
+                if (done) {
+                    readerDone = true;
+                    break;
+                }
 
-                    // Emit input JSON - AI SDK uses 'input' for streaming tool calls
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const toolInput = (part as any).input ?? (part as any).args ?? {};
-                    const inputJson = JSON.stringify(toolInput);
-                    const toolDelta: AnthropicStreamEvent = {
-                        type: 'content_block_delta',
-                        index: contentBlockIndex,
-                        delta: { type: 'input_json_delta', partial_json: inputJson },
-                    };
-                    res.write(`event: content_block_delta\ndata: ${JSON.stringify(toolDelta)}\n\n`);
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
 
-                    const toolBlockStop: AnthropicStreamEvent = {
-                        type: 'content_block_stop',
-                        index: contentBlockIndex,
-                    };
-                    res.write(`event: content_block_stop\ndata: ${JSON.stringify(toolBlockStop)}\n\n`);
-                    contentBlockIndex++;
-                } else if (part.type === 'finish') {
-                    // Close text block if open
-                    if (currentTextBlock) {
-                        const blockStop: AnthropicStreamEvent = {
-                            type: 'content_block_stop',
-                            index: contentBlockIndex,
-                        };
-                        res.write(`event: content_block_stop\ndata: ${JSON.stringify(blockStop)}\n\n`);
-                    }
+                for (const line of lines) {
+                    if (line.startsWith('data: ')) {
+                        const data = line.slice(6);
+                        if (data === '[DONE]') continue;
 
-                    // Map finish reason
-                    let stopReason: AnthropicResponseMessage['stop_reason'] = 'end_turn';
-                    if (part.finishReason === 'length') {
-                        stopReason = 'max_tokens';
-                    } else if (part.finishReason === 'tool-calls') {
-                        stopReason = 'tool_use';
-                    } else if (part.finishReason === 'stop') {
-                        stopReason = 'end_turn';
-                    }
+                        try {
+                            const chunk: GeminiResponse = JSON.parse(data);
 
-                    // Emit message_delta with stop_reason
-                    const messageDelta: AnthropicStreamEvent = {
-                        type: 'message_delta',
-                        delta: { type: 'message_delta', stop_reason: stopReason },
-                        usage: { output_tokens: outputTokens },
-                    };
-                    res.write(`event: message_delta\ndata: ${JSON.stringify(messageDelta)}\n\n`);
-                } else if (part.type === 'finish-step') {
-                    // Update usage from step - AI SDK uses inputTokens/outputTokens
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const stepUsage = (part as any).usage;
-                    if (stepUsage) {
-                        outputTokens = stepUsage.outputTokens ?? stepUsage.completionTokens ?? 0;
+                            // Update usage
+                            if (chunk.usageMetadata) {
+                                inputTokens = chunk.usageMetadata.promptTokenCount || 0;
+                                outputTokens = chunk.usageMetadata.candidatesTokenCount || 0;
+                            }
+
+                            if (chunk.candidates && chunk.candidates.length > 0) {
+                                const candidate = chunk.candidates[0];
+
+                                // Check finish reason
+                                if (candidate.finishReason) {
+                                    if (candidate.finishReason === 'MAX_TOKENS') {
+                                        stopReason = 'max_tokens';
+                                    } else if (candidate.finishReason === 'STOP') {
+                                        stopReason = 'end_turn';
+                                    }
+                                }
+
+                                // Process parts
+                                if (candidate.content?.parts) {
+                                    for (const part of candidate.content.parts) {
+                                        if (part.text) {
+                                            if (!currentTextBlock) {
+                                                // Start new text block
+                                                const blockStart: AnthropicStreamEvent = {
+                                                    type: 'content_block_start',
+                                                    index: contentBlockIndex,
+                                                    content_block: { type: 'text', text: '' },
+                                                };
+                                                res.write(`event: content_block_start\ndata: ${JSON.stringify(blockStart)}\n\n`);
+                                                currentTextBlock = true;
+                                            }
+
+                                            const delta: AnthropicStreamEvent = {
+                                                type: 'content_block_delta',
+                                                index: contentBlockIndex,
+                                                delta: { type: 'text_delta', text: part.text },
+                                            };
+                                            res.write(`event: content_block_delta\ndata: ${JSON.stringify(delta)}\n\n`);
+                                        } else if (part.functionCall) {
+                                            // Close text block if open
+                                            if (currentTextBlock) {
+                                                const blockStop: AnthropicStreamEvent = {
+                                                    type: 'content_block_stop',
+                                                    index: contentBlockIndex,
+                                                };
+                                                res.write(`event: content_block_stop\ndata: ${JSON.stringify(blockStop)}\n\n`);
+                                                contentBlockIndex++;
+                                                currentTextBlock = false;
+                                            }
+
+                                            stopReason = 'tool_use';
+
+                                            // Emit tool use block
+                                            const toolId = generateUniqueId('toolu');
+                                            const toolBlockStart: AnthropicStreamEvent = {
+                                                type: 'content_block_start',
+                                                index: contentBlockIndex,
+                                                content_block: {
+                                                    type: 'tool_use',
+                                                    id: toolId,
+                                                    name: part.functionCall.name,
+                                                    input: {},
+                                                },
+                                            };
+                                            res.write(`event: content_block_start\ndata: ${JSON.stringify(toolBlockStart)}\n\n`);
+
+                                            // Emit input JSON
+                                            const inputJson = JSON.stringify(part.functionCall.args || {});
+                                            const toolDelta: AnthropicStreamEvent = {
+                                                type: 'content_block_delta',
+                                                index: contentBlockIndex,
+                                                delta: { type: 'input_json_delta', partial_json: inputJson },
+                                            };
+                                            res.write(`event: content_block_delta\ndata: ${JSON.stringify(toolDelta)}\n\n`);
+
+                                            const toolBlockStop: AnthropicStreamEvent = {
+                                                type: 'content_block_stop',
+                                                index: contentBlockIndex,
+                                            };
+                                            res.write(`event: content_block_stop\ndata: ${JSON.stringify(toolBlockStop)}\n\n`);
+                                            contentBlockIndex++;
+                                        }
+                                    }
+                                }
+                            }
+                        } catch {
+                            // Ignore JSON parse errors
+                        }
                     }
                 }
             }
 
-            // Get final usage - AI SDK uses inputTokens/outputTokens
-            const usage = await result.usage;
-            outputTokens = usage.outputTokens ?? 0;
+            // Close text block if still open
+            if (currentTextBlock) {
+                const blockStop: AnthropicStreamEvent = {
+                    type: 'content_block_stop',
+                    index: contentBlockIndex,
+                };
+                res.write(`event: content_block_stop\ndata: ${JSON.stringify(blockStop)}\n\n`);
+            }
+
+            // Emit message_delta with stop_reason
+            const messageDelta: AnthropicStreamEvent = {
+                type: 'message_delta',
+                delta: { type: 'message_delta', stop_reason: stopReason },
+                usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+            };
+            res.write(`event: message_delta\ndata: ${JSON.stringify(messageDelta)}\n\n`);
 
             // Emit message_stop
             const messageStop: AnthropicStreamEvent = { type: 'message_stop' };
@@ -415,65 +596,22 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
     } else {
         // Non-streaming response
         try {
-            const result = await generateText({
-                model: google(body.model),
-                messages,
-                system,
-                tools,
-                maxOutputTokens: body.max_tokens,
-                temperature: body.temperature,
-                topP: body.top_p,
-                topK: body.top_k,
-                stopSequences: body.stop_sequences,
+            const response = await fetchFn(apiUrl, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(geminiRequest),
             });
 
-            // Build content array
-            const content: AnthropicContentBlock[] = [];
-
-            // Add text content
-            if (result.text) {
-                content.push({ type: 'text', text: result.text });
+            if (!response.ok) {
+                const errorText = await response.text();
+                console.error(`[Google Anthropic Proxy] API error: ${response.status} ${errorText}`);
+                throw new Error(`API error: ${response.status} - ${errorText}`);
             }
 
-            // Add tool calls
-            if (result.toolCalls && result.toolCalls.length > 0) {
-                for (const tc of result.toolCalls) {
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const toolArgs = (tc as any).args ?? (tc as any).input ?? {};
-                    content.push({
-                        type: 'tool_use',
-                        id: tc.toolCallId,
-                        name: tc.toolName,
-                        input: toolArgs as Record<string, unknown>,
-                    });
-                }
-            }
+            const geminiResponse: GeminiResponse = await response.json();
+            const anthropicResponse = convertGeminiToAnthropic(geminiResponse, body.model, messageId);
 
-            // Map finish reason
-            let stopReason: AnthropicResponseMessage['stop_reason'] = 'end_turn';
-            if (result.finishReason === 'length') {
-                stopReason = 'max_tokens';
-            } else if (result.finishReason === 'tool-calls') {
-                stopReason = 'tool_use';
-            } else if (result.finishReason === 'stop') {
-                stopReason = 'end_turn';
-            }
-
-            const response: AnthropicResponseMessage = {
-                id: messageId,
-                type: 'message',
-                role: 'assistant',
-                content,
-                model: body.model,
-                stop_reason: stopReason,
-                stop_sequence: null,
-                usage: {
-                    input_tokens: result.usage.inputTokens ?? 0,
-                    output_tokens: result.usage.outputTokens ?? 0,
-                },
-            };
-
-            res.json(response);
+            res.json(anthropicResponse);
         } catch (error) {
             console.error('[Google Anthropic Proxy] Error:', error);
             res.status(500).json({
