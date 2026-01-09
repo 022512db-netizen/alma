@@ -69,11 +69,14 @@ import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, norm
 import {
     getModelCapabilitiesForApi,
     getModelCapabilitiesWithOverrides,
+    getModelCapabilitiesWithOverridesSync,
     findUserCapabilities,
     supportsImageOutput,
     supportsReasoning,
     supportsFunctionCalling,
     initializeCapabilitiesCache,
+    getDbLookupCount,
+    resetDbLookupCount,
     type ModelCapabilities,
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
@@ -1529,18 +1532,36 @@ export class APIServer {
 
     private async getProviders(_req: express.Request, res: express.Response) {
         try {
+            const logs: string[] = [];
+            const log = (msg: string) => logs.push(`${new Date().toISOString()} ${msg}`);
+
+            const startTime = Date.now();
+
+            // Pre-warm the capabilities cache before processing
+            await initializeCapabilitiesCache();
+            log(`[getProviders] Cache warmup took ${Date.now() - startTime}ms`);
+
+            const dbQueryStart = Date.now();
             const providers = databaseService.getAllProviders();
+            log(`[getProviders] DB query took ${Date.now() - dbQueryStart}ms, found ${providers.length} providers`);
 
-            // Process each provider to merge user customizations with auto-detected capabilities
-            const processedProviders = await Promise.all(
-                providers.map(async provider => {
-                    const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+            const processStartTime = Date.now();
+            // Process database providers and plugin providers in parallel
+            const [processedProviders, pluginProviders] = await Promise.all([
+                // Process each provider to merge user customizations with auto-detected capabilities
+                // Using sync version since cache is already loaded
+                (async () => {
+                    const dbProcessStart = Date.now();
+                    let totalModels = 0;
+                    resetDbLookupCount();
+                    const result = providers.map(provider => {
+                        const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+                        totalModels += availableModels.length;
 
-                    // Process availableModels with user customizations from provider.models
-                    const processedAvailableModels = await Promise.all(
-                        availableModels.map(async m => {
+                        // Process availableModels with user customizations from provider.models (sync)
+                        const processedAvailableModels = availableModels.map(m => {
                             const userCaps = findUserCapabilities(m.id, provider.models);
-                            const mergedCapabilities = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
+                            const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, provider.type, {
                                 userCapabilities: userCaps,
                                 forApiResponse: true,
                             });
@@ -1548,18 +1569,33 @@ export class APIServer {
                                 ...m,
                                 capabilities: mergedCapabilities,
                             };
-                        })
+                        });
+
+                        return {
+                            ...provider,
+                            availableModels: processedAvailableModels,
+                        };
+                    });
+                    log(
+                        `[getProviders] DB providers processing took ${Date.now() - dbProcessStart}ms for ${totalModels} models, ${getDbLookupCount()} DB lookups`
                     );
+                    return result;
+                })(),
+                // Also include plugin-registered providers
+                (async () => {
+                    const pluginStart = Date.now();
+                    const result = await this.getPluginProvidersForAPI(log);
+                    log(`[getProviders] Plugin providers took ${Date.now() - pluginStart}ms`);
+                    return result;
+                })(),
+            ]);
+            log(`[getProviders] Total processing took ${Date.now() - processStartTime}ms`);
 
-                    return {
-                        ...provider,
-                        availableModels: processedAvailableModels,
-                    };
-                })
-            );
-
-            // Also include plugin-registered providers
-            const pluginProviders = await this.getPluginProvidersForAPI();
+            // Write logs to file
+            const fs = await import('fs');
+            const path = await import('path');
+            const logFile = path.join(process.cwd(), 'providers-perf.log');
+            fs.writeFileSync(logFile, logs.join('\n') + '\n');
 
             res.json([...processedProviders, ...pluginProviders]);
         } catch (error) {
@@ -1571,8 +1607,11 @@ export class APIServer {
     /**
      * Convert plugin-registered providers to API format
      */
-    private async getPluginProvidersForAPI() {
-        const pluginProviderInfos = await providerRegistry.getAllProvidersInfo();
+    private async getPluginProvidersForAPI(log?: (msg: string) => void) {
+        const _log = log || (() => {});
+        const infoStart = Date.now();
+        const pluginProviderInfos = await providerRegistry.getAllProvidersInfo(_log);
+        _log(`[getPluginProvidersForAPI] getAllProvidersInfo took ${Date.now() - infoStart}ms for ${pluginProviderInfos.length} providers`);
         const now = new Date().toISOString();
 
         const pluginProviders = await Promise.all(
@@ -1584,7 +1623,9 @@ export class APIServer {
                     capabilities?: Record<string, unknown>;
                 }> = [];
                 try {
+                    const modelStart = Date.now();
                     const models = await providerRegistry.getModels(info.id);
+                    _log(`[getPluginProvidersForAPI] getModels for ${info.id} took ${Date.now() - modelStart}ms`);
                     availableModels = models.map(m => ({
                         id: m.id,
                         name: m.name,

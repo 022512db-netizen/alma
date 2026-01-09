@@ -13,9 +13,28 @@ import type { Disposable } from './types';
 // Provider Registry
 // ============================================================================
 
+// Cache entry for provider info
+interface ProviderInfoCache {
+    info: {
+        id: string;
+        name: string;
+        icon?: string;
+        description?: string;
+        authType: string;
+        isAuthenticated: boolean;
+        pluginId: string;
+        supportsMultiAccount: boolean;
+        accounts: ProviderAccountInfo[];
+        sdkType: 'openai' | 'google' | 'anthropic';
+    };
+    cachedAt: number;
+}
+
 class ProviderRegistry {
     private providers: Map<string, RegisteredProvider> = new Map();
     private initContexts: Map<string, ProviderInitContext> = new Map();
+    private providerInfoCache: Map<string, ProviderInfoCache> = new Map();
+    private static readonly PROVIDER_INFO_CACHE_TTL_MS = 30 * 1000; // 30 seconds
 
     /**
      * Register a new provider from a plugin.
@@ -183,8 +202,9 @@ class ProviderRegistry {
         console.log('[ProviderRegistry] Calling provider.authenticate()');
         const result = await registered.definition.authenticate();
 
-        // Notify listeners that provider state changed after authentication
+        // Clear cache and notify listeners that provider state changed after authentication
         if (result.success) {
+            this.clearProviderInfoCache(providerId);
             this.notifyProvidersChanged();
         }
 
@@ -202,7 +222,8 @@ class ProviderRegistry {
 
         if (registered.definition.logout) {
             await registered.definition.logout();
-            // Notify listeners that provider state changed after logout
+            // Clear cache and notify listeners that provider state changed after logout
+            this.clearProviderInfoCache(providerId);
             this.notifyProvidersChanged();
         }
     }
@@ -345,9 +366,12 @@ class ProviderRegistry {
     // =========================================================================
 
     /**
-     * Get provider info suitable for API responses.
+     * Get provider info suitable for API responses (with caching).
      */
-    async getProviderInfo(providerId: string): Promise<{
+    async getProviderInfo(
+        providerId: string,
+        log?: (msg: string) => void
+    ): Promise<{
         id: string;
         name: string;
         icon?: string;
@@ -359,18 +383,40 @@ class ProviderRegistry {
         accounts: ProviderAccountInfo[];
         sdkType: 'openai' | 'google' | 'anthropic';
     } | null> {
+        const _log = log || (() => {});
+        const startTime = Date.now();
+
+        // Check cache first
+        const now = Date.now();
+        const cached = this.providerInfoCache.get(providerId);
+        if (cached && now - cached.cachedAt < ProviderRegistry.PROVIDER_INFO_CACHE_TTL_MS) {
+            _log(`[getProviderInfo] ${providerId} returned from cache (${now - cached.cachedAt}ms old)`);
+            return cached.info;
+        }
+
         const registered = this.providers.get(providerId);
         if (!registered) {
             return null;
         }
 
         const { definition, pluginId } = registered;
+
+        const authStart = Date.now();
         const isAuth = await definition.isAuthenticated();
+        _log(`[getProviderInfo] ${providerId} isAuthenticated took ${Date.now() - authStart}ms`);
+
         const supportsMulti = definition.supportsMultiAccount === true;
-        const accounts = supportsMulti && definition.getAccounts ? await definition.getAccounts() : [];
+
+        let accounts: ProviderAccountInfo[] = [];
+        if (supportsMulti && definition.getAccounts) {
+            const accountsStart = Date.now();
+            accounts = await definition.getAccounts();
+            _log(`[getProviderInfo] ${providerId} getAccounts took ${Date.now() - accountsStart}ms`);
+        }
+
         const sdkType = definition.sdkType || 'openai';
 
-        return {
+        const info = {
             id: providerId,
             name: definition.name,
             icon: definition.icon,
@@ -382,12 +428,31 @@ class ProviderRegistry {
             accounts,
             sdkType,
         };
+
+        // Cache the result
+        this.providerInfoCache.set(providerId, { info, cachedAt: now });
+
+        _log(`[getProviderInfo] ${providerId} total took ${Date.now() - startTime}ms`);
+        return info;
+    }
+
+    /**
+     * Clear provider info cache for a specific provider or all providers.
+     * Call this after authentication state changes.
+     */
+    clearProviderInfoCache(providerId?: string): void {
+        if (providerId) {
+            this.providerInfoCache.delete(providerId);
+        } else {
+            this.providerInfoCache.clear();
+        }
     }
 
     /**
      * Get all providers info for API responses.
+     * Uses Promise.all for parallel execution to improve performance.
      */
-    async getAllProvidersInfo(): Promise<
+    async getAllProvidersInfo(log?: (msg: string) => void): Promise<
         Array<{
             id: string;
             name: string;
@@ -401,14 +466,9 @@ class ProviderRegistry {
             sdkType: 'openai' | 'google' | 'anthropic';
         }>
     > {
-        const results = [];
-        for (const [providerId] of this.providers) {
-            const info = await this.getProviderInfo(providerId);
-            if (info) {
-                results.push(info);
-            }
-        }
-        return results;
+        const providerIds = Array.from(this.providers.keys());
+        const results = await Promise.all(providerIds.map(providerId => this.getProviderInfo(providerId, log)));
+        return results.filter((info): info is NonNullable<typeof info> => info !== null);
     }
 }
 
