@@ -549,7 +549,7 @@ function ModelCombobox({ models, value, onChange, placeholder }: ModelComboboxPr
 }
 
 // OpenAI-compatible provider types that support proxy endpoints
-const OPENAI_COMPATIBLE_PROVIDER_TYPES = ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'zai-coding-plan', 'custom'] as const;
+const OPENAI_COMPATIBLE_PROVIDER_TYPES = ['openai', 'openrouter', 'aihubmix', 'deepseek', 'azure', 'moonshot', 'zai-coding-plan', 'custom', 'plugin'] as const;
 
 // Proxy Endpoints Section Component for OpenAI-compatible Providers
 interface ProxyEndpointsSectionProps {
@@ -557,9 +557,10 @@ interface ProxyEndpointsSectionProps {
     providerName: string;
     providerType: string;
     enabledModels?: string[];
+    sdkType?: 'openai' | 'google' | 'anthropic'; // For plugin providers
 }
 
-function ProxyEndpointsSection({ providerId, providerName, providerType, enabledModels }: ProxyEndpointsSectionProps) {
+function ProxyEndpointsSection({ providerId, providerName, providerType, enabledModels, sdkType }: ProxyEndpointsSectionProps) {
     const { t } = useI18n();
     const [isExpanded, setIsExpanded] = useState(false);
     const [baseURL, setBaseURL] = useState<string | null>(null);
@@ -588,7 +589,15 @@ function ProxyEndpointsSection({ providerId, providerName, providerType, enabled
         return null;
     }
 
+    // For plugin providers, only show if SDK type is 'openai' or 'google'
+    if (providerType === 'plugin' && sdkType && sdkType !== 'openai' && sdkType !== 'google') {
+        return null;
+    }
+
     if (!baseURL) return null;
+
+    // For Google SDK type plugin providers, OpenAI Responses API is not supported
+    const showResponsesApi = providerType !== 'plugin' || sdkType !== 'google';
 
     const responsesApiUrl = `${baseURL}/proxy/${providerId}/v1/responses`;
     const anthropicApiUrl = `${baseURL}/anthropic-proxy/${providerId}/v1/messages`;
@@ -619,31 +628,38 @@ export CLAUDE_CODE_SUBAGENT_MODEL=${modelId}`;
                 <div className="p-4 space-y-4 bg-background">
                     <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.description', { providerName })}</p>
 
-                    {/* OpenAI Responses API Proxy */}
-                    <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium">{t('settings.providers.proxyEndpoints.responsesApi.title')}</span>
-                            <TooltipProvider>
-                                <Tooltip>
-                                    <TooltipTrigger>
-                                        <Badge variant="outline" className="text-xs">
-                                            OpenAI
-                                        </Badge>
-                                    </TooltipTrigger>
-                                    <TooltipContent>
-                                        <p className="max-w-xs">{t('settings.providers.proxyEndpoints.responsesApi.tooltip')}</p>
-                                    </TooltipContent>
-                                </Tooltip>
-                            </TooltipProvider>
+                    {/* OpenAI Responses API Proxy - only for OpenAI-compatible providers */}
+                    {showResponsesApi && (
+                        <div className="space-y-2">
+                            <div className="flex items-center gap-2">
+                                <span className="text-sm font-medium">{t('settings.providers.proxyEndpoints.responsesApi.title')}</span>
+                                <TooltipProvider>
+                                    <Tooltip>
+                                        <TooltipTrigger>
+                                            <Badge variant="outline" className="text-xs">
+                                                OpenAI
+                                            </Badge>
+                                        </TooltipTrigger>
+                                        <TooltipContent>
+                                            <p className="max-w-xs">{t('settings.providers.proxyEndpoints.responsesApi.tooltip')}</p>
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <code className="flex-1 text-xs bg-muted px-3 py-2 rounded-md font-mono truncate">{responsesApiUrl}</code>
+                                <Button
+                                    variant="outline"
+                                    size="icon"
+                                    onClick={() => copyToClipboard(responsesApiUrl, 'responses')}
+                                    className="shrink-0 h-8 w-8"
+                                >
+                                    {copiedEndpoint === 'responses' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
+                                </Button>
+                            </div>
+                            <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.responsesApi.description')}</p>
                         </div>
-                        <div className="flex items-center gap-2">
-                            <code className="flex-1 text-xs bg-muted px-3 py-2 rounded-md font-mono truncate">{responsesApiUrl}</code>
-                            <Button variant="outline" size="icon" onClick={() => copyToClipboard(responsesApiUrl, 'responses')} className="shrink-0 h-8 w-8">
-                                {copiedEndpoint === 'responses' ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
-                            </Button>
-                        </div>
-                        <p className="text-xs text-muted-foreground">{t('settings.providers.proxyEndpoints.responsesApi.description')}</p>
-                    </div>
+                    )}
 
                     {/* Anthropic Messages API Proxy */}
                     <div className="space-y-2">
@@ -3464,6 +3480,19 @@ export function NewProvidersSettings() {
                                                             ))}
                                                         </div>
                                                     )}
+                                                </div>
+                                            )}
+
+                                            {/* Proxy Endpoints Section for plugin providers (only for OpenAI SDK type) */}
+                                            {provider.isAuthenticated && (
+                                                <div className="mt-4">
+                                                    <ProxyEndpointsSection
+                                                        providerId={provider.id}
+                                                        providerName={provider.name}
+                                                        providerType={provider.type}
+                                                        enabledModels={provider.models?.map(m => m.id)}
+                                                        sdkType={provider.sdkType}
+                                                    />
                                                 </div>
                                             )}
 

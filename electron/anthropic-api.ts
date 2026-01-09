@@ -18,6 +18,7 @@ import type { FunctionParameters } from 'openai/resources/shared';
 import type { Request, Response as ExpressResponse } from 'express';
 import { getModelCapabilities } from './model-capabilities';
 import { networkFetch } from './network';
+import type { ProxyOptions } from './responses-api';
 
 // ============================================================================
 // Anthropic Types
@@ -218,7 +219,10 @@ function markModelAsResponsesApiRequired(baseUrl: string, model: string): void {
 // Main Handler
 // ============================================================================
 
-export async function handleAnthropicApiRequest(req: Request, res: ExpressResponse, openaiBaseUrl: string, apiKey: string): Promise<void> {
+export async function handleAnthropicApiRequest(req: Request, res: ExpressResponse, optionsOrBaseUrl: ProxyOptions | string, apiKey?: string): Promise<void> {
+    // Support both new ProxyOptions and legacy (baseUrl, apiKey) signatures
+    const options: ProxyOptions = typeof optionsOrBaseUrl === 'string' ? { baseUrl: optionsOrBaseUrl, apiKey: apiKey! } : optionsOrBaseUrl;
+
     const startTime = Date.now();
     console.log(`[Anthropic API] Request started at ${startTime}`);
     console.log(`[Anthropic API] Raw request body:`, JSON.stringify(req.body).slice(0, 2000));
@@ -242,7 +246,7 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
     const body = parseResult.data;
 
     // Check cached API type for this model
-    const cachedApiType = getModelApiType(openaiBaseUrl, body.model);
+    const cachedApiType = getModelApiType(options.baseUrl, body.model);
     if (cachedApiType) {
         console.log(`[Anthropic API] Using cached API type "${cachedApiType}" for model "${body.model}"`);
     }
@@ -256,7 +260,7 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
         // If cached as Responses API, use it directly
         if (cachedApiType === 'responses') {
             try {
-                for await (const event of runAnthropicStreamViaResponses(body, openaiBaseUrl, apiKey)) {
+                for await (const event of runAnthropicStreamViaResponses(body, options)) {
                     res.write(`event: ${event.type}\n`);
                     res.write(`data: ${JSON.stringify(event)}\n\n`);
                 }
@@ -278,19 +282,19 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
 
         // Try Chat Completions (or use directly if cached as 'chat')
         try {
-            for await (const event of runAnthropicStream(body, openaiBaseUrl, apiKey)) {
+            for await (const event of runAnthropicStream(body, options)) {
                 res.write(`event: ${event.type}\n`);
                 res.write(`data: ${JSON.stringify(event)}\n\n`);
             }
             // Success - cache as Chat Completions
-            markModelAsChatCompletions(openaiBaseUrl, body.model);
+            markModelAsChatCompletions(options.baseUrl, body.model);
         } catch (error) {
             // Check if this is a "not a chat model" error, if so try Responses API
             if (isNotChatModelError(error)) {
                 console.log(`[Anthropic API] Chat Completions failed, falling back to Responses API`);
-                markModelAsResponsesApiRequired(openaiBaseUrl, body.model);
+                markModelAsResponsesApiRequired(options.baseUrl, body.model);
                 try {
-                    for await (const event of runAnthropicStreamViaResponses(body, openaiBaseUrl, apiKey)) {
+                    for await (const event of runAnthropicStreamViaResponses(body, options)) {
                         res.write(`event: ${event.type}\n`);
                         res.write(`data: ${JSON.stringify(event)}\n\n`);
                     }
@@ -324,7 +328,7 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
         // If cached as Responses API, use it directly
         if (cachedApiType === 'responses') {
             try {
-                const response = await runAnthropicNonStreamViaResponses(body, openaiBaseUrl, apiKey);
+                const response = await runAnthropicNonStreamViaResponses(body, options);
                 res.json(response);
             } catch (error) {
                 console.error('[Anthropic API] Responses API error:', error);
@@ -341,17 +345,17 @@ export async function handleAnthropicApiRequest(req: Request, res: ExpressRespon
 
         // Try Chat Completions (or use directly if cached as 'chat')
         try {
-            const response = await runAnthropicNonStream(body, openaiBaseUrl, apiKey);
+            const response = await runAnthropicNonStream(body, options);
             // Success - cache as Chat Completions
-            markModelAsChatCompletions(openaiBaseUrl, body.model);
+            markModelAsChatCompletions(options.baseUrl, body.model);
             res.json(response);
         } catch (error) {
             // Check if this is a "not a chat model" error, if so try Responses API
             if (isNotChatModelError(error)) {
                 console.log(`[Anthropic API] Chat Completions failed, falling back to Responses API`);
-                markModelAsResponsesApiRequired(openaiBaseUrl, body.model);
+                markModelAsResponsesApiRequired(options.baseUrl, body.model);
                 try {
-                    const response = await runAnthropicNonStreamViaResponses(body, openaiBaseUrl, apiKey);
+                    const response = await runAnthropicNonStreamViaResponses(body, options);
                     res.json(response);
                 } catch (responsesError) {
                     console.error('[Anthropic API] Responses API fallback error:', responsesError);
@@ -595,10 +599,12 @@ function convertToolChoice(
 // Default fallback for max tokens when model capabilities are not available
 const DEFAULT_MAX_TOKENS_FALLBACK = 16384;
 
-async function* runAnthropicStream(body: AnthropicMessagesRequestInput, openaiBaseUrl: string, apiKey: string): AsyncGenerator<AnthropicStreamEvent> {
+async function* runAnthropicStream(body: AnthropicMessagesRequestInput, options: ProxyOptions): AsyncGenerator<AnthropicStreamEvent> {
     const client = new OpenAI({
-        baseURL: openaiBaseUrl,
-        apiKey: apiKey,
+        baseURL: options.baseUrl,
+        apiKey: options.apiKey,
+        fetch: options.customFetch,
+        ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
     const messages = convertToOpenAIMessages(body);
@@ -789,10 +795,12 @@ async function* runAnthropicStream(body: AnthropicMessagesRequestInput, openaiBa
 // Non-Streaming Implementation
 // ============================================================================
 
-async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, openaiBaseUrl: string, apiKey: string): Promise<AnthropicResponseMessage> {
+async function runAnthropicNonStream(body: AnthropicMessagesRequestInput, options: ProxyOptions): Promise<AnthropicResponseMessage> {
     const client = new OpenAI({
-        baseURL: openaiBaseUrl,
-        apiKey: apiKey,
+        baseURL: options.baseUrl,
+        apiKey: options.apiKey,
+        fetch: options.customFetch,
+        ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
     const messages = convertToOpenAIMessages(body);
@@ -1013,11 +1021,7 @@ function convertToResponsesTools(tools?: AnthropicTool[]): Array<Record<string, 
 /**
  * Stream implementation using Responses API
  */
-async function* runAnthropicStreamViaResponses(
-    body: AnthropicMessagesRequestInput,
-    openaiBaseUrl: string,
-    apiKey: string
-): AsyncGenerator<AnthropicStreamEvent> {
+async function* runAnthropicStreamViaResponses(body: AnthropicMessagesRequestInput, options: ProxyOptions): AsyncGenerator<AnthropicStreamEvent> {
     const messageId = generateUniqueId('msg');
     let inputTokens = 0;
     let outputTokens = 0;
@@ -1058,12 +1062,14 @@ async function* runAnthropicStreamViaResponses(
     console.log(`[Anthropic API/Responses] Payload:`, JSON.stringify(payload).slice(0, 1000));
 
     // Make request to Responses API
-    const responsesUrl = `${openaiBaseUrl}/responses`;
-    const response = await networkFetch(responsesUrl, {
+    const fetchFn = options.customFetch ?? networkFetch;
+    const responsesUrl = `${options.baseUrl}/responses`;
+    const response = await fetchFn(responsesUrl, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
+            Authorization: `Bearer ${options.apiKey}`,
+            ...options.headers,
         },
         body: JSON.stringify(payload),
     });
@@ -1204,11 +1210,7 @@ async function* runAnthropicStreamViaResponses(
 /**
  * Non-streaming implementation using Responses API
  */
-async function runAnthropicNonStreamViaResponses(
-    body: AnthropicMessagesRequestInput,
-    openaiBaseUrl: string,
-    apiKey: string
-): Promise<AnthropicResponseMessage> {
+async function runAnthropicNonStreamViaResponses(body: AnthropicMessagesRequestInput, options: ProxyOptions): Promise<AnthropicResponseMessage> {
     // Build system/instructions
     let instructions: string | null = null;
     if (body.system) {
@@ -1240,12 +1242,14 @@ async function runAnthropicNonStreamViaResponses(
         stream: false,
     };
 
-    const responsesUrl = `${openaiBaseUrl}/responses`;
-    const response = await networkFetch(responsesUrl, {
+    const fetchFn = options.customFetch ?? networkFetch;
+    const responsesUrl = `${options.baseUrl}/responses`;
+    const response = await fetchFn(responsesUrl, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
+            Authorization: `Bearer ${options.apiKey}`,
+            ...options.headers,
         },
         body: JSON.stringify(payload),
     });

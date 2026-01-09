@@ -17,6 +17,13 @@ import type { Request, Response as ExpressResponse } from 'express';
 // Types
 // ============================================================================
 
+export interface ProxyOptions {
+    baseUrl: string;
+    apiKey: string;
+    customFetch?: typeof fetch;
+    headers?: Record<string, string>;
+}
+
 interface ResponseUsage {
     input_tokens: number;
     input_tokens_details: { cached_tokens: number };
@@ -273,7 +280,10 @@ const SEQUENCE_NUMBER_PLACEHOLDER = -1;
 // Main Handler
 // ============================================================================
 
-export async function handleResponsesApiRequest(req: Request, res: ExpressResponse, openaiBaseUrl: string, apiKey: string): Promise<void> {
+export async function handleResponsesApiRequest(req: Request, res: ExpressResponse, optionsOrBaseUrl: ProxyOptions | string, apiKey?: string): Promise<void> {
+    // Support both new ProxyOptions and legacy (baseUrl, apiKey) signatures
+    const options: ProxyOptions = typeof optionsOrBaseUrl === 'string' ? { baseUrl: optionsOrBaseUrl, apiKey: apiKey! } : optionsOrBaseUrl;
+
     const startTime = Date.now();
     console.log(`[Responses API] Request started at ${startTime}`);
     console.log(`[Responses API] Raw request body:`, JSON.stringify(req.body).slice(0, 2000));
@@ -309,7 +319,7 @@ export async function handleResponsesApiRequest(req: Request, res: ExpressRespon
     console.log(`[Responses API] Request body:`, JSON.stringify(body).slice(0, 500));
 
     // Run all requests as stream internally
-    const events = runCreateResponseStream(body, openaiBaseUrl, apiKey);
+    const events = runCreateResponseStream(body, options);
 
     // Return in the correct format depending on the user 'stream' flag
     if (body.stream) {
@@ -338,7 +348,7 @@ export async function handleResponsesApiRequest(req: Request, res: ExpressRespon
 // Stream Logic
 // ============================================================================
 
-async function* runCreateResponseStream(body: CreateResponseParams, openaiBaseUrl: string, apiKey: string): AsyncGenerator<ResponseStreamEvent> {
+async function* runCreateResponseStream(body: CreateResponseParams, options: ProxyOptions): AsyncGenerator<ResponseStreamEvent> {
     let sequenceNumber = 0;
 
     // Prepare response object
@@ -382,7 +392,7 @@ async function* runCreateResponseStream(body: CreateResponseParams, openaiBaseUr
     };
 
     try {
-        for await (const event of innerRunStream(body, responseObject, openaiBaseUrl, apiKey)) {
+        for await (const event of innerRunStream(body, responseObject, options)) {
             yield { ...event, sequence_number: sequenceNumber++ };
         }
     } catch (error) {
@@ -414,12 +424,7 @@ async function* runCreateResponseStream(body: CreateResponseParams, openaiBaseUr
     };
 }
 
-async function* innerRunStream(
-    body: CreateResponseParams,
-    responseObject: ResponseObject,
-    openaiBaseUrl: string,
-    apiKey: string
-): AsyncGenerator<ResponseStreamEvent> {
+async function* innerRunStream(body: CreateResponseParams, responseObject: ResponseObject, options: ProxyOptions): AsyncGenerator<ResponseStreamEvent> {
     // Prepare tools for the LLM (only function tools are supported)
     let tools: ChatCompletionTool[] | undefined = [];
     if (body.tools) {
@@ -570,7 +575,7 @@ async function* innerRunStream(
     };
 
     // Call the LLM
-    for await (const event of handleOneTurnStream(payload, responseObject, openaiBaseUrl, apiKey)) {
+    for await (const event of handleOneTurnStream(payload, responseObject, options)) {
         yield event;
     }
 }
@@ -592,12 +597,13 @@ interface DeltaWithReasoning {
 async function* handleOneTurnStream(
     payload: ChatCompletionCreateParamsStreaming,
     responseObject: ResponseObject,
-    openaiBaseUrl: string,
-    apiKey: string
+    options: ProxyOptions
 ): AsyncGenerator<ResponseStreamEvent> {
     const client = new OpenAI({
-        baseURL: openaiBaseUrl,
-        apiKey: apiKey,
+        baseURL: options.baseUrl,
+        apiKey: options.apiKey,
+        fetch: options.customFetch,
+        ...(options.headers ? { defaultHeaders: options.headers } : {}),
     });
 
     const stream = await client.chat.completions.create(payload);

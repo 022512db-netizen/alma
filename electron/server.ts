@@ -37,8 +37,9 @@ import { hermesToolMiddleware } from '@ai-sdk-tool/parser';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer } from 'http';
 import net from 'net';
-import { handleResponsesApiRequest } from './responses-api';
+import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
+import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
 import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import type { StoredProviderModel, ChatThreadWithMessages, ChatMessage } from './database-schema';
 import {
@@ -1597,6 +1598,8 @@ export class APIServer {
                     // Multi-account support
                     supportsMultiAccount: info.supportsMultiAccount,
                     accounts: info.accounts,
+                    // SDK type for proxy API support
+                    sdkType: info.sdkType,
                 };
             })
         );
@@ -4317,6 +4320,11 @@ export class APIServer {
                 });
             }
 
+            // Check if this is a plugin provider
+            if (providerRegistry.isPluginProvider(providerId)) {
+                return this.handleResponsesApiForPluginProvider(req, res, providerId);
+            }
+
             // Look up the provider from database
             const provider = databaseService.getProviderById(providerId);
             if (!provider) {
@@ -4435,6 +4443,11 @@ export class APIServer {
                 });
             }
 
+            // Check if this is a plugin provider
+            if (providerRegistry.isPluginProvider(providerId)) {
+                return this.handleAnthropicApiForPluginProvider(req, res, providerId);
+            }
+
             // Look up the provider from database
             const provider = databaseService.getProviderById(providerId);
             if (!provider) {
@@ -4522,6 +4535,175 @@ export class APIServer {
             await handleAnthropicApiRequest(req, res, baseUrl, apiKey);
         } catch (error) {
             console.error('[Anthropic API] Error:', error);
+            res.status(500).json({
+                type: 'error',
+                error: {
+                    type: 'api_error',
+                    message: error instanceof Error ? error.message : 'Internal server error',
+                },
+            });
+        }
+    }
+
+    /**
+     * Handle Responses API for plugin providers.
+     * Plugin providers use custom fetch functions for OAuth and other auth mechanisms.
+     * Note: Only OpenAI SDK type providers are supported for proxy API.
+     */
+    private async handleResponsesApiForPluginProvider(req: express.Request, res: express.Response, providerId: string) {
+        try {
+            // 1. Check authentication
+            const isAuthenticated = await providerRegistry.isAuthenticated(providerId);
+            if (!isAuthenticated) {
+                return res.status(401).json({
+                    error: {
+                        message: 'Plugin provider is not authenticated. Please authenticate first.',
+                        type: 'authentication_error',
+                        code: 'not_authenticated',
+                    },
+                });
+            }
+
+            // 2. Check SDK type - only 'openai' SDK type supports proxy API
+            const sdkType = providerRegistry.getSDKType(providerId);
+            if (sdkType !== 'openai') {
+                return res.status(400).json({
+                    error: {
+                        message: `Plugin provider uses ${sdkType} SDK, which does not support OpenAI Responses API proxy. Only OpenAI-compatible providers are supported.`,
+                        type: 'invalid_request_error',
+                        code: 'unsupported_sdk_type',
+                    },
+                });
+            }
+
+            // 3. Get SDK config
+            const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+
+            // 3. Model mapping
+            const requestModel = req.body?.model;
+            let targetModel = requestModel;
+
+            const userSelectedModel = acpSessionManager.getTargetModelForLinkedProvider(providerId);
+            if (userSelectedModel) {
+                targetModel = userSelectedModel;
+                console.log(`[Responses API/Plugin] Using user-selected model from ACP session: ${requestModel} -> ${targetModel}`);
+            } else if (!requestModel) {
+                // Try to get first available model from plugin provider
+                try {
+                    const models = await providerRegistry.getModels(providerId);
+                    if (models.length > 0) {
+                        targetModel = models[0].id;
+                        console.log(`[Responses API/Plugin] No model specified, using first model: ${targetModel}`);
+                    }
+                } catch {
+                    // ignore
+                }
+            }
+
+            if (req.body && targetModel !== requestModel) {
+                req.body.model = targetModel;
+            }
+
+            // 4. Create proxy options with custom fetch
+            const proxyOptions: ProxyOptions = {
+                baseUrl: sdkConfig.baseURL,
+                apiKey: sdkConfig.apiKey,
+                customFetch: sdkConfig.fetch,
+                headers: sdkConfig.headers,
+            };
+
+            console.log(`[Responses API/Plugin] Proxying to plugin provider: ${providerId}, model: ${targetModel}`);
+
+            await handleResponsesApiRequest(req, res, proxyOptions);
+        } catch (error) {
+            console.error('[Responses API/Plugin] Error:', error);
+            res.status(500).json({
+                error: {
+                    message: error instanceof Error ? error.message : 'Internal server error',
+                    type: 'internal_server_error',
+                    code: 'server_error',
+                },
+            });
+        }
+    }
+
+    /**
+     * Handle Anthropic API for plugin providers.
+     * Plugin providers use custom fetch functions for OAuth and other auth mechanisms.
+     * Note: Only OpenAI SDK type providers are supported for proxy API.
+     */
+    private async handleAnthropicApiForPluginProvider(req: express.Request, res: express.Response, providerId: string) {
+        try {
+            // 1. Check authentication
+            const isAuthenticated = await providerRegistry.isAuthenticated(providerId);
+            if (!isAuthenticated) {
+                return res.status(401).json({
+                    type: 'error',
+                    error: {
+                        type: 'authentication_error',
+                        message: 'Plugin provider is not authenticated. Please authenticate first.',
+                    },
+                });
+            }
+
+            // 2. Check SDK type - 'openai' and 'google' SDK types support proxy API
+            const sdkType = providerRegistry.getSDKType(providerId);
+            if (sdkType !== 'openai' && sdkType !== 'google') {
+                return res.status(400).json({
+                    type: 'error',
+                    error: {
+                        type: 'invalid_request_error',
+                        message: `Plugin provider uses ${sdkType} SDK, which does not support Anthropic Messages API proxy.`,
+                    },
+                });
+            }
+
+            // 3. Get SDK config
+            const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+
+            // 4. Model mapping
+            const requestModel = req.body?.model;
+            let targetModel = requestModel;
+
+            const userSelectedModel = acpSessionManager.getTargetModelForLinkedProvider(providerId);
+            if (userSelectedModel) {
+                targetModel = userSelectedModel;
+                console.log(`[Anthropic API/Plugin] Using user-selected model from ACP session: ${requestModel} -> ${targetModel}`);
+            } else if (!requestModel) {
+                // Try to get first available model from plugin provider
+                try {
+                    const models = await providerRegistry.getModels(providerId);
+                    if (models.length > 0) {
+                        targetModel = models[0].id;
+                        console.log(`[Anthropic API/Plugin] No model specified, using first model: ${targetModel}`);
+                    }
+                } catch {
+                    // ignore
+                }
+            }
+
+            if (req.body && targetModel !== requestModel) {
+                req.body.model = targetModel;
+            }
+
+            // 5. Create proxy options with custom fetch
+            const proxyOptions: ProxyOptions = {
+                baseUrl: sdkConfig.baseURL,
+                apiKey: sdkConfig.apiKey,
+                customFetch: sdkConfig.fetch,
+                headers: sdkConfig.headers,
+            };
+
+            console.log(`[Anthropic API/Plugin] Proxying to plugin provider: ${providerId}, model: ${targetModel}, sdkType: ${sdkType}`);
+
+            // 6. Route to appropriate handler based on SDK type
+            if (sdkType === 'google') {
+                await handleAnthropicApiViaGoogle(req, res, proxyOptions);
+            } else {
+                await handleAnthropicApiRequest(req, res, proxyOptions);
+            }
+        } catch (error) {
+            console.error('[Anthropic API/Plugin] Error:', error);
             res.status(500).json({
                 type: 'error',
                 error: {

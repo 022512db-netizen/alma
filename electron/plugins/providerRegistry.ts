@@ -340,6 +340,7 @@ class ProviderRegistry {
         pluginId: string;
         supportsMultiAccount: boolean;
         accounts: ProviderAccountInfo[];
+        sdkType: 'openai' | 'google' | 'anthropic';
     } | null> {
         const registered = this.providers.get(providerId);
         if (!registered) {
@@ -350,6 +351,7 @@ class ProviderRegistry {
         const isAuth = await definition.isAuthenticated();
         const supportsMulti = definition.supportsMultiAccount === true;
         const accounts = supportsMulti && definition.getAccounts ? await definition.getAccounts() : [];
+        const sdkType = definition.sdkType || 'openai';
 
         return {
             id: providerId,
@@ -361,6 +363,7 @@ class ProviderRegistry {
             pluginId,
             supportsMultiAccount: supportsMulti,
             accounts,
+            sdkType,
         };
     }
 
@@ -378,6 +381,7 @@ class ProviderRegistry {
             pluginId: string;
             supportsMultiAccount: boolean;
             accounts: ProviderAccountInfo[];
+            sdkType: 'openai' | 'google' | 'anthropic';
         }>
     > {
         const results = [];

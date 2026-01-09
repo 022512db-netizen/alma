@@ -131,6 +131,8 @@ export interface ProviderConfig {
     // Multi-account support for plugin providers
     supportsMultiAccount?: boolean; // Whether the provider supports multiple accounts
     accounts?: ProviderAccountInfo[]; // List of connected accounts
+    // SDK type for plugin providers (determines proxy API support)
+    sdkType?: 'openai' | 'google' | 'anthropic';
 }
 
 export interface APIChatMessage {
