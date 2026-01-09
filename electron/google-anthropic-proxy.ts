@@ -102,6 +102,7 @@ interface GeminiContent {
 }
 
 interface GeminiRequest {
+    model?: string;
     contents: GeminiContent[];
     systemInstruction?: {
         parts: Array<{ text: string }>;
@@ -182,7 +183,7 @@ function stripUnsupportedSchemaFields(schema: Record<string, unknown>): Record<s
 // Conversion: Anthropic → Google Gemini
 // ============================================================================
 
-function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRequest {
+function convertAnthropicToGemini(body: AnthropicMessagesRequestInput, modelName: string): GeminiRequest {
     const contents: GeminiContent[] = [];
 
     // Track tool names for tool_result mapping
@@ -261,8 +262,9 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
         }
     }
 
-    // Build request
+    // Build request - include model in body for internal APIs that need it
     const request: GeminiRequest = {
+        model: modelName,
         contents,
     };
 
@@ -394,7 +396,7 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
     console.log(`[Google Anthropic Proxy] Model: ${body.model}, Stream: ${body.stream}`);
 
     // Convert Anthropic request to Gemini format
-    const geminiRequest = convertAnthropicToGemini(body);
+    const geminiRequest = convertAnthropicToGemini(body, body.model);
     const messageId = generateUniqueId('msg');
 
     // Use the plugin's custom fetch if available, otherwise use global fetch
@@ -407,6 +409,7 @@ export async function handleAnthropicApiViaGoogle(req: Request, res: ExpressResp
     const apiUrl = `${baseUrl}/models/${body.model}:${endpoint}`;
 
     console.log(`[Google Anthropic Proxy] API URL: ${apiUrl}`);
+    console.log(`[Google Anthropic Proxy] Request body:`, JSON.stringify(geminiRequest, null, 2).substring(0, 2000));
 
     // Build headers
     const headers: Record<string, string> = {
