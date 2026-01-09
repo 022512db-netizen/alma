@@ -150,69 +150,53 @@ function generateUniqueId(prefix: string): string {
 }
 
 /**
- * Strip JSON Schema fields that Gemini doesn't support.
- * Gemini only accepts a subset of JSON Schema for function parameters.
+ * Transform JSON Schema to Gemini-compatible format.
+ * Uses a whitelist approach - only keeps fields that Gemini supports.
+ *
+ * Gemini supported fields:
+ * - type: string, number, integer, boolean, array, object
+ * - description: field description
+ * - properties: object properties (recursively transformed)
+ * - required: array of required property names
+ * - items: array item schema (recursively transformed)
+ * - enum: enumeration values
+ * - nullable: whether value can be null
+ * - format: format hint (date-time, etc.)
+ * - anyOf: union types (recursively transformed)
+ * - oneOf: one-of types (recursively transformed)
  */
-function stripUnsupportedSchemaFields(schema: Record<string, unknown>): Record<string, unknown> {
-    // Fields that Gemini doesn't support
-    const unsupportedFields = [
-        '$schema',
-        '$id',
-        '$ref',
-        '$defs',
-        'definitions',
-        'propertyNames',
-        'additionalProperties',
-        'additionalItems',
-        // Numeric constraints
-        'exclusiveMinimum',
-        'exclusiveMaximum',
-        'minimum',
-        'maximum',
-        'multipleOf',
-        // String constraints
-        'minLength',
-        'maxLength',
-        'pattern',
-        // Array constraints
-        'minItems',
-        'maxItems',
-        'uniqueItems',
-        // Object constraints
-        'minProperties',
-        'maxProperties',
-        // Other advanced JSON Schema features
-        'if',
-        'then',
-        'else',
-        'not',
-        'contains',
-        'const',
-        'contentMediaType',
-        'contentEncoding',
-        'examples',
-        'default',
-        'deprecated',
-        'readOnly',
-        'writeOnly',
-    ];
-
+function transformSchemaForGemini(schema: Record<string, unknown>): Record<string, unknown> {
     const result: Record<string, unknown> = {};
 
-    for (const [key, value] of Object.entries(schema)) {
-        if (unsupportedFields.includes(key)) {
-            continue;
-        }
+    // Supported primitive fields (copy directly)
+    if ('type' in schema) result.type = schema.type;
+    if ('description' in schema) result.description = schema.description;
+    if ('enum' in schema) result.enum = schema.enum;
+    if ('nullable' in schema) result.nullable = schema.nullable;
+    if ('format' in schema) result.format = schema.format;
+    if ('required' in schema) result.required = schema.required;
 
-        if (value && typeof value === 'object' && !Array.isArray(value)) {
-            // Recursively strip from nested objects
-            result[key] = stripUnsupportedSchemaFields(value as Record<string, unknown>);
-        } else if (Array.isArray(value)) {
-            // Process arrays (e.g., for anyOf, oneOf, allOf)
-            result[key] = value.map(item => (item && typeof item === 'object' ? stripUnsupportedSchemaFields(item as Record<string, unknown>) : item));
-        } else {
-            result[key] = value;
+    // Recursively transform nested schemas
+    if ('properties' in schema && schema.properties && typeof schema.properties === 'object') {
+        const properties: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(schema.properties as Record<string, unknown>)) {
+            if (value && typeof value === 'object') {
+                properties[key] = transformSchemaForGemini(value as Record<string, unknown>);
+            }
         }
+        result.properties = properties;
+    }
+
+    if ('items' in schema && schema.items && typeof schema.items === 'object') {
+        result.items = transformSchemaForGemini(schema.items as Record<string, unknown>);
+    }
+
+    if ('anyOf' in schema && Array.isArray(schema.anyOf)) {
+        result.anyOf = schema.anyOf.map(item => (item && typeof item === 'object' ? transformSchemaForGemini(item as Record<string, unknown>) : item));
+    }
+
+    if ('oneOf' in schema && Array.isArray(schema.oneOf)) {
+        result.oneOf = schema.oneOf.map(item => (item && typeof item === 'object' ? transformSchemaForGemini(item as Record<string, unknown>) : item));
     }
 
     return result;
@@ -332,8 +316,8 @@ function convertAnthropicToGemini(body: AnthropicMessagesRequestInput): GeminiRe
                 functionDeclarations: body.tools.map(tool => ({
                     name: tool.name,
                     description: tool.description,
-                    // Strip unsupported JSON Schema fields that Gemini doesn't accept
-                    parameters: stripUnsupportedSchemaFields(tool.input_schema as Record<string, unknown>),
+                    // Transform to Gemini-compatible JSON Schema (whitelist approach)
+                    parameters: transformSchemaForGemini(tool.input_schema as Record<string, unknown>),
                 })),
             },
         ];
