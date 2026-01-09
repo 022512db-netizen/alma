@@ -69,6 +69,7 @@ import { networkFetch, invalidateNetworkSettingsCache, testProxyConnection, norm
 import {
     getModelCapabilitiesForApi,
     getModelCapabilitiesWithOverrides,
+    getModelCapabilitiesWithOverridesSync,
     findUserCapabilities,
     supportsImageOutput,
     supportsReasoning,
@@ -1529,18 +1530,23 @@ export class APIServer {
 
     private async getProviders(_req: express.Request, res: express.Response) {
         try {
+            // Pre-warm the capabilities cache before processing
+            await initializeCapabilitiesCache();
+
             const providers = databaseService.getAllProviders();
 
-            // Process each provider to merge user customizations with auto-detected capabilities
-            const processedProviders = await Promise.all(
-                providers.map(async provider => {
-                    const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+            // Process database providers and plugin providers in parallel
+            const [processedProviders, pluginProviders] = await Promise.all([
+                // Process each provider to merge user customizations with auto-detected capabilities
+                // Using sync version since cache is already loaded
+                (async () => {
+                    return providers.map(provider => {
+                        const availableModels = (provider.availableModels || []) as StoredProviderModel[];
 
-                    // Process availableModels with user customizations from provider.models
-                    const processedAvailableModels = await Promise.all(
-                        availableModels.map(async m => {
+                        // Process availableModels with user customizations from provider.models (sync)
+                        const processedAvailableModels = availableModels.map(m => {
                             const userCaps = findUserCapabilities(m.id, provider.models);
-                            const mergedCapabilities = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
+                            const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, provider.type, {
                                 userCapabilities: userCaps,
                                 forApiResponse: true,
                             });
@@ -1548,18 +1554,17 @@ export class APIServer {
                                 ...m,
                                 capabilities: mergedCapabilities,
                             };
-                        })
-                    );
+                        });
 
-                    return {
-                        ...provider,
-                        availableModels: processedAvailableModels,
-                    };
-                })
-            );
-
-            // Also include plugin-registered providers
-            const pluginProviders = await this.getPluginProvidersForAPI();
+                        return {
+                            ...provider,
+                            availableModels: processedAvailableModels,
+                        };
+                    });
+                })(),
+                // Also include plugin-registered providers
+                this.getPluginProvidersForAPI(),
+            ]);
 
             res.json([...processedProviders, ...pluginProviders]);
         } catch (error) {

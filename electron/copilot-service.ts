@@ -116,6 +116,9 @@ class CopilotService {
     private headers: Record<string, string>;
     private tokenFilePath: string;
     private cachedCopilotToken: CopilotTokenResponse | null = null;
+    private cachedModels: CopilotModel[] | null = null;
+    private modelsCacheTime: number = 0;
+    private static readonly MODELS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
     constructor() {
         this.headers = { ...CONFIG.DEFAULT_HEADERS };
@@ -399,10 +402,27 @@ class CopilotService {
     }
 
     /**
-     * Get available Copilot models from the API
-     * Fetches models from https://api.githubcopilot.com/models and filters for chat-enabled models
+     * Get available Copilot models from the API (with caching)
+     * Returns cached models if available and not expired, otherwise fetches fresh data
      */
     async getModels(): Promise<CopilotModel[]> {
+        // Return cached models if still valid
+        const now = Date.now();
+        if (this.cachedModels && now - this.modelsCacheTime < CopilotService.MODELS_CACHE_TTL_MS) {
+            return this.cachedModels;
+        }
+
+        const models = await this.fetchModels();
+        this.cachedModels = models;
+        this.modelsCacheTime = now;
+        return models;
+    }
+
+    /**
+     * Fetch fresh models from the API (bypasses cache)
+     * Fetches models from https://api.githubcopilot.com/models and filters for chat-enabled models
+     */
+    async fetchModels(): Promise<CopilotModel[]> {
         try {
             const copilotToken = await this.getToken();
 
@@ -449,11 +469,23 @@ class CopilotService {
                 };
             });
 
+            // Update cache
+            this.cachedModels = models;
+            this.modelsCacheTime = Date.now();
+
             return models;
         } catch (error) {
             console.error('Failed to get Copilot models:', error);
             throw new CopilotServiceError('Failed to get Copilot models', error);
         }
+    }
+
+    /**
+     * Clear the models cache (call this after login/logout)
+     */
+    clearModelsCache(): void {
+        this.cachedModels = null;
+        this.modelsCacheTime = 0;
     }
 }
 
