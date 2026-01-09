@@ -410,9 +410,12 @@ export interface MCPStdioConfigData {
     env?: Record<string, string>;
 }
 
+export type MCPRemoteTransport = 'sse' | 'streamable-http';
+
 export interface MCPRemoteConfigData {
     url: string;
     headers?: Record<string, string>;
+    transport?: MCPRemoteTransport; // 'streamable-http' (default, with SSE fallback) or 'sse' (SSE only)
 }
 
 export type MCPServerConfigData = MCPStdioConfigData | MCPRemoteConfigData;

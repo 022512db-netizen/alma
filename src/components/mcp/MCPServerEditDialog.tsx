@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useMCPServers, useI18n } from '@/hooks';
-import type { MCPInstalledServer, MCPServerConfig } from '@/types/mcp';
+import type { MCPInstalledServer, MCPServerConfig, MCPRemoteTransport } from '@/types/mcp';
 import { isStdioConfig, isRemoteConfig } from '@/types/mcp';
 import { Loader2, Server, Terminal, Settings2, AlertCircle, Save, Globe } from 'lucide-react';
 
@@ -47,9 +47,10 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                           .map(([k, v]) => `${k}: ${v}`)
                           .join('\n')
                     : '',
+                transport: server.config.transport || 'streamable-http',
             };
         }
-        return { url: '', headers: '' };
+        return { url: '', headers: '', transport: 'streamable-http' as MCPRemoteTransport };
     };
 
     const stdioDefaults = getStdioDefaults();
@@ -66,6 +67,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
     // Remote config fields
     const [url, setUrl] = useState(remoteDefaults.url);
     const [headers, setHeaders] = useState(remoteDefaults.headers);
+    const [remoteTransport, setRemoteTransport] = useState<MCPRemoteTransport>(remoteDefaults.transport);
 
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -129,6 +131,7 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                 config = {
                     url: url.trim(),
                     headers: Object.keys(headersObj).length > 0 ? headersObj : undefined,
+                    transport: remoteTransport,
                 };
             }
 
@@ -271,6 +274,32 @@ export function MCPServerEditDialog({ server, open, onOpenChange }: MCPServerEdi
                                             className="h-9 font-mono text-xs"
                                         />
                                         <p className="text-[11px] text-muted-foreground">The HTTP endpoint URL for the MCP server</p>
+                                    </div>
+
+                                    {/* Remote Transport Type Selection */}
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs text-muted-foreground">{t('settings.mcp.remoteTransportType')}</Label>
+                                        <div className="flex gap-2">
+                                            <Button
+                                                type="button"
+                                                variant={remoteTransport === 'streamable-http' ? 'default' : 'outline'}
+                                                size="sm"
+                                                className="flex-1 h-8 text-xs"
+                                                onClick={() => setRemoteTransport('streamable-http')}
+                                            >
+                                                Streamable HTTP
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant={remoteTransport === 'sse' ? 'default' : 'outline'}
+                                                size="sm"
+                                                className="flex-1 h-8 text-xs"
+                                                onClick={() => setRemoteTransport('sse')}
+                                            >
+                                                SSE
+                                            </Button>
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.remoteTransportHint')}</p>
                                     </div>
 
                                     <div className="space-y-1.5">

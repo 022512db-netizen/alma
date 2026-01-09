@@ -982,6 +982,8 @@
             "envVarsHint": "One per line in KEY=value format",
             "transportType": "Transport Type",
             "urlHint": "The HTTP endpoint URL for the MCP server",
+            "remoteTransportType": "Transport Protocol",
+            "remoteTransportHint": "Streamable HTTP is recommended. Use SSE for servers that don't support Streamable HTTP.",
             "headers": "Headers",
             "headersHint": "HTTP headers in \"Key: Value\" format, one per line",
             "requiredFieldsError": "Name and command/URL are required",

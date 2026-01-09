@@ -977,6 +977,8 @@
             "envVarsHint": "1行に1つ、KEY=value形式で",
             "transportType": "トランスポートタイプ",
             "urlHint": "MCPサーバーのHTTPエンドポイントURL",
+            "remoteTransportType": "トランスポートプロトコル",
+            "remoteTransportHint": "Streamable HTTPを推奨します。Streamable HTTPをサポートしていないサーバーにはSSEを使用してください。",
             "headers": "ヘッダー",
             "headersHint": "HTTPヘッダーを「Key: Value」形式で、1行に1つ",
             "requiredFieldsError": "名前とコマンド/URLは必須です",

@@ -298,7 +298,29 @@ class MCPClientManager extends EventEmitter {
             await Promise.race([client.connect(transport), timeoutPromise]);
         };
 
-        // Try Streamable HTTP first (new protocol)
+        // Determine transport type from config (default: streamable-http with SSE fallback)
+        const transportType = config.transport || 'streamable-http';
+
+        // If SSE is explicitly requested, use SSE only (no fallback)
+        if (transportType === 'sse') {
+            console.log(`[MCP:${name}] Using SSE transport (configured)`);
+            const sseTransport = new SSEClientTransport(url, {
+                requestInit: {
+                    headers: config.headers,
+                },
+                authProvider,
+            });
+            const sseClient = new Client({
+                name: 'alma',
+                version: '1.0.0',
+            });
+
+            await connectWithTimeout(sseTransport, sseClient);
+            console.log(`[MCP:${name}] Connected via SSE`);
+            return { transport: sseTransport, client: sseClient };
+        }
+
+        // For streamable-http: try Streamable HTTP first, fall back to SSE on failure
         console.log(`[MCP:${name}] Trying Streamable HTTP transport...`);
         const streamableTransport = new StreamableHTTPClientTransport(url, {
             requestInit: {
@@ -317,7 +339,7 @@ class MCPClientManager extends EventEmitter {
             return { transport: streamableTransport, client: streamableClient };
         } catch (streamableError) {
             console.log(`[MCP:${name}] Streamable HTTP failed: ${streamableError instanceof Error ? streamableError.message : streamableError}`);
-            console.log(`[MCP:${name}] Trying SSE transport...`);
+            console.log(`[MCP:${name}] Falling back to SSE transport...`);
 
             // Close the failed client
             try {
@@ -340,7 +362,7 @@ class MCPClientManager extends EventEmitter {
 
             try {
                 await connectWithTimeout(sseTransport, sseClient);
-                console.log(`[MCP:${name}] Connected via SSE`);
+                console.log(`[MCP:${name}] Connected via SSE (fallback)`);
                 return { transport: sseTransport, client: sseClient };
             } catch (sseError) {
                 // Close the failed client

@@ -52,10 +52,14 @@ export interface MCPStdioConfig {
     env?: Record<string, string>;
 }
 
+// Remote transport type
+export type MCPRemoteTransport = 'sse' | 'streamable-http';
+
 // Remote transport configuration (HTTP-based)
 export interface MCPRemoteConfig {
     url: string;
     headers?: Record<string, string>;
+    transport?: MCPRemoteTransport; // 'streamable-http' (default, with SSE fallback) or 'sse' (SSE only)
 }
 
 // Installed MCP server configuration stored locally (supports both stdio and remote transports)

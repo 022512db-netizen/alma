@@ -982,6 +982,8 @@
             "envVarsHint": "每行一个，格式为 KEY=value",
             "transportType": "传输类型",
             "urlHint": "MCP 服务器的 HTTP 端点 URL",
+            "remoteTransportType": "传输协议",
+            "remoteTransportHint": "推荐使用 Streamable HTTP。对于不支持 Streamable HTTP 的服务器，请选择 SSE。",
             "headers": "请求头",
             "headersHint": "HTTP 请求头，格式为 \"Key: Value\"，每行一个",
             "requiredFieldsError": "名称和命令/URL 为必填项",

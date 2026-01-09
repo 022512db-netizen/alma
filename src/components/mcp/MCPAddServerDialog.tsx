@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { useMCPServers, useI18n } from '@/hooks';
 import { Loader2, Plus, Server, Terminal, Settings2, AlertCircle, ClipboardPaste, Globe, Shield, CheckCircle } from 'lucide-react';
-import type { MCPServerConfig } from '@/types/mcp';
+import type { MCPServerConfig, MCPRemoteTransport } from '@/types/mcp';
 
 type TransportType = 'stdio' | 'remote';
 
@@ -30,6 +30,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
     // Remote fields
     const [url, setUrl] = useState('');
     const [headers, setHeaders] = useState('');
+    const [remoteTransport, setRemoteTransport] = useState<MCPRemoteTransport>('streamable-http');
     const [requiresOAuth, setRequiresOAuth] = useState(false);
     const [oauthCompleted, setOauthCompleted] = useState(false);
     const [isAuthorizing, setIsAuthorizing] = useState(false);
@@ -49,6 +50,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
         setEnv('');
         setUrl('');
         setHeaders('');
+        setRemoteTransport('streamable-http');
         setRequiresOAuth(false);
         setOauthCompleted(false);
         setIsAuthorizing(false);
@@ -240,6 +242,7 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                 config = {
                     url: serverUrl,
                     headers: Object.keys(headersObj).length > 0 ? headersObj : undefined,
+                    transport: remoteTransport,
                 };
             }
 
@@ -424,6 +427,32 @@ export function MCPAddServerDialog({ open, onOpenChange }: MCPAddServerDialogPro
                                             className="h-9 font-mono text-xs"
                                         />
                                         <p className="text-[11px] text-muted-foreground">{t('settings.mcp.urlHint')}</p>
+                                    </div>
+
+                                    {/* Remote Transport Type Selection */}
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs text-muted-foreground">{t('settings.mcp.remoteTransportType')}</Label>
+                                        <div className="flex gap-2">
+                                            <Button
+                                                type="button"
+                                                variant={remoteTransport === 'streamable-http' ? 'default' : 'outline'}
+                                                size="sm"
+                                                className="flex-1 h-8 text-xs"
+                                                onClick={() => setRemoteTransport('streamable-http')}
+                                            >
+                                                Streamable HTTP
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant={remoteTransport === 'sse' ? 'default' : 'outline'}
+                                                size="sm"
+                                                className="flex-1 h-8 text-xs"
+                                                onClick={() => setRemoteTransport('sse')}
+                                            >
+                                                SSE
+                                            </Button>
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground">{t('settings.mcp.remoteTransportHint')}</p>
                                     </div>
 
                                     <div className="space-y-1.5">
