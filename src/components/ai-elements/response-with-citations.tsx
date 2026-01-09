@@ -11,6 +11,7 @@ import { AsyncCode } from './async-code-block';
 import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
+import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 
 type ResponseWithCitationsProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -410,15 +411,17 @@ export const ResponseWithCitations = memo(
 
         return (
             <div ref={containerRef} className="relative">
-                <Streamdown
-                    key={`streamdown-${singleDollarTextMath}`}
-                    className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
-                    components={mergedComponents}
-                    remarkPlugins={remarkPlugins}
-                    {...props}
-                >
-                    {children}
-                </Streamdown>
+                <StreamingErrorBoundary>
+                    <Streamdown
+                        key={`streamdown-${singleDollarTextMath}`}
+                        className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                        components={mergedComponents}
+                        remarkPlugins={remarkPlugins}
+                        {...props}
+                    >
+                        {children}
+                    </Streamdown>
+                </StreamingErrorBoundary>
                 {citationElements.map(({ index, source, container }, i) => (
                     <CitationPortal key={`citation-${index}-${i}`} index={index} source={source} container={container} />
                 ))}

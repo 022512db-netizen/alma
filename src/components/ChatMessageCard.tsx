@@ -51,6 +51,7 @@ import { AUTO_TOOL_SELECTION } from '@/constants/tools';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import { UserMessageQuote } from '@/components/UserMessageQuote';
 import { parseQuoteFromText } from '@/atoms/quote';
+import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
@@ -645,35 +646,41 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
 
     const baseKey = `${messageId}-${partIndex}`;
 
-    // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
-    if (artifacts.length > 0) {
-        return renderTextWithChristmasControl(
-            text,
-            (content, key) => <TextWithArtifacts key={key} text={content} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />,
-            baseKey
-        );
-    }
-    // Use ResponseWithCitations when we have search results
-    if (searchResults.length > 0) {
+    // Wrap assistant message content in StreamingErrorBoundary to prevent white screen crashes
+    // This provides a second layer of protection (in addition to Streamdown-level error boundary)
+    const renderContent = () => {
+        // For assistant messages with artifacts, use TextWithArtifacts to render inline indicators
+        if (artifacts.length > 0) {
+            return renderTextWithChristmasControl(
+                text,
+                (content, key) => <TextWithArtifacts key={key} text={content} artifacts={artifacts} isStreaming={isStreaming} searchResults={searchResults} />,
+                baseKey
+            );
+        }
+        // Use ResponseWithCitations when we have search results
+        if (searchResults.length > 0) {
+            return renderTextWithChristmasControl(
+                text,
+                (content, key) => (
+                    <ResponseWithCitations key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
+                        {content}
+                    </ResponseWithCitations>
+                ),
+                baseKey
+            );
+        }
         return renderTextWithChristmasControl(
             text,
             (content, key) => (
-                <ResponseWithCitations key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME} searchResults={searchResults}>
+                <Response key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
                     {content}
-                </ResponseWithCitations>
+                </Response>
             ),
             baseKey
         );
-    }
-    return renderTextWithChristmasControl(
-        text,
-        (content, key) => (
-            <Response key={key} isStreaming={isStreaming} shikiTheme={DEFAULT_SHIKI_THEME}>
-                {content}
-            </Response>
-        ),
-        baseKey
-    );
+    };
+
+    return <StreamingErrorBoundary>{renderContent()}</StreamingErrorBoundary>;
 });
 
 // Memoized image file part renderer

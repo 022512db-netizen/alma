@@ -10,6 +10,7 @@ import remarkMath from 'remark-math';
 import { AsyncCode } from './async-code-block';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
+import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
 
 type ResponseProps = ComponentProps<typeof Streamdown> & {
     isStreaming?: boolean;
@@ -423,14 +424,16 @@ export const Response = memo(
         return (
             <ImageContextMenuProvider>
                 <div ref={containerRef} className="relative">
-                    <Streamdown
-                        key={`streamdown-${singleDollarTextMath}`}
-                        className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
-                        components={mergedComponents}
-                        remarkPlugins={remarkPlugins}
-                        rehypePlugins={rehypePlugins}
-                        {...props}
-                    />
+                    <StreamingErrorBoundary>
+                        <Streamdown
+                            key={`streamdown-${singleDollarTextMath}`}
+                            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                            components={mergedComponents}
+                            remarkPlugins={remarkPlugins}
+                            rehypePlugins={rehypePlugins}
+                            {...props}
+                        />
+                    </StreamingErrorBoundary>
                 </div>
             </ImageContextMenuProvider>
         );
