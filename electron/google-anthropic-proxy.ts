@@ -155,7 +155,47 @@ function generateUniqueId(prefix: string): string {
  */
 function stripUnsupportedSchemaFields(schema: Record<string, unknown>): Record<string, unknown> {
     // Fields that Gemini doesn't support
-    const unsupportedFields = ['$schema', 'propertyNames', 'additionalProperties', '$id', '$ref', 'definitions', '$defs'];
+    const unsupportedFields = [
+        '$schema',
+        '$id',
+        '$ref',
+        '$defs',
+        'definitions',
+        'propertyNames',
+        'additionalProperties',
+        'additionalItems',
+        // Numeric constraints
+        'exclusiveMinimum',
+        'exclusiveMaximum',
+        'minimum',
+        'maximum',
+        'multipleOf',
+        // String constraints
+        'minLength',
+        'maxLength',
+        'pattern',
+        // Array constraints
+        'minItems',
+        'maxItems',
+        'uniqueItems',
+        // Object constraints
+        'minProperties',
+        'maxProperties',
+        // Other advanced JSON Schema features
+        'if',
+        'then',
+        'else',
+        'not',
+        'contains',
+        'const',
+        'contentMediaType',
+        'contentEncoding',
+        'examples',
+        'default',
+        'deprecated',
+        'readOnly',
+        'writeOnly',
+    ];
 
     const result: Record<string, unknown> = {};
 
