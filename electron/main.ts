@@ -1507,7 +1507,10 @@ ipcMain.handle('copilot-get-copilot-token', async (_, deviceCode: string, header
 });
 
 ipcMain.handle('copilot-save-copilot-token', async (_, accessToken: string) => {
-    return copilotService.saveCopilotToken(accessToken);
+    const result = await copilotService.saveCopilotToken(accessToken);
+    // Clear models cache after login so fresh models are fetched
+    copilotService.clearModelsCache();
+    return result;
 });
 
 ipcMain.handle('copilot-get-token', async (_, headers?: Record<string, string>) => {
@@ -1515,7 +1518,10 @@ ipcMain.handle('copilot-get-token', async (_, headers?: Record<string, string>) 
 });
 
 ipcMain.handle('copilot-logout', async () => {
-    return copilotService.logout();
+    const result = await copilotService.logout();
+    // Clear models cache after logout
+    copilotService.clearModelsCache();
+    return result;
 });
 
 ipcMain.handle('copilot-get-user', async (_, accessToken: string) => {

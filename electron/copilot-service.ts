@@ -469,10 +469,6 @@ class CopilotService {
                 };
             });
 
-            // Update cache
-            this.cachedModels = models;
-            this.modelsCacheTime = Date.now();
-
             return models;
         } catch (error) {
             console.error('Failed to get Copilot models:', error);

@@ -106,6 +106,7 @@ class ProviderRegistry {
 
         this.providers.delete(providerId);
         this.initContexts.delete(providerId);
+        this.providerInfoCache.delete(providerId);
 
         // Notify listeners
         this.notifyProvidersChanged();
@@ -307,7 +308,8 @@ class ProviderRegistry {
 
         await registered.definition.removeAccount(accountId);
 
-        // Notify listeners that provider state changed
+        // Clear cache and notify listeners that provider state changed
+        this.clearProviderInfoCache(providerId);
         this.notifyProvidersChanged();
     }
 
@@ -326,7 +328,8 @@ class ProviderRegistry {
 
         await registered.definition.refreshQuotas();
 
-        // Notify listeners that provider state changed
+        // Clear cache and notify listeners that provider state changed
+        this.clearProviderInfoCache(providerId);
         this.notifyProvidersChanged();
     }
 

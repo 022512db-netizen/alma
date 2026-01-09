@@ -75,6 +75,7 @@ import {
     supportsReasoning,
     supportsFunctionCalling,
     initializeCapabilitiesCache,
+    isCapabilitiesCacheReady,
     type ModelCapabilities,
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
@@ -1530,8 +1531,10 @@ export class APIServer {
 
     private async getProviders(_req: express.Request, res: express.Response) {
         try {
-            // Pre-warm the capabilities cache before processing
-            await initializeCapabilitiesCache();
+            // Pre-warm the capabilities cache before processing (skip if already ready)
+            if (!isCapabilitiesCacheReady()) {
+                await initializeCapabilitiesCache();
+            }
 
             const providers = databaseService.getAllProviders();
 

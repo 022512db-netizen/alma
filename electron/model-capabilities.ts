@@ -286,13 +286,11 @@ export async function initializeCapabilitiesCache(): Promise<void> {
     await ensureCacheLoaded();
 }
 
-// Debug counter for database lookups
-let dbLookupCount = 0;
-export function getDbLookupCount(): number {
-    return dbLookupCount;
-}
-export function resetDbLookupCount(): void {
-    dbLookupCount = 0;
+/**
+ * Check if capabilities cache is loaded (sync check to avoid unnecessary async calls)
+ */
+export function isCapabilitiesCacheReady(): boolean {
+    return dbCacheLoaded && capabilitiesCache !== null;
 }
 
 /**
@@ -315,7 +313,6 @@ function getCachedCapabilities(modelId: string, providerType?: string): ModelCap
     // Fall back to database lookup for individual model (handles cases where
     // model wasn't in the bulk load, e.g., newly added models)
     try {
-        dbLookupCount++;
         const dbEntry = databaseService.getModelCapabilitiesFromCache(modelId);
         if (dbEntry) {
             // Add to memory cache for future lookups
