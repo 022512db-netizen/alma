@@ -51,7 +51,7 @@ if (!gotTheLock) {
 } else {
     app.on('second-instance', () => {
         // When a second instance is launched, focus the existing window
-        if (win) {
+        if (win && !win.isDestroyed()) {
             if (win.isMinimized()) {
                 win.restore();
             }
@@ -525,14 +525,14 @@ app.on('activate', () => {
 // Window control IPC handlers - use sender's window so they work for all windows
 ipcMain.handle('window-minimize', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    if (senderWindow) {
+    if (senderWindow && !senderWindow.isDestroyed()) {
         senderWindow.minimize();
     }
 });
 
 ipcMain.handle('window-maximize', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    if (senderWindow) {
+    if (senderWindow && !senderWindow.isDestroyed()) {
         if (senderWindow.isMaximized()) {
             senderWindow.unmaximize();
             return false;
@@ -546,7 +546,7 @@ ipcMain.handle('window-maximize', event => {
 
 ipcMain.handle('window-close', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    if (senderWindow) {
+    if (senderWindow && !senderWindow.isDestroyed()) {
         // Hide main window instead of closing (standard behavior on macOS and Windows)
         // Other windows (settings, gallery, etc.) should close normally
         if (senderWindow === win) {
@@ -559,7 +559,7 @@ ipcMain.handle('window-close', event => {
 
 ipcMain.handle('window-hide', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
-    if (senderWindow) {
+    if (senderWindow && !senderWindow.isDestroyed()) {
         senderWindow.hide();
     }
 });
