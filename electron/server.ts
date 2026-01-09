@@ -866,6 +866,8 @@ export class APIServer {
     private memorySyncClients = new Set<WebSocket>();
     private skillsSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
+    // Mutex lock for settings operations to prevent race conditions
+    private settingsLock: Promise<void> = Promise.resolve();
     private subagentAccumulators = new Map<
         string,
         {
@@ -903,6 +905,23 @@ export class APIServer {
         this.setupPermissionManager();
         this.setupTodoManager();
         this.setupACPToolCallUpdateHandler();
+    }
+
+    /**
+     * Acquire a lock for settings operations to prevent race conditions.
+     * Returns a release function that must be called when done.
+     */
+    private async acquireSettingsLock(): Promise<() => void> {
+        // Wait for any existing lock to be released
+        await this.settingsLock;
+
+        // Create a new lock
+        let release: () => void;
+        this.settingsLock = new Promise<void>(resolve => {
+            release = resolve;
+        });
+
+        return release!;
     }
 
     /**
@@ -1633,8 +1652,13 @@ export class APIServer {
 
     /**
      * Save enabled models for a plugin provider to app settings
+     * Uses a lock to prevent race conditions with other settings operations
      */
-    private savePluginProviderEnabledModels(providerId: string, models: Array<{ id: string; name: string; capabilities?: Record<string, unknown> }>): void {
+    private async savePluginProviderEnabledModels(
+        providerId: string,
+        models: Array<{ id: string; name: string; capabilities?: Record<string, unknown> }>
+    ): Promise<void> {
+        const releaseLock = await this.acquireSettingsLock();
         try {
             const settings = databaseService.getSettings();
             const parsed = settings?.settingsData ? JSON.parse(settings.settingsData) : {};
@@ -1646,6 +1670,8 @@ export class APIServer {
         } catch (error) {
             console.error(`Failed to save enabled models for plugin provider ${providerId}:`, error);
             throw error;
+        } finally {
+            releaseLock();
         }
     }
 
@@ -3284,7 +3310,7 @@ export class APIServer {
             // Check if this is a plugin provider
             if (providerRegistry.isPluginProvider(providerId)) {
                 // Save to app settings instead of database
-                this.savePluginProviderEnabledModels(providerId, models);
+                await this.savePluginProviderEnabledModels(providerId, models);
 
                 // Get updated plugin provider info for response
                 const pluginProviders = await this.getPluginProvidersForAPI();
@@ -5452,7 +5478,8 @@ export class APIServer {
         }
     }
 
-    private updateSettings(req: express.Request, res: express.Response) {
+    private async updateSettings(req: express.Request, res: express.Response) {
+        const releaseLock = await this.acquireSettingsLock();
         try {
             const settingsData = req.body;
 
@@ -5476,6 +5503,7 @@ export class APIServer {
             // Preserve plugin provider models when updating settings
             // These are stored with keys like "plugin-provider-models:{providerId}"
             // and would be lost if we completely replace the settings
+            // NOTE: We read this inside the lock to prevent race conditions with savePluginProviderEnabledModels
             const existingSettings = databaseService.getSettings();
             const existingData = existingSettings?.settingsData ? JSON.parse(existingSettings.settingsData) : {};
 
@@ -5505,6 +5533,8 @@ export class APIServer {
         } catch (error) {
             console.error('Error updating settings:', error);
             res.status(500).json({ error: 'Failed to update settings' });
+        } finally {
+            releaseLock();
         }
     }
 

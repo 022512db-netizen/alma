@@ -863,6 +863,11 @@ export function NewProvidersSettings() {
 
     // Fetch models from provider API and store in database
     const fetchProviderModels = useCallback(async (providerId: string) => {
+        // Mark provider as updating to prevent WebSocket sync from overwriting local state
+        // This is important because fetchProviderModels triggers a WebSocket broadcast that
+        // could cause mutate() to fetch stale data before the API response is processed
+        updatingProvidersRef.current.add(providerId);
+
         setProviders(prev => prev.map(p => (p.id === providerId ? { ...p, isLoadingModels: true, modelsError: undefined } : p)));
 
         try {
@@ -899,6 +904,11 @@ export function NewProvidersSettings() {
                         : p
                 )
             );
+        } finally {
+            // Clear the updating flag after a short delay to ensure WebSocket sync has settled
+            setTimeout(() => {
+                updatingProvidersRef.current.delete(providerId);
+            }, 500);
         }
     }, []);
 
