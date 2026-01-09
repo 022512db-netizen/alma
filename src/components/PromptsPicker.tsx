@@ -197,9 +197,7 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                     onMouseEnter={() => setSelectedIndex(index)}
                                     className={cn(
                                         'flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors',
-                                        index === selectedIndex
-                                            ? 'bg-primary/15 text-foreground dark:bg-primary/25'
-                                            : 'hover:bg-accent hover:text-accent-foreground'
+                                        index === selectedIndex ? 'bg-muted text-foreground' : 'hover:bg-muted/50 hover:text-foreground'
                                     )}
                                 >
                                     {item.type === 'prompt' ? (
