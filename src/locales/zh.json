@@ -478,6 +478,7 @@
             "embeddingModelChanged": "嵌入模型已更改",
             "rebuildRequired": "您需要重建所有记忆的嵌入向量才能使用新模型。这将为所有已存储的记忆重新生成嵌入向量。",
             "rebuildEmbeddings": "重建嵌入向量",
+            "manualRebuildDesc": "如有需要，手动重新生成所有记忆的嵌入向量。",
             "rebuilding": "正在重建嵌入向量...",
             "rebuildCompleted": "嵌入向量重建完成！",
             "rebuildFailed": "嵌入向量重建失败",

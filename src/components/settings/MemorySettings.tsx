@@ -601,6 +601,26 @@ export function MemorySettings({ settings, onUpdate, onNavigateToProviders }: Me
                             </div>
                         )}
 
+                        {/* Manual rebuild button (escape hatch) - shown when no warning but memories exist */}
+                        {!needsRebuild && rebuildProgress.status === 'idle' && stats && stats.total > 0 && (
+                            <div className="mt-4 flex items-center justify-between">
+                                <p className="text-xs text-muted-foreground">{t('settings.memory.manualRebuildDesc')}</p>
+                                <Button onClick={handleRebuild} disabled={isStartingRebuild} variant="outline" size="sm">
+                                    {isStartingRebuild ? (
+                                        <>
+                                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                            {t('settings.memory.starting')}
+                                        </>
+                                    ) : (
+                                        <>
+                                            <RefreshCw className="w-4 h-4 mr-2" />
+                                            {t('settings.memory.rebuildEmbeddings')}
+                                        </>
+                                    )}
+                                </Button>
+                            </div>
+                        )}
+
                         {/* Rebuild in progress */}
                         {rebuildProgress.status === 'rebuilding' && (
                             <div className="mt-4 p-4 bg-primary/5 border border-primary/20 rounded-lg">

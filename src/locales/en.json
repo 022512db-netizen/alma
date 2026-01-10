@@ -478,6 +478,7 @@
             "embeddingModelChanged": "Embedding model has changed",
             "rebuildRequired": "You need to rebuild all memory embeddings to use the new model. This will regenerate embeddings for all stored memories.",
             "rebuildEmbeddings": "Rebuild Embeddings",
+            "manualRebuildDesc": "Manually regenerate all memory embeddings if needed.",
             "rebuilding": "Rebuilding embeddings...",
             "rebuildCompleted": "Embedding rebuild completed successfully!",
             "rebuildFailed": "Embedding rebuild failed",
