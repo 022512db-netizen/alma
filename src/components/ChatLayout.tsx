@@ -701,17 +701,23 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     return;
                 }
 
-                // For message_updated after delta streaming, check if metadata has important updates
-                // that need immediate UI refresh (usedMemories, autoSelectedTools, autoSelectedSkills, etc.)
+                // For message_updated after delta streaming, check if there are important updates
+                // that need immediate UI refresh (metadata changes or new parts like tool parts)
                 if (message.type === 'message_updated' && deltaAccumulator.hasMessage(messageData.id)) {
+                    const accumulatedMessage = deltaAccumulator.getMessage(messageData.id);
                     const hasImportantMetadata =
                         messageData.metadata?.usedMemories?.length ||
                         messageData.metadata?.autoSelectedTools?.length ||
                         messageData.metadata?.autoSelectedSkills?.length ||
                         messageData.metadata?.createdMemories?.length ||
                         messageData.metadata?.deletedMemories?.length;
-                    // Skip update only if no important metadata changes
-                    if (!hasImportantMetadata) {
+                    // Check if message_updated has new parts (e.g., tool parts added by ensureToolPartInMessage
+                    // when permission_request arrives before tool_call for some providers)
+                    const currentPartsCount = accumulatedMessage?.message.parts?.length || 0;
+                    const updatedPartsCount = messageData.message.parts?.length || 0;
+                    const hasNewParts = updatedPartsCount > currentPartsCount;
+                    // Skip update only if no important changes (no metadata updates AND no new parts)
+                    if (!hasImportantMetadata && !hasNewParts) {
                         return;
                     }
                 }
