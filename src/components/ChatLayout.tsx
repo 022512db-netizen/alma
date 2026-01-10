@@ -202,16 +202,35 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                     // Additional defense: verify parentMessageId exists in current thread's messages
                     // This prevents showing subagents that don't belong to this thread even if
                     // the backend sent incorrect threadId
-                    const currentMessageIds = new Set(currentThread?.messages.map(m => m.id) ?? []);
-                    const validSubagents = accumulatorSubagents.filter(s => {
-                        const isValid = currentMessageIds.has(s.parentMessageId);
-                        if (!isValid) {
-                            console.warn('[ChatLayout] Filtering out subagent with invalid parentMessageId:', s.taskId, s.parentMessageId);
-                        }
-                        return isValid;
-                    });
+                    // Note: Only filter if messages are loaded; if not loaded yet, show all subagents
+                    // (they will be validated again when messages load)
+                    const currentMessages = currentThread?.messages;
+                    let validSubagents = accumulatorSubagents;
 
-                    console.log('[ChatLayout] Restoring', validSubagents.length, 'of', accumulatorSubagents.length, 'streaming subagents from accumulator');
+                    if (currentMessages && currentMessages.length > 0) {
+                        const currentMessageIds = new Set(currentMessages.map(m => m.id));
+                        validSubagents = accumulatorSubagents.filter(s => {
+                            const isValid = currentMessageIds.has(s.parentMessageId);
+                            if (!isValid) {
+                                console.warn('[ChatLayout] Filtering out subagent with invalid parentMessageId:', s.taskId, s.parentMessageId);
+                            }
+                            return isValid;
+                        });
+                        console.log(
+                            '[ChatLayout] Restoring',
+                            validSubagents.length,
+                            'of',
+                            accumulatorSubagents.length,
+                            'streaming subagents from accumulator (filtered)'
+                        );
+                    } else {
+                        console.log(
+                            '[ChatLayout] Restoring',
+                            accumulatorSubagents.length,
+                            'streaming subagents from accumulator (messages not loaded yet, skipping filter)'
+                        );
+                    }
+
                     const restoredMap = new Map<string, SubagentMessage>();
                     for (const subagent of validSubagents) {
                         restoredMap.set(subagent.taskId, subagent);
