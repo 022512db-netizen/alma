@@ -1190,6 +1190,39 @@ export class APIServer {
         }
     }
 
+    /**
+     * Check if an error is a token/context limit exceeded error
+     * These errors indicate the request was too large for the model's context window
+     */
+    private isTokenLimitError(error: unknown): boolean {
+        if (!error) return false;
+
+        const errorString = this.formatGenerationError(error).toLowerCase();
+
+        // Common patterns for context/token limit errors across different providers
+        const tokenLimitPatterns = [
+            'context length exceeded',
+            'context_length_exceeded',
+            'maximum context length',
+            'max_tokens',
+            'token limit',
+            'tokens exceed',
+            'input is too long',
+            'request too large',
+            'prompt is too long',
+            'exceeds the model',
+            'reduce the length',
+            'reduce your prompt',
+            'too many tokens',
+            'content_too_large',
+            'request_too_large',
+            'max_context_length',
+            'input_too_long',
+        ];
+
+        return tokenLimitPatterns.some(pattern => errorString.includes(pattern));
+    }
+
     private setupMiddleware() {
         this.app.use(cors());
         // Increase payload size limit for image uploads (50MB)
@@ -7039,10 +7072,13 @@ ${memoryList}`;
                 dbMessages = dbMessages.slice(0, retryIndex);
             }
         }
-        const messages: UIMessage[] = dbMessages.map(m => m.message);
+        let messages: UIMessage[] = dbMessages.map(m => m.message);
 
         // DEBUG: Check for duplicate toolCallIds in messages loaded from database
         debugCheckDuplicateToolCallIds('DB_READ', messages);
+
+        // Track if we've attempted compaction for token limit errors
+        let hasAttemptedTokenLimitCompaction = false;
 
         const abortController = new AbortController();
         this.activeGenerations.set(threadId, abortController);
@@ -8380,6 +8416,18 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     duringMultiTurn: true,
                                 });
 
+                                // Broadcast updated context usage after compaction
+                                // Use the target token limit as an estimate since exact count is unavailable
+                                // The next response will provide accurate usage from the API
+                                const estimatedNewTokens = Math.floor(contextWindow * 0.6);
+                                const newUsagePercent = contextWindow > 0 ? (estimatedNewTokens / contextWindow) * 100 : 0;
+                                broadcastThreadSync('context_usage_update', {
+                                    threadId,
+                                    usagePercent: Math.round(newUsagePercent * 10) / 10,
+                                    totalTokens: estimatedNewTokens,
+                                    contextWindow,
+                                });
+
                                 result.messages = compactionResult.messages;
                                 return result;
                             }
@@ -9046,6 +9094,15 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     throw error;
                 }
 
+                // Check if this is a token limit error - let outer retry logic handle compaction
+                const errorToCheck = capturedStreamError ?? error;
+                if (this.isTokenLimitError(errorToCheck)) {
+                    console.log('[TokenLimit] Detected token limit error, throwing for retry with compaction');
+                    const tokenLimitError = new Error('TOKEN_LIMIT_ERROR');
+                    (tokenLimitError as any).originalError = errorToCheck;
+                    throw tokenLimitError;
+                }
+
                 // Clean up
                 this.activeGenerations.delete(threadId);
                 toolPermissionManager.setContext(null);
@@ -9132,6 +9189,199 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         await new Promise(resolve => setTimeout(resolve, 500));
                         continue;
                     }
+
+                    // Handle token limit errors with automatic compaction
+                    if (error instanceof Error && error.message === 'TOKEN_LIMIT_ERROR' && !hasAttemptedTokenLimitCompaction) {
+                        hasAttemptedTokenLimitCompaction = true;
+                        console.log('[TokenLimit] Attempting automatic compaction before retry...');
+
+                        try {
+                            // Get settings for compaction
+                            const settingsResult = databaseService.getSettings();
+                            const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
+                            const autoCompactSettings = parsedSettings?.chat?.autoCompact;
+
+                            if (!autoCompactSettings?.enabled) {
+                                console.log('[TokenLimit] Auto compact is disabled, cannot recover from token limit error');
+                                throw (error as any).originalError || error;
+                            }
+
+                            // Get model capabilities for context window
+                            const parsedModel = parseModelString(model);
+                            if (!parsedModel) {
+                                throw (error as any).originalError || error;
+                            }
+
+                            const provider = databaseService.getProviderById(parsedModel.providerId);
+                            const providerType = provider?.type ?? 'openai';
+                            const modelCapabilities = await getModelCapabilities(parsedModel.modelId, providerType);
+                            const contextWindow = modelCapabilities.contextWindow;
+
+                            if (!contextWindow || contextWindow <= 0) {
+                                console.log('[TokenLimit] Cannot determine context window, cannot compact');
+                                throw (error as any).originalError || error;
+                            }
+
+                            // Get summary model
+                            let summaryModelString = autoCompactSettings.summaryModel;
+                            if (!summaryModelString) {
+                                summaryModelString = parsedSettings?.toolModel?.model || model;
+                            }
+
+                            const summaryParsed = parseModelString(summaryModelString);
+                            if (!summaryParsed) {
+                                console.log('[TokenLimit] Cannot parse summary model, cannot compact');
+                                throw (error as any).originalError || error;
+                            }
+
+                            const summaryProvider = databaseService.getProviderById(summaryParsed.providerId);
+                            if (!summaryProvider || !summaryProvider.enabled) {
+                                console.log('[TokenLimit] Summary provider not found or disabled, cannot compact');
+                                throw (error as any).originalError || error;
+                            }
+
+                            const summaryAiModel = await this.getAIModel(summaryProvider, summaryParsed.modelId, {
+                                threadId,
+                                workspacePath: workspacePath || undefined,
+                            });
+
+                            // Broadcast compaction start
+                            this.broadcastThreadSync('context_compaction_started', {
+                                threadId,
+                                messageCount: messages.length,
+                            });
+
+                            // Get settings for compaction (systemPrompt is only used for token estimation)
+                            const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
+
+                            // Perform compaction (pass empty string for systemPrompt - only used for token estimation)
+                            const compactionResult = await compactContext(messages, '', {
+                                targetTokenLimit: Math.floor(contextWindow * 0.6),
+                                keepRecentMessages,
+                                model: summaryAiModel,
+                                onProgress: (stage, msg) => console.log(`[TokenLimit:Compact] ${stage}: ${msg}`),
+                            });
+
+                            if (compactionResult && compactionResult.success && compactionResult.compactedMessageCount > 0) {
+                                // Persist compaction to database
+                                const dbMessages = databaseService.getMessagesByThreadId(threadId);
+                                const compactedIdSet = new Set(compactionResult.compactedMessageIds);
+                                const dbIdsToDelete: string[] = [];
+
+                                for (const dbMsg of dbMessages) {
+                                    const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
+                                    if (compactedIdSet.has(uiMsgId)) {
+                                        dbIdsToDelete.push(dbMsg.id);
+                                    }
+                                }
+
+                                // Delete compacted messages
+                                for (const dbId of dbIdsToDelete) {
+                                    databaseService.deleteMessage(dbId);
+                                }
+
+                                // Add compaction indicator message
+                                const compactionIndicatorMessage: UIMessage = {
+                                    id: `compaction-${Date.now()}`,
+                                    role: 'assistant',
+                                    parts: [
+                                        {
+                                            type: 'text',
+                                            text: `---\n\n🗜️ **Context Compacted (Token Limit Recovery)**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to recover from context limit.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
+                                        },
+                                    ],
+                                };
+
+                                const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
+                                    appendToActivePath: true,
+                                    metadata: {
+                                        isCompactionIndicator: true,
+                                        compactedMessageCount: compactionResult.compactedMessageCount,
+                                        originalTokens: compactionResult.originalTokenCount,
+                                        compactedTokens: compactionResult.compactedTokenCount,
+                                    },
+                                });
+                                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
+
+                                // Add summary as context message if available
+                                if (compactionResult.summary && compactionResult.summaryMessage) {
+                                    const summaryUserMessage: UIMessage = {
+                                        id: `summary-context-${Date.now()}`,
+                                        role: 'user',
+                                        parts: [
+                                            {
+                                                type: 'text',
+                                                text: `<context_from_earlier_conversation>\n${compactionResult.summary}\n</context_from_earlier_conversation>`,
+                                            },
+                                        ],
+                                    };
+
+                                    const [summaryDbMsg] = databaseService.addMessage(threadId, summaryUserMessage, {
+                                        appendToActivePath: true,
+                                        metadata: { isCompactionSummary: true },
+                                    });
+                                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(summaryDbMsg));
+                                }
+
+                                // Broadcast compaction completion
+                                this.broadcastThreadSync('context_compacted', {
+                                    threadId,
+                                    originalTokens: compactionResult.originalTokenCount,
+                                    compactedTokens: compactionResult.compactedTokenCount,
+                                    compactedMessageCount: compactionResult.compactedMessageCount,
+                                    success: true,
+                                });
+
+                                // Broadcast updated context usage
+                                const newUsagePercent = contextWindow > 0 ? (compactionResult.compactedTokenCount / contextWindow) * 100 : 0;
+                                this.broadcastThreadSync('context_usage_update', {
+                                    threadId,
+                                    usagePercent: Math.round(newUsagePercent * 10) / 10,
+                                    totalTokens: compactionResult.compactedTokenCount,
+                                    contextWindow,
+                                });
+
+                                // Reload messages from database for retry
+                                const updatedThreadWithMessages = databaseService.getThreadWithMessages(threadId);
+                                messages = (updatedThreadWithMessages?.messages ?? []).map(m => m.message);
+                                console.log(`[TokenLimit] Compaction successful, retrying with ${messages.length} messages`);
+
+                                // Small delay before retry
+                                await new Promise(resolve => setTimeout(resolve, 500));
+                                continue;
+                            } else {
+                                // Compaction failed or no messages to compact
+                                this.broadcastThreadSync('context_compacted', {
+                                    threadId,
+                                    originalTokens: 0,
+                                    compactedTokens: 0,
+                                    compactedMessageCount: 0,
+                                    success: false,
+                                });
+                                console.log('[TokenLimit] Compaction did not reduce messages, cannot recover');
+                                throw (error as any).originalError || error;
+                            }
+                        } catch (compactError) {
+                            console.error('[TokenLimit] Compaction failed:', compactError);
+                            // If compaction fails, re-throw the original error
+                            const originalError = (error as any).originalError || error;
+                            // Clean up
+                            this.activeGenerations.delete(threadId);
+                            toolPermissionManager.setContext(null);
+                            toolHooksContext.clearContext();
+                            clearCurrentModelContext(threadId);
+                            clearSubagentContextForThread(threadId);
+                            toolPermissionManager.cancelRequestsByThread(threadId);
+                            databaseService.updateThread(threadId, { isGenerating: false });
+                            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                            this.broadcastThreadSync('generation_error', {
+                                threadId,
+                                error: this.formatGenerationError(originalError),
+                            });
+                            return;
+                        }
+                    }
+
                     // Re-throw other errors
                     throw error;
                 }
