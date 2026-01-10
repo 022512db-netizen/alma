@@ -6,6 +6,7 @@
  * that only support the OpenAI Chat Completions API.
  */
 
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import OpenAI from 'openai';
 import type {
@@ -182,10 +183,9 @@ export type AnthropicMessagesRequestInput = z.infer<typeof anthropicMessagesRequ
 // Utilities
 // ============================================================================
 
-let idCounter = 0;
 function generateUniqueId(prefix: string): string {
-    idCounter++;
-    return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
+    // Use crypto.randomUUID for truly unique IDs without global state
+    return `${prefix}_${randomUUID()}`;
 }
 
 // Cache for model API type detection

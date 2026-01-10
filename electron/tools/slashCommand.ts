@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, WORKSPACE_ROOT } from './utils';
-import { getTodos } from './todoState';
+import { getTodos, getTodosForThread, getCurrentThreadId } from './todoState';
+import { toolHooksContext } from './toolHooks';
 
 const slashCommandInputSchema = z.object({
     command: z.string().min(1),
@@ -58,7 +59,10 @@ const handleCat = async (pathArg?: string) => {
 };
 
 const handleTodo = () => {
-    const todos = getTodos();
+    // Use AsyncLocalStorage-based context for proper thread isolation
+    const hooksContext = toolHooksContext.getContext();
+    const threadId = hooksContext?.threadId ?? getCurrentThreadId();
+    const todos = threadId ? getTodosForThread(threadId) : getTodos();
     if (!todos.length) return 'Todo list is empty.';
     return todos.map(todo => `- [${todo.status}] ${todo.content}`).join('\n');
 };

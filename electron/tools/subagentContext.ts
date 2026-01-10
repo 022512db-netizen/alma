@@ -1,5 +1,6 @@
 import type { SubagentStreamCallback, SubagentMessageAddedPayload, SubagentStreamPayload } from './subagentStreaming';
 import { getCurrentThreadId } from './todoState';
+import { toolHooksContext } from './toolHooks';
 
 /**
  * Runtime context for subagent execution.
@@ -51,10 +52,17 @@ export interface SubagentExecutionInfo {
 /**
  * Get the subagent execution info for the current thread.
  * Called by the Task tool to get streaming context.
- * Uses getCurrentThreadId() from todoState to determine the active thread.
+ *
+ * Uses toolHooksContext (AsyncLocalStorage-based) to get the threadId,
+ * ensuring correct thread association even when user switches threads
+ * during tool execution. Falls back to getCurrentThreadId() for backward
+ * compatibility when no tool hooks context is available.
  */
 export function getSubagentExecutionInfo(): SubagentExecutionInfo | null {
-    const threadId = getCurrentThreadId();
+    // Prefer AsyncLocalStorage-based context for proper isolation during concurrent requests
+    const hooksContext = toolHooksContext.getContext();
+    const threadId = hooksContext?.threadId ?? getCurrentThreadId();
+
     if (!threadId) {
         console.warn('[SubagentContext] No current thread ID set');
         return null;

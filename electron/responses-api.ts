@@ -7,6 +7,7 @@
  * that only support the Chat Completions API (like Moonshot).
  */
 
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import OpenAI from 'openai';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
@@ -268,10 +269,9 @@ export type CreateResponseParams = z.infer<typeof createResponseParamsSchema>;
 // Utilities
 // ============================================================================
 
-let idCounter = 0;
 function generateUniqueId(prefix: string): string {
-    idCounter++;
-    return `${prefix}_${Date.now()}_${idCounter.toString(36)}`;
+    // Use crypto.randomUUID for truly unique IDs without global state
+    return `${prefix}_${randomUUID()}`;
 }
 
 const SEQUENCE_NUMBER_PLACEHOLDER = -1;

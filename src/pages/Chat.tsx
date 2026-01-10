@@ -286,8 +286,18 @@ export function Chat({
     const [skillAnalysisMessage, setSkillAnalysisMessage] = useState<string | null>(null);
     const [skillAnalysisSelectedSkills, setSkillAnalysisSelectedSkills] = useState<string[]>([]);
     const [memoryRetrievalStage, setMemoryRetrievalStage] = useState<MemoryRetrievalStage | null>(null);
-    // Map of toolCallId -> ToolPermissionRequest for pending permission requests
+    // Map of toolCallId -> ToolPermissionRequest for pending permission requests (stores ALL threads)
     const [pendingPermissionRequests, setPendingPermissionRequests] = useState<Map<string, ToolPermissionRequest>>(new Map());
+    // Filtered permission requests for current thread only
+    const currentThreadPermissionRequests = useMemo(() => {
+        const filtered = new Map<string, ToolPermissionRequest>();
+        for (const [toolCallId, request] of pendingPermissionRequests) {
+            if (request.threadId === threadId) {
+                filtered.set(toolCallId, request);
+            }
+        }
+        return filtered;
+    }, [pendingPermissionRequests, threadId]);
     const [memoryRetrievalMessage, setMemoryRetrievalMessage] = useState<string | null>(null);
     const [retrievedMemories, setRetrievedMemories] = useState<RetrievedMemory[]>([]);
     // Context compaction state
@@ -330,9 +340,23 @@ export function Chat({
 
     // Reset thread content visibility state when switching threads
     // This ensures content is hidden during thread switch to prevent flicker
+    // Also clear thread-specific state to prevent cross-thread leakage
+    // Note: pendingPermissionRequests is NOT cleared here - it stores requests for ALL threads
+    // and is filtered by threadId when rendering
     useEffect(() => {
+        console.log('[Chat] Thread switch effect triggered, new threadId:', threadId);
         setThreadContentReady(false);
         hasScrolledRef.current = false;
+        // Clear tool/skill analysis and memory retrieval state
+        setToolAnalysisStage(null);
+        setToolAnalysisMessage(null);
+        setToolAnalysisSelectedTools([]);
+        setSkillAnalysisStage(null);
+        setSkillAnalysisMessage(null);
+        setSkillAnalysisSelectedSkills([]);
+        setMemoryRetrievalStage(null);
+        setMemoryRetrievalMessage(null);
+        setRetrievedMemories([]);
     }, [threadId]);
 
     // Listen for plugin settings changes and reload the plugin
@@ -1281,17 +1305,24 @@ export function Chat({
                 setRetrievedMemories(progressData.retrievedMemories ?? []);
             } else if (message.type === 'permission_request') {
                 // Handle new permission request
+                // Always store the request regardless of current thread - it will be filtered when rendering
                 const request = message.data as ToolPermissionRequest;
-                if (request.threadId !== threadId) return;
+                console.log('[Chat] Received permission_request:', {
+                    requestThreadId: request.threadId,
+                    currentThreadId: threadId,
+                    toolCallId: request.toolCallId,
+                    toolName: request.toolName,
+                });
                 setPendingPermissionRequests(prev => {
+                    console.log('[Chat] Adding permission request to state, previous count:', prev.size);
                     const next = new Map(prev);
                     next.set(request.toolCallId, request);
                     return next;
                 });
             } else if (message.type === 'permission_decision') {
                 // Handle permission decision (update or remove from pending)
+                // Always update the request regardless of current thread - it will be filtered when rendering
                 const request = message.data as ToolPermissionRequest;
-                if (request.threadId !== threadId) return;
                 console.log('[Chat] Received permission_decision:', request);
                 setPendingPermissionRequests(prev => {
                     const next = new Map(prev);
@@ -2045,7 +2076,7 @@ export function Chat({
                                     autoSelectedTools={showAutoTools ? toolAnalysisSelectedTools : undefined}
                                     autoSelectedSkills={showAutoSkills ? skillAnalysisSelectedSkills : undefined}
                                     retrievedMemories={showRetrievedMemories ? retrievedMemories : undefined}
-                                    pendingPermissionRequests={pendingPermissionRequests}
+                                    pendingPermissionRequests={currentThreadPermissionRequests}
                                     subagentMessages={subagentMessages}
                                     isDeleting={Boolean(deletingMessageIds?.has(message.id))}
                                     onEditRequest={handleEditRequest}
@@ -2078,8 +2109,9 @@ export function Chat({
                         }
                         // Find standalone permission requests (those without a corresponding tool part)
                         // Include both pending and decided ones for ACP providers
+                        // currentThreadPermissionRequests is already filtered by threadId
                         const standaloneRequests: ToolPermissionRequest[] = [];
-                        for (const [toolCallId, request] of pendingPermissionRequests) {
+                        for (const [toolCallId, request] of currentThreadPermissionRequests) {
                             if (!existingToolCallIds.has(toolCallId)) {
                                 standaloneRequests.push(request);
                             }

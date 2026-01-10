@@ -199,9 +199,21 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // and will be loaded by loadSubagentMessages effect
                 const accumulatorSubagents = subagentAccumulator.getStreamingSubagentsByThread(threadId);
                 if (accumulatorSubagents.length > 0) {
-                    console.log('[ChatLayout] Restoring', accumulatorSubagents.length, 'streaming subagents from accumulator');
+                    // Additional defense: verify parentMessageId exists in current thread's messages
+                    // This prevents showing subagents that don't belong to this thread even if
+                    // the backend sent incorrect threadId
+                    const currentMessageIds = new Set(currentThread?.messages.map(m => m.id) ?? []);
+                    const validSubagents = accumulatorSubagents.filter(s => {
+                        const isValid = currentMessageIds.has(s.parentMessageId);
+                        if (!isValid) {
+                            console.warn('[ChatLayout] Filtering out subagent with invalid parentMessageId:', s.taskId, s.parentMessageId);
+                        }
+                        return isValid;
+                    });
+
+                    console.log('[ChatLayout] Restoring', validSubagents.length, 'of', accumulatorSubagents.length, 'streaming subagents from accumulator');
                     const restoredMap = new Map<string, SubagentMessage>();
-                    for (const subagent of accumulatorSubagents) {
+                    for (const subagent of validSubagents) {
                         restoredMap.set(subagent.taskId, subagent);
                     }
                     setSubagentMessages(restoredMap);
@@ -250,6 +262,9 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 rafIdRef.current = null;
             }
         };
+        // Note: currentThread?.messages is intentionally not in the dependency array
+        // We only want this effect to run when threadId changes, not when messages update
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [threadId, clearDeletionState, clearArtifacts, cleanupWorkspace]);
 
     // Fetch workspace info when thread changes
@@ -709,6 +724,18 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Only update React state for current thread
                 if (payload.context.threadId !== threadId) return;
 
+                // Additional defense: verify parentMessageId exists in current thread
+                // This prevents showing subagents that don't belong to this thread even if
+                // the backend sent incorrect threadId
+                if (activePathRef.current.length > 0 && !activePathRef.current.includes(payload.context.parentMessageId)) {
+                    console.warn(
+                        '[ChatLayout] Ignoring subagent_message_added with invalid parentMessageId:',
+                        payload.context.taskId,
+                        payload.context.parentMessageId
+                    );
+                    return;
+                }
+
                 // Update state immediately (no startTransition - we want real-time updates)
                 setSubagentMessages(prev => {
                     const updated = new Map(prev);
@@ -733,6 +760,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // Only update React state for current thread
                 if (payload.context.threadId !== threadId) return;
 
+                // Additional defense: verify parentMessageId exists in current thread
+                if (activePathRef.current.length > 0 && !activePathRef.current.includes(payload.context.parentMessageId)) {
+                    return;
+                }
+
                 // Get updated message from accumulator and update state immediately
                 const updatedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);
                 if (updatedSubagent) {
@@ -753,6 +785,11 @@ export function ChatLayout({ children }: ChatLayoutProps) {
 
                 // Only update React state for current thread
                 if (payload.context.threadId !== threadId) return;
+
+                // Additional defense: verify parentMessageId exists in current thread
+                if (activePathRef.current.length > 0 && !activePathRef.current.includes(payload.context.parentMessageId)) {
+                    return;
+                }
 
                 // Update state immediately
                 const completedSubagent = subagentAccumulator.getSubagent(payload.context.taskId);

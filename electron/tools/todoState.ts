@@ -1,3 +1,5 @@
+import { toolHooksContext } from './toolHooks';
+
 export type TodoStatus = 'pending' | 'in_progress' | 'completed';
 
 export type TodoItem = {
@@ -15,15 +17,21 @@ export type TodoState = {
 // Store todos per thread to support switching between threads
 const todosByThread = new Map<string, TodoItem[]>();
 
-// Current thread ID for associating todos with threads
-let currentThreadId: string | null = null;
-
-export function setCurrentThreadId(threadId: string | null): void {
-    currentThreadId = threadId;
+/**
+ * @deprecated Use toolHooksContext instead. This is kept for backward compatibility.
+ * The context is now obtained from toolHooksContext (AsyncLocalStorage).
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function setCurrentThreadId(_threadId: string | null): void {
+    // No-op: context is now obtained from toolHooksContext
 }
 
+/**
+ * @deprecated Use toolHooksContext.getContext()?.threadId instead.
+ * Returns the threadId from toolHooksContext for backward compatibility.
+ */
 export function getCurrentThreadId(): string | null {
-    return currentThreadId;
+    return toolHooksContext.getContext()?.threadId ?? null;
 }
 
 // Callback for broadcasting todo updates
@@ -43,8 +51,8 @@ export function writeTodos(next: Omit<TodoItem, 'updatedAt'>[], threadId?: strin
         updatedAt: timestamp,
     }));
 
-    // Use provided threadId, or fall back to currentThreadId
-    const effectiveThreadId = threadId ?? currentThreadId;
+    // Use provided threadId, or get from toolHooksContext
+    const effectiveThreadId = threadId ?? toolHooksContext.getContext()?.threadId ?? null;
 
     // Store todos for this thread
     if (effectiveThreadId) {
@@ -62,8 +70,9 @@ export function writeTodos(next: Omit<TodoItem, 'updatedAt'>[], threadId?: strin
 }
 
 export function getTodos(): TodoItem[] {
-    if (currentThreadId) {
-        return todosByThread.get(currentThreadId) ?? [];
+    const threadId = toolHooksContext.getContext()?.threadId;
+    if (threadId) {
+        return todosByThread.get(threadId) ?? [];
     }
     return [];
 }
@@ -73,10 +82,11 @@ export function getTodosForThread(threadId: string): TodoItem[] {
 }
 
 export function getTodoState(): TodoState {
-    const todos = currentThreadId ? (todosByThread.get(currentThreadId) ?? []) : [];
+    const threadId = toolHooksContext.getContext()?.threadId ?? null;
+    const todos = threadId ? (todosByThread.get(threadId) ?? []) : [];
     return {
         todos,
-        threadId: currentThreadId,
+        threadId,
     };
 }
 
@@ -88,13 +98,14 @@ export function getTodoStateForThread(threadId: string): TodoState {
 }
 
 export function clearTodos(): void {
-    if (currentThreadId) {
-        todosByThread.delete(currentThreadId);
+    const threadId = toolHooksContext.getContext()?.threadId ?? null;
+    if (threadId) {
+        todosByThread.delete(threadId);
     }
     if (onTodoChangeCallback) {
         onTodoChangeCallback({
             todos: [],
-            threadId: currentThreadId,
+            threadId,
         });
     }
 }

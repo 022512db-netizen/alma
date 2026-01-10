@@ -8,6 +8,7 @@
  * custom fetch function, which allows proper URL construction and authentication.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { Request, Response as ExpressResponse } from 'express';
 import type { ProxyOptions } from './responses-api';
 import { anthropicMessagesRequestSchema, type AnthropicMessagesRequestInput } from './anthropic-api';
@@ -143,10 +144,9 @@ interface GeminiResponse {
 // Utilities
 // ============================================================================
 
-let idCounter = 0;
 function generateUniqueId(prefix: string): string {
-    idCounter++;
-    return `${prefix}_${Date.now().toString(36)}_${idCounter.toString(36)}`;
+    // Use crypto.randomUUID for truly unique IDs without global state
+    return `${prefix}_${randomUUID()}`;
 }
 
 /**

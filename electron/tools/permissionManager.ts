@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
+import { toolHooksContext } from './toolHooks';
 
 // 'approved_all' indicates the user clicked "Accept All" to approve all pending and future requests
 export type PermissionDecision = 'approved' | 'approved_all' | 'denied' | 'pending';
@@ -39,29 +40,35 @@ export interface ToolExecutionContext {
  * Manages tool permission requests.
  * Tools that require user approval before execution will use this manager
  * to request permission and wait for user decision.
+ *
+ * Note: This manager uses toolHooksContext (AsyncLocalStorage-based) to get the
+ * execution context, ensuring proper thread isolation when user switches threads
+ * during tool execution. The legacy setContext/getContext methods are kept for
+ * backward compatibility but are no longer used internally.
  */
 class ToolPermissionManager {
     private pendingRequests: Map<string, ToolPermissionRequest> = new Map();
     private pendingResolvers: Map<string, (result: PermissionResult) => void> = new Map();
     private onRequestCallback: PermissionRequestCallback | null = null;
     private onDecisionCallback: PermissionDecisionCallback | null = null;
-    private currentContext: ToolExecutionContext | null = null;
     // Threads with auto-approve enabled (Accept All was clicked)
     private autoApproveThreads: Set<string> = new Set();
 
     /**
-     * Set the current execution context.
-     * This should be called before starting a generation.
+     * @deprecated Use toolHooksContext instead. This is kept for backward compatibility.
+     * The context is now obtained from toolHooksContext (AsyncLocalStorage) in requestPermission().
      */
-    setContext(context: ToolExecutionContext | null): void {
-        this.currentContext = context;
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    setContext(_context: ToolExecutionContext | null): void {
+        // No-op: context is now obtained from toolHooksContext
     }
 
     /**
-     * Get the current execution context.
+     * @deprecated Use toolHooksContext.getContext() instead.
+     * Returns the context from toolHooksContext for backward compatibility.
      */
     getContext(): ToolExecutionContext | null {
-        return this.currentContext;
+        return toolHooksContext.getContext();
     }
 
     /**
@@ -107,17 +114,27 @@ class ToolPermissionManager {
      * Request permission for a tool execution.
      * Returns a promise that resolves to a PermissionResult with approval status and optional denial reason.
      * The tool execution should wait for this promise before proceeding.
+     *
+     * Uses toolHooksContext (AsyncLocalStorage-based) for proper thread isolation when
+     * user switches threads during tool execution.
      */
     async requestPermission(toolName: string, toolCallId: string, input: unknown, title?: string, description?: string): Promise<PermissionResult> {
         console.log('[PermissionManager] requestPermission called:', { toolName, toolCallId, title });
-        console.log('[PermissionManager] currentContext:', this.currentContext);
 
-        if (!this.currentContext) {
+        // Get context from AsyncLocalStorage for proper isolation during concurrent requests
+        const context = toolHooksContext.getContext();
+
+        console.log('[PermissionManager] context from toolHooksContext:', {
+            threadId: context?.threadId,
+            messageId: context?.messageId,
+        });
+
+        if (!context?.threadId || !context?.messageId) {
             console.warn('[PermissionManager] No execution context set, auto-approving permission request');
             return { approved: true };
         }
 
-        const isAutoApproved = this.autoApproveThreads.has(this.currentContext.threadId);
+        const isAutoApproved = this.autoApproveThreads.has(context.threadId);
 
         const requestId = uuidv4();
         const now = new Date().toISOString();
@@ -125,8 +142,8 @@ class ToolPermissionManager {
             id: requestId,
             toolName,
             toolCallId,
-            threadId: this.currentContext.threadId,
-            messageId: this.currentContext.messageId,
+            threadId: context.threadId,
+            messageId: context.messageId,
             title: title || `${toolName} requires permission`,
             description: description || this.generateDescription(toolName, input),
             input,

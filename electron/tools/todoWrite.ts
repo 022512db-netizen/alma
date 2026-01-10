@@ -1,6 +1,7 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { writeTodos, getTodos } from './todoState';
+import { writeTodos, getTodos, getTodosForThread, getCurrentThreadId } from './todoState';
+import { toolHooksContext } from './toolHooks';
 
 const todoSchema = z.object({
     content: z.string().min(1),
@@ -204,7 +205,10 @@ When in doubt, use this tool. Being proactive with task management demonstrates 
     inputSchema: zodSchema(todoWriteInputSchema),
     outputSchema: zodSchema(todoWriteOutputSchema),
     execute: async ({ todos }) => {
-        const stored = writeTodos(todos);
+        // Use AsyncLocalStorage-based context for proper thread isolation
+        const hooksContext = toolHooksContext.getContext();
+        const threadId = hooksContext?.threadId ?? getCurrentThreadId() ?? undefined;
+        const stored = writeTodos(todos, threadId);
         const savedAt = stored[0]?.updatedAt ?? new Date().toISOString();
         return {
             count: stored.length,
@@ -214,4 +218,12 @@ When in doubt, use this tool. Being proactive with task management demonstrates 
     },
 });
 
-export const getTodosSnapshot = () => getTodos();
+// Helper to get todos with proper thread isolation
+export const getTodosSnapshot = () => {
+    const hooksContext = toolHooksContext.getContext();
+    const threadId = hooksContext?.threadId;
+    if (threadId) {
+        return getTodosForThread(threadId);
+    }
+    return getTodos();
+};
