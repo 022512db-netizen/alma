@@ -11,6 +11,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { Tool as MCPToolType } from '@modelcontextprotocol/sdk/types.js';
+import { ResourceListChangedNotificationSchema, ResourceUpdatedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { isMCPStdioConfig, isMCPRemoteConfig, type MCPServerConfigData, type MCPStdioConfigData, type MCPRemoteConfigData } from './database-schema';
 import { mcpOAuthManager } from './mcp-oauth-service';
 
@@ -24,6 +25,46 @@ interface MCPTool {
         required?: string[];
     };
 }
+
+// MCP Resource Types
+interface MCPResourceAnnotations {
+    audience?: ('user' | 'assistant')[];
+    priority?: number;
+    lastModified?: string;
+}
+
+interface MCPResource {
+    uri: string;
+    name: string;
+    title?: string;
+    description?: string;
+    mimeType?: string;
+    size?: number;
+    annotations?: MCPResourceAnnotations;
+}
+
+interface MCPResourceTemplate {
+    uriTemplate: string;
+    name: string;
+    title?: string;
+    description?: string;
+    mimeType?: string;
+    annotations?: MCPResourceAnnotations;
+}
+
+interface MCPResourceTextContent {
+    uri: string;
+    mimeType?: string;
+    text: string;
+}
+
+interface MCPResourceBlobContent {
+    uri: string;
+    mimeType?: string;
+    blob: string;
+}
+
+type MCPResourceContent = MCPResourceTextContent | MCPResourceBlobContent;
 
 // Re-use types from database-schema (exported as MCPServerConfigData)
 type MCPServerConfig = MCPServerConfigData;
@@ -39,6 +80,10 @@ interface MCPServerInstance {
     client: Client;
     transport: Transport;
     tools: MCPTool[];
+    resources: MCPResource[];
+    resourceTemplates: MCPResourceTemplate[];
+    subscribedResources: Set<string>;
+    supportsResourceSubscription: boolean;
     initialized: boolean;
     lastError?: string;
 }
@@ -198,11 +243,18 @@ class MCPClientManager extends EventEmitter {
                 client,
                 transport,
                 tools: [],
+                resources: [],
+                resourceTemplates: [],
+                subscribedResources: new Set(),
+                supportsResourceSubscription: false,
                 initialized: false,
             };
 
             this.servers.set(name, instance);
             console.log(`[MCP:${name}] Connected`);
+
+            // Get server capabilities
+            const serverInfo = client.getServerCapabilities?.() || {};
 
             // Discover tools (with a shorter timeout)
             const listToolsWithTimeout = async () => {
@@ -217,11 +269,63 @@ class MCPClientManager extends EventEmitter {
                 inputSchema: t.inputSchema as MCPTool['inputSchema'],
             }));
 
+            // Discover resources if server supports them
+            if (serverInfo.resources) {
+                instance.supportsResourceSubscription = serverInfo.resources.subscribe === true;
+
+                const listResourcesWithTimeout = async () => {
+                    const timeoutPromise = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('listResources timeout after 15s')), 15000));
+                    return Promise.race([client.listResources(), timeoutPromise]);
+                };
+
+                try {
+                    const resourcesResult = await listResourcesWithTimeout();
+                    instance.resources = (resourcesResult.resources || []).map((r: any) => ({
+                        uri: r.uri,
+                        name: r.name,
+                        title: r.title,
+                        description: r.description,
+                        mimeType: r.mimeType,
+                        size: r.size,
+                        annotations: r.annotations,
+                    }));
+                    console.log(`[MCP:${name}] Discovered ${instance.resources.length} resources`);
+                } catch (e) {
+                    console.warn(`[MCP:${name}] Failed to list resources:`, e);
+                }
+
+                // Discover resource templates
+                const listTemplatesWithTimeout = async () => {
+                    const timeoutPromise = new Promise<never>((_, reject) =>
+                        setTimeout(() => reject(new Error('listResourceTemplates timeout after 15s')), 15000)
+                    );
+                    return Promise.race([client.listResourceTemplates(), timeoutPromise]);
+                };
+
+                try {
+                    const templatesResult = await listTemplatesWithTimeout();
+                    instance.resourceTemplates = (templatesResult.resourceTemplates || []).map((t: any) => ({
+                        uriTemplate: t.uriTemplate,
+                        name: t.name,
+                        title: t.title,
+                        description: t.description,
+                        mimeType: t.mimeType,
+                        annotations: t.annotations,
+                    }));
+                    console.log(`[MCP:${name}] Discovered ${instance.resourceTemplates.length} resource templates`);
+                } catch (e) {
+                    console.warn(`[MCP:${name}] Failed to list resource templates:`, e);
+                }
+
+                // Setup notification handlers for resource changes
+                this.setupResourceNotificationHandlers(name, client);
+            }
+
             instance.initialized = true;
             instance.lastError = undefined;
             // Clean up stderr buffer after successful initialization
             this.stderrBuffers.delete(name);
-            console.log(`[MCP:${name}] Server initialized with ${instance.tools.length} tools`);
+            console.log(`[MCP:${name}] Server initialized with ${instance.tools.length} tools, ${instance.resources.length} resources`);
         } catch (error) {
             console.error(`[MCP:${name}] Failed to start server:`, error);
             const instance = this.servers.get(name);
@@ -235,6 +339,10 @@ class MCPClientManager extends EventEmitter {
                     client: new Client({ name: 'alma', version: '1.0.0' }),
                     transport: null as any,
                     tools: [],
+                    resources: [],
+                    resourceTemplates: [],
+                    subscribedResources: new Set(),
+                    supportsResourceSubscription: false,
                     initialized: false,
                     lastError: this.formatErrorMessage(error, name),
                 });
@@ -520,11 +628,12 @@ class MCPClientManager extends EventEmitter {
         }
     }
 
-    getStatus(): { name: string; initialized: boolean; toolCount: number; lastError?: string }[] {
+    getStatus(): { name: string; initialized: boolean; toolCount: number; resourceCount: number; lastError?: string }[] {
         return Array.from(this.servers.entries()).map(([name, instance]) => ({
             name,
             initialized: instance.initialized,
             toolCount: instance.tools.length,
+            resourceCount: instance.resources.length,
             lastError: instance.lastError,
         }));
     }
@@ -563,6 +672,225 @@ class MCPClientManager extends EventEmitter {
             }
         }
         return allTools;
+    }
+
+    // =====================
+    // Resource Methods
+    // =====================
+
+    private setupResourceNotificationHandlers(serverName: string, client: Client): void {
+        // Handle resource list changed notification
+        client.setNotificationHandler(ResourceListChangedNotificationSchema, async () => {
+            console.log(`[MCP:${serverName}] Resources list changed`);
+            await this.refreshServerResources(serverName);
+            this.emit('resources_changed', { serverName });
+        });
+
+        // Handle resource updated notification
+        client.setNotificationHandler(ResourceUpdatedNotificationSchema, async notification => {
+            const uri = notification.params?.uri;
+            console.log(`[MCP:${serverName}] Resource updated: ${uri}`);
+            this.emit('resource_updated', { serverName, uri });
+        });
+    }
+
+    async refreshServerResources(serverName: string): Promise<void> {
+        const instance = this.servers.get(serverName);
+        if (!instance?.initialized) return;
+
+        try {
+            const resourcesResult = await instance.client.listResources();
+            instance.resources = (resourcesResult.resources || []).map((r: any) => ({
+                uri: r.uri,
+                name: r.name,
+                title: r.title,
+                description: r.description,
+                mimeType: r.mimeType,
+                size: r.size,
+                annotations: r.annotations,
+            }));
+            console.log(`[MCP:${serverName}] Refreshed resources: ${instance.resources.length}`);
+        } catch (e) {
+            console.warn(`[MCP:${serverName}] Failed to refresh resources:`, e);
+        }
+    }
+
+    async readResource(serverName: string, uri: string): Promise<MCPResourceContent> {
+        const instance = this.servers.get(serverName);
+        if (!instance?.initialized) {
+            throw new Error(`MCP server not available: ${serverName}`);
+        }
+
+        const result = await instance.client.readResource({ uri });
+        if (!result.contents || result.contents.length === 0) {
+            throw new Error(`Resource not found: ${uri}`);
+        }
+
+        const content = result.contents[0];
+        if ('text' in content) {
+            return {
+                uri: content.uri,
+                mimeType: content.mimeType,
+                text: content.text,
+            };
+        } else if ('blob' in content) {
+            return {
+                uri: content.uri,
+                mimeType: content.mimeType,
+                blob: content.blob,
+            };
+        }
+
+        throw new Error(`Unknown resource content type for: ${uri}`);
+    }
+
+    async subscribeResource(serverName: string, uri: string): Promise<void> {
+        const instance = this.servers.get(serverName);
+        if (!instance?.initialized) {
+            throw new Error(`MCP server not available: ${serverName}`);
+        }
+
+        if (!instance.supportsResourceSubscription) {
+            throw new Error(`Server ${serverName} does not support resource subscriptions`);
+        }
+
+        await instance.client.subscribeResource({ uri });
+        instance.subscribedResources.add(uri);
+        console.log(`[MCP:${serverName}] Subscribed to resource: ${uri}`);
+    }
+
+    async unsubscribeResource(serverName: string, uri: string): Promise<void> {
+        const instance = this.servers.get(serverName);
+        if (!instance?.initialized) return;
+
+        if (instance.supportsResourceSubscription && instance.subscribedResources.has(uri)) {
+            try {
+                await instance.client.unsubscribeResource({ uri });
+            } catch (e) {
+                console.warn(`[MCP:${serverName}] Failed to unsubscribe from resource:`, e);
+            }
+        }
+        instance.subscribedResources.delete(uri);
+        console.log(`[MCP:${serverName}] Unsubscribed from resource: ${uri}`);
+    }
+
+    getAllResources(): { serverName: string; resource: MCPResource }[] {
+        const allResources: { serverName: string; resource: MCPResource }[] = [];
+        for (const [serverName, instance] of this.servers) {
+            if (!instance.initialized) continue;
+            for (const resource of instance.resources) {
+                allResources.push({ serverName, resource });
+            }
+        }
+        return allResources;
+    }
+
+    getAllResourceTemplates(): { serverName: string; template: MCPResourceTemplate }[] {
+        const allTemplates: { serverName: string; template: MCPResourceTemplate }[] = [];
+        for (const [serverName, instance] of this.servers) {
+            if (!instance.initialized) continue;
+            for (const template of instance.resourceTemplates) {
+                allTemplates.push({ serverName, template });
+            }
+        }
+        return allTemplates;
+    }
+
+    getServerResources(serverName: string): MCPResource[] {
+        return this.servers.get(serverName)?.resources || [];
+    }
+
+    getServerResourceTemplates(serverName: string): MCPResourceTemplate[] {
+        return this.servers.get(serverName)?.resourceTemplates || [];
+    }
+
+    /**
+     * Convert MCP resources to AI SDK ToolSet format
+     * Creates two tools: mcp_list_resources and mcp_read_resource
+     */
+    getMCPResourceToolSet(): ToolSet {
+        const toolSet: ToolSet = {};
+
+        // Only add resource tools if there are servers with resources
+        const hasResources = Array.from(this.servers.values()).some(instance => instance.initialized && instance.resources.length > 0);
+
+        if (!hasResources) {
+            return toolSet;
+        }
+
+        // Tool to list available resources
+        toolSet['mcp_list_resources'] = tool({
+            description: 'List available resources from MCP servers. Use this to discover what resources (files, documents, data) are available for reading.',
+            inputSchema: zodSchema(
+                z.object({
+                    server_name: z.string().optional().describe('Filter by specific MCP server name. Omit to list resources from all servers.'),
+                })
+            ),
+            execute: async ({ server_name }) => {
+                try {
+                    if (server_name) {
+                        const resources = this.getServerResources(server_name);
+                        if (resources.length === 0) {
+                            return `No resources found for server: ${server_name}`;
+                        }
+                        return JSON.stringify(
+                            resources.map(r => ({
+                                uri: r.uri,
+                                name: r.name,
+                                description: r.description,
+                                mimeType: r.mimeType,
+                            })),
+                            null,
+                            2
+                        );
+                    } else {
+                        const all = this.getAllResources();
+                        if (all.length === 0) {
+                            return 'No resources available from any MCP server.';
+                        }
+                        return JSON.stringify(
+                            all.map(({ serverName, resource }) => ({
+                                server: serverName,
+                                uri: resource.uri,
+                                name: resource.name,
+                                description: resource.description,
+                                mimeType: resource.mimeType,
+                            })),
+                            null,
+                            2
+                        );
+                    }
+                } catch (error) {
+                    return `Error listing resources: ${error instanceof Error ? error.message : String(error)}`;
+                }
+            },
+        });
+
+        // Tool to read resource content
+        toolSet['mcp_read_resource'] = tool({
+            description: 'Read content from an MCP resource. Use this to access the actual content of files, documents, or data exposed by MCP servers.',
+            inputSchema: zodSchema(
+                z.object({
+                    server_name: z.string().describe('Name of the MCP server providing the resource'),
+                    uri: z.string().describe('URI of the resource to read (from mcp_list_resources)'),
+                })
+            ),
+            execute: async ({ server_name, uri }) => {
+                try {
+                    const content = await this.readResource(server_name, uri);
+                    if ('text' in content) {
+                        return content.text;
+                    } else {
+                        // For binary content, return info about it
+                        return `[Binary content: ${content.mimeType || 'unknown type'}, ${content.blob.length} bytes base64 encoded]`;
+                    }
+                } catch (error) {
+                    return `Error reading resource: ${error instanceof Error ? error.message : String(error)}`;
+                }
+            },
+        });
+
+        return toolSet;
     }
 }
 

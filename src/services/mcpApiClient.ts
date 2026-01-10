@@ -1,4 +1,12 @@
-import type { MCPInstalledServer, MCPMarketplaceResponse, CreateMCPServerInput, UpdateMCPServerInput } from '@/types/mcp';
+import type {
+    MCPInstalledServer,
+    MCPMarketplaceResponse,
+    CreateMCPServerInput,
+    UpdateMCPServerInput,
+    MCPResource,
+    MCPResourceContent,
+    MCPResourceAnnotations,
+} from '@/types/mcp';
 import type { APIServerInfo } from '@/types';
 
 class MCPAPIClient {
@@ -112,6 +120,70 @@ class MCPAPIClient {
     }> {
         return this.request(`/api/mcp-client/reconnect/${encodeURIComponent(name)}`, {
             method: 'POST',
+        });
+    }
+
+    // MCP Resources
+    async getMCPClientResources(): Promise<{
+        resources: Array<{
+            id: string;
+            serverName: string;
+            uri: string;
+            name: string;
+            title?: string;
+            description?: string;
+            mimeType?: string;
+            size?: number;
+            annotations?: MCPResourceAnnotations;
+        }>;
+    }> {
+        return this.request('/api/mcp-client/resources');
+    }
+
+    async getMCPServerResources(serverName: string): Promise<{
+        resources: MCPResource[];
+    }> {
+        return this.request(`/api/mcp-client/resources/${encodeURIComponent(serverName)}`);
+    }
+
+    async getMCPResourceTemplates(): Promise<{
+        templates: Array<{
+            id: string;
+            serverName: string;
+            uriTemplate: string;
+            name: string;
+            title?: string;
+            description?: string;
+            mimeType?: string;
+            annotations?: MCPResourceAnnotations;
+        }>;
+    }> {
+        return this.request('/api/mcp-client/resource-templates');
+    }
+
+    async readMCPResource(
+        serverName: string,
+        uri: string
+    ): Promise<{
+        content: MCPResourceContent;
+    }> {
+        return this.request('/api/mcp-client/resources/read', {
+            method: 'POST',
+            body: JSON.stringify({ serverName, uri }),
+        });
+    }
+
+    async subscribeMCPResource(serverName: string, uri: string): Promise<{ success: boolean }> {
+        return this.request('/api/mcp-client/resources/subscribe', {
+            method: 'POST',
+            body: JSON.stringify({ serverName, uri }),
+        });
+    }
+
+    async unsubscribeMCPResource(serverName: string, uri: string): Promise<{ success: boolean }> {
+        return this.request('/api/mcp-client/resources/subscribe', {
+            method: 'DELETE',
+            body: JSON.stringify({ serverName, uri }),
         });
     }
 }

@@ -867,6 +867,7 @@ export class APIServer {
     private providerSyncClients = new Set<WebSocket>();
     private memorySyncClients = new Set<WebSocket>();
     private skillsSyncClients = new Set<WebSocket>();
+    private mcpResourcesSyncClients = new Set<WebSocket>();
     private activeGenerations = new Map<string, AbortController>();
     // Mutex lock for settings operations to prevent race conditions
     private settingsLock: Promise<void> = Promise.resolve();
@@ -906,6 +907,7 @@ export class APIServer {
         this.setupRoutes();
         this.setupPermissionManager();
         this.setupTodoManager();
+        this.setupMCPResourcesSync();
         this.setupACPToolCallUpdateHandler();
     }
 
@@ -960,6 +962,40 @@ export class APIServer {
         setTodoChangeCallback((state: TodoState) => {
             this.broadcastThreadSync('todo_update', state);
             console.log(`[TodoWrite] Broadcasting todo update: ${state.todos.length} todos for thread ${state.threadId}`);
+        });
+    }
+
+    /**
+     * Setup the MCP resources sync callbacks to broadcast resource updates via WebSocket.
+     */
+    private setupMCPResourcesSync(): void {
+        // When resource list changes on a server
+        mcpClientManager.on('resources_changed', (data: { serverName: string }) => {
+            this.broadcastMCPResourcesSync('resources_list_changed', data);
+            console.log(`[MCP Resources] Broadcasting resources_list_changed for server: ${data.serverName}`);
+        });
+
+        // When a subscribed resource is updated
+        mcpClientManager.on('resource_updated', (data: { serverName: string; uri: string }) => {
+            this.broadcastMCPResourcesSync('resource_updated', data);
+            console.log(`[MCP Resources] Broadcasting resource_updated: ${data.uri} on server: ${data.serverName}`);
+        });
+    }
+
+    /**
+     * Broadcast a message to all MCP resources sync WebSocket clients.
+     */
+    private broadcastMCPResourcesSync(type: string, data: any): void {
+        const message = JSON.stringify({
+            type,
+            data,
+            timestamp: new Date().toISOString(),
+        });
+
+        this.mcpResourcesSyncClients.forEach(client => {
+            if (client.readyState === WebSocket.OPEN) {
+                client.send(message);
+            }
         });
     }
 
@@ -1398,6 +1434,12 @@ export class APIServer {
         // MCP Client routes (live server connections)
         this.app.get('/api/mcp-client/status', this.getMCPClientStatus.bind(this));
         this.app.get('/api/mcp-client/tools', this.getMCPClientTools.bind(this));
+        this.app.get('/api/mcp-client/resources', this.getMCPClientResources.bind(this));
+        this.app.get('/api/mcp-client/resources/:serverName', this.getMCPServerResources.bind(this));
+        this.app.get('/api/mcp-client/resource-templates', this.getMCPResourceTemplates.bind(this));
+        this.app.post('/api/mcp-client/resources/read', this.readMCPResource.bind(this));
+        this.app.post('/api/mcp-client/resources/subscribe', this.subscribeMCPResource.bind(this));
+        this.app.delete('/api/mcp-client/resources/subscribe', this.unsubscribeMCPResource.bind(this));
         this.app.post('/api/mcp-client/refresh', this.refreshMCPClient.bind(this));
         this.app.post('/api/mcp-client/reconnect/:name', this.reconnectMCPServer.bind(this));
 
@@ -4088,13 +4130,15 @@ export class APIServer {
 
         // Add MCP tools (wrapped with hooks to enable plugin event tracking)
         const mcpToolSet = mcpClientManager.getMCPToolSet();
-        console.log('[Tools] Available MCP tools from mcpClientManager:', Object.keys(mcpToolSet));
+        const mcpResourceToolSet = mcpClientManager.getMCPResourceToolSet();
+        const combinedMcpToolSet = { ...mcpToolSet, ...mcpResourceToolSet };
+        console.log('[Tools] Available MCP tools from mcpClientManager:', Object.keys(combinedMcpToolSet));
 
         // Collect MCP tools to wrap
         const mcpToolsToWrap: Record<string, any> = {};
         for (const key of mcpToolKeys) {
-            if (mcpToolSet[key]) {
-                mcpToolsToWrap[key] = mcpToolSet[key];
+            if (combinedMcpToolSet[key]) {
+                mcpToolsToWrap[key] = combinedMcpToolSet[key];
                 console.log('[Tools] Added MCP tool:', key);
             } else {
                 console.log('[Tools] MCP tool not found:', key);
@@ -4154,8 +4198,10 @@ export class APIServer {
 
         // Add ALL MCP tools (wrapped with hooks)
         const mcpToolSet = mcpClientManager.getMCPToolSet();
-        if (Object.keys(mcpToolSet).length > 0) {
-            const wrappedMcpTools = wrapToolsWithHooks(mcpToolSet);
+        const mcpResourceToolSet = mcpClientManager.getMCPResourceToolSet();
+        const combinedMcpToolSet = { ...mcpToolSet, ...mcpResourceToolSet };
+        if (Object.keys(combinedMcpToolSet).length > 0) {
+            const wrappedMcpTools = wrapToolsWithHooks(combinedMcpToolSet);
             for (const [key, tool] of Object.entries(wrappedMcpTools)) {
                 toolEntries.push([key, tool]);
             }
@@ -6004,6 +6050,15 @@ export class APIServer {
                     this.skillsSyncClients.delete(ws);
                     console.log('Skills sync client disconnected');
                 });
+            } else if (path === '/ws/mcp-resources') {
+                // MCP Resources sync WebSocket
+                this.mcpResourcesSyncClients.add(ws);
+                console.log('MCP Resources sync client connected');
+
+                ws.on('close', () => {
+                    this.mcpResourcesSyncClients.delete(ws);
+                    console.log('MCP Resources sync client disconnected');
+                });
             } else if (path.startsWith('/ws/terminal/')) {
                 // Terminal WebSocket
                 const sessionId = path.replace('/ws/terminal/', '');
@@ -7392,13 +7447,15 @@ ${memoryList}`;
                     const mcpToolKeys = effectiveToolKeys.filter(key => key.includes('__'));
 
                     if (mcpToolKeys.length > 0) {
-                        // Get MCP tools from mcpClientManager
+                        // Get MCP tools from mcpClientManager (including resource tools)
                         const mcpToolSet = mcpClientManager.getMCPToolSet();
+                        const mcpResourceToolSet = mcpClientManager.getMCPResourceToolSet();
+                        const combinedMcpToolSet = { ...mcpToolSet, ...mcpResourceToolSet };
                         const selectedMcpTools: Record<string, any> = {};
 
                         for (const key of mcpToolKeys) {
-                            if (mcpToolSet[key]) {
-                                selectedMcpTools[key] = mcpToolSet[key];
+                            if (combinedMcpToolSet[key]) {
+                                selectedMcpTools[key] = combinedMcpToolSet[key];
                             }
                         }
 
@@ -12114,6 +12171,108 @@ Rules:
         } catch (error) {
             console.error('Error getting MCP client tools:', error);
             res.status(500).json({ error: 'Failed to get MCP client tools' });
+        }
+    }
+
+    private getMCPClientResources(_req: express.Request, res: express.Response) {
+        try {
+            const allResources = mcpClientManager.getAllResources();
+            // Format for frontend consumption
+            const resources = allResources.map(({ serverName, resource }) => ({
+                id: `${toDnsFormat(serverName)}__${encodeURIComponent(resource.uri)}`,
+                serverName,
+                uri: resource.uri,
+                name: resource.name,
+                title: resource.title,
+                description: resource.description,
+                mimeType: resource.mimeType,
+                size: resource.size,
+                annotations: resource.annotations,
+            }));
+            res.json({ resources });
+        } catch (error) {
+            console.error('Error getting MCP client resources:', error);
+            res.status(500).json({ error: 'Failed to get MCP client resources' });
+        }
+    }
+
+    private getMCPServerResources(req: express.Request, res: express.Response) {
+        try {
+            const { serverName } = req.params;
+            const resources = mcpClientManager.getServerResources(serverName);
+            res.json({ resources });
+        } catch (error) {
+            console.error('Error getting MCP server resources:', error);
+            res.status(500).json({ error: 'Failed to get MCP server resources' });
+        }
+    }
+
+    private getMCPResourceTemplates(_req: express.Request, res: express.Response) {
+        try {
+            const allTemplates = mcpClientManager.getAllResourceTemplates();
+            // Format for frontend consumption
+            const templates = allTemplates.map(({ serverName, template }) => ({
+                id: `${toDnsFormat(serverName)}__${encodeURIComponent(template.uriTemplate)}`,
+                serverName,
+                uriTemplate: template.uriTemplate,
+                name: template.name,
+                title: template.title,
+                description: template.description,
+                mimeType: template.mimeType,
+                annotations: template.annotations,
+            }));
+            res.json({ templates });
+        } catch (error) {
+            console.error('Error getting MCP resource templates:', error);
+            res.status(500).json({ error: 'Failed to get MCP resource templates' });
+        }
+    }
+
+    private async readMCPResource(req: express.Request, res: express.Response) {
+        try {
+            const { serverName, uri } = req.body;
+            if (!serverName || !uri) {
+                res.status(400).json({ error: 'serverName and uri are required' });
+                return;
+            }
+
+            const content = await mcpClientManager.readResource(serverName, uri);
+            res.json({ content });
+        } catch (error) {
+            console.error('Error reading MCP resource:', error);
+            res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to read MCP resource' });
+        }
+    }
+
+    private async subscribeMCPResource(req: express.Request, res: express.Response) {
+        try {
+            const { serverName, uri } = req.body;
+            if (!serverName || !uri) {
+                res.status(400).json({ error: 'serverName and uri are required' });
+                return;
+            }
+
+            await mcpClientManager.subscribeResource(serverName, uri);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error subscribing to MCP resource:', error);
+            res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to subscribe to MCP resource' });
+        }
+    }
+
+    private async unsubscribeMCPResource(req: express.Request, res: express.Response) {
+        try {
+            const { serverName, uri } = req.body;
+            if (!serverName || !uri) {
+                res.status(400).json({ error: 'serverName and uri are required' });
+                return;
+            }
+
+            await mcpClientManager.unsubscribeResource(serverName, uri);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error unsubscribing from MCP resource:', error);
+            res.status(500).json({ error: error instanceof Error ? error.message : 'Failed to unsubscribe from MCP resource' });
         }
     }
 

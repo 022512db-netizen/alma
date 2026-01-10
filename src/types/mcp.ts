@@ -98,12 +98,59 @@ export interface MCPTool {
     inputSchema?: Record<string, unknown>;
 }
 
+// MCP resource annotation for metadata
+export interface MCPResourceAnnotations {
+    audience?: ('user' | 'assistant')[];
+    priority?: number; // 0.0 to 1.0
+    lastModified?: string; // ISO 8601 timestamp
+}
+
 // MCP resource definition exposed by a server
 export interface MCPResource {
     uri: string;
     name: string;
+    title?: string;
     description?: string;
     mimeType?: string;
+    size?: number;
+    annotations?: MCPResourceAnnotations;
+}
+
+// MCP resource template for dynamic URIs (RFC 6570)
+export interface MCPResourceTemplate {
+    uriTemplate: string;
+    name: string;
+    title?: string;
+    description?: string;
+    mimeType?: string;
+    annotations?: MCPResourceAnnotations;
+}
+
+// MCP resource content - text type
+export interface MCPResourceTextContent {
+    uri: string;
+    mimeType?: string;
+    text: string;
+}
+
+// MCP resource content - binary type (base64 encoded)
+export interface MCPResourceBlobContent {
+    uri: string;
+    mimeType?: string;
+    blob: string;
+}
+
+// Union type for resource content
+export type MCPResourceContent = MCPResourceTextContent | MCPResourceBlobContent;
+
+// Type guard for text content
+export function isTextContent(content: MCPResourceContent): content is MCPResourceTextContent {
+    return 'text' in content;
+}
+
+// Type guard for blob content
+export function isBlobContent(content: MCPResourceContent): content is MCPResourceBlobContent {
+    return 'blob' in content;
 }
 
 // MCP prompt definition exposed by a server
@@ -121,7 +168,9 @@ export interface MCPPrompt {
 export interface MCPServerCapabilities {
     tools?: MCPTool[];
     resources?: MCPResource[];
+    resourceTemplates?: MCPResourceTemplate[];
     prompts?: MCPPrompt[];
+    supportsResourceSubscription?: boolean;
 }
 
 // MCP server with its capabilities

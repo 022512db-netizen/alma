@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMCPServers, useI18n } from '@/hooks';
+import { useMCPClientResources } from '@/hooks/useMCPClientResources';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,21 +15,33 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Server, Trash2, Settings, Plus, AlertCircle, CheckCircle, Loader2, PlugZap } from 'lucide-react';
+import { Server, Trash2, Settings, Plus, AlertCircle, CheckCircle, Loader2, PlugZap, FolderOpen } from 'lucide-react';
 import type { MCPInstalledServer } from '@/types/mcp';
 import { isStdioConfig, isRemoteConfig } from '@/types/mcp';
 import { MCPServerEditDialog } from './MCPServerEditDialog';
 import { MCPAddServerDialog } from './MCPAddServerDialog';
 import { MCPOAuthBadge } from './MCPOAuthBadge';
+import { MCPResourceViewer } from './MCPResourceViewer';
 
 export function MCPInstalledServers() {
     const { t } = useI18n();
     const { mcpServers, isLoading, deleteMCPServer, reconnectMCPServer, reconnectingServers } = useMCPServers();
+    const { mcpResources } = useMCPClientResources();
 
     const [serverToDelete, setServerToDelete] = useState<MCPInstalledServer | null>(null);
     const [serverToEdit, setServerToEdit] = useState<MCPInstalledServer | null>(null);
     const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isResourceViewerOpen, setIsResourceViewerOpen] = useState(false);
+
+    // Count resources per server
+    const resourceCountByServer = mcpResources.reduce(
+        (acc, resource) => {
+            acc[resource.serverName] = (acc[resource.serverName] || 0) + 1;
+            return acc;
+        },
+        {} as Record<string, number>
+    );
 
     const handleDelete = async () => {
         if (!serverToDelete) return;
@@ -94,10 +107,18 @@ export function MCPInstalledServers() {
                         {mcpServers.length === 0 ? t('settings.mcp.noServersInstalled') : t('settings.mcp.serversCount', { count: mcpServers.length })}
                     </p>
                 </div>
-                <Button className="h-9" onClick={() => setIsAddDialogOpen(true)}>
-                    <Plus size={16} className="mr-1" />
-                    {t('settings.mcp.addServer')}
-                </Button>
+                <div className="flex items-center gap-2">
+                    {mcpResources.length > 0 && (
+                        <Button variant="outline" className="h-9" onClick={() => setIsResourceViewerOpen(true)}>
+                            <FolderOpen size={16} className="mr-1" />
+                            {t('settings.mcp.viewResources', 'Resources')} ({mcpResources.length})
+                        </Button>
+                    )}
+                    <Button className="h-9" onClick={() => setIsAddDialogOpen(true)}>
+                        <Plus size={16} className="mr-1" />
+                        {t('settings.mcp.addServer')}
+                    </Button>
+                </div>
             </div>
 
             {/* Server List */}
@@ -117,6 +138,12 @@ export function MCPInstalledServers() {
                                             <CardTitle className="text-base flex items-center gap-2">
                                                 {server.name}
                                                 {getStatusBadge(server)}
+                                                {resourceCountByServer[server.name] > 0 && (
+                                                    <Badge variant="secondary" className="text-xs">
+                                                        <FolderOpen size={10} className="mr-1" />
+                                                        {resourceCountByServer[server.name]} {t('settings.mcp.resourcesLabel', 'resources')}
+                                                    </Badge>
+                                                )}
                                                 {isRemoteConfig(server.config) && (
                                                     <MCPOAuthBadge serverId={server.id} serverName={server.name} serverUrl={server.config.url} />
                                                 )}
@@ -210,6 +237,9 @@ export function MCPInstalledServers() {
 
             {/* Add Server Dialog */}
             <MCPAddServerDialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen} />
+
+            {/* Resource Viewer Dialog */}
+            <MCPResourceViewer open={isResourceViewerOpen} onOpenChange={setIsResourceViewerOpen} />
         </div>
     );
 }
