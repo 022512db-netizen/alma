@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useSWRConfig } from 'swr';
 import { TitleBar } from '@/components/TitleBar';
 import { WindowControls } from '@/components/WindowControls';
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { PanelLeftDashed, SquarePen, Search as SearchIcon } from 'lucide-react';
 import { newChatThreadManager as chatThreadManager, ChatThread } from '@/lib/newChatThreads';
-import { useI18n, useSettings } from '@/hooks';
+import { useI18n, useSettings, useThreads } from '@/hooks';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
 import { getPlatformDefaultKeybindings } from '@/lib/settings';
@@ -43,12 +43,17 @@ interface LayoutProps {
 export function Layout({ children, chatThreadInfo, showBottomShadow = false, rightPanel }: LayoutProps) {
     const { t } = useI18n();
     const navigate = useNavigate();
+    const location = useLocation();
     const { mutate } = useSWRConfig();
     const { settings, updateSettings } = useSettings();
+    const { threads } = useThreads();
     const { collapsed: sidebarCollapsed, toggleCollapsed: toggleSidebar, width: sidebarWidth, isResizing } = useSidebarContext();
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
     const { buttonsVisible, contentVisible, fadeDuration, immediate } = useReveal();
+
+    // Extract current thread ID from URL
+    const currentThreadId = location.pathname.startsWith('/chat/') ? location.pathname.replace('/chat/', '') : null;
 
     // Listen for navigation events from quick chat
     useEffect(() => {
@@ -165,6 +170,48 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             window.removeEventListener('app:toggleSidebar', handleToggleSidebar);
         };
     }, [handleWriteClick, toggleSidebar]);
+
+    // Handle thread navigation shortcuts (Ctrl+Tab / Ctrl+Shift+Tab)
+    useEffect(() => {
+        const navigateToThread = (direction: 'next' | 'previous') => {
+            if (threads.length === 0) return;
+
+            // If not on a chat page, navigate to the first thread
+            if (!currentThreadId) {
+                navigate(`/chat/${threads[0].id}`);
+                return;
+            }
+
+            // Find current thread index
+            const currentIndex = threads.findIndex(t => t.id === currentThreadId);
+            if (currentIndex === -1) {
+                // Current thread not found, navigate to first thread
+                navigate(`/chat/${threads[0].id}`);
+                return;
+            }
+
+            // Calculate next index with wrap-around
+            let nextIndex: number;
+            if (direction === 'next') {
+                nextIndex = (currentIndex + 1) % threads.length;
+            } else {
+                nextIndex = (currentIndex - 1 + threads.length) % threads.length;
+            }
+
+            navigate(`/chat/${threads[nextIndex].id}`);
+        };
+
+        const handleNextThread = () => navigateToThread('next');
+        const handlePreviousThread = () => navigateToThread('previous');
+
+        window.addEventListener('app:nextThread', handleNextThread);
+        window.addEventListener('app:previousThread', handlePreviousThread);
+
+        return () => {
+            window.removeEventListener('app:nextThread', handleNextThread);
+            window.removeEventListener('app:previousThread', handlePreviousThread);
+        };
+    }, [threads, currentThreadId, navigate]);
 
     // Initialize and update keybindings when settings change
     useEffect(() => {

@@ -129,6 +129,18 @@ class KeybindingManager {
     updateFromSettings(keybindings: AppSettings['keybindings']) {
         this.clear();
         this.registerFromSettings(keybindings);
+        this.registerBuiltInKeybindings();
+    }
+
+    // Register built-in keybindings that are not configurable by users
+    private registerBuiltInKeybindings() {
+        // Ctrl+Tab / Ctrl+Shift+Tab for thread navigation (like browser tabs)
+        this.register('Ctrl+Tab', () => {
+            window.dispatchEvent(new CustomEvent('app:nextThread'));
+        });
+        this.register('Ctrl+Shift+Tab', () => {
+            window.dispatchEvent(new CustomEvent('app:previousThread'));
+        });
     }
 
     destroy() {
