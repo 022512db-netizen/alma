@@ -397,6 +397,18 @@ const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabi
             functionCalling: true,
         },
     },
+    {
+        // Gemini image generation models (e.g., gemini-3-pro-image-preview, gemini-2.5-flash-image)
+        // These models support image output and require thought signatures injection
+        pattern: /gemini-.*image/i,
+        capabilities: {
+            vision: true,
+            imageOutput: true,
+            reasoning: true,
+            streaming: true,
+            functionCalling: false, // Image generation models typically don't support function calling
+        },
+    },
 ];
 
 /**
