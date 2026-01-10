@@ -316,6 +316,9 @@ export function Chat({
     // Initialize as false so content is hidden until scroll completes
     const [threadContentReady, setThreadContentReady] = useState(false);
 
+    // Track whether initial scroll has been done for the current thread
+    const hasScrolledRef = useRef(false);
+
     // Notify plugins when thread is activated
     useEffect(() => {
         if (threadId) {
@@ -323,6 +326,13 @@ export function Chat({
                 console.error('[Chat] Failed to activate thread:', err);
             });
         }
+    }, [threadId]);
+
+    // Reset thread content visibility state when switching threads
+    // This ensures content is hidden during thread switch to prevent flicker
+    useEffect(() => {
+        setThreadContentReady(false);
+        hasScrolledRef.current = false;
     }, [threadId]);
 
     // Listen for plugin settings changes and reload the plugin
@@ -427,9 +437,6 @@ export function Chat({
         },
         [setSelectedModel]
     );
-
-    // Track whether initial scroll has been done (component remounts on thread switch due to key={threadId})
-    const hasScrolledRef = useRef(false);
 
     // Stable reference for messages existence check (avoids re-triggering effect on every currentThread change)
     const messagesLength = currentThread?.messages?.length ?? 0;
