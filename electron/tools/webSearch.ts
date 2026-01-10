@@ -250,6 +250,7 @@ const createSearchWindow = async (show: boolean = true): Promise<BrowserWindow> 
 
     // Inject anti-detection script before page loads
     searchWindow.webContents.on('did-start-navigation', () => {
+        if (searchWindow.isDestroyed()) return;
         searchWindow.webContents.executeJavaScript(ANTI_DETECTION_SCRIPT).catch(() => {
             // Ignore errors - script might fail on some pages
         });
