@@ -860,6 +860,14 @@
                 "label": "Toggle Voice Input",
                 "description": "Start or stop voice recording"
             },
+            "nextThread": {
+                "label": "Next Thread",
+                "description": "Switch to the next chat thread"
+            },
+            "previousThread": {
+                "label": "Previous Thread",
+                "description": "Switch to the previous chat thread"
+            },
             "pressKeys": "Press keys...",
             "clickToRecord": "Click to record",
             "resetKeybindingConfirm": "Reset all keybindings to default values?",

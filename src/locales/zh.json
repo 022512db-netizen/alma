@@ -860,6 +860,14 @@
                 "label": "切换语音输入",
                 "description": "开始或停止语音录制"
             },
+            "nextThread": {
+                "label": "下一个对话",
+                "description": "切换到下一个对话"
+            },
+            "previousThread": {
+                "label": "上一个对话",
+                "description": "切换到上一个对话"
+            },
             "pressKeys": "按键录制中...",
             "clickToRecord": "点击录制",
             "resetKeybindingConfirm": "确定要将所有快捷键重置为默认值吗？",

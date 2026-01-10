@@ -123,24 +123,26 @@ class KeybindingManager {
                 window.dispatchEvent(new CustomEvent('app:toggleWhisper'));
             });
         }
+
+        // Register next thread shortcut
+        if (keybindings.nextThread) {
+            this.register(keybindings.nextThread, () => {
+                window.dispatchEvent(new CustomEvent('app:nextThread'));
+            });
+        }
+
+        // Register previous thread shortcut
+        if (keybindings.previousThread) {
+            this.register(keybindings.previousThread, () => {
+                window.dispatchEvent(new CustomEvent('app:previousThread'));
+            });
+        }
     }
 
     // Update keybindings when settings change
     updateFromSettings(keybindings: AppSettings['keybindings']) {
         this.clear();
         this.registerFromSettings(keybindings);
-        this.registerBuiltInKeybindings();
-    }
-
-    // Register built-in keybindings that are not configurable by users
-    private registerBuiltInKeybindings() {
-        // Ctrl+Tab / Ctrl+Shift+Tab for thread navigation (like browser tabs)
-        this.register('Ctrl+Tab', () => {
-            window.dispatchEvent(new CustomEvent('app:nextThread'));
-        });
-        this.register('Ctrl+Shift+Tab', () => {
-            window.dispatchEvent(new CustomEvent('app:previousThread'));
-        });
     }
 
     destroy() {

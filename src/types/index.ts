@@ -107,6 +107,8 @@ export interface AppSettings {
         openSettings: string;
         toggleSidebar: string;
         toggleWhisper: string;
+        nextThread: string;
+        previousThread: string;
     };
 
     // Memory settings (for semantic memory/RAG)

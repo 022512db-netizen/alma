@@ -92,6 +92,8 @@ const defaultSettings: AppSettings = {
         openSettings: 'Ctrl+,',
         toggleSidebar: 'Ctrl+B',
         toggleWhisper: 'Ctrl+Shift+V',
+        nextThread: 'Ctrl+Tab',
+        previousThread: 'Ctrl+Shift+Tab',
     },
     memory: {
         enabled: true,

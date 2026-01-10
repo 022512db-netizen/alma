@@ -11,5 +11,7 @@ export const getPlatformDefaultKeybindings = (platform?: string): AppSettings['k
         openSettings: isMac ? 'Cmd+,' : 'Ctrl+,',
         toggleSidebar: isMac ? 'Cmd+B' : 'Ctrl+B',
         toggleWhisper: isMac ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
+        nextThread: 'Ctrl+Tab',
+        previousThread: 'Ctrl+Shift+Tab',
     };
 };

@@ -67,6 +67,18 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
             description: t('settings.keybindings.toggleWhisper.description'),
             defaultValue: platform === 'darwin' ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
         },
+        {
+            id: 'nextThread',
+            label: t('settings.keybindings.nextThread.label'),
+            description: t('settings.keybindings.nextThread.description'),
+            defaultValue: 'Ctrl+Tab',
+        },
+        {
+            id: 'previousThread',
+            label: t('settings.keybindings.previousThread.label'),
+            description: t('settings.keybindings.previousThread.description'),
+            defaultValue: 'Ctrl+Shift+Tab',
+        },
     ];
 
     const handleKeybindingUpdate = async (key: keyof AppSettings['keybindings'], value: string) => {
@@ -151,6 +163,8 @@ export function KeybindingSettings({ settings, onUpdate }: KeybindingSettingsPro
                 openSettings: platform === 'darwin' ? 'Cmd+,' : 'Ctrl+,',
                 toggleSidebar: platform === 'darwin' ? 'Cmd+B' : 'Ctrl+B',
                 toggleWhisper: platform === 'darwin' ? 'Cmd+Shift+V' : 'Ctrl+Shift+V',
+                nextThread: 'Ctrl+Tab',
+                previousThread: 'Ctrl+Shift+Tab',
             };
             onUpdate({ keybindings: defaultKeybindings });
         }
