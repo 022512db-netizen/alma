@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, ShieldAlert } from 'lucide-react';
+import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, ShieldAlert, GlobeIcon, SearchIcon } from 'lucide-react';
 import { CodeBlock } from '@/components/ai-elements/code-block';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
@@ -120,6 +120,8 @@ export type ToolHeaderProps = {
     state: ToolState;
     className?: string;
     durationLabel?: string;
+    toolName?: string;
+    input?: unknown;
 };
 
 const LoadingDots = () => (
@@ -169,26 +171,54 @@ const getStatusBadge = (status: ToolState) => {
     );
 };
 
-export const ToolHeader = ({ className, type, state, durationLabel, ...props }: ToolHeaderProps) => (
-    <CollapsibleTrigger className={cn('flex w-full items-start justify-between gap-4 p-3', className)} {...props}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-                <WrenchIcon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="font-medium text-sm break-all">{type}</span>
+// Helper to extract display info from WebFetch/WebSearch input
+type WebToolDisplayInfo = {
+    displayName: string;
+    icon: typeof WrenchIcon;
+} | null;
+
+const getWebToolDisplayInfo = (toolName: string | undefined, input: unknown): WebToolDisplayInfo => {
+    const unwrapped = isPlainObject(input) && 'args' in input && isPlainObject(input.args) ? input.args : input;
+    if (!isPlainObject(unwrapped)) return null;
+
+    if (toolName === 'WebFetch' && typeof unwrapped.prompt === 'string') {
+        return { displayName: unwrapped.prompt, icon: GlobeIcon };
+    }
+    if (toolName === 'WebSearch' && typeof unwrapped.query === 'string') {
+        return { displayName: unwrapped.query, icon: SearchIcon };
+    }
+    return null;
+};
+
+export const ToolHeader = ({ className, type, state, durationLabel, toolName, input, ...props }: ToolHeaderProps) => {
+    const webToolInfo = getWebToolDisplayInfo(toolName, input);
+    const hasCustomDisplay = webToolInfo !== null;
+    const IconComponent = webToolInfo?.icon ?? WrenchIcon;
+    const displayName = webToolInfo?.displayName ?? type;
+    const isRunning = state === 'input-streaming' || state === 'input-available';
+    const showAnimation = hasCustomDisplay && isRunning;
+
+    return (
+        <CollapsibleTrigger className={cn('flex w-full items-start justify-between gap-4 p-3', className)} {...props}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                    <IconComponent className="size-4 shrink-0 text-muted-foreground" />
+                    <span className={cn('font-medium text-sm break-all', showAnimation && 'fleeting highlight')}>{displayName}</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                    {getStatusBadge(state)}
+                    {durationLabel ? (
+                        <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
+                            <ClockIcon className="size-3.5 shrink-0" />
+                            <span className="whitespace-nowrap">{durationLabel}</span>
+                        </div>
+                    ) : null}
+                </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-                {getStatusBadge(state)}
-                {durationLabel ? (
-                    <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
-                        <ClockIcon className="size-3.5 shrink-0" />
-                        <span className="whitespace-nowrap">{durationLabel}</span>
-                    </div>
-                ) : null}
-            </div>
-        </div>
-        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 mt-0.5" />
-    </CollapsibleTrigger>
-);
+            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 mt-0.5" />
+        </CollapsibleTrigger>
+    );
+};
 
 export type ToolContentProps = ComponentProps<typeof CollapsibleContent>;
 
