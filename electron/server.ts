@@ -54,6 +54,7 @@ import {
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
+import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK } from './tools/pluginTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
 import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
@@ -4104,9 +4105,10 @@ export class APIServer {
             return undefined;
         }
 
-        // Separate built-in tools from MCP tools (MCP tools use serverName__toolName format)
+        // Separate built-in tools, MCP tools, and plugin tools
         const builtInToolKeys: (keyof BuiltInToolSet)[] = [];
         const mcpToolKeys: string[] = [];
+        const pluginToolKeys: string[] = [];
 
         for (const key of toolKeys) {
             if (typeof key !== 'string') continue;
@@ -4115,11 +4117,15 @@ export class APIServer {
                 mcpToolKeys.push(key);
             } else if (key in builtInTools) {
                 builtInToolKeys.push(key as keyof BuiltInToolSet);
+            } else if (isPluginToolId(key)) {
+                // Plugin tool format: pluginId.toolName
+                pluginToolKeys.push(key);
             }
         }
 
         console.log('[Tools] Built-in tool keys:', builtInToolKeys);
         console.log('[Tools] MCP tool keys:', mcpToolKeys);
+        console.log('[Tools] Plugin tool keys:', pluginToolKeys);
 
         // Build tool entries
         const toolEntries: [string, any][] = [];
@@ -4154,6 +4160,26 @@ export class APIServer {
             }
         }
 
+        // Add plugin tools (wrapped with hooks for event tracking)
+        const pluginToolsToWrap: Record<string, any> = {};
+        for (const key of pluginToolKeys) {
+            const pluginTool = getPluginToolForAISDK(key);
+            if (pluginTool) {
+                pluginToolsToWrap[key] = pluginTool;
+                console.log('[Tools] Added plugin tool:', key);
+            } else {
+                console.log('[Tools] Plugin tool not found:', key);
+            }
+        }
+
+        // Wrap plugin tools with hooks so plugin events are triggered
+        if (Object.keys(pluginToolsToWrap).length > 0) {
+            const wrappedPluginTools = wrapToolsWithHooks(pluginToolsToWrap);
+            for (const [key, tool] of Object.entries(wrappedPluginTools)) {
+                toolEntries.push([key, tool]);
+            }
+        }
+
         if (toolEntries.length === 0) {
             console.log('[Tools] No tools resolved, returning undefined');
             return undefined;
@@ -4184,7 +4210,7 @@ export class APIServer {
     }
 
     /**
-     * Load ALL available tools (built-in + MCP) for use with activeTools filtering.
+     * Load ALL available tools (built-in + MCP + plugin) for use with activeTools filtering.
      * This enables ToolSearch to dynamically activate tools discovered during execution.
      */
     private resolveAllAvailableTools(threadId?: string): Record<string, any> {
@@ -4206,6 +4232,16 @@ export class APIServer {
             for (const [key, tool] of Object.entries(wrappedMcpTools)) {
                 toolEntries.push([key, tool]);
             }
+        }
+
+        // Add ALL plugin tools (wrapped with hooks)
+        const pluginToolSet = getPluginToolsForAISDK();
+        if (Object.keys(pluginToolSet).length > 0) {
+            const wrappedPluginTools = wrapToolsWithHooks(pluginToolSet);
+            for (const [key, tool] of Object.entries(wrappedPluginTools)) {
+                toolEntries.push([key, tool]);
+            }
+            console.log('[Tools] Added plugin tools:', Object.keys(pluginToolSet));
         }
 
         // Auto-inject Recall if memory is enabled and not incognito

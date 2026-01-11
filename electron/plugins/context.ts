@@ -28,6 +28,43 @@ const globalCommandRegistry = new Map<string, (...args: unknown[]) => Promise<un
 // Global registry for command metadata
 const globalCommandMetadata = new Map<string, CommandMetadata>();
 
+// ============================================================================
+// Global Plugin Tool Registry
+// ============================================================================
+
+// Registered plugin tool with metadata
+export interface RegisteredPluginTool {
+    id: string;
+    pluginId: string;
+    description: string;
+    parameters: z.ZodType;
+    execute: (params: unknown, context: ToolContext) => Promise<unknown>;
+}
+
+// Global registry for all plugin tools
+const globalPluginToolRegistry = new Map<string, RegisteredPluginTool>();
+
+/**
+ * Get all registered plugin tools
+ */
+export function getAllPluginTools(): RegisteredPluginTool[] {
+    return Array.from(globalPluginToolRegistry.values());
+}
+
+/**
+ * Get a plugin tool by ID
+ */
+export function getPluginTool(toolId: string): RegisteredPluginTool | undefined {
+    return globalPluginToolRegistry.get(toolId);
+}
+
+/**
+ * Check if a plugin tool is registered
+ */
+export function hasPluginTool(toolId: string): boolean {
+    return globalPluginToolRegistry.has(toolId);
+}
+
 /**
  * Get all registered commands with their metadata
  */
@@ -867,12 +904,25 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 }
 
                 const fullId = `${plugin.id}.${id}`;
+
+                // Register to local registry (for backward compatibility)
                 registeredTools.set(fullId, definition as unknown as ToolDefinition);
+
+                // Register to global registry (for AI model integration)
+                globalPluginToolRegistry.set(fullId, {
+                    id: fullId,
+                    pluginId: plugin.id,
+                    description: definition.description,
+                    parameters: definition.parameters,
+                    execute: definition.execute as (params: unknown, context: ToolContext) => Promise<unknown>,
+                });
+
                 logger.info(`Registered tool: ${fullId}`);
 
                 return {
                     dispose: () => {
                         registeredTools.delete(fullId);
+                        globalPluginToolRegistry.delete(fullId);
                         logger.info(`Unregistered tool: ${fullId}`);
                     },
                 };
@@ -880,6 +930,7 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
             unregister(id: string): void {
                 const fullId = `${plugin.id}.${id}`;
                 registeredTools.delete(fullId);
+                globalPluginToolRegistry.delete(fullId);
             },
         },
 

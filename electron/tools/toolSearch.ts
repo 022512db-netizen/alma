@@ -6,14 +6,17 @@ import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
 import { getAIModelByProviderId } from '../ai-model';
 import { builtInTools } from './builtInTools';
+import { getPluginToolsInfo } from './pluginTools';
 
 // Tool type enum
-const ToolType = z.enum(['builtin', 'mcp', 'all']);
+const ToolType = z.enum(['builtin', 'mcp', 'plugin', 'all']);
 
 // Input schema for tool search
 const toolSearchInputSchema = z.object({
     query: z.string().min(1).describe('Search query to find tools - describe what you want to do or the type of tool you need'),
-    type: ToolType.optional().default('all').describe('Filter by tool type: "builtin" for built-in tools, "mcp" for MCP server tools, or "all" for both'),
+    type: ToolType.optional()
+        .default('all')
+        .describe('Filter by tool type: "builtin" for built-in tools, "mcp" for MCP server tools, "plugin" for plugin-registered tools, or "all" for all'),
     limit: z.number().int().positive().max(50).optional().default(20).describe('Maximum number of tools to return'),
 });
 
@@ -21,9 +24,10 @@ const toolSearchInputSchema = z.object({
 const toolResultSchema = z.object({
     id: z.string(),
     name: z.string(),
-    type: z.enum(['builtin', 'mcp']),
+    type: z.enum(['builtin', 'mcp', 'plugin']),
     description: z.string().optional(),
     serverName: z.string().optional(),
+    pluginId: z.string().optional(),
     inputSchema: z.any().optional(),
 });
 
@@ -81,10 +85,17 @@ function getMCPTools(): MCPToolInfo[] {
     }));
 }
 
+interface PluginToolInfo {
+    id: string;
+    name: string;
+    pluginId: string;
+    description: string;
+}
+
 /**
  * Build the tool search prompt
  */
-function buildToolSearchPrompt(mcpTools: MCPToolInfo[], searchType: 'builtin' | 'mcp' | 'all'): string {
+function buildToolSearchPrompt(mcpTools: MCPToolInfo[], pluginTools: PluginToolInfo[], searchType: 'builtin' | 'mcp' | 'plugin' | 'all'): string {
     let toolDescriptions = '';
 
     // Add built-in tools
@@ -105,6 +116,15 @@ function buildToolSearchPrompt(mcpTools: MCPToolInfo[], searchType: 'builtin' | 
         toolDescriptions += `MCP tools:\n${mcpDescriptions}`;
     }
 
+    // Add plugin tools
+    if ((searchType === 'plugin' || searchType === 'all') && pluginTools.length > 0) {
+        const pluginDescriptions = pluginTools.map(tool => `- ${tool.id}: [plugin:${tool.pluginId}] ${tool.description}`).join('\n');
+        if (toolDescriptions) {
+            toolDescriptions += '\n\n';
+        }
+        toolDescriptions += `Plugin tools:\n${pluginDescriptions}`;
+    }
+
     return `You are a tool search assistant. Your task is to find tools that match the user's search query.
 
 Available tools:
@@ -120,6 +140,7 @@ Guidelines:
 3. If the query is broad, include multiple relevant tools
 4. If no tools match, return an empty array
 5. For MCP tools, use the full tool ID (e.g., "serverName__toolName")
+6. For plugin tools, use the full tool ID (e.g., "pluginId.toolName")
 
 Example responses:
 - Query "file operations": {"tools": ["Read", "Write", "Edit", "Glob"], "reasoning": "These tools handle file reading, writing, editing, and searching"}
@@ -180,8 +201,11 @@ This tool uses AI to understand your query and find matching tools semantically.
             // Get MCP tools
             const mcpTools = getMCPTools();
 
+            // Get plugin tools
+            const pluginTools = getPluginToolsInfo();
+
             // Build search prompt
-            const systemPrompt = buildToolSearchPrompt(mcpTools, type);
+            const systemPrompt = buildToolSearchPrompt(mcpTools, pluginTools, type);
             const result = await generateText({
                 model: aiModel,
                 system: systemPrompt,
@@ -212,6 +236,7 @@ This tool uses AI to understand your query and find matching tools semantically.
             // Build result tools with full info
             const selectedToolIds = parsed.tools || [];
             const mcpToolMap = new Map(mcpTools.map(t => [t.id, t]));
+            const pluginToolMap = new Map(pluginTools.map(t => [t.id, t]));
             const results: Array<z.infer<typeof toolResultSchema>> = [];
 
             for (const toolId of selectedToolIds) {
@@ -239,6 +264,19 @@ This tool uses AI to understand your query and find matching tools semantically.
                             description: mcpTool.description,
                             serverName: mcpTool.serverName,
                             inputSchema: mcpTool.inputSchema,
+                        });
+                    }
+                }
+                // Check if it's a plugin tool
+                else if (pluginToolMap.has(toolId)) {
+                    if (type === 'plugin' || type === 'all') {
+                        const pluginTool = pluginToolMap.get(toolId)!;
+                        results.push({
+                            id: pluginTool.id,
+                            name: pluginTool.name,
+                            type: 'plugin',
+                            description: pluginTool.description,
+                            pluginId: pluginTool.pluginId,
                         });
                     }
                 }
