@@ -4244,6 +4244,7 @@ export class APIServer {
 
             let aiModel: LanguageModel;
             let providerType: string | undefined;
+            let pluginSdkType: 'openai' | 'google' | 'anthropic' | null = null;
 
             // Check if this is a plugin-registered provider
             if (providerRegistry.isPluginProvider(providerId)) {
@@ -4254,6 +4255,7 @@ export class APIServer {
                 }
                 aiModel = pluginModel;
                 providerType = 'plugin';
+                pluginSdkType = providerRegistry.getSDKType(providerId);
             } else {
                 // Load provider configuration from database
                 const provider = databaseService.getProviderById(providerId);
@@ -4276,6 +4278,18 @@ export class APIServer {
                     workspacePath: workspacePath || undefined,
                 });
                 providerType = provider.type;
+            }
+
+            // Auto-inject AttemptCompletion tool for Gemini text models to prevent premature stopping
+            // Gemini models have a tendency to stop generation before fully completing tasks.
+            // This tool provides a structured way for the model to signal task completion.
+            // Note: Only inject for Gemini text models (not image output models)
+            if ((providerType === 'google' || pluginSdkType === 'google') && selectedTools && !('AttemptCompletion' in selectedTools)) {
+                const modelSupportsImageOutputForAttempt = await supportsImageOutput(modelId, providerType === 'google' ? 'google' : 'plugin');
+                if (!modelSupportsImageOutputForAttempt) {
+                    selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
+                    console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model in API: ${modelId}`);
+                }
             }
 
             if (stream) {
@@ -8297,6 +8311,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 if ((provider?.type === 'google' || pluginSdkType === 'google') && modelSupportsImageOutput) {
                     modelMessages = this.injectThoughtSignaturesForGemini(modelMessages);
                     console.log(`[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: ${modelId}`);
+                }
+
+                // Auto-inject AttemptCompletion tool for Gemini text models to prevent premature stopping
+                // Gemini models have a tendency to stop generation before fully completing tasks.
+                // This tool provides a structured way for the model to signal task completion.
+                // Reference: avante.nvim implementation of attempt_completion tool
+                // Note: Only inject for Gemini text models (not image output models)
+                const isGeminiTextModel = (provider?.type === 'google' || pluginSdkType === 'google') && !modelSupportsImageOutput;
+                if (isGeminiTextModel && selectedTools && !('AttemptCompletion' in selectedTools)) {
+                    selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
+                    console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model: ${modelId}`);
                 }
 
                 // Get AI model instance

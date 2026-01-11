@@ -19,6 +19,7 @@ import { slashCommandTool } from './slashCommand';
 import { recallTool } from './recall';
 import { operateMemoryTool } from './operateMemory';
 import { toolSearchTool } from './toolSearch';
+import { attemptCompletionTool } from './attemptCompletion';
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
 
@@ -44,6 +45,7 @@ const rawBuiltInTools = {
     Recall: recallTool,
     OperateMemory: operateMemoryTool,
     ToolSearch: toolSearchTool,
+    AttemptCompletion: attemptCompletionTool,
 };
 
 // Wrap all built-in tools with plugin hook triggers
