@@ -199,11 +199,11 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
     const showAnimation = hasCustomDisplay && isRunning;
 
     return (
-        <CollapsibleTrigger className={cn('flex w-full items-start justify-between gap-4 p-3', className)} {...props}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+        <CollapsibleTrigger className={cn('flex w-full items-center justify-between gap-4 p-3', className)} {...props}>
+            <div className="flex items-center gap-3 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
                     <IconComponent className="size-4 shrink-0 text-muted-foreground" />
-                    <span className={cn('font-medium text-sm break-all', showAnimation && 'fleeting highlight')}>{displayName}</span>
+                    <span className={cn('font-medium text-sm truncate', showAnimation && 'fleeting highlight')}>{displayName}</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                     {getStatusBadge(state)}
@@ -215,7 +215,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
                     ) : null}
                 </div>
             </div>
-            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180 mt-0.5" />
+            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
     );
 };
