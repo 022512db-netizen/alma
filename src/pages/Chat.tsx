@@ -307,7 +307,7 @@ export function Chat({
     const [contextUsage, setContextUsage] = useState<{ usagePercent: number; totalTokens: number; contextWindow: number } | null>(null);
     // Todo list from hook - extracts from message history
     const uiMessages = useMemo(() => currentThread?.messages?.map(m => m.message), [currentThread?.messages]);
-    const { todos, updateTodos } = useThreadTodos(uiMessages);
+    const { todos, updateTodos, clearRealtimeTodos } = useThreadTodos(uiMessages);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -357,7 +357,9 @@ export function Chat({
         setMemoryRetrievalStage(null);
         setMemoryRetrievalMessage(null);
         setRetrievedMemories([]);
-    }, [threadId]);
+        // Clear realtime todos to prevent cross-thread leakage
+        clearRealtimeTodos();
+    }, [threadId, clearRealtimeTodos]);
 
     // Listen for plugin settings changes and reload the plugin
     useEffect(() => {
