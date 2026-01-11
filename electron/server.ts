@@ -3480,6 +3480,8 @@ export class APIServer {
             case 'aihubmix': {
                 // Check if model supports 128K output (Claude 3.7 Sonnet, Claude 4 series)
                 const supports128KOutput = modelId.includes('claude-3-7') || modelId.includes('claude-3.7');
+                // Check if model requires Responses API (gpt-5* models)
+                const requiresResponsesApi = modelId.toLowerCase().startsWith('gpt-5');
 
                 // Custom fetch wrapper to add APP-Code header and anthropic-beta header for 128K output
                 const aihubmixFetch: typeof fetch = (input, init) => {
@@ -3495,7 +3497,13 @@ export class APIServer {
                     apiKey: provider.apiKey,
                     fetch: aihubmixFetch,
                 });
-                model = aihubmix(modelId);
+                // Use Responses API for gpt-5* models, Chat Completions API for others
+                if (requiresResponsesApi) {
+                    console.log(`[aihubmix] Using Responses API for model: ${modelId}`);
+                    model = aihubmix.responses(modelId);
+                } else {
+                    model = aihubmix(modelId);
+                }
                 break;
             }
             case 'openrouter': {

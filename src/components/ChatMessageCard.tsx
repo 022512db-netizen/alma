@@ -6,6 +6,7 @@ import { ResponseWithCitations } from '@/components/ai-elements/response-with-ci
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { TaskToolBlock } from '@/components/ai-elements/task-tool';
+import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
 import { ToolPermission } from '@/components/ai-elements/tool-permission';
 import type { SubagentMessage } from '@/types/streaming';
 import { WebSearchSources } from '@/components/ai-elements/web-search-sources';
@@ -1234,6 +1235,15 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     return (
                                         <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
                                             <TaskToolBlock part={part as ToolUIPart} subagentMessage={subagentMessage} />
+                                        </div>
+                                    );
+                                }
+
+                                // Check if this is an AttemptCompletion tool
+                                if (rawToolName === 'AttemptCompletion') {
+                                    return (
+                                        <div key={`${message.id}-${i}`} className={showCursor ? 'with-streaming-cursor' : undefined}>
+                                            <AttemptCompletionBlock part={part} />
                                         </div>
                                     );
                                 }
