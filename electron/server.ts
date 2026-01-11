@@ -26,6 +26,7 @@ import {
     TextPart,
     UserContent,
     stepCountIs,
+    hasToolCall,
     isToolUIPart,
     LanguageModelUsage,
     wrapLanguageModel,
@@ -8324,6 +8325,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model: ${modelId}`);
                 }
 
+                // Track AttemptCompletion reminder count for Gemini models
+                // This is used to remind the model to call AttemptCompletion if it stops without calling it
+                let attemptCompletionReminderCount = 0;
+                const MAX_ATTEMPT_COMPLETION_REMINDERS = 3;
+
                 // Get AI model instance
                 // Disable parallel tool calls for OpenRouter + reasoning + tools to avoid
                 // "thinking blocks cannot be modified" error. When thinking is enabled,
@@ -8384,789 +8390,891 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Track dynamically activated tools from ToolSearch results
                 const dynamicallyActivatedTools = new Set<string>();
 
-                const streamTextOptions = {
-                    model: aiModel,
-                    system: systemPrompt,
-                    messages: modelMessages,
-                    abortSignal: abortController.signal,
-                    tools: selectedTools,
-                    // Use activeTools to limit initially available tools (ToolSearch can expand this)
-                    ...(initialActiveTools ? { activeTools: initialActiveTools } : {}),
-                    // Set maxOutputTokens to ensure full output for Claude models
-                    ...(maxOutputTokens ? { maxOutputTokens } : {}),
-                    // ACP: maxSteps=1 to disable auto-continue (ACP handles tools internally)
-                    // Others: use stepCountIs to limit autonomous tool steps
-                    ...(isAcpProvider ? { maxSteps: 1 } : { stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS) }),
-                    // Add provider-specific options if any
-                    ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
-                    // Capture the original error which contains detailed info like responseBody
-                    onError: ({ error }: any) => {
-                        capturedStreamError = error;
-                    },
-                    // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
-                    prepareStep: async ({ steps, stepNumber, messages }: { steps: any[]; stepNumber: number; messages: ModelMessage[] }) => {
-                        const result: { messages?: ModelMessage[]; activeTools?: string[] } = {};
+                // === ATTEMPT COMPLETION RETRY LOOP FOR GEMINI ===
+                // Wrap streamText and stream processing in a loop to support retrying
+                // when Gemini model stops without calling AttemptCompletion
+                let currentModelMessages = modelMessages;
+                let attemptCompletionRetryLoop = true;
 
-                        // === TOOL SEARCH DYNAMIC ACTIVATION ===
-                        // Check if the last step called ToolSearch and discovered new tools
-                        if (stepNumber > 0 && initialActiveTools && selectedTools) {
-                            const lastStep = steps[steps.length - 1];
-                            if (lastStep?.toolCalls) {
-                                for (const toolCall of lastStep.toolCalls) {
-                                    if (toolCall.toolName === 'ToolSearch' && lastStep.toolResults) {
-                                        // Find the corresponding tool result
-                                        const toolResult = lastStep.toolResults.find((r: any) => r.toolCallId === toolCall.toolCallId);
-                                        if (toolResult?.result?.tools && Array.isArray(toolResult.result.tools)) {
-                                            // Extract discovered tool IDs
-                                            for (const discoveredTool of toolResult.result.tools) {
-                                                if (discoveredTool.id && selectedTools[discoveredTool.id]) {
-                                                    dynamicallyActivatedTools.add(discoveredTool.id);
+                while (attemptCompletionRetryLoop) {
+                    const streamTextOptions = {
+                        model: aiModel,
+                        system: systemPrompt,
+                        messages: currentModelMessages,
+                        abortSignal: abortController.signal,
+                        tools: selectedTools,
+                        // Use activeTools to limit initially available tools (ToolSearch can expand this)
+                        ...(initialActiveTools ? { activeTools: initialActiveTools } : {}),
+                        // Set maxOutputTokens to ensure full output for Claude models
+                        ...(maxOutputTokens ? { maxOutputTokens } : {}),
+                        // ACP: maxSteps=1 to disable auto-continue (ACP handles tools internally)
+                        // Others: use stepCountIs to limit autonomous tool steps
+                        // For Gemini: also stop when AttemptCompletion is called
+                        ...(isAcpProvider
+                            ? { maxSteps: 1 }
+                            : isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools
+                              ? { stopWhen: [stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS), hasToolCall('AttemptCompletion')] }
+                              : { stopWhen: stepCountIs(MAX_AUTONOMOUS_TOOL_STEPS) }),
+                        // Add provider-specific options if any
+                        ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
+                        // Capture the original error which contains detailed info like responseBody
+                        onError: ({ error }: any) => {
+                            capturedStreamError = error;
+                        },
+                        // Track if AttemptCompletion was called (for Gemini retry logic)
+                        onStepFinish: (stepResult: any) => {
+                            if (isGeminiTextModel && stepResult.toolCalls) {
+                                const hasAttemptCompletion = stepResult.toolCalls.some((tc: any) => tc.toolName === 'AttemptCompletion');
+                                if (hasAttemptCompletion) {
+                                    console.log('[AttemptCompletion] Model called AttemptCompletion, marking as complete');
+                                }
+                            }
+                        },
+                        // prepareStep hook for multi-turn auto compaction and ToolSearch dynamic activation
+                        prepareStep: async ({ steps, stepNumber, messages }: { steps: any[]; stepNumber: number; messages: ModelMessage[] }) => {
+                            const result: { messages?: ModelMessage[]; activeTools?: string[] } = {};
+
+                            // === TOOL SEARCH DYNAMIC ACTIVATION ===
+                            // Check if the last step called ToolSearch and discovered new tools
+                            if (stepNumber > 0 && initialActiveTools && selectedTools) {
+                                const lastStep = steps[steps.length - 1];
+                                if (lastStep?.toolCalls) {
+                                    for (const toolCall of lastStep.toolCalls) {
+                                        if (toolCall.toolName === 'ToolSearch' && lastStep.toolResults) {
+                                            // Find the corresponding tool result
+                                            const toolResult = lastStep.toolResults.find((r: any) => r.toolCallId === toolCall.toolCallId);
+                                            if (toolResult?.result?.tools && Array.isArray(toolResult.result.tools)) {
+                                                // Extract discovered tool IDs
+                                                for (const discoveredTool of toolResult.result.tools) {
+                                                    if (discoveredTool.id && selectedTools[discoveredTool.id]) {
+                                                        dynamicallyActivatedTools.add(discoveredTool.id);
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            // If new tools were discovered, expand activeTools
-                            if (dynamicallyActivatedTools.size > 0) {
-                                const expandedActiveTools = new Set(initialActiveTools);
-                                for (const toolId of dynamicallyActivatedTools) {
-                                    expandedActiveTools.add(toolId);
+                                // If new tools were discovered, expand activeTools
+                                if (dynamicallyActivatedTools.size > 0) {
+                                    const expandedActiveTools = new Set(initialActiveTools);
+                                    for (const toolId of dynamicallyActivatedTools) {
+                                        expandedActiveTools.add(toolId);
+                                    }
+                                    result.activeTools = Array.from(expandedActiveTools);
+                                    console.log('[ToolSearch:prepareStep] Dynamically activated tools:', Array.from(dynamicallyActivatedTools));
                                 }
-                                result.activeTools = Array.from(expandedActiveTools);
-                                console.log('[ToolSearch:prepareStep] Dynamically activated tools:', Array.from(dynamicallyActivatedTools));
                             }
-                        }
 
-                        // Skip auto-compact for step 0 (already checked before streamText call)
-                        if (stepNumber === 0) {
-                            return result;
-                        }
+                            // Skip auto-compact for step 0 (already checked before streamText call)
+                            if (stepNumber === 0) {
+                                return result;
+                            }
 
-                        // Check if auto compact is enabled and we have required context
-                        if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
-                            return result;
-                        }
+                            // === ATTEMPT COMPLETION REMINDER FOR GEMINI ===
+                            // If Gemini model hasn't called AttemptCompletion yet, inject a reminder
+                            if (isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools) {
+                                const calledAttemptCompletion = steps.some((step: any) =>
+                                    step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion')
+                                );
 
-                        // Get last step's total tokens (inputTokens + outputTokens)
-                        const lastStepForUsage = steps[steps.length - 1];
-                        const usage = lastStepForUsage?.usage;
-                        if (!usage?.inputTokens) {
-                            return result;
-                        }
-                        const totalTokens = usage.inputTokens + (usage.outputTokens || 0);
+                                if (!calledAttemptCompletion && attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS) {
+                                    attemptCompletionReminderCount++;
+                                    console.log(`[AttemptCompletion:prepareStep] Injecting reminder #${attemptCompletionReminderCount} for Gemini model`);
 
-                        // Check if we exceed threshold
-                        const threshold = autoCompactSettings.threshold || 80;
-                        const usagePercent = (totalTokens / contextWindow) * 100;
+                                    // Inject a user message to remind the model to call AttemptCompletion
+                                    const reminderMessage: ModelMessage = {
+                                        role: 'user',
+                                        content: [
+                                            {
+                                                type: 'text',
+                                                text: '<system-reminder>You should use tool calls to answer the question. If the task is complete, use the AttemptCompletion tool to present your result.</system-reminder>',
+                                            },
+                                        ],
+                                    };
+                                    result.messages = [...messages, reminderMessage];
+                                }
+                            }
 
-                        if (usagePercent < threshold) {
-                            return result;
-                        }
+                            // Check if auto compact is enabled and we have required context
+                            if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
+                                return result;
+                            }
 
-                        console.log(
-                            `[AutoCompact:prepareStep] Step ${stepNumber}: Usage ${usagePercent.toFixed(1)}% >= ${threshold}%, initiating compaction...`
-                        );
+                            // Get last step's total tokens (inputTokens + outputTokens)
+                            const lastStepForUsage = steps[steps.length - 1];
+                            const usage = lastStepForUsage?.usage;
+                            if (!usage?.inputTokens) {
+                                return result;
+                            }
+                            const totalTokens = usage.inputTokens + (usage.outputTokens || 0);
 
-                        // Broadcast compaction start via websocket
-                        broadcastThreadSync('context_compaction_started', {
-                            threadId,
-                            messageCount: messages.length,
-                            duringMultiTurn: true,
-                        });
+                            // Check if we exceed threshold
+                            const threshold = autoCompactSettings.threshold || 80;
+                            const usagePercent = (totalTokens / contextWindow) * 100;
 
-                        try {
-                            const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
+                            if (usagePercent < threshold) {
+                                return result;
+                            }
 
-                            // Use compactModelMessages to directly handle ModelMessage[]
-                            const compactionResult = await compactModelMessages(messages, systemPrompt, {
-                                targetTokenLimit: Math.floor(contextWindow * 0.6),
-                                keepRecentMessages,
-                                model: summaryAiModel,
-                                onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
+                            console.log(
+                                `[AutoCompact:prepareStep] Step ${stepNumber}: Usage ${usagePercent.toFixed(1)}% >= ${threshold}%, initiating compaction...`
+                            );
+
+                            // Broadcast compaction start via websocket
+                            broadcastThreadSync('context_compaction_started', {
+                                threadId,
+                                messageCount: messages.length,
+                                duringMultiTurn: true,
                             });
 
-                            if (compactionResult) {
-                                console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
+                            try {
+                                const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
 
-                                // Broadcast compaction result via websocket
-                                broadcastThreadSync('context_compacted', {
-                                    threadId,
-                                    compactedMessageCount: compactionResult.compactedCount,
-                                    success: true,
-                                    duringMultiTurn: true,
+                                // Use compactModelMessages to directly handle ModelMessage[]
+                                const compactionResult = await compactModelMessages(messages, systemPrompt, {
+                                    targetTokenLimit: Math.floor(contextWindow * 0.6),
+                                    keepRecentMessages,
+                                    model: summaryAiModel,
+                                    onProgress: (stage, msg) => console.log(`[AutoCompact:prepareStep] ${stage}: ${msg}`),
                                 });
 
-                                // Broadcast updated context usage after compaction
-                                // Use the target token limit as an estimate since exact count is unavailable
-                                // The next response will provide accurate usage from the API
-                                const estimatedNewTokens = Math.floor(contextWindow * 0.6);
-                                const newUsagePercent = contextWindow > 0 ? (estimatedNewTokens / contextWindow) * 100 : 0;
-                                broadcastThreadSync('context_usage_update', {
-                                    threadId,
-                                    usagePercent: Math.round(newUsagePercent * 10) / 10,
-                                    totalTokens: estimatedNewTokens,
-                                    contextWindow,
-                                });
+                                if (compactionResult) {
+                                    console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
 
-                                result.messages = compactionResult.messages;
-                                return result;
-                            }
-                        } catch (error) {
-                            console.error('[AutoCompact:prepareStep] Compaction failed:', error);
-
-                            // Fallback: simple truncation (keep recent ModelMessages)
-                            const keepCount = autoCompactSettings.keepRecentMessages || 4;
-                            if (messages.length > keepCount + 1) {
-                                const truncatedMessages = messages.slice(-keepCount);
-                                console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
-                                result.messages = truncatedMessages;
-                                return result;
-                            }
-                        }
-
-                        return result;
-                    },
-                };
-                console.log(
-                    `[Chat] streamTextOptions.maxOutputTokens=${'maxOutputTokens' in streamTextOptions ? streamTextOptions.maxOutputTokens : 'not set'}`
-                );
-
-                const toolTimingTracker: ToolCallTimingTracker = {
-                    startTimes: new Map(),
-                    startTimestamps: new Map(),
-                    durations: new Map(),
-                };
-                const uiMessageId = databaseService.generateId();
-                const messageStorageId = `${threadId}--${uiMessageId}`;
-
-                // Set the permission manager context so tools can access threadId and messageId
-                // IMPORTANT: Must be set BEFORE streamText() so tools have context when executed
-                toolPermissionManager.setContext({
-                    threadId,
-                    messageId: messageStorageId,
-                });
-
-                // Set the tool hooks context so plugin hooks can access threadId and messageId
-                // IMPORTANT: Must be set BEFORE streamText() so hooks are triggered for tool executions
-                toolHooksContext.setContext({
-                    threadId,
-                    messageId: messageStorageId,
-                });
-
-                // Set the current thread ID for todo management
-                setCurrentThreadId(threadId);
-
-                const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
-
-                // Set up subagent context for Task tool streaming
-                const subagentRuntimeContext: SubagentRuntimeContext = {
-                    threadId,
-                    currentMessageId: messageStorageId,
-                    broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
-                        this.broadcastThreadSync(eventType, payload);
-
-                        // Persist subagent messages to database in real-time (like main messages)
-                        // Use in-memory accumulator to handle delta ordering and then save to DB
-                        if (eventType === 'subagent_message_added') {
-                            const addedPayload = payload as SubagentMessageAddedPayload;
-                            if (addedPayload.context.parentToolCallId) {
-                                try {
-                                    // Initialize accumulator state for this subagent
-                                    const accKey = addedPayload.context.subagentMessageId;
-                                    this.subagentAccumulators.set(accKey, {
-                                        message: {
-                                            id: addedPayload.context.subagentMessageId,
-                                            role: 'assistant' as const,
-                                            parts: structuredClone(addedPayload.message.parts || []),
-                                        },
-                                        parentToolCallId: addedPayload.context.parentToolCallId,
-                                        lastSeq: 0,
+                                    // Broadcast compaction result via websocket
+                                    broadcastThreadSync('context_compacted', {
+                                        threadId,
+                                        compactedMessageCount: compactionResult.compactedCount,
+                                        success: true,
+                                        duringMultiTurn: true,
                                     });
 
-                                    // Save initial subagent message to database
-                                    databaseService.addMessage(
+                                    // Broadcast updated context usage after compaction
+                                    // Use the target token limit as an estimate since exact count is unavailable
+                                    // The next response will provide accurate usage from the API
+                                    const estimatedNewTokens = Math.floor(contextWindow * 0.6);
+                                    const newUsagePercent = contextWindow > 0 ? (estimatedNewTokens / contextWindow) * 100 : 0;
+                                    broadcastThreadSync('context_usage_update', {
                                         threadId,
-                                        {
-                                            id: addedPayload.context.subagentMessageId,
-                                            role: 'assistant',
-                                            parts: addedPayload.message.parts || [],
-                                        },
-                                        {
-                                            parentToolCallId: addedPayload.context.parentToolCallId,
-                                        }
-                                    );
-                                } catch (error) {
-                                    console.error('[Server] Failed to save initial subagent message:', error);
+                                        usagePercent: Math.round(newUsagePercent * 10) / 10,
+                                        totalTokens: estimatedNewTokens,
+                                        contextWindow,
+                                    });
+
+                                    result.messages = compactionResult.messages;
+                                    return result;
                                 }
-                            }
-                        } else if (eventType === 'subagent_message_delta') {
-                            const deltaPayload = payload as SubagentStreamPayload;
-                            if (deltaPayload.context.parentToolCallId) {
-                                const accKey = deltaPayload.context.subagentMessageId;
-                                let acc = this.subagentAccumulators.get(accKey);
+                            } catch (error) {
+                                console.error('[AutoCompact:prepareStep] Compaction failed:', error);
 
-                                // If accumulator doesn't exist, create it
-                                if (!acc) {
-                                    acc = {
-                                        message: {
-                                            id: deltaPayload.context.subagentMessageId,
-                                            role: 'assistant' as const,
-                                            parts: [],
-                                        },
-                                        parentToolCallId: deltaPayload.context.parentToolCallId,
-                                        lastSeq: 0,
-                                    };
-                                    this.subagentAccumulators.set(accKey, acc);
-                                }
-
-                                // Sort and apply deltas in order
-                                const sorted = [...deltaPayload.deltas].sort((a, b) => a.seq - b.seq);
-                                for (const delta of sorted) {
-                                    // Skip if already applied
-                                    if (delta.seq <= acc.lastSeq) continue;
-                                    // Skip out-of-order deltas (we don't queue them for simplicity)
-                                    if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) continue;
-
-                                    this.applyDeltaToPartsArray(acc.message.parts as any[], delta);
-                                    acc.lastSeq = delta.seq;
-                                }
-
-                                // Save accumulated state to database
-                                // Database ID format is {threadId}--{uiMessage.id}
-                                const dbMessageId = `${threadId}--${accKey}`;
-                                try {
-                                    databaseService.updateMessageContent(dbMessageId, acc.message);
-                                } catch (error) {
-                                    // Message might not exist yet, try to create it
-                                    try {
-                                        databaseService.addMessage(threadId, acc.message, { parentToolCallId: acc.parentToolCallId });
-                                    } catch {
-                                        // Ignore if message already exists
-                                    }
-                                }
-                            }
-                        } else if (eventType === 'subagent_message_completed') {
-                            // Save final message and clean up accumulator
-                            const completedPayload = payload as SubagentStreamPayload;
-                            const subagentMessageId = completedPayload.context.subagentMessageId;
-                            // Database ID format is {threadId}--{uiMessage.id}
-                            const dbMessageId = `${threadId}--${subagentMessageId}`;
-
-                            // Use finalMessage from payload (it contains the complete message)
-                            if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
-                                try {
-                                    databaseService.updateMessageContent(dbMessageId, completedPayload.finalMessage);
-                                    console.log('[Server] Saved final subagent message:', dbMessageId);
-                                } catch (error) {
-                                    console.error('[Server] Failed to save final subagent message:', error);
-                                    // Try to create the message if update failed
-                                    try {
-                                        databaseService.addMessage(threadId, completedPayload.finalMessage, {
-                                            parentToolCallId: completedPayload.context.parentToolCallId,
-                                        });
-                                    } catch {
-                                        // Ignore if message already exists
-                                    }
+                                // Fallback: simple truncation (keep recent ModelMessages)
+                                const keepCount = autoCompactSettings.keepRecentMessages || 4;
+                                if (messages.length > keepCount + 1) {
+                                    const truncatedMessages = messages.slice(-keepCount);
+                                    console.log(`[AutoCompact:prepareStep] Fallback: truncated to ${truncatedMessages.length} messages`);
+                                    result.messages = truncatedMessages;
+                                    return result;
                                 }
                             }
 
-                            // Clean up accumulator
-                            this.subagentAccumulators.delete(subagentMessageId);
-                        }
-                    },
-                };
-                setSubagentContextForThread(threadId, subagentRuntimeContext);
-
-                let prevIsReasoning = false;
-                let firstTokenTimestamp: number | null = null;
-                let lastStreamTimestamp: number | null = null;
-
-                // Cache active path to avoid repeated database queries during streaming
-                // Refresh periodically to detect version switches
-                let cachedActivePath: string[] = [];
-                let lastActivePathRefresh = 0;
-                const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
-
-                const refreshActivePath = () => {
-                    const now = Date.now();
-                    if (now - lastActivePathRefresh > ACTIVE_PATH_REFRESH_INTERVAL) {
-                        const thread = databaseService.getThreadById(threadId);
-                        cachedActivePath = (thread?.metadata as any)?.activePath || [];
-                        lastActivePathRefresh = now;
-                    }
-                    return cachedActivePath;
-                };
-
-                // Track files we've already touched in this generation to avoid duplicate touch calls
-                const touchedFilesThisGeneration = new Set<string>();
-
-                // Use custom stream processor for ACP providers to fix text/tool ordering issue
-                // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
-                const messageStream = isAcpProvider
-                    ? processACPFullStream(result.fullStream, {
-                          onError: streamError => {
-                              console.error('ACP stream error:', streamError);
-                              if (!capturedStreamError) {
-                                  capturedStreamError = streamError;
-                              }
-                          },
-                      })
-                    : readUIMessageStream({
-                          stream: result.toUIMessageStream(),
-                          terminateOnError: true,
-                          onError: streamError => {
-                              console.error('UI message stream error:', streamError);
-                              if (!capturedStreamError) {
-                                  capturedStreamError = streamError;
-                              }
-                          },
-                      });
-
-                let streamLoopIterationCount = 0;
-                console.log(`[STREAM_DEBUG] Starting stream loop for thread: ${threadId}, messageId: ${messageStorageId}`);
-
-                for await (const uiMessage of messageStream) {
-                    streamLoopIterationCount++;
+                            return result;
+                        },
+                    };
                     console.log(
-                        `[STREAM_DEBUG] Stream iteration #${streamLoopIterationCount}, threadId: ${threadId}, partsCount: ${uiMessage.parts?.length ?? 0}`
+                        `[Chat] streamTextOptions.maxOutputTokens=${'maxOutputTokens' in streamTextOptions ? streamTextOptions.maxOutputTokens : 'not set'}`
                     );
 
-                    // Check if generation was aborted
-                    if (abortController.signal.aborted) {
-                        console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
-                        break;
-                    }
+                    const toolTimingTracker: ToolCallTimingTracker = {
+                        startTimes: new Map(),
+                        startTimestamps: new Map(),
+                        durations: new Map(),
+                    };
+                    const uiMessageId = databaseService.generateId();
+                    const messageStorageId = `${threadId}--${uiMessageId}`;
 
-                    // Extract memories from Recall tool results and add to usedMemories
-                    if (uiMessage.parts) {
-                        for (const part of uiMessage.parts) {
-                            if (
-                                part.type === 'tool-Recall' &&
-                                (part as { state?: string }).state === 'output-available' &&
-                                (part as { output?: { memories?: Array<{ id: string; content: string }> } }).output?.memories
-                            ) {
-                                const recallOutput = (part as { output: { memories: Array<{ id: string; content: string }> } }).output;
-                                for (const memory of recallOutput.memories) {
-                                    // Avoid duplicates
-                                    if (!usedMemories.some(m => m.id === memory.id)) {
-                                        usedMemories.push({ id: memory.id, content: memory.content });
+                    // Set the permission manager context so tools can access threadId and messageId
+                    // IMPORTANT: Must be set BEFORE streamText() so tools have context when executed
+                    toolPermissionManager.setContext({
+                        threadId,
+                        messageId: messageStorageId,
+                    });
+
+                    // Set the tool hooks context so plugin hooks can access threadId and messageId
+                    // IMPORTANT: Must be set BEFORE streamText() so hooks are triggered for tool executions
+                    toolHooksContext.setContext({
+                        threadId,
+                        messageId: messageStorageId,
+                    });
+
+                    // Set the current thread ID for todo management
+                    setCurrentThreadId(threadId);
+
+                    const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
+
+                    // Set up subagent context for Task tool streaming
+                    const subagentRuntimeContext: SubagentRuntimeContext = {
+                        threadId,
+                        currentMessageId: messageStorageId,
+                        broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
+                            this.broadcastThreadSync(eventType, payload);
+
+                            // Persist subagent messages to database in real-time (like main messages)
+                            // Use in-memory accumulator to handle delta ordering and then save to DB
+                            if (eventType === 'subagent_message_added') {
+                                const addedPayload = payload as SubagentMessageAddedPayload;
+                                if (addedPayload.context.parentToolCallId) {
+                                    try {
+                                        // Initialize accumulator state for this subagent
+                                        const accKey = addedPayload.context.subagentMessageId;
+                                        this.subagentAccumulators.set(accKey, {
+                                            message: {
+                                                id: addedPayload.context.subagentMessageId,
+                                                role: 'assistant' as const,
+                                                parts: structuredClone(addedPayload.message.parts || []),
+                                            },
+                                            parentToolCallId: addedPayload.context.parentToolCallId,
+                                            lastSeq: 0,
+                                        });
+
+                                        // Save initial subagent message to database
+                                        databaseService.addMessage(
+                                            threadId,
+                                            {
+                                                id: addedPayload.context.subagentMessageId,
+                                                role: 'assistant',
+                                                parts: addedPayload.message.parts || [],
+                                            },
+                                            {
+                                                parentToolCallId: addedPayload.context.parentToolCallId,
+                                            }
+                                        );
+                                    } catch (error) {
+                                        console.error('[Server] Failed to save initial subagent message:', error);
                                     }
                                 }
-                            }
+                            } else if (eventType === 'subagent_message_delta') {
+                                const deltaPayload = payload as SubagentStreamPayload;
+                                if (deltaPayload.context.parentToolCallId) {
+                                    const accKey = deltaPayload.context.subagentMessageId;
+                                    let acc = this.subagentAccumulators.get(accKey);
 
-                            // Create empty file when Write tool's file_path is complete
-                            // When 'content' field has actual content, file_path is guaranteed to be complete
-                            // (JSON fields stream in order: file_path first, then content)
-                            // We check content.length > 0 because during streaming, the parser may return
-                            // an empty string for content while file_path is still being streamed
-                            // Skip for ACP providers - they execute their own tools internally
-                            const writeInput = (part as { input?: { file_path?: string; content?: string } }).input;
-                            if (
-                                !isAcpProvider &&
-                                part.type === 'tool-Write' &&
-                                workspacePath &&
-                                writeInput?.file_path &&
-                                writeInput.content // content has actual value = file_path is complete
-                            ) {
-                                const filePath = writeInput.file_path;
-                                if (!touchedFilesThisGeneration.has(filePath)) {
-                                    touchedFilesThisGeneration.add(filePath);
-                                    // Convert absolute path to relative if needed
-                                    let relativePath = filePath;
-                                    if (filePath.startsWith(workspacePath)) {
-                                        relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
+                                    // If accumulator doesn't exist, create it
+                                    if (!acc) {
+                                        acc = {
+                                            message: {
+                                                id: deltaPayload.context.subagentMessageId,
+                                                role: 'assistant' as const,
+                                                parts: [],
+                                            },
+                                            parentToolCallId: deltaPayload.context.parentToolCallId,
+                                            lastSeq: 0,
+                                        };
+                                        this.subagentAccumulators.set(accKey, acc);
                                     }
-                                    // Fire-and-forget: create empty file if it doesn't exist
-                                    touchFile(workspacePath, relativePath).catch(err => {
-                                        console.error('[Streaming] Failed to touch file:', err);
-                                    });
+
+                                    // Sort and apply deltas in order
+                                    const sorted = [...deltaPayload.deltas].sort((a, b) => a.seq - b.seq);
+                                    for (const delta of sorted) {
+                                        // Skip if already applied
+                                        if (delta.seq <= acc.lastSeq) continue;
+                                        // Skip out-of-order deltas (we don't queue them for simplicity)
+                                        if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) continue;
+
+                                        this.applyDeltaToPartsArray(acc.message.parts as any[], delta);
+                                        acc.lastSeq = delta.seq;
+                                    }
+
+                                    // Save accumulated state to database
+                                    // Database ID format is {threadId}--{uiMessage.id}
+                                    const dbMessageId = `${threadId}--${accKey}`;
+                                    try {
+                                        databaseService.updateMessageContent(dbMessageId, acc.message);
+                                    } catch (error) {
+                                        // Message might not exist yet, try to create it
+                                        try {
+                                            databaseService.addMessage(threadId, acc.message, { parentToolCallId: acc.parentToolCallId });
+                                        } catch {
+                                            // Ignore if message already exists
+                                        }
+                                    }
                                 }
+                            } else if (eventType === 'subagent_message_completed') {
+                                // Save final message and clean up accumulator
+                                const completedPayload = payload as SubagentStreamPayload;
+                                const subagentMessageId = completedPayload.context.subagentMessageId;
+                                // Database ID format is {threadId}--{uiMessage.id}
+                                const dbMessageId = `${threadId}--${subagentMessageId}`;
+
+                                // Use finalMessage from payload (it contains the complete message)
+                                if (completedPayload.finalMessage && completedPayload.context.parentToolCallId) {
+                                    try {
+                                        databaseService.updateMessageContent(dbMessageId, completedPayload.finalMessage);
+                                        console.log('[Server] Saved final subagent message:', dbMessageId);
+                                    } catch (error) {
+                                        console.error('[Server] Failed to save final subagent message:', error);
+                                        // Try to create the message if update failed
+                                        try {
+                                            databaseService.addMessage(threadId, completedPayload.finalMessage, {
+                                                parentToolCallId: completedPayload.context.parentToolCallId,
+                                            });
+                                        } catch {
+                                            // Ignore if message already exists
+                                        }
+                                    }
+                                }
+
+                                // Clean up accumulator
+                                this.subagentAccumulators.delete(subagentMessageId);
                             }
+                        },
+                    };
+                    setSubagentContextForThread(threadId, subagentRuntimeContext);
+
+                    let prevIsReasoning = false;
+                    let firstTokenTimestamp: number | null = null;
+                    let lastStreamTimestamp: number | null = null;
+
+                    // Cache active path to avoid repeated database queries during streaming
+                    // Refresh periodically to detect version switches
+                    let cachedActivePath: string[] = [];
+                    let lastActivePathRefresh = 0;
+                    const ACTIVE_PATH_REFRESH_INTERVAL = 500; // Refresh every 500ms
+
+                    const refreshActivePath = () => {
+                        const now = Date.now();
+                        if (now - lastActivePathRefresh > ACTIVE_PATH_REFRESH_INTERVAL) {
+                            const thread = databaseService.getThreadById(threadId);
+                            cachedActivePath = (thread?.metadata as any)?.activePath || [];
+                            lastActivePathRefresh = now;
                         }
-                    }
+                        return cachedActivePath;
+                    };
 
-                    this.annotateToolCallDurations(uiMessage, toolTimingTracker);
-                    if (!uiMessage.id) {
-                        uiMessage.id = uiMessageId;
-                    }
+                    // Track files we've already touched in this generation to avoid duplicate touch calls
+                    const touchedFilesThisGeneration = new Set<string>();
 
-                    const nowTimestamp = performance.now();
-                    if (uiMessage.role === 'assistant') {
-                        if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
-                            firstTokenTimestamp = nowTimestamp;
-                        }
-                    }
-                    lastStreamTimestamp = nowTimestamp;
+                    // Use custom stream processor for ACP providers to fix text/tool ordering issue
+                    // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
+                    const messageStream = isAcpProvider
+                        ? processACPFullStream(result.fullStream, {
+                              onError: streamError => {
+                                  console.error('ACP stream error:', streamError);
+                                  if (!capturedStreamError) {
+                                      capturedStreamError = streamError;
+                                  }
+                              },
+                          })
+                        : readUIMessageStream({
+                              stream: result.toUIMessageStream(),
+                              terminateOnError: true,
+                              onError: streamError => {
+                                  console.error('UI message stream error:', streamError);
+                                  if (!capturedStreamError) {
+                                      capturedStreamError = streamError;
+                                  }
+                              },
+                          });
 
-                    // Check if delta tracker already has this message (indicates it's an update, not first message)
-                    const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
-                    console.log(`[STREAM_DEBUG] isStreamingUpdate=${isStreamingUpdate}, uiMessageId=${uiMessageId}, iteration=#${streamLoopIterationCount}`);
+                    let streamLoopIterationCount = 0;
+                    console.log(`[STREAM_DEBUG] Starting stream loop for thread: ${threadId}, messageId: ${messageStorageId}`);
 
-                    if (isStreamingUpdate) {
-                        // DEBUG: Check for duplicate toolCallIds before storing (only logs if duplicates found)
-                        debugCheckDuplicateToolCallIds('STREAM_UPDATE_BEFORE_STORE', uiMessage);
-
-                        // STREAMING UPDATE: Write to DB first, then send delta
-                        databaseService.addMessage(threadId, uiMessage, insertOptions);
-
-                        // Update reasoning duration if needed
-                        const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
-                        if (!isReasoning && prevIsReasoning) {
-                            const dbMsgId = `${threadId}--${uiMessageId}`;
-                            const msg = databaseService.getMessageById(dbMsgId);
-                            if (msg) {
-                                const createdAt = new Date(msg.timestamp);
-                                databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
-                            }
-                        }
-                        prevIsReasoning = isReasoning;
-
-                        // Check if message is still in active path (user may have switched versions)
-                        // Use cached activePath with 500ms refresh to reduce DB queries
-                        const currentActivePath = refreshActivePath();
-                        const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
+                    for await (const uiMessage of messageStream) {
+                        streamLoopIterationCount++;
                         console.log(
-                            `[STREAM_DEBUG] isInActivePath=${isInActivePath}, activePathLen=${currentActivePath.length}, messageStorageId=${messageStorageId}`
+                            `[STREAM_DEBUG] Stream iteration #${streamLoopIterationCount}, threadId: ${threadId}, partsCount: ${uiMessage.parts?.length ?? 0}`
                         );
 
-                        if (isInActivePath) {
-                            // Compute and send deltas
-                            const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
-                            console.log(`[STREAM_DEBUG] Computed deltas count: ${deltas.length}, iteration=#${streamLoopIterationCount}`);
+                        // Check if generation was aborted
+                        if (abortController.signal.aborted) {
+                            console.log(`Generation aborted for thread: ${threadId}, breaking out of stream loop`);
+                            break;
+                        }
 
-                            if (deltas.length > 0) {
-                                const deltaPayload: MessageDeltaPayload = {
-                                    messageId: messageStorageId,
-                                    threadId,
-                                    deltas,
-                                };
-                                console.log(
-                                    `[STREAM_DEBUG] Broadcasting message_delta, deltaCount=${deltas.length}, types=${deltas.map(d => d.type).join(',')}`
-                                );
-                                this.broadcastThreadSync('message_delta', deltaPayload);
+                        // Extract memories from Recall tool results and add to usedMemories
+                        if (uiMessage.parts) {
+                            for (const part of uiMessage.parts) {
+                                if (
+                                    part.type === 'tool-Recall' &&
+                                    (part as { state?: string }).state === 'output-available' &&
+                                    (part as { output?: { memories?: Array<{ id: string; content: string }> } }).output?.memories
+                                ) {
+                                    const recallOutput = (part as { output: { memories: Array<{ id: string; content: string }> } }).output;
+                                    for (const memory of recallOutput.memories) {
+                                        // Avoid duplicates
+                                        if (!usedMemories.some(m => m.id === memory.id)) {
+                                            usedMemories.push({ id: memory.id, content: memory.content });
+                                        }
+                                    }
+                                }
+
+                                // Create empty file when Write tool's file_path is complete
+                                // When 'content' field has actual content, file_path is guaranteed to be complete
+                                // (JSON fields stream in order: file_path first, then content)
+                                // We check content.length > 0 because during streaming, the parser may return
+                                // an empty string for content while file_path is still being streamed
+                                // Skip for ACP providers - they execute their own tools internally
+                                const writeInput = (part as { input?: { file_path?: string; content?: string } }).input;
+                                if (
+                                    !isAcpProvider &&
+                                    part.type === 'tool-Write' &&
+                                    workspacePath &&
+                                    writeInput?.file_path &&
+                                    writeInput.content // content has actual value = file_path is complete
+                                ) {
+                                    const filePath = writeInput.file_path;
+                                    if (!touchedFilesThisGeneration.has(filePath)) {
+                                        touchedFilesThisGeneration.add(filePath);
+                                        // Convert absolute path to relative if needed
+                                        let relativePath = filePath;
+                                        if (filePath.startsWith(workspacePath)) {
+                                            relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
+                                        }
+                                        // Fire-and-forget: create empty file if it doesn't exist
+                                        touchFile(workspacePath, relativePath).catch(err => {
+                                            console.error('[Streaming] Failed to touch file:', err);
+                                        });
+                                    }
+                                }
+                            }
+                        }
+
+                        this.annotateToolCallDurations(uiMessage, toolTimingTracker);
+                        if (!uiMessage.id) {
+                            uiMessage.id = uiMessageId;
+                        }
+
+                        const nowTimestamp = performance.now();
+                        if (uiMessage.role === 'assistant') {
+                            if (firstTokenTimestamp === null && messageHasRenderableText(uiMessage)) {
+                                firstTokenTimestamp = nowTimestamp;
+                            }
+                        }
+                        lastStreamTimestamp = nowTimestamp;
+
+                        // Check if delta tracker already has this message (indicates it's an update, not first message)
+                        const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
+                        console.log(
+                            `[STREAM_DEBUG] isStreamingUpdate=${isStreamingUpdate}, uiMessageId=${uiMessageId}, iteration=#${streamLoopIterationCount}`
+                        );
+
+                        if (isStreamingUpdate) {
+                            // DEBUG: Check for duplicate toolCallIds before storing (only logs if duplicates found)
+                            debugCheckDuplicateToolCallIds('STREAM_UPDATE_BEFORE_STORE', uiMessage);
+
+                            // STREAMING UPDATE: Write to DB first, then send delta
+                            databaseService.addMessage(threadId, uiMessage, insertOptions);
+
+                            // Update reasoning duration if needed
+                            const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
+                            if (!isReasoning && prevIsReasoning) {
+                                const dbMsgId = `${threadId}--${uiMessageId}`;
+                                const msg = databaseService.getMessageById(dbMsgId);
+                                if (msg) {
+                                    const createdAt = new Date(msg.timestamp);
+                                    databaseService.updateMessageMetadata(msg.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 });
+                                }
+                            }
+                            prevIsReasoning = isReasoning;
+
+                            // Check if message is still in active path (user may have switched versions)
+                            // Use cached activePath with 500ms refresh to reduce DB queries
+                            const currentActivePath = refreshActivePath();
+                            const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
+                            console.log(
+                                `[STREAM_DEBUG] isInActivePath=${isInActivePath}, activePathLen=${currentActivePath.length}, messageStorageId=${messageStorageId}`
+                            );
+
+                            if (isInActivePath) {
+                                // Compute and send deltas
+                                const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
+                                console.log(`[STREAM_DEBUG] Computed deltas count: ${deltas.length}, iteration=#${streamLoopIterationCount}`);
+
+                                if (deltas.length > 0) {
+                                    const deltaPayload: MessageDeltaPayload = {
+                                        messageId: messageStorageId,
+                                        threadId,
+                                        deltas,
+                                    };
+                                    console.log(
+                                        `[STREAM_DEBUG] Broadcasting message_delta, deltaCount=${deltas.length}, types=${deltas.map(d => d.type).join(',')}`
+                                    );
+                                    this.broadcastThreadSync('message_delta', deltaPayload);
+                                } else {
+                                    console.log(`[STREAM_DEBUG] No deltas to send (empty array)`);
+                                }
                             } else {
-                                console.log(`[STREAM_DEBUG] No deltas to send (empty array)`);
+                                console.log(`[STREAM_DEBUG] Skipping delta send - message not in active path`);
                             }
                         } else {
-                            console.log(`[STREAM_DEBUG] Skipping delta send - message not in active path`);
-                        }
-                    } else {
-                        // DEBUG: Check for duplicate toolCallIds before first store (only logs if duplicates found)
-                        debugCheckDuplicateToolCallIds('FIRST_MESSAGE_BEFORE_STORE', uiMessage);
-                        console.log(`[STREAM_DEBUG] FIRST MESSAGE branch, inserting to DB...`);
+                            // DEBUG: Check for duplicate toolCallIds before first store (only logs if duplicates found)
+                            debugCheckDuplicateToolCallIds('FIRST_MESSAGE_BEFORE_STORE', uiMessage);
+                            console.log(`[STREAM_DEBUG] FIRST MESSAGE branch, inserting to DB...`);
 
-                        // FIRST MESSAGE: Need to insert to DB first to get proper structure
-                        const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
-                        console.log(`[STREAM_DEBUG] DB insert result: exists=${exists}, messageId=${message.id}`);
-                        let m = message;
-                        const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
-                        if (!isReasoning && prevIsReasoning) {
-                            const createdAt = new Date(message.timestamp);
-                            m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
-                        }
-                        prevIsReasoning = isReasoning;
+                            // FIRST MESSAGE: Need to insert to DB first to get proper structure
+                            const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
+                            console.log(`[STREAM_DEBUG] DB insert result: exists=${exists}, messageId=${message.id}`);
+                            let m = message;
+                            const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
+                            if (!isReasoning && prevIsReasoning) {
+                                const createdAt = new Date(message.timestamp);
+                                m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: (Date.now() - createdAt.getTime()) / 1000 })!;
+                            }
+                            prevIsReasoning = isReasoning;
 
-                        if (!exists) {
-                            // Broadcast message_added so the message appears in the thread
-                            // Note: Don't check isInActivePath here - new messages aren't in the path yet
-                            const mForBroadcast = this.extractAndPersistImages(m);
-                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
-                            console.log(`[STREAM_DEBUG] Broadcasting message_added (new message), id=${enrichedMessage.id}`);
-                            this.broadcastThreadSync('message_added', enrichedMessage);
-                            // Initialize delta tracking for this message (use uiMessageId for consistency)
-                            streamingDeltaTracker.initMessage(uiMessageId, threadId);
-                            // Set initial state with current parts
-                            streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
-                        } else {
-                            // Edge case: tracker doesn't have message but DB says it exists
-                            // This can happen with ACP providers or retries
-                            // IMPORTANT: Frontend needs message_added to initialize deltaAccumulator
-                            // so we must send it even if the message exists in DB
-                            const mForBroadcast = this.extractAndPersistImages(m);
-                            const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
-                            console.log(`[STREAM_DEBUG] Broadcasting message_added (existing in DB), id=${enrichedMessage.id}`);
-                            this.broadcastThreadSync('message_added', enrichedMessage);
-                            // Initialize delta tracking
-                            streamingDeltaTracker.initMessage(uiMessageId, threadId);
-                            // Set initial state with current parts
-                            streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
+                            if (!exists) {
+                                // Broadcast message_added so the message appears in the thread
+                                // Note: Don't check isInActivePath here - new messages aren't in the path yet
+                                const mForBroadcast = this.extractAndPersistImages(m);
+                                const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
+                                console.log(`[STREAM_DEBUG] Broadcasting message_added (new message), id=${enrichedMessage.id}`);
+                                this.broadcastThreadSync('message_added', enrichedMessage);
+                                // Initialize delta tracking for this message (use uiMessageId for consistency)
+                                streamingDeltaTracker.initMessage(uiMessageId, threadId);
+                                // Set initial state with current parts
+                                streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
+                            } else {
+                                // Edge case: tracker doesn't have message but DB says it exists
+                                // This can happen with ACP providers or retries
+                                // IMPORTANT: Frontend needs message_added to initialize deltaAccumulator
+                                // so we must send it even if the message exists in DB
+                                const mForBroadcast = this.extractAndPersistImages(m);
+                                const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
+                                console.log(`[STREAM_DEBUG] Broadcasting message_added (existing in DB), id=${enrichedMessage.id}`);
+                                this.broadcastThreadSync('message_added', enrichedMessage);
+                                // Initialize delta tracking
+                                streamingDeltaTracker.initMessage(uiMessageId, threadId);
+                                // Set initial state with current parts
+                                streamingDeltaTracker.computeDeltas(uiMessageId, threadId, m.message.parts || []);
+                            }
                         }
                     }
-                }
 
-                console.log(`[STREAM_DEBUG] Stream loop finished, total iterations: ${streamLoopIterationCount}`);
+                    console.log(`[STREAM_DEBUG] Stream loop finished, total iterations: ${streamLoopIterationCount}`);
 
-                // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
-                if (streamLoopIterationCount === 0 && !abortController.signal.aborted) {
-                    console.error(`[STREAM_ERROR] LLM returned empty stream for thread: ${threadId}, model: ${model}`);
-                    throw new Error('LLM_EMPTY_STREAM');
-                }
-
-                // Skip post-generation processing if aborted
-                if (abortController.signal.aborted) {
-                    console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
-                    // Clean up delta tracking (use uiMessageId for consistency)
-                    streamingDeltaTracker.cleanup(uiMessageId);
-                    // Clean up is already done in stopGeneration(), just return
-                    return;
-                }
-
-                // Use timeout to prevent hanging if Promises never resolve (common with ACP providers)
-                const USAGE_METRICS_TIMEOUT_MS = 5000;
-                let totalUsage: LanguageModelUsage | undefined;
-                try {
-                    const steps = await withTimeout(result.steps, USAGE_METRICS_TIMEOUT_MS);
-                    if (steps && steps.length > 0) {
-                        // Use the last step's usage for context calculation
-                        // The last step's inputTokens already includes all previous content (messages, tool calls, tool results)
-                        // So it represents the actual context size, not the cumulative API cost
-                        totalUsage = steps[steps.length - 1].usage;
+                    // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
+                    if (streamLoopIterationCount === 0 && !abortController.signal.aborted) {
+                        console.error(`[STREAM_ERROR] LLM returned empty stream for thread: ${threadId}, model: ${model}`);
+                        throw new Error('LLM_EMPTY_STREAM');
                     }
-                } catch (stepUsageError) {
-                    console.warn('Failed to capture step usage metrics:', stepUsageError);
-                }
 
-                if (!totalUsage) {
+                    // Skip post-generation processing if aborted
+                    if (abortController.signal.aborted) {
+                        console.log(`Generation was aborted for thread: ${threadId}, skipping post-processing`);
+                        // Clean up delta tracking (use uiMessageId for consistency)
+                        streamingDeltaTracker.cleanup(uiMessageId);
+                        // Clean up is already done in stopGeneration(), just return
+                        return;
+                    }
+
+                    // Use timeout to prevent hanging if Promises never resolve (common with ACP providers)
+                    const USAGE_METRICS_TIMEOUT_MS = 5000;
+                    let totalUsage: LanguageModelUsage | undefined;
+                    let allSteps: any[] = [];
                     try {
-                        // Fallback to totalUsage (cumulative) if steps not available
-                        totalUsage = await withTimeout(result.totalUsage, USAGE_METRICS_TIMEOUT_MS);
-                    } catch (usageError) {
-                        console.warn('Failed to capture usage metrics:', usageError);
-                    }
-                }
-
-                const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
-                const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
-                const streamingDurationMs =
-                    firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
-                const tokensPerSecond =
-                    totalUsage?.outputTokens != null && streamingDurationMs && streamingDurationMs > 0
-                        ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
-                        : undefined;
-
-                // Update reasoning state from 'streaming' to 'done' FIRST (no broadcast)
-                // This must happen before metadata update so the single broadcast includes both changes
-                const preUpdateMessage = databaseService.getMessageById(messageStorageId);
-                if (preUpdateMessage?.message.parts) {
-                    let reasoningUpdated = false;
-                    const updatedParts = preUpdateMessage.message.parts.map(part => {
-                        if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
-                            reasoningUpdated = true;
-                            return { ...part, state: 'done' as const };
+                        const steps = await withTimeout(result.steps, USAGE_METRICS_TIMEOUT_MS);
+                        if (steps && steps.length > 0) {
+                            allSteps = steps;
+                            // Use the last step's usage for context calculation
+                            // The last step's inputTokens already includes all previous content (messages, tool calls, tool results)
+                            // So it represents the actual context size, not the cumulative API cost
+                            totalUsage = steps[steps.length - 1].usage;
                         }
-                        return part;
-                    });
-                    if (reasoningUpdated) {
-                        const updatedContent = { ...preUpdateMessage.message, parts: updatedParts };
-                        // Update content without broadcast - the metadata update below will broadcast
-                        databaseService.updateMessageContent(messageStorageId, updatedContent as UIMessage);
+                    } catch (stepUsageError) {
+                        console.warn('Failed to capture step usage metrics:', stepUsageError);
                     }
-                }
 
-                // Consolidate all post-generation metadata updates into a single update
-                // to avoid multiple message_updated events causing UI flash
-                const postGenMetadata: Record<string, unknown> = {};
+                    // === ATTEMPT COMPLETION RETRY LOGIC FOR GEMINI ===
+                    // Check if Gemini model stopped without calling AttemptCompletion
+                    // If so, add a reminder message and retry
+                    if (isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools && allSteps.length > 0) {
+                        // Check if any step called AttemptCompletion
+                        const calledAttemptCompletion = allSteps.some((step: any) => step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion'));
 
-                // Add usage metrics
-                const hasUsageNumbers =
-                    typeof totalUsage?.inputTokens === 'number' ||
-                    typeof totalUsage?.outputTokens === 'number' ||
-                    typeof totalUsage?.totalTokens === 'number' ||
-                    typeof totalUsage?.reasoningTokens === 'number' ||
-                    typeof totalUsage?.cachedInputTokens === 'number';
+                        if (!calledAttemptCompletion && attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS) {
+                            attemptCompletionReminderCount++;
+                            console.log(
+                                `[AttemptCompletion] Gemini model stopped without calling AttemptCompletion, injecting reminder #${attemptCompletionReminderCount}`
+                            );
 
-                if (
-                    hasUsageNumbers ||
-                    typeof timeToFirstTokenMs === 'number' ||
-                    typeof streamingDurationMs === 'number' ||
-                    typeof tokensPerSecond === 'number'
-                ) {
-                    postGenMetadata.usage = {
-                        inputTokens: totalUsage?.inputTokens,
-                        outputTokens: totalUsage?.outputTokens,
-                        totalTokens: totalUsage?.totalTokens,
-                        reasoningTokens: totalUsage?.reasoningTokens,
-                        cachedInputTokens: totalUsage?.cachedInputTokens,
-                        timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
-                        streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
-                        tokensPerSecond,
-                    };
-                }
-
-                // Add auto-selected tools if any
-                if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
-                    postGenMetadata.autoSelectedTools = effectiveToolKeys;
-                }
-
-                // Add auto-selected skills if any (save if effectiveSkillIds has values, regardless of selection mode)
-                if (effectiveSkillIds && effectiveSkillIds.length > 0) {
-                    postGenMetadata.autoSelectedSkills = effectiveSkillIds;
-                    console.log('[Skills] Saving autoSelectedSkills to metadata:', effectiveSkillIds);
-                }
-
-                // Add used memories if any
-                if (usedMemories.length > 0) {
-                    postGenMetadata.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
-                }
-
-                // Apply consolidated metadata update (single message_updated event)
-                if (Object.keys(postGenMetadata).length > 0) {
-                    const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, postGenMetadata);
-                    if (updatedMessage) {
-                        const updatedMessageForBroadcast = this.extractAndPersistImages(updatedMessage);
-                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessageForBroadcast));
-                    }
-                }
-
-                // Broadcast generation completed event for analytics
-                this.broadcastThreadSync('generation_completed', {
-                    threadId,
-                    model: modelId,
-                    providerId,
-                    usage: totalUsage
-                        ? {
-                              inputTokens: totalUsage.inputTokens,
-                              outputTokens: totalUsage.outputTokens,
-                              totalTokens: totalUsage.totalTokens,
-                              reasoningTokens: totalUsage.reasoningTokens,
-                              cachedInputTokens: totalUsage.cachedInputTokens,
-                          }
-                        : undefined,
-                    toolCallsCount: toolTimingTracker.durations.size,
-                    durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
-                });
-
-                // Trigger plugin hook for chat message received
-                if (totalUsage) {
-                    const finalMessage = databaseService.getMessageById(messageStorageId);
-                    if (finalMessage) {
-                        // Get pricing info for the model (use providerTypeForCapabilities for plugin providers)
-                        getModelCapabilities(modelId, providerTypeForCapabilities)
-                            .then(caps => {
-                                pluginHooks
-                                    .trigger('chat.message.didReceive', {
-                                        threadId,
-                                        message: finalMessage.message,
-                                        model: modelId,
-                                        providerId,
-                                        response: {
-                                            content:
-                                                finalMessage.message.parts
-                                                    ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-                                                    .map(p => p.text)
-                                                    .join('\n') || '',
-                                            usage: {
-                                                promptTokens: totalUsage.inputTokens ?? 0,
-                                                completionTokens: totalUsage.outputTokens ?? 0,
-                                                totalTokens: totalUsage.totalTokens ?? 0,
-                                                cachedInputTokens: totalUsage.cachedInputTokens,
+                            // Get the response messages from the current stream result
+                            try {
+                                const responseMessages = await withTimeout(result.response, USAGE_METRICS_TIMEOUT_MS);
+                                if (responseMessages?.messages) {
+                                    // Build updated messages: original + response + reminder
+                                    const reminderMessage: ModelMessage = {
+                                        role: 'user',
+                                        content: [
+                                            {
+                                                type: 'text',
+                                                text: '<system-reminder>You should use tool calls to answer the question. If the task is complete, use the AttemptCompletion tool to present your result.</system-reminder>',
                                             },
-                                        },
-                                        pricing: caps.pricing,
-                                    })
-                                    .catch(err => console.error('[Plugins] Error in chat.message.didReceive hook:', err));
-                            })
-                            .catch(err => console.error('[Plugins] Error getting model capabilities for hook:', err));
+                                        ],
+                                    };
+
+                                    // Update currentModelMessages for next iteration
+                                    currentModelMessages = [...currentModelMessages, ...responseMessages.messages, reminderMessage];
+
+                                    console.log(
+                                        `[AttemptCompletion] Retrying with ${currentModelMessages.length} messages (added ${responseMessages.messages.length} response messages + 1 reminder)`
+                                    );
+
+                                    // Continue to next iteration of the retry loop
+                                    continue;
+                                }
+                            } catch (responseError) {
+                                console.warn('[AttemptCompletion] Failed to get response messages for retry:', responseError);
+                            }
+                        } else if (!calledAttemptCompletion) {
+                            console.log(
+                                `[AttemptCompletion] Gemini model stopped without calling AttemptCompletion (max reminders reached: ${attemptCompletionReminderCount})`
+                            );
+                        }
                     }
-                }
 
-                // Clean up delta tracking for this message (use uiMessageId for consistency)
-                streamingDeltaTracker.cleanup(uiMessageId);
+                    // Exit the retry loop - either AttemptCompletion was called or max retries reached
+                    attemptCompletionRetryLoop = false;
 
-                // === MEMORY STORAGE: After generation, summarize and store memories ===
-                // Do this in the background to not block the response
-                // IMPORTANT: Fetch fresh messages from database to include the just-saved assistant response
-                // Without this, the first message in a thread won't trigger memory extraction
-                // because the original 'messages' parameter only contains the user message
-                const dbMessages = databaseService.getMessagesByThreadId(threadId);
-                console.log(`[Memory] DB messages count: ${dbMessages.length}, IDs: ${dbMessages.map(m => m.id).join(', ')}`);
-                const freshMessages = dbMessages.map(m => m.message);
-                console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
+                    if (!totalUsage) {
+                        try {
+                            // Fallback to totalUsage (cumulative) if steps not available
+                            totalUsage = await withTimeout(result.totalUsage, USAGE_METRICS_TIMEOUT_MS);
+                        } catch (usageError) {
+                            console.warn('Failed to capture usage metrics:', usageError);
+                        }
+                    }
 
-                // === CONTEXT USAGE: Broadcast current context usage ===
-                // Do this in the background to not block the response (use providerTypeForCapabilities for plugin providers)
-                getModelCapabilities(modelId, providerTypeForCapabilities)
-                    .then(caps => {
-                        const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
-                        // Prefer actual token usage from API response (input + output), fall back to estimation
-                        const contextTokens =
-                            totalUsage?.inputTokens != null
-                                ? totalUsage.inputTokens + (totalUsage.outputTokens ?? 0)
-                                : estimateTotalContextTokens(systemPrompt, freshMessages);
-                        const usagePercent = contextWindow > 0 ? (contextTokens / contextWindow) * 100 : 0;
+                    const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
+                    const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
+                    const streamingDurationMs =
+                        firstTokenTimestamp != null && lastStreamTimestamp != null ? lastStreamTimestamp - firstTokenTimestamp : overallDurationMs;
+                    const tokensPerSecond =
+                        totalUsage?.outputTokens != null && streamingDurationMs && streamingDurationMs > 0
+                            ? Number((totalUsage.outputTokens / (streamingDurationMs / 1000)).toFixed(2))
+                            : undefined;
 
-                        this.broadcastThreadSync('context_usage_update', {
-                            threadId,
-                            usagePercent: Math.round(usagePercent * 10) / 10, // Round to 1 decimal
-                            totalTokens: contextTokens,
-                            contextWindow,
+                    // Update reasoning state from 'streaming' to 'done' FIRST (no broadcast)
+                    // This must happen before metadata update so the single broadcast includes both changes
+                    const preUpdateMessage = databaseService.getMessageById(messageStorageId);
+                    if (preUpdateMessage?.message.parts) {
+                        let reasoningUpdated = false;
+                        const updatedParts = preUpdateMessage.message.parts.map(part => {
+                            if (part.type === 'reasoning' && (part as { state?: string }).state === 'streaming') {
+                                reasoningUpdated = true;
+                                return { ...part, state: 'done' as const };
+                            }
+                            return part;
                         });
-                    })
-                    .catch(err => {
-                        console.error('[ContextUsage] Failed to calculate context usage:', err);
-                    });
+                        if (reasoningUpdated) {
+                            const updatedContent = { ...preUpdateMessage.message, parts: updatedParts };
+                            // Update content without broadcast - the metadata update below will broadcast
+                            databaseService.updateMessageContent(messageStorageId, updatedContent as UIMessage);
+                        }
+                    }
 
-                this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
-                    .then(result => {
-                        // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
-                        // This prevents duplicate extraction attempts
-                        const metadataUpdate: {
-                            memoryExtracted: boolean;
-                            memoryExtractedAt: string;
-                            createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
-                            deletedMemories?: Array<{ id: string; content: string; type: 'created' }>;
-                        } = {
-                            memoryExtracted: true,
-                            memoryExtractedAt: new Date().toISOString(),
+                    // Consolidate all post-generation metadata updates into a single update
+                    // to avoid multiple message_updated events causing UI flash
+                    const postGenMetadata: Record<string, unknown> = {};
+
+                    // Add usage metrics
+                    const hasUsageNumbers =
+                        typeof totalUsage?.inputTokens === 'number' ||
+                        typeof totalUsage?.outputTokens === 'number' ||
+                        typeof totalUsage?.totalTokens === 'number' ||
+                        typeof totalUsage?.reasoningTokens === 'number' ||
+                        typeof totalUsage?.cachedInputTokens === 'number';
+
+                    if (
+                        hasUsageNumbers ||
+                        typeof timeToFirstTokenMs === 'number' ||
+                        typeof streamingDurationMs === 'number' ||
+                        typeof tokensPerSecond === 'number'
+                    ) {
+                        postGenMetadata.usage = {
+                            inputTokens: totalUsage?.inputTokens,
+                            outputTokens: totalUsage?.outputTokens,
+                            totalTokens: totalUsage?.totalTokens,
+                            reasoningTokens: totalUsage?.reasoningTokens,
+                            cachedInputTokens: totalUsage?.cachedInputTokens,
+                            timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
+                            streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
+                            tokensPerSecond,
                         };
+                    }
 
-                        if (result.created.length > 0) {
-                            metadataUpdate.createdMemories = result.created.map(m => ({
-                                id: m.id,
-                                content: m.content,
-                                type: 'created' as const,
-                            }));
+                    // Add auto-selected tools if any
+                    if (effectiveToolKeys && effectiveToolKeys.length > 0 && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)) {
+                        postGenMetadata.autoSelectedTools = effectiveToolKeys;
+                    }
+
+                    // Add auto-selected skills if any (save if effectiveSkillIds has values, regardless of selection mode)
+                    if (effectiveSkillIds && effectiveSkillIds.length > 0) {
+                        postGenMetadata.autoSelectedSkills = effectiveSkillIds;
+                        console.log('[Skills] Saving autoSelectedSkills to metadata:', effectiveSkillIds);
+                    }
+
+                    // Add used memories if any
+                    if (usedMemories.length > 0) {
+                        postGenMetadata.usedMemories = usedMemories.map(m => ({ id: m.id, content: m.content, type: 'used' as const }));
+                    }
+
+                    // Apply consolidated metadata update (single message_updated event)
+                    if (Object.keys(postGenMetadata).length > 0) {
+                        const updatedMessage = databaseService.updateMessageMetadata(messageStorageId, postGenMetadata);
+                        if (updatedMessage) {
+                            const updatedMessageForBroadcast = this.extractAndPersistImages(updatedMessage);
+                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessageForBroadcast));
                         }
+                    }
 
-                        if (result.deleted.length > 0) {
-                            metadataUpdate.deletedMemories = result.deleted.map(m => ({
-                                id: m.id,
-                                content: m.content,
-                                type: 'created' as const, // Using 'created' type for consistency with existing interface
-                            }));
-                        }
-
-                        const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, metadataUpdate);
-                        if (updatedAssistantMsg) {
-                            const updatedAssistantMsgForBroadcast = this.extractAndPersistImages(updatedAssistantMsg);
-                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsgForBroadcast));
-                        }
-                    })
-                    .catch(err => {
-                        console.error('Background memory summarization failed:', err);
-                    });
-
-                // Check if an error was captured during streaming but not thrown
-                // This can happen when the stream ends normally but onError was called
-                if (capturedStreamError) {
-                    console.error('Stream completed but error was captured:', capturedStreamError);
-                    const errorText = this.formatGenerationError(capturedStreamError);
-                    this.broadcastThreadSync('generation_error', {
+                    // Broadcast generation completed event for analytics
+                    this.broadcastThreadSync('generation_completed', {
                         threadId,
-                        error: errorText,
+                        model: modelId,
+                        providerId,
+                        usage: totalUsage
+                            ? {
+                                  inputTokens: totalUsage.inputTokens,
+                                  outputTokens: totalUsage.outputTokens,
+                                  totalTokens: totalUsage.totalTokens,
+                                  reasoningTokens: totalUsage.reasoningTokens,
+                                  cachedInputTokens: totalUsage.cachedInputTokens,
+                              }
+                            : undefined,
+                        toolCallsCount: toolTimingTracker.durations.size,
+                        durationMs: overallDurationMs != null ? Math.round(overallDurationMs) : 0,
                     });
-                }
 
-                // Clean up and set thread as not generating
-                this.activeGenerations.delete(threadId);
-                toolPermissionManager.setContext(null);
-                toolHooksContext.clearContext();
-                clearCurrentModelContext(threadId);
-                clearSubagentContextForThread(threadId);
-                databaseService.updateThread(threadId, { isGenerating: false });
-                this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                    // Trigger plugin hook for chat message received
+                    if (totalUsage) {
+                        const finalMessage = databaseService.getMessageById(messageStorageId);
+                        if (finalMessage) {
+                            // Get pricing info for the model (use providerTypeForCapabilities for plugin providers)
+                            getModelCapabilities(modelId, providerTypeForCapabilities)
+                                .then(caps => {
+                                    pluginHooks
+                                        .trigger('chat.message.didReceive', {
+                                            threadId,
+                                            message: finalMessage.message,
+                                            model: modelId,
+                                            providerId,
+                                            response: {
+                                                content:
+                                                    finalMessage.message.parts
+                                                        ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+                                                        .map(p => p.text)
+                                                        .join('\n') || '',
+                                                usage: {
+                                                    promptTokens: totalUsage.inputTokens ?? 0,
+                                                    completionTokens: totalUsage.outputTokens ?? 0,
+                                                    totalTokens: totalUsage.totalTokens ?? 0,
+                                                    cachedInputTokens: totalUsage.cachedInputTokens,
+                                                },
+                                            },
+                                            pricing: caps.pricing,
+                                        })
+                                        .catch(err => console.error('[Plugins] Error in chat.message.didReceive hook:', err));
+                                })
+                                .catch(err => console.error('[Plugins] Error getting model capabilities for hook:', err));
+                        }
+                    }
+
+                    // Clean up delta tracking for this message (use uiMessageId for consistency)
+                    streamingDeltaTracker.cleanup(uiMessageId);
+
+                    // === MEMORY STORAGE: After generation, summarize and store memories ===
+                    // Do this in the background to not block the response
+                    // IMPORTANT: Fetch fresh messages from database to include the just-saved assistant response
+                    // Without this, the first message in a thread won't trigger memory extraction
+                    // because the original 'messages' parameter only contains the user message
+                    const dbMessages = databaseService.getMessagesByThreadId(threadId);
+                    console.log(`[Memory] DB messages count: ${dbMessages.length}, IDs: ${dbMessages.map(m => m.id).join(', ')}`);
+                    const freshMessages = dbMessages.map(m => m.message);
+                    console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
+
+                    // === CONTEXT USAGE: Broadcast current context usage ===
+                    // Do this in the background to not block the response (use providerTypeForCapabilities for plugin providers)
+                    getModelCapabilities(modelId, providerTypeForCapabilities)
+                        .then(caps => {
+                            const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
+                            // Prefer actual token usage from API response (input + output), fall back to estimation
+                            const contextTokens =
+                                totalUsage?.inputTokens != null
+                                    ? totalUsage.inputTokens + (totalUsage.outputTokens ?? 0)
+                                    : estimateTotalContextTokens(systemPrompt, freshMessages);
+                            const usagePercent = contextWindow > 0 ? (contextTokens / contextWindow) * 100 : 0;
+
+                            this.broadcastThreadSync('context_usage_update', {
+                                threadId,
+                                usagePercent: Math.round(usagePercent * 10) / 10, // Round to 1 decimal
+                                totalTokens: contextTokens,
+                                contextWindow,
+                            });
+                        })
+                        .catch(err => {
+                            console.error('[ContextUsage] Failed to calculate context usage:', err);
+                        });
+
+                    this.summarizeAndStoreMemories(threadId, freshMessages, model, provider, messageStorageId)
+                        .then(result => {
+                            // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
+                            // This prevents duplicate extraction attempts
+                            const metadataUpdate: {
+                                memoryExtracted: boolean;
+                                memoryExtractedAt: string;
+                                createdMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                                deletedMemories?: Array<{ id: string; content: string; type: 'created' }>;
+                            } = {
+                                memoryExtracted: true,
+                                memoryExtractedAt: new Date().toISOString(),
+                            };
+
+                            if (result.created.length > 0) {
+                                metadataUpdate.createdMemories = result.created.map(m => ({
+                                    id: m.id,
+                                    content: m.content,
+                                    type: 'created' as const,
+                                }));
+                            }
+
+                            if (result.deleted.length > 0) {
+                                metadataUpdate.deletedMemories = result.deleted.map(m => ({
+                                    id: m.id,
+                                    content: m.content,
+                                    type: 'created' as const, // Using 'created' type for consistency with existing interface
+                                }));
+                            }
+
+                            const updatedAssistantMsg = databaseService.updateMessageMetadata(messageStorageId, metadataUpdate);
+                            if (updatedAssistantMsg) {
+                                const updatedAssistantMsgForBroadcast = this.extractAndPersistImages(updatedAssistantMsg);
+                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedAssistantMsgForBroadcast));
+                            }
+                        })
+                        .catch(err => {
+                            console.error('Background memory summarization failed:', err);
+                        });
+
+                    // Check if an error was captured during streaming but not thrown
+                    // This can happen when the stream ends normally but onError was called
+                    if (capturedStreamError) {
+                        console.error('Stream completed but error was captured:', capturedStreamError);
+                        const errorText = this.formatGenerationError(capturedStreamError);
+                        this.broadcastThreadSync('generation_error', {
+                            threadId,
+                            error: errorText,
+                        });
+                    }
+
+                    // Clean up and set thread as not generating
+                    this.activeGenerations.delete(threadId);
+                    toolPermissionManager.setContext(null);
+                    toolHooksContext.clearContext();
+                    clearCurrentModelContext(threadId);
+                    clearSubagentContextForThread(threadId);
+                    databaseService.updateThread(threadId, { isGenerating: false });
+                    this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+                } // End of attemptCompletionRetryLoop while loop
             } catch (error) {
                 console.error('Chat generation error:', error);
 
