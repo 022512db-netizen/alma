@@ -8516,13 +8516,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             }
 
                             // === ATTEMPT COMPLETION REMINDER FOR GEMINI ===
-                            // If Gemini model hasn't called AttemptCompletion yet, inject a reminder
+                            // Only inject reminder if: 1) called other tools, 2) didn't call AttemptCompletion
                             if (isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools) {
+                                const calledOtherTools = steps.some((step: any) => step.toolCalls?.some((tc: any) => tc.toolName !== 'AttemptCompletion'));
                                 const calledAttemptCompletion = steps.some((step: any) =>
                                     step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion')
                                 );
 
-                                if (!calledAttemptCompletion && attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS) {
+                                if (calledOtherTools && !calledAttemptCompletion && attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS) {
                                     attemptCompletionReminderCount++;
                                     console.log(`[AttemptCompletion:prepareStep] Injecting reminder #${attemptCompletionReminderCount} for Gemini model`);
 
@@ -9030,12 +9031,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                     // === ATTEMPT COMPLETION RETRY LOGIC FOR GEMINI ===
                     // Check if Gemini model stopped without calling AttemptCompletion
-                    // If so, add a reminder message and retry
+                    // Only retry if: 1) called other tools, 2) didn't call AttemptCompletion
                     if (isGeminiTextModel && selectedTools && 'AttemptCompletion' in selectedTools && allSteps.length > 0) {
+                        // Check if any step called tools (excluding AttemptCompletion)
+                        const calledOtherTools = allSteps.some((step: any) => step.toolCalls?.some((tc: any) => tc.toolName !== 'AttemptCompletion'));
                         // Check if any step called AttemptCompletion
                         const calledAttemptCompletion = allSteps.some((step: any) => step.toolCalls?.some((tc: any) => tc.toolName === 'AttemptCompletion'));
 
-                        if (!calledAttemptCompletion && attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS) {
+                        if (calledOtherTools && !calledAttemptCompletion && attemptCompletionReminderCount < MAX_ATTEMPT_COMPLETION_REMINDERS) {
                             attemptCompletionReminderCount++;
                             console.log(
                                 `[AttemptCompletion] Gemini model stopped without calling AttemptCompletion, injecting reminder #${attemptCompletionReminderCount}`
@@ -9069,7 +9072,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             } catch (responseError) {
                                 console.warn('[AttemptCompletion] Failed to get response messages for retry:', responseError);
                             }
-                        } else if (!calledAttemptCompletion) {
+                        } else if (calledOtherTools && !calledAttemptCompletion) {
                             console.log(
                                 `[AttemptCompletion] Gemini model stopped without calling AttemptCompletion (max reminders reached: ${attemptCompletionReminderCount})`
                             );
