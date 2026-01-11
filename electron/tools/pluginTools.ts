@@ -55,6 +55,41 @@ function convertPluginToolToAISDK(pluginTool: RegisteredPluginTool): any {
 }
 
 /**
+ * Prefix for plugin tool API names to distinguish from MCP tools.
+ * MCP tools use 'serverName__toolName' format, so we use 'plugin--' prefix
+ * with '--' separator to avoid conflicts.
+ */
+const PLUGIN_TOOL_PREFIX = 'plugin--';
+const PLUGIN_TOOL_SEPARATOR = '--';
+
+/**
+ * Convert internal plugin tool ID to API-safe tool name.
+ * API only allows [a-zA-Z0-9_-], so we use 'plugin--' prefix and '--' separator.
+ * Example: 'hello-world.greet' -> 'plugin--hello-world--greet'
+ */
+export function pluginToolIdToApiName(toolId: string): string {
+    return PLUGIN_TOOL_PREFIX + toolId.replace(/\./g, PLUGIN_TOOL_SEPARATOR);
+}
+
+/**
+ * Convert API tool name back to internal plugin tool ID.
+ * Example: 'plugin--hello-world--greet' -> 'hello-world.greet'
+ */
+export function apiNameToPluginToolId(apiName: string): string {
+    if (!apiName.startsWith(PLUGIN_TOOL_PREFIX)) {
+        return apiName;
+    }
+    return apiName.slice(PLUGIN_TOOL_PREFIX.length).replace(/--/g, '.');
+}
+
+/**
+ * Check if an API tool name is a plugin tool (starts with 'plugin--').
+ */
+export function isPluginToolApiName(apiName: string): boolean {
+    return apiName.startsWith(PLUGIN_TOOL_PREFIX);
+}
+
+/**
  * Get all plugin tools converted to AI SDK format
  * Returns a record of tool name -> AI SDK tool
  */
@@ -63,18 +98,26 @@ export function getPluginToolsForAISDK(): Record<string, any> {
     const result: Record<string, any> = {};
 
     for (const pluginTool of pluginTools) {
-        // Use the full ID (pluginId.toolName) as the tool name
-        result[pluginTool.id] = convertPluginToolToAISDK(pluginTool);
+        // Use API-safe name (replace '.' with '__')
+        const apiName = pluginToolIdToApiName(pluginTool.id);
+        result[apiName] = convertPluginToolToAISDK(pluginTool);
     }
 
     return result;
 }
 
 /**
- * Get a specific plugin tool by ID, converted to AI SDK format
+ * Get a specific plugin tool by ID, converted to AI SDK format.
+ * Accepts both internal ID (with '.') and API name (with 'plugin--' prefix).
  */
 export function getPluginToolForAISDK(toolId: string): any | undefined {
-    const pluginTool = getPluginTool(toolId);
+    // Try API name format first, then internal ID
+    let pluginTool: RegisteredPluginTool | undefined;
+    if (isPluginToolApiName(toolId)) {
+        pluginTool = getPluginTool(apiNameToPluginToolId(toolId));
+    } else {
+        pluginTool = getPluginTool(toolId);
+    }
     if (!pluginTool) {
         return undefined;
     }
@@ -82,11 +125,19 @@ export function getPluginToolForAISDK(toolId: string): any | undefined {
 }
 
 /**
- * Check if a tool ID belongs to a plugin tool
+ * Check if a tool ID belongs to a plugin tool.
+ * Accepts both internal ID (with '.') and API name (with 'plugin--' prefix).
  */
 export function isPluginToolId(toolId: string): boolean {
-    // Plugin tool IDs contain a dot (pluginId.toolName)
-    return toolId.includes('.') && getPluginTool(toolId) !== undefined;
+    // Check API format (starts with 'plugin--')
+    if (isPluginToolApiName(toolId)) {
+        return getPluginTool(apiNameToPluginToolId(toolId)) !== undefined;
+    }
+    // Check internal format (with '.')
+    if (toolId.includes('.')) {
+        return getPluginTool(toolId) !== undefined;
+    }
+    return false;
 }
 
 /**
