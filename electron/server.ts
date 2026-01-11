@@ -8377,6 +8377,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
                         console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model: ${modelId}`);
                     }
+                    // Also add to initialActiveTools so it's actually available to the model
+                    if (initialActiveTools && !initialActiveTools.includes('AttemptCompletion')) {
+                        initialActiveTools.push('AttemptCompletion');
+                        console.log(`[AttemptCompletion] Added AttemptCompletion to initialActiveTools`);
+                    }
                 }
 
                 // Track AttemptCompletion reminder count for Gemini models
@@ -8456,6 +8461,16 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // This is critical: we don't want to create multiple assistant messages on retry
                 const uiMessageId = databaseService.generateId();
                 const messageStorageId = `${threadId}--${uiMessageId}`;
+
+                // Debug: Log the actual tools being passed to the LLM
+                console.log(`[Tools Debug] modelId: ${modelId}`);
+                console.log(`[Tools Debug] isGeminiTextModel: ${isGeminiTextModel}`);
+                console.log(
+                    `[Tools Debug] initialActiveTools (actual tools passed to LLM): ${initialActiveTools ? initialActiveTools.join(', ') : 'all tools'}`
+                );
+                console.log(
+                    `[Tools Debug] Has AttemptCompletion in activeTools: ${initialActiveTools ? initialActiveTools.includes('AttemptCompletion') : 'N/A'}`
+                );
 
                 while (attemptCompletionRetryLoop) {
                     const streamTextOptions = {
@@ -11017,10 +11032,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // Determine the type of config based on existing or new config
                 if (newConfig.url || isMCPRemoteConfig(existingConfig)) {
                     // Remote transport
-                    const existing = isMCPRemoteConfig(existingConfig) ? existingConfig : { url: '', headers: undefined };
+                    const existing = isMCPRemoteConfig(existingConfig) ? existingConfig : { url: '', headers: undefined, transport: undefined };
                     mcpConfig.mcpServers[id] = {
                         url: newConfig.url || existing.url,
                         headers: newConfig.headers ?? existing.headers,
+                        transport: newConfig.transport ?? existing.transport,
                     };
                 } else {
                     // Stdio transport
