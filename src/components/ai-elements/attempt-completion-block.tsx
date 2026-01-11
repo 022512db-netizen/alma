@@ -4,6 +4,7 @@ import { memo, useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart, DynamicToolUIPart } from 'ai';
 import { CheckCircle2, Loader2 } from 'lucide-react';
+import { Response } from './response';
 
 interface AttemptCompletionBlockProps {
     part: ToolUIPart | DynamicToolUIPart;
@@ -37,14 +38,15 @@ export const AttemptCompletionBlock = memo(function AttemptCompletionBlock({ par
     const state = part.state;
     const isCompleted = state === 'output-available';
     const isProcessing = state === 'input-available' || state === 'input-streaming';
+    const isStreaming = state === 'input-streaming';
 
     // Don't render anything if no result yet and still streaming input
-    if (!result && state === 'input-streaming') {
+    if (!result && isStreaming) {
         return null;
     }
 
     return (
-        <div className="my-3 flex items-start gap-2.5 max-w-xl">
+        <div className="my-3 flex items-start gap-2.5">
             <div
                 className={cn(
                     'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full',
@@ -54,11 +56,7 @@ export const AttemptCompletionBlock = memo(function AttemptCompletionBlock({ par
                 {isProcessing ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-5" />}
             </div>
             <div className="flex-1 min-w-0">
-                {result ? (
-                    <p className="text-base leading-relaxed text-foreground whitespace-pre-wrap break-words">{result}</p>
-                ) : (
-                    <p className="text-base text-muted-foreground italic">Processing...</p>
-                )}
+                {result ? <Response isStreaming={isStreaming}>{result}</Response> : <p className="text-base text-muted-foreground italic">Processing...</p>}
             </div>
         </div>
     );
