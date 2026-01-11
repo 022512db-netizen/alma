@@ -4285,11 +4285,10 @@ export class APIServer {
             const { providerId, modelId } = parsedModel;
 
             // Resolve tools first (used by both plugin and database providers)
-            const selectedTools = this.resolveToolSelection(requestedToolKeys);
+            let selectedTools = this.resolveToolSelection(requestedToolKeys);
 
             let aiModel: LanguageModel;
             let providerType: string | undefined;
-            let pluginSdkType: 'openai' | 'google' | 'anthropic' | null = null;
 
             // Check if this is a plugin-registered provider
             if (providerRegistry.isPluginProvider(providerId)) {
@@ -4300,7 +4299,6 @@ export class APIServer {
                 }
                 aiModel = pluginModel;
                 providerType = 'plugin';
-                pluginSdkType = providerRegistry.getSDKType(providerId);
             } else {
                 // Load provider configuration from database
                 const provider = databaseService.getProviderById(providerId);
@@ -4329,11 +4327,17 @@ export class APIServer {
             // Gemini models have a tendency to stop generation before fully completing tasks.
             // This tool provides a structured way for the model to signal task completion.
             // Note: Only inject for Gemini text models (not image output models)
-            if ((providerType === 'google' || pluginSdkType === 'google') && selectedTools && !('AttemptCompletion' in selectedTools)) {
+            const isGeminiModelForApi = modelId.toLowerCase().includes('gemini');
+            if (isGeminiModelForApi) {
                 const modelSupportsImageOutputForAttempt = await supportsImageOutput(modelId, providerType === 'google' ? 'google' : 'plugin');
                 if (!modelSupportsImageOutputForAttempt) {
-                    selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
-                    console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model in API: ${modelId}`);
+                    if (!selectedTools) {
+                        selectedTools = {};
+                    }
+                    if (!('AttemptCompletion' in selectedTools)) {
+                        selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
+                        console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model in API: ${modelId}`);
+                    }
                 }
             }
 
@@ -8363,10 +8367,16 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // This tool provides a structured way for the model to signal task completion.
                 // Reference: avante.nvim implementation of attempt_completion tool
                 // Note: Only inject for Gemini text models (not image output models)
-                const isGeminiTextModel = (provider?.type === 'google' || pluginSdkType === 'google') && !modelSupportsImageOutput;
-                if (isGeminiTextModel && selectedTools && !('AttemptCompletion' in selectedTools)) {
-                    selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
-                    console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model: ${modelId}`);
+                const isGeminiModelForWS = modelId.toLowerCase().includes('gemini');
+                const isGeminiTextModel = isGeminiModelForWS && !modelSupportsImageOutput;
+                if (isGeminiTextModel) {
+                    if (!selectedTools) {
+                        selectedTools = {};
+                    }
+                    if (!('AttemptCompletion' in selectedTools)) {
+                        selectedTools['AttemptCompletion'] = builtInTools.AttemptCompletion;
+                        console.log(`[AttemptCompletion] Auto-injected AttemptCompletion tool for Gemini model: ${modelId}`);
+                    }
                 }
 
                 // Track AttemptCompletion reminder count for Gemini models
@@ -8441,6 +8451,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // when Gemini model stops without calling AttemptCompletion
                 let currentModelMessages = modelMessages;
                 let attemptCompletionRetryLoop = true;
+
+                // Generate message ID ONCE before the retry loop - all iterations use the same message
+                // This is critical: we don't want to create multiple assistant messages on retry
+                const uiMessageId = databaseService.generateId();
+                const messageStorageId = `${threadId}--${uiMessageId}`;
 
                 while (attemptCompletionRetryLoop) {
                     const streamTextOptions = {
@@ -8647,8 +8662,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         startTimestamps: new Map(),
                         durations: new Map(),
                     };
-                    const uiMessageId = databaseService.generateId();
-                    const messageStorageId = `${threadId}--${uiMessageId}`;
 
                     // Set the permission manager context so tools can access threadId and messageId
                     // IMPORTANT: Must be set BEFORE streamText() so tools have context when executed
@@ -8897,9 +8910,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         }
 
                         this.annotateToolCallDurations(uiMessage, toolTimingTracker);
-                        if (!uiMessage.id) {
-                            uiMessage.id = uiMessageId;
-                        }
+                        // Always use our generated ID to ensure consistency across retry iterations
+                        // AI SDK may generate different IDs for each streamText call, but we want
+                        // all iterations to update the same message
+                        uiMessage.id = uiMessageId;
 
                         const nowTimestamp = performance.now();
                         if (uiMessage.role === 'assistant') {
