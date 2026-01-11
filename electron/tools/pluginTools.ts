@@ -6,8 +6,33 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { tool, zodSchema } from 'ai';
+import { tool, zodSchema, jsonSchema } from 'ai';
 import { getAllPluginTools, getPluginTool, type RegisteredPluginTool } from '../plugins/context';
+
+/**
+ * Check if a value is a Zod schema (v3 or v4)
+ */
+function isZodSchema(value: unknown): boolean {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    // Zod v4 has _zod property, Zod v3 has _def property with typeName
+    return '_zod' in value || ('_def' in value && typeof (value as any)._def?.typeName === 'string');
+}
+
+/**
+ * Convert plugin parameters to AI SDK schema format.
+ * Handles both Zod schemas and plain JSON Schema objects.
+ */
+function convertParametersToSchema(parameters: any): any {
+    if (isZodSchema(parameters)) {
+        // It's a Zod schema, use zodSchema wrapper
+        return zodSchema(parameters);
+    } else {
+        // It's a plain JSON Schema object, use jsonSchema wrapper
+        return jsonSchema(parameters);
+    }
+}
 
 /**
  * Convert a registered plugin tool to AI SDK tool format
@@ -15,7 +40,7 @@ import { getAllPluginTools, getPluginTool, type RegisteredPluginTool } from '../
 function convertPluginToolToAISDK(pluginTool: RegisteredPluginTool): any {
     return tool({
         description: pluginTool.description,
-        inputSchema: zodSchema(pluginTool.parameters),
+        inputSchema: convertParametersToSchema(pluginTool.parameters),
         execute: async (params: unknown) => {
             // Create a minimal tool context
             // TODO: Get actual threadId and messageId from the current chat context
