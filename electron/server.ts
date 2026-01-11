@@ -4327,7 +4327,7 @@ export class APIServer {
             // Gemini models have a tendency to stop generation before fully completing tasks.
             // This tool provides a structured way for the model to signal task completion.
             // Note: Only inject for Gemini text models (not image output models)
-            const isGeminiModelForApi = modelId.includes('gemini');
+            const isGeminiModelForApi = modelId.toLowerCase().includes('gemini');
             if (isGeminiModelForApi) {
                 const modelSupportsImageOutputForAttempt = await supportsImageOutput(modelId, providerType === 'google' ? 'google' : 'plugin');
                 if (!modelSupportsImageOutputForAttempt) {
@@ -8367,7 +8367,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 // This tool provides a structured way for the model to signal task completion.
                 // Reference: avante.nvim implementation of attempt_completion tool
                 // Note: Only inject for Gemini text models (not image output models)
-                const isGeminiModelForWS = modelId.includes('gemini');
+                const isGeminiModelForWS = modelId.toLowerCase().includes('gemini');
                 const isGeminiTextModel = isGeminiModelForWS && !modelSupportsImageOutput;
                 if (isGeminiTextModel) {
                     if (!selectedTools) {
