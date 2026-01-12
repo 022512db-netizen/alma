@@ -301,9 +301,10 @@ function updateReadme(newReports: Array<{ id: number; title: string; severity: s
 async function main() {
     const baseRef = process.argv[2];
     const headRef = process.argv[3] || 'HEAD';
+    const dryRun = process.argv.includes('--dry-run');
 
     if (!baseRef) {
-        console.error('Usage: npx tsx scripts/postmortem-generate.ts <base_ref> [head_ref]');
+        console.error('Usage: npx tsx scripts/postmortem-generate.ts <base_ref> [head_ref] [--dry-run]');
         console.error('Example: npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205');
         process.exit(1);
     }
@@ -317,6 +318,26 @@ async function main() {
     if (commits.length < 2) {
         console.log('✅ Not enough fix commits to generate postmortems (need at least 2)');
         process.exit(0);
+    }
+
+    // Dry run mode
+    if (dryRun) {
+        console.log('\n🔍 DRY RUN MODE - Skipping Claude API call');
+        console.log('\n📋 Fix commits to analyze:');
+        commits.slice(0, 10).forEach(c => console.log(`   [${c.hash}] ${c.message}`));
+        if (commits.length > 10) {
+            console.log(`   ... and ${commits.length - 10} more`);
+        }
+        console.log(`\n📁 Next postmortem ID would be: PM-${String(getNextPostmortemId()).padStart(3, '0')}`);
+        console.log('\n✅ Dry run complete');
+        process.exit(0);
+    }
+
+    // Check for API key
+    if (!process.env.ANTHROPIC_API_KEY) {
+        console.error('\n❌ ANTHROPIC_API_KEY environment variable is not set');
+        console.error('   Use --dry-run to test without API call');
+        process.exit(1);
     }
 
     // Categorize commits

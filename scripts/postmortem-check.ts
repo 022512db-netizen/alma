@@ -83,8 +83,8 @@ function loadPostmortems(): PostmortemSummary[] {
             : [];
 
         // Extract files involved
-        const filesMatch = content.match(/相关文档|涉及.*?文件([\s\S]*?)(?=##|$)/);
-        const filesInvolved = filesMatch ? filesMatch[1].match(/`[^`]+`/g)?.map(f => f.replace(/`/g, '')) || [] : [];
+        const filesMatch = content.match(/相关文档([\s\S]*?)(?=##|$)/);
+        const filesInvolved = filesMatch?.[1]?.match(/`[^`]+`/g)?.map(f => f.replace(/`/g, '')) || [];
 
         summaries.push({
             id: `PM-${idMatch?.[1] || '000'}`,
@@ -193,6 +193,7 @@ If no issues found, return {"hasIssues": false, "issues": []}`,
 async function main() {
     const baseRef = process.argv[2] || 'HEAD~50';
     const headRef = process.argv[3] || 'HEAD';
+    const dryRun = process.argv.includes('--dry-run');
 
     console.log(`🔍 Analyzing commits from ${baseRef} to ${headRef}...`);
 
@@ -219,6 +220,30 @@ async function main() {
     for (const commit of commits.slice(0, 30)) {
         const hash = commit.split(' ')[0];
         commitDiffs.set(hash, getCommitDiff(hash));
+    }
+
+    // Dry run mode - skip API call
+    if (dryRun) {
+        console.log('\n🔍 DRY RUN MODE - Skipping Claude API call');
+        console.log('\n📋 Would analyze these commits:');
+        commits.slice(0, 10).forEach(c => console.log(`   ${c}`));
+        if (commits.length > 10) {
+            console.log(`   ... and ${commits.length - 10} more`);
+        }
+        console.log('\n📚 Against these postmortems:');
+        postmortems.slice(0, 5).forEach(pm => console.log(`   ${pm.id}: ${pm.title}`));
+        if (postmortems.length > 5) {
+            console.log(`   ... and ${postmortems.length - 5} more`);
+        }
+        console.log('\n✅ Dry run complete');
+        process.exit(0);
+    }
+
+    // Check for API key
+    if (!process.env.ANTHROPIC_API_KEY) {
+        console.error('\n❌ ANTHROPIC_API_KEY environment variable is not set');
+        console.error('   Use --dry-run to test without API call');
+        process.exit(1);
     }
 
     // Analyze with Claude

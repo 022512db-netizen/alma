@@ -195,3 +195,57 @@ export function getTokenCountBreakdown(systemPrompt: string, messages: UIMessage
         messageBreakdown,
     };
 }
+
+/**
+ * Token usage data from API response
+ * Based on opencode's implementation
+ */
+export interface TokenUsage {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+}
+
+/**
+ * Maximum tokens to reserve for output generation
+ * Same as opencode's SessionPrompt.OUTPUT_TOKEN_MAX
+ */
+export const OUTPUT_TOKEN_MAX = 32_000;
+
+/**
+ * Check if context has overflowed and needs compaction
+ * This is a direct port of opencode's SessionCompaction.isOverflow
+ *
+ * Key differences from the old shouldCompact:
+ * 1. Uses actual API token counts instead of character estimation
+ * 2. Reserves space for output generation (context - output_reserve)
+ * 3. Returns boolean based on absolute overflow, not percentage threshold
+ *
+ * @param usage - Token usage from the last API response
+ * @param contextWindow - Model's context window size
+ * @param outputLimit - Model's output token limit (optional)
+ * @param autoCompactEnabled - Whether auto compaction is enabled (default: true)
+ * @returns true if context has overflowed and compaction is needed
+ */
+export function isOverflow(usage: TokenUsage, contextWindow: number, outputLimit?: number, autoCompactEnabled: boolean = true): boolean {
+    // If auto compaction is disabled, never report overflow
+    if (!autoCompactEnabled) return false;
+
+    // If context window is 0 or undefined, can't determine overflow
+    if (!contextWindow || contextWindow === 0) return false;
+
+    // Calculate total tokens used (matching opencode's formula)
+    // count = input + cache.read + output
+    const count = usage.inputTokens + (usage.cacheReadTokens ?? 0) + usage.outputTokens;
+
+    // Calculate output reserve (matching opencode's formula)
+    // output = Math.min(model.limit.output, OUTPUT_TOKEN_MAX) || OUTPUT_TOKEN_MAX
+    const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX) || OUTPUT_TOKEN_MAX;
+
+    // Calculate usable context (context minus output reserve)
+    const usable = contextWindow - outputReserve;
+
+    // Return true if we've exceeded usable context
+    return count > usable;
+}

@@ -103,7 +103,7 @@ import { bunRuntime } from './bunRuntime';
 import * as gitService from './gitService';
 import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
-import { shouldCompact, estimateTotalContextTokens } from './token-counter';
+import { shouldCompact, estimateTotalContextTokens, isOverflow, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
 import { getModelCapabilities, getModelPricing } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
@@ -7928,36 +7928,61 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     }
 
                     if (contextWindow && contextWindow > 0) {
-                        const threshold = autoCompactSettings.threshold || 80;
                         const keepRecentMessages = autoCompactSettings.keepRecentMessages || 4;
 
-                        // Try to get actual token usage from the last assistant message's usage metadata
-                        // Use inputTokens + outputTokens to reflect total context after the response
-                        // This is more accurate than character-based estimation
+                        // Use opencode's isOverflow approach: check actual token usage from the last assistant message
+                        // Key differences from old approach:
+                        // 1. Uses isOverflow which reserves space for output (context - output_reserve)
+                        // 2. Checks for summary flag to avoid re-compacting already compacted context
                         let shouldDoCompact = false;
                         const dbMessages = databaseService.getMessagesByThreadId(threadId);
-                        let actualContextTokens: number | undefined;
+
+                        // Find the last finished assistant message and check if it's a summary
+                        let lastAssistantUsage: TokenUsage | undefined;
+                        let lastAssistantIsSummary = false;
                         for (let i = dbMessages.length - 1; i >= 0; i--) {
                             const msg = dbMessages[i];
-                            const usage = msg.metadata?.usage;
-                            if (msg.message.role === 'assistant' && usage?.inputTokens) {
-                                actualContextTokens = usage.inputTokens + (usage.outputTokens ?? 0);
+                            if (msg.message.role === 'assistant') {
+                                const usage = msg.metadata?.usage;
+                                if (usage?.inputTokens) {
+                                    lastAssistantUsage = {
+                                        inputTokens: usage.inputTokens,
+                                        outputTokens: usage.outputTokens ?? 0,
+                                        cacheReadTokens: usage.cachedInputTokens ?? 0,
+                                    };
+                                }
+                                // Check if this message is a compaction summary (avoid re-compacting)
+                                lastAssistantIsSummary = msg.metadata?.isCompactionIndicator === true || msg.metadata?.isCompactionSummary === true;
                                 break;
                             }
                         }
 
-                        if (actualContextTokens !== undefined) {
-                            // Use actual API data
-                            const usagePercent = (actualContextTokens / contextWindow) * 100;
-                            shouldDoCompact = usagePercent >= threshold;
+                        // Only check overflow if the last assistant message is not already a summary
+                        // This prevents infinite compaction loops (matching opencode's lastFinished.summary !== true check)
+                        if (lastAssistantUsage && !lastAssistantIsSummary) {
+                            // Get model's output limit for proper overflow calculation
+                            const modelCapabilities = await getModelCapabilities(modelId, provider?.type ?? 'openai');
+                            const outputLimit = modelCapabilities.maxOutputTokens;
+
+                            // Use isOverflow: returns true if count > (context - output_reserve)
+                            shouldDoCompact = isOverflow(lastAssistantUsage, contextWindow, outputLimit, autoCompactSettings.enabled);
+
+                            if (shouldDoCompact) {
+                                console.log(
+                                    `[AutoCompact] isOverflow=true: inputTokens=${lastAssistantUsage.inputTokens}, outputTokens=${lastAssistantUsage.outputTokens}, cacheRead=${lastAssistantUsage.cacheReadTokens}, contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}`
+                                );
+                            }
+                        } else if (lastAssistantIsSummary) {
+                            console.log('[AutoCompact] Skipping pre-request check: last assistant message is already a compaction summary');
                         } else {
-                            // Fall back to character-based estimation
+                            // No previous usage data, fall back to character-based estimation with threshold
+                            const threshold = autoCompactSettings.threshold || 80;
                             shouldDoCompact = shouldCompact(systemPrompt, messagesWithMemory, contextWindow, threshold);
                         }
 
                         // Check if we should compact
                         if (shouldDoCompact) {
-                            console.log(`[AutoCompact] Context usage exceeds ${threshold}% threshold, initiating compaction...`);
+                            console.log('[AutoCompact] Context overflow detected, initiating compaction...');
 
                             // Check if summary model is available before broadcasting start
                             if (!summaryAiModel) {
@@ -8588,24 +8613,32 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 return result;
                             }
 
-                            // Get last step's total tokens (inputTokens + outputTokens)
+                            // Get last step's token usage for overflow check
                             const lastStepForUsage = steps[steps.length - 1];
-                            const usage = lastStepForUsage?.usage;
-                            if (!usage?.inputTokens) {
-                                return result;
-                            }
-                            const totalTokens = usage.inputTokens + (usage.outputTokens || 0);
-
-                            // Check if we exceed threshold
-                            const threshold = autoCompactSettings.threshold || 80;
-                            const usagePercent = (totalTokens / contextWindow) * 100;
-
-                            if (usagePercent < threshold) {
+                            const stepUsage = lastStepForUsage?.usage;
+                            if (!stepUsage?.inputTokens) {
                                 return result;
                             }
 
+                            // Use opencode-style isOverflow check instead of percentage threshold
+                            const tokenUsage: TokenUsage = {
+                                inputTokens: stepUsage.inputTokens,
+                                outputTokens: stepUsage.outputTokens || 0,
+                                cacheReadTokens: stepUsage.cachedInputTokens || 0,
+                            };
+
+                            // Get model's output limit for proper overflow calculation
+                            const modelCaps = await getModelCapabilities(modelId, provider?.type ?? 'openai');
+                            const outputLimit = modelCaps.maxOutputTokens;
+
+                            // Check overflow using opencode's formula: count > (context - output_reserve)
+                            if (!isOverflow(tokenUsage, contextWindow, outputLimit, true)) {
+                                return result;
+                            }
+
+                            const totalTokens = tokenUsage.inputTokens + tokenUsage.outputTokens + (tokenUsage.cacheReadTokens ?? 0);
                             console.log(
-                                `[AutoCompact:prepareStep] Step ${stepNumber}: Usage ${usagePercent.toFixed(1)}% >= ${threshold}%, initiating compaction...`
+                                `[AutoCompact:prepareStep] Step ${stepNumber}: isOverflow=true (tokens=${totalTokens}, contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}), initiating compaction...`
                             );
 
                             // Broadcast compaction start via websocket
@@ -9285,7 +9318,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     const freshMessages = dbMessages.map(m => m.message);
                     console.log(`[Memory] Fresh messages count: ${freshMessages.length}, roles: ${freshMessages.map(m => m.role).join(', ')}`);
 
-                    // === CONTEXT USAGE: Broadcast current context usage ===
+                    // === CONTEXT USAGE: Broadcast current context usage and check for overflow ===
                     // Do this in the background to not block the response (use providerTypeForCapabilities for plugin providers)
                     getModelCapabilities(modelId, providerTypeForCapabilities)
                         .then(caps => {
@@ -9303,6 +9336,33 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 totalTokens: contextTokens,
                                 contextWindow,
                             });
+
+                            // === POST-RESPONSE OVERFLOW CHECK (opencode-style) ===
+                            // Check if context has overflowed using actual API token usage
+                            // This notifies frontend that next request will trigger compaction
+                            if (totalUsage?.inputTokens != null && autoCompactSettings?.enabled) {
+                                const usage: TokenUsage = {
+                                    inputTokens: totalUsage.inputTokens,
+                                    outputTokens: totalUsage.outputTokens ?? 0,
+                                    cacheReadTokens: totalUsage.cachedInputTokens ?? 0,
+                                };
+                                const outputLimit = caps.maxOutputTokens;
+
+                                if (isOverflow(usage, contextWindow, outputLimit, true)) {
+                                    console.log(
+                                        `[AutoCompact] Post-response overflow detected: inputTokens=${usage.inputTokens}, ` +
+                                            `outputTokens=${usage.outputTokens}, cacheRead=${usage.cacheReadTokens}, ` +
+                                            `contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}`
+                                    );
+                                    // Notify frontend that compaction will be triggered on next request
+                                    this.broadcastThreadSync('context_overflow_detected', {
+                                        threadId,
+                                        totalTokens: contextTokens,
+                                        contextWindow,
+                                        willCompactOnNextRequest: true,
+                                    });
+                                }
+                            }
                         })
                         .catch(err => {
                             console.error('[ContextUsage] Failed to calculate context usage:', err);
