@@ -2,11 +2,11 @@
 
 import { cn } from '@/lib/utils';
 import { useTheme } from '@/hooks/useTheme';
-import { highlightCode } from '@/lib/shikiHighlighter';
-import { diffLines as computeDiffLines, type Change } from 'diff';
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { MultiFileDiff } from '@pierre/diffs/react';
+import type { FileContents } from '@pierre/diffs/react';
+import type { FileDiffOptions } from '@pierre/diffs';
+import { useMemo } from 'react';
 import type { ComponentProps } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
 
 export type EditToolDiffProps = ComponentProps<'div'> & {
     oldString: string;
@@ -74,308 +74,88 @@ const getLanguageFromPath = (filePath: string): string => {
     return languageMap[ext || ''] || 'text';
 };
 
-type DiffLineType = 'added' | 'removed' | 'unchanged';
-
-interface DiffLine {
-    content: string;
-    type: DiffLineType;
-    prefix: string;
-    lineNumber: number;
-}
-
-// Parse Shiki HTML output to extract individual line HTML
-function parseShikiLines(html: string): string[] {
-    const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
-    if (!codeMatch) return [];
-
-    const codeContent = codeMatch[1];
-    const lineStartRegex = /<span class="line"[^>]*>/g;
-    let match;
-    const starts: number[] = [];
-
-    while ((match = lineStartRegex.exec(codeContent)) !== null) {
-        starts.push(match.index);
-    }
-
-    const lines: string[] = [];
-    for (let i = 0; i < starts.length; i++) {
-        const start = starts[i];
-        const end = i + 1 < starts.length ? starts[i + 1] : codeContent.length;
-        let line = codeContent.slice(start, end).trim();
-        if (!line.endsWith('</span>')) {
-            const lastSpanClose = line.lastIndexOf('</span>');
-            if (lastSpanClose !== -1) {
-                line = line.slice(0, lastSpanClose + 7);
-            }
-        }
-        lines.push(line);
-    }
-
-    return lines;
-}
-
 const LINE_HEIGHT = 18;
 const DEFAULT_MAX_VISIBLE_LINES = 20;
-const HIGHLIGHT_THROTTLE_MS = 300;
 
-export const EditToolDiff = ({
-    className,
-    oldString,
-    newString,
-    filePath,
-    startLine = 1,
-    maxVisibleLines = DEFAULT_MAX_VISIBLE_LINES,
-    ...props
-}: EditToolDiffProps) => {
+export const EditToolDiff = ({ className, oldString, newString, filePath, maxVisibleLines = DEFAULT_MAX_VISIBLE_LINES, ...props }: EditToolDiffProps) => {
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
+
     const language = useMemo(() => (filePath ? getLanguageFromPath(filePath) : 'text'), [filePath]);
-    const shouldWrap = language === 'markdown' || language === 'text';
-    const scrollContainerRef = useRef<HTMLDivElement>(null);
-    const userHasScrolledRef = useRef(false);
-    const lastHighlightTimeRef = useRef(0);
-    const pendingHighlightRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const [highlightedLines, setHighlightedLines] = useState<string[]>([]);
-    const [highlightedContent, setHighlightedContent] = useState<string>('');
-
-    const { lines, code, maxLineLength } = useMemo(() => {
-        const diffResult = computeDiffLines(oldString, newString);
-        const resultLines: DiffLine[] = [];
-
-        let oldLineNum = startLine;
-        let newLineNum = startLine;
-
-        diffResult.forEach((change: Change) => {
-            const changeLines = change.value.split('\n');
-            if (changeLines[changeLines.length - 1] === '') {
-                changeLines.pop();
-            }
-
-            changeLines.forEach(line => {
-                if (change.added) {
-                    resultLines.push({ content: line, type: 'added', prefix: '+', lineNumber: newLineNum });
-                    newLineNum++;
-                } else if (change.removed) {
-                    resultLines.push({ content: line, type: 'removed', prefix: '-', lineNumber: oldLineNum });
-                    oldLineNum++;
-                } else {
-                    resultLines.push({ content: line, type: 'unchanged', prefix: ' ', lineNumber: oldLineNum });
-                    oldLineNum++;
-                    newLineNum++;
-                }
-            });
-        });
-
-        const codeStr = resultLines.map(l => l.content).join('\n');
-        const maxLineLength = Math.max(...resultLines.map(l => l.content.length), 0);
-        return { lines: resultLines, code: codeStr, maxLineLength };
-    }, [oldString, newString, startLine]);
-
-    const runHighlight = useCallback(
-        (contentToHighlight: string) => {
-            highlightCode(contentToHighlight, language, isDark)
-                .then(result => {
-                    const parsedLines = parseShikiLines(result);
-                    setHighlightedLines(parsedLines);
-                    setHighlightedContent(contentToHighlight);
-                })
-                .catch(() => {
-                    const plainLines = contentToHighlight
-                        .split('\n')
-                        .map(line => `<span class="line">${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`);
-                    setHighlightedLines(plainLines);
-                    setHighlightedContent(contentToHighlight);
-                });
-        },
-        [language, isDark]
+    const oldFile: FileContents = useMemo(
+        () => ({
+            name: filePath || 'file',
+            contents: oldString,
+            lang: language as FileContents['lang'],
+        }),
+        [filePath, oldString, language]
     );
 
-    // Run syntax highlighting with throttling for streaming
-    useEffect(() => {
-        if (!code) {
-            setHighlightedLines([]);
-            return;
+    const newFile: FileContents = useMemo(
+        () => ({
+            name: filePath || 'file',
+            contents: newString,
+            lang: language as FileContents['lang'],
+        }),
+        [filePath, newString, language]
+    );
+
+    // Custom CSS to make colors more subtle and header sticky
+    const customCSS = `
+        /* Make file header sticky */
+        [data-diffs-header] {
+            position: sticky;
+            top: 0;
+            z-index: 10;
         }
-
-        // Skip if content hasn't changed
-        if (highlightedContent === code) {
-            return;
+        /* Hide the change icon */
+        [data-change-icon] {
+            display: none;
         }
-
-        const now = Date.now();
-        const timeSinceLastHighlight = now - lastHighlightTimeRef.current;
-
-        if (timeSinceLastHighlight >= HIGHLIGHT_THROTTLE_MS) {
-            lastHighlightTimeRef.current = now;
-            runHighlight(code);
-        } else {
-            // Schedule a highlight for later
-            if (pendingHighlightRef.current) {
-                clearTimeout(pendingHighlightRef.current);
-            }
-            pendingHighlightRef.current = setTimeout(() => {
-                lastHighlightTimeRef.current = Date.now();
-                runHighlight(code);
-                pendingHighlightRef.current = null;
-            }, HIGHLIGHT_THROTTLE_MS - timeSinceLastHighlight);
+        /* Override color variables for more subtle colors */
+        :host {
+            /* Muted text colors for +/- indicators */
+            --diffs-addition-color-override: rgba(74, 222, 128, 0.7);
+            --diffs-deletion-color-override: rgba(248, 113, 113, 0.7);
+            /* Muted line number colors */
+            --diffs-fg-number-addition-override: rgba(74, 222, 128, 0.6);
+            --diffs-fg-number-deletion-override: rgba(248, 113, 113, 0.6);
+            /* Subtle background colors */
+            --diffs-bg-addition-override: rgba(34, 197, 94, 0.08);
+            --diffs-bg-addition-number-override: rgba(34, 197, 94, 0.12);
+            --diffs-bg-addition-hover-override: rgba(34, 197, 94, 0.15);
+            --diffs-bg-addition-emphasis-override: rgba(34, 197, 94, 0.2);
+            --diffs-bg-deletion-override: rgba(239, 68, 68, 0.08);
+            --diffs-bg-deletion-number-override: rgba(239, 68, 68, 0.12);
+            --diffs-bg-deletion-hover-override: rgba(239, 68, 68, 0.15);
+            --diffs-bg-deletion-emphasis-override: rgba(239, 68, 68, 0.2);
         }
+    `;
 
-        return () => {
-            if (pendingHighlightRef.current) {
-                clearTimeout(pendingHighlightRef.current);
-            }
-        };
-    }, [code, highlightedContent, runHighlight]);
-
-    // Re-highlight when theme changes
-    useEffect(() => {
-        if (code) {
-            lastHighlightTimeRef.current = Date.now();
-            runHighlight(code);
-        }
-    }, [isDark]); // eslint-disable-line react-hooks/exhaustive-deps
-
-    const rowVirtualizer = useVirtualizer({
-        count: lines.length,
-        getScrollElement: () => scrollContainerRef.current,
-        estimateSize: () => LINE_HEIGHT,
-        overscan: 5,
-    });
-
-    // Detect if user has manually scrolled away from bottom
-    useEffect(() => {
-        const scrollContainer = scrollContainerRef.current;
-        if (!scrollContainer) return;
-
-        const handleScroll = () => {
-            const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
-            const isAtBottom = scrollHeight - scrollTop - clientHeight < 20;
-            userHasScrolledRef.current = !isAtBottom;
-        };
-
-        scrollContainer.addEventListener('scroll', handleScroll);
-        return () => scrollContainer.removeEventListener('scroll', handleScroll);
-    }, []);
-
-    // Auto-scroll to bottom when content changes (during streaming)
-    useEffect(() => {
-        if (userHasScrolledRef.current || !scrollContainerRef.current || lines.length === 0) return;
-
-        const scrollContainer = scrollContainerRef.current;
-        requestAnimationFrame(() => {
-            scrollContainer.scrollTop = scrollContainer.scrollHeight;
-        });
-    }, [lines.length]);
-
-    const getLineBackground = (type: DiffLineType): string | undefined => {
-        if (type === 'added') return 'rgba(34, 197, 94, 0.15)';
-        if (type === 'removed') return 'rgba(239, 68, 68, 0.15)';
-        return undefined;
-    };
-
-    const getLineNumberColor = (type: DiffLineType): string => {
-        if (type === 'added') return 'text-green-600 dark:text-green-400';
-        if (type === 'removed') return 'text-red-600 dark:text-red-400';
-        return 'text-muted-foreground';
-    };
+    const diffOptions: FileDiffOptions<undefined> = useMemo(
+        () => ({
+            theme: {
+                dark: 'github-dark',
+                light: 'github-light',
+            },
+            themeType: isDark ? 'dark' : 'light',
+            diffStyle: 'unified',
+            diffIndicators: 'classic',
+            disableFileHeader: !filePath,
+            overflow: 'scroll',
+            lineDiffType: 'word',
+            unsafeCSS: customCSS,
+        }),
+        [isDark, filePath, customCSS]
+    );
 
     const maxHeight = maxVisibleLines * LINE_HEIGHT;
-    // Check if highlighted content is a valid prefix of current code (for streaming)
-    // or exactly matches (for static content)
-    const isHighlightValid =
-        highlightedLines.length > 0 && (highlightedContent === code || code.startsWith(highlightedContent.slice(0, Math.min(100, highlightedContent.length))));
-
-    const renderWrappedLines = () => {
-        if (lines.length === 0) return null;
-
-        return (
-            <div>
-                {lines.map((diffLine, index) => {
-                    const hasHighlight = isHighlightValid && index < highlightedLines.length;
-
-                    return (
-                        <div key={index} style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex min-w-full">
-                            <span className="sticky left-0 z-10 flex-shrink-0 bg-muted">
-                                <span
-                                    className={cn('select-none min-w-[3.5rem] block text-right pr-2', getLineNumberColor(diffLine.type))}
-                                    style={{ backgroundColor: getLineBackground(diffLine.type) }}
-                                >
-                                    {diffLine.lineNumber}
-                                    <span className="ml-1">{diffLine.prefix}</span>
-                                </span>
-                            </span>
-                            <span className="flex-1 whitespace-pre-wrap break-words">
-                                {hasHighlight ? <span dangerouslySetInnerHTML={{ __html: highlightedLines[index] || '' }} /> : <span>{diffLine.content}</span>}
-                            </span>
-                        </div>
-                    );
-                })}
-            </div>
-        );
-    };
-
-    const renderVirtualizedLines = () => {
-        if (lines.length === 0) return null;
-
-        const estimatedContentWidth = 56 + maxLineLength * 7.2 + 10;
-
-        return (
-            <div
-                style={{
-                    height: `${rowVirtualizer.getTotalSize()}px`,
-                    minWidth: `max(100%, ${estimatedContentWidth}px)`,
-                    position: 'relative',
-                }}
-            >
-                {rowVirtualizer.getVirtualItems().map(virtualItem => {
-                    const diffLine = lines[virtualItem.index];
-                    if (!diffLine) return null;
-
-                    const hasHighlight = isHighlightValid && virtualItem.index < highlightedLines.length;
-
-                    return (
-                        <div
-                            key={virtualItem.key}
-                            style={{
-                                position: 'absolute',
-                                top: 0,
-                                left: 0,
-                                height: `${virtualItem.size}px`,
-                                transform: `translateY(${virtualItem.start}px)`,
-                            }}
-                            className="w-full"
-                        >
-                            <div style={{ backgroundColor: getLineBackground(diffLine.type) }} className="flex min-w-full h-full">
-                                <span className="sticky left-0 z-10 flex-shrink-0 bg-muted">
-                                    <span
-                                        className={cn('select-none min-w-[3.5rem] block text-right pr-2 h-full', getLineNumberColor(diffLine.type))}
-                                        style={{ backgroundColor: getLineBackground(diffLine.type) }}
-                                    >
-                                        {diffLine.lineNumber}
-                                        <span className="ml-1">{diffLine.prefix}</span>
-                                    </span>
-                                </span>
-                                <span className="flex-1 whitespace-pre">
-                                    {hasHighlight ? (
-                                        <span dangerouslySetInnerHTML={{ __html: highlightedLines[virtualItem.index] || '' }} />
-                                    ) : (
-                                        <span>{diffLine.content}</span>
-                                    )}
-                                </span>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-        );
-    };
 
     return (
         <div className={cn('rounded-md border border-border/60 bg-muted/40 overflow-hidden', className)} {...props}>
-            {filePath && <div className="px-3 py-1.5 bg-muted/60 border-b border-border/60 text-xs text-muted-foreground font-mono truncate">{filePath}</div>}
-            <div ref={scrollContainerRef} className="overflow-auto font-mono text-xs leading-[18px]" style={{ maxHeight: `${maxHeight}px` }}>
-                {shouldWrap ? renderWrappedLines() : renderVirtualizedLines()}
+            <div className="overflow-auto font-mono text-xs leading-[18px] [&_pre]:!m-0 [&_pre]:!rounded-none" style={{ maxHeight: `${maxHeight}px` }}>
+                <MultiFileDiff oldFile={oldFile} newFile={newFile} options={diffOptions} />
             </div>
         </div>
     );

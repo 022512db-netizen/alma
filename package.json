@@ -61,6 +61,7 @@
     "@modelcontextprotocol/sdk": "^1.24.3",
     "@mozilla/readability": "^0.6.0",
     "@openrouter/ai-sdk-provider": "^1.5.4",
+    "@pierre/diffs": "^1.0.4",
     "@radix-ui/react-context-menu": "^2.2.16",
     "@sentry/electron": "^7.4.0",
     "@tanstack/react-virtual": "^3.13.12",
