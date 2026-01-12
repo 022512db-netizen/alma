@@ -251,11 +251,6 @@ ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-check.ts v0.0.200 HEAD
 ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
 ```
 
-### 配置要求
-
-需要在 GitHub Secrets 中配置：
-- `ANTHROPIC_API_KEY`: Claude API 密钥
-
 ## 贡献指南
 
 当遇到需要多个 commits 修复的 bug 时，考虑编写 postmortem：
