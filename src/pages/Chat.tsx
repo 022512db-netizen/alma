@@ -1213,14 +1213,25 @@ export function Chat({
         const inputContainer = inputContainerRef.current;
         if (!inputContainer) return;
 
-        const resizeObserver = new ResizeObserver(entries => {
-            for (const entry of entries) {
-                setInputHeight(entry.contentRect.height);
-            }
+        const resizeObserver = new ResizeObserver(() => {
+            // Use getBoundingClientRect for accurate border-box height
+            const height = inputContainer.getBoundingClientRect().height;
+            setInputHeight(height);
         });
 
         resizeObserver.observe(inputContainer);
         return () => resizeObserver.disconnect();
+    }, []);
+
+    // Handle textarea height changes (from drag resize)
+    const handleTextareaHeightChange = useCallback(() => {
+        // Defer to next frame to ensure DOM has updated
+        requestAnimationFrame(() => {
+            const inputContainer = inputContainerRef.current;
+            if (inputContainer) {
+                setInputHeight(inputContainer.getBoundingClientRect().height);
+            }
+        });
     }, []);
 
     // Listen to message container scroll
@@ -2340,6 +2351,7 @@ export function Chat({
                             placeholder={t('chat.typing')}
                             disabled={!selectedModel}
                             resizable
+                            onHeightChange={handleTextareaHeightChange}
                             submitKey={settings?.keybindings?.sendMessage}
                             useSystemCaret={settings?.ui?.useSystemCaret}
                         />
