@@ -200,23 +200,26 @@ class WorkspaceFileWatcher {
     }
 }
 
+export interface BuildFileTreeOptions {
+    showHiddenFiles?: boolean;
+}
+
 // Build file tree for a workspace directory
-export async function buildFileTree(workspacePath: string, relativePath: string = ''): Promise<FileTreeNode[]> {
+export async function buildFileTree(workspacePath: string, relativePath: string = '', options: BuildFileTreeOptions = {}): Promise<FileTreeNode[]> {
+    const { showHiddenFiles = false } = options;
     const fullPath = path.join(workspacePath, relativePath);
     const entries = await fs.readdir(fullPath, { withFileTypes: true });
 
     const nodes: FileTreeNode[] = [];
 
     for (const entry of entries) {
-        // Skip hidden files and common build directories
-        if (
-            entry.name.startsWith('.') ||
-            entry.name === 'node_modules' ||
-            entry.name === 'dist' ||
-            entry.name === 'build' ||
-            entry.name === '.next' ||
-            entry.name === '.cache'
-        ) {
+        // Skip hidden files unless showHiddenFiles is enabled
+        if (!showHiddenFiles && entry.name.startsWith('.')) {
+            continue;
+        }
+
+        // Always skip common build directories
+        if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'build' || entry.name === '.next' || entry.name === '.cache') {
             continue;
         }
 
@@ -224,7 +227,7 @@ export async function buildFileTree(workspacePath: string, relativePath: string 
         const entryFullPath = path.join(fullPath, entry.name);
 
         if (entry.isDirectory()) {
-            const children = await buildFileTree(workspacePath, entryRelativePath);
+            const children = await buildFileTree(workspacePath, entryRelativePath, options);
             nodes.push({
                 name: entry.name,
                 path: entryRelativePath,

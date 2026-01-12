@@ -15,6 +15,8 @@ import {
     FileText,
     Link,
     FolderPlus,
+    Eye,
+    EyeOff,
 } from 'lucide-react';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 import { useTranslation } from 'react-i18next';
@@ -556,25 +558,19 @@ function mergeStreamingFilesWithTree(
     };
 }
 
-// Helper to collect all directory paths from tree for initial expansion
-function collectDirectoryPaths(nodes: FileTreeNode[], level: number, maxLevel: number): string[] {
-    const paths: string[] = [];
-    for (const node of nodes) {
-        if (node.type === 'directory') {
-            if (level < maxLevel) {
-                paths.push(node.path);
-            }
-            if (node.children) {
-                paths.push(...collectDirectoryPaths(node.children, level + 1, maxLevel));
-            }
-        }
-    }
-    return paths;
-}
-
 export const FileExplorer = memo(function FileExplorer() {
-    const { fileTree, isLoadingFiles, selectedFilePath, selectFile, refreshFileTree, streamingFiles, workspacePath, workspaceId } =
-        useArtifactWorkspaceContext();
+    const {
+        fileTree,
+        isLoadingFiles,
+        selectedFilePath,
+        selectFile,
+        refreshFileTree,
+        streamingFiles,
+        workspacePath,
+        workspaceId,
+        showHiddenFiles,
+        setShowHiddenFiles,
+    } = useArtifactWorkspaceContext();
 
     // Track manually expanded/collapsed paths
     const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set());
@@ -612,22 +608,18 @@ export const FileExplorer = memo(function FileExplorer() {
         wasStreamingRef.current = isStreaming;
     }, [isStreaming]);
 
-    // Auto-expand root level directories and folders containing streaming files
+    // Auto-expand folders containing streaming files (only when AI is writing files)
     useEffect(() => {
+        // Only auto-expand when there are streaming files and user hasn't collapsed any folder
+        if (foldersToExpand.size === 0 || userCollapsedDuringStreaming) {
+            return;
+        }
+
         setExpandedPaths(prev => {
             const newSet = new Set(prev);
 
-            // Auto-expand root level directories
-            const rootDirs = collectDirectoryPaths(mergedTree, 0, 1);
-            for (const dir of rootDirs) {
-                newSet.add(dir);
-            }
-
-            // Auto-expand folders containing streaming files (unless user has collapsed any folder)
-            if (!userCollapsedDuringStreaming) {
-                for (const folder of foldersToExpand) {
-                    newSet.add(folder);
-                }
+            for (const folder of foldersToExpand) {
+                newSet.add(folder);
             }
 
             // Only update if something changed
@@ -636,7 +628,7 @@ export const FileExplorer = memo(function FileExplorer() {
             }
             return prev;
         });
-    }, [mergedTree, foldersToExpand, userCollapsedDuringStreaming]);
+    }, [foldersToExpand, userCollapsedDuringStreaming]);
 
     // Toggle expand/collapse for a directory
     const handleToggleExpand = useCallback(
@@ -699,13 +691,29 @@ export const FileExplorer = memo(function FileExplorer() {
         }
     }, [workspaceId, rootNewFolderName, refreshFileTree]);
 
+    // Toggle hidden files handler
+    const handleToggleHiddenFiles = useCallback(() => {
+        setShowHiddenFiles(!showHiddenFiles);
+    }, [showHiddenFiles, setShowHiddenFiles]);
+
     return (
         <div className="h-full flex flex-col">
             <div className="flex items-center justify-between p-2 border-b border-border">
                 <span className="text-xs font-medium text-muted-foreground uppercase">Explorer</span>
-                <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={handleRefresh} disabled={isLoadingFiles}>
-                    <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
-                </Button>
+                <div className="flex items-center gap-0.5">
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-6 rounded-md"
+                        onClick={handleToggleHiddenFiles}
+                        title={showHiddenFiles ? t('fileExplorer.hideHiddenFiles') : t('fileExplorer.showHiddenFiles')}
+                    >
+                        {showHiddenFiles ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                    </Button>
+                    <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={handleRefresh} disabled={isLoadingFiles}>
+                        <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
+                    </Button>
+                </div>
             </div>
             <ContextMenu>
                 <ContextMenuTrigger asChild>

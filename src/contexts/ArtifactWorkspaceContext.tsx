@@ -3,6 +3,7 @@ import { useSettings } from '@/hooks';
 import { ArtifactWorkspaceContext, type ArtifactSidebarTab, type StreamingFile, type TerminalSession } from './artifactWorkspaceContextDef';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { workspaceApiClient, type FileTreeNode, type PreviewServerInfo } from '@/services/workspaceApiClient';
+import { chatApiClient } from '@/services';
 
 // Module-level state to persist across component remounts (e.g., React StrictMode)
 let globalInitializedWorkspaceId: string | null = null;
@@ -47,6 +48,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [workspaceId, setWorkspaceId] = useState<string | null>(null);
     const [workspacePath, setWorkspacePath] = useState<string | null>(null);
     const [isArtifactModeEnabled, setIsArtifactModeEnabled] = useState(false);
+    const [currentThreadId, setCurrentThreadId] = useState<string | null>(null);
 
     // Sidebar state
     const [isOpen, setIsOpenState] = useState(false);
@@ -60,6 +62,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [fileTree, setFileTree] = useState<FileTreeNode[]>([]);
     const [isLoadingFiles, setIsLoadingFiles] = useState(false);
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
+    const [showHiddenFiles, setShowHiddenFilesState] = useState(false);
 
     // File content state
     const [selectedFileContent, setSelectedFileContent] = useState<string | null>(null);
@@ -122,6 +125,29 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             }
         },
         [workspaceId]
+    );
+
+    // Set show hidden files and notify WebSocket
+    const setShowHiddenFiles = useCallback(
+        (show: boolean) => {
+            setShowHiddenFilesState(show);
+            // Send message to WebSocket to update file tree
+            if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                wsRef.current.send(JSON.stringify({ type: 'set_show_hidden_files', showHiddenFiles: show }));
+            }
+            // Persist to thread metadata
+            if (currentThreadId) {
+                chatApiClient
+                    .updateThread(currentThreadId, {
+                        metadata: { showHiddenFiles: show },
+                        skipUpdatedAt: true,
+                    })
+                    .catch(error => {
+                        console.error('[ArtifactWorkspace] Failed to persist showHiddenFiles:', error);
+                    });
+            }
+        },
+        [currentThreadId]
     );
 
     const setWidth = useCallback((newWidth: number) => {
@@ -399,7 +425,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
     // Initialize workspace
     const initWorkspace = useCallback(
-        async (newWorkspaceId: string, newWorkspacePath: string, enableArtifacts: boolean) => {
+        async (newWorkspaceId: string, newWorkspacePath: string, enableArtifacts: boolean, initialShowHiddenFiles?: boolean, threadId?: string) => {
             // Skip if initialization is in progress
             if (globalInitializing) {
                 console.log('[ArtifactWorkspace] Skipping - initialization in progress');
@@ -430,6 +456,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setWorkspaceId(newWorkspaceId);
             setWorkspacePath(newWorkspacePath);
             setIsArtifactModeEnabled(enableArtifacts);
+            setShowHiddenFilesState(initialShowHiddenFiles ?? false);
+            setCurrentThreadId(threadId ?? null);
             setFileTree([]);
             setSelectedFilePath(null);
             setSelectedFileContent(null);
@@ -450,6 +478,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
                 ws.onopen = () => {
                     console.log('[ArtifactWorkspace] WebSocket connected for', newWorkspaceId);
+                    // Send initial showHiddenFiles setting
+                    if (initialShowHiddenFiles) {
+                        ws.send(JSON.stringify({ type: 'set_show_hidden_files', showHiddenFiles: true }));
+                    }
                 };
 
                 ws.onmessage = event => {
@@ -561,6 +593,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setWorkspaceId(null);
         setWorkspacePath(null);
         setIsArtifactModeEnabled(false);
+        setShowHiddenFilesState(false);
+        setCurrentThreadId(null);
         setFileTree([]);
         setSelectedFilePath(null);
         setSelectedFileContent(null);
@@ -601,6 +635,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 selectedFilePath,
                 selectFile,
                 refreshFileTree,
+                showHiddenFiles,
+                setShowHiddenFiles,
                 selectedFileContent,
                 selectedFileLanguage,
                 isLoadingFileContent,

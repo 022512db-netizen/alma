@@ -183,6 +183,11 @@ export interface ChatMessage {
     parentToolCallId?: string | null; // For subagent messages, links to parent tool-Task part
 }
 
+// Thread metadata stored in JSON column
+export interface ChatThreadMetadata {
+    showHiddenFiles?: boolean;
+}
+
 export interface ChatThread {
     id: string;
     title: string;
@@ -198,6 +203,7 @@ export interface ChatThread {
     enableArtifacts?: boolean;
     reasoningEffort?: ReasoningEffort;
     skillIds?: string[] | '__auto_skill__';
+    metadata?: ChatThreadMetadata;
     createdAt: string;
     updatedAt: string;
 }

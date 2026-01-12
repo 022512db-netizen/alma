@@ -41,6 +41,8 @@ export interface ArtifactWorkspaceContextValue {
     selectedFilePath: string | null;
     selectFile: (path: string) => void;
     refreshFileTree: (targetWorkspaceId?: string) => Promise<void>;
+    showHiddenFiles: boolean;
+    setShowHiddenFiles: (show: boolean) => void;
 
     // File content
     selectedFileContent: string | null;
@@ -67,7 +69,7 @@ export interface ArtifactWorkspaceContextValue {
     setActiveTerminal: (sessionId: string | null) => void;
 
     // Initialize/cleanup
-    initWorkspace: (workspaceId: string, workspacePath: string, enableArtifacts: boolean) => Promise<void>;
+    initWorkspace: (workspaceId: string, workspacePath: string, enableArtifacts: boolean, initialShowHiddenFiles?: boolean, threadId?: string) => Promise<void>;
     cleanup: () => void;
 }
 

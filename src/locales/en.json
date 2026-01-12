@@ -1410,7 +1410,9 @@
             "placeholder": "Enter new name",
             "cancel": "Cancel",
             "save": "Save"
-        }
+        },
+        "showHiddenFiles": "Show hidden files",
+        "hideHiddenFiles": "Hide hidden files"
     },
     "workspace": {
         "title": "Workspace",

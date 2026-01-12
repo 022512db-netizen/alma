@@ -350,7 +350,13 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 const workspace = await workspaceApiClient.getWorkspace(targetWorkspaceId);
                 console.log('[ChatLayout] Workspace fetched:', workspace);
                 if (workspace) {
-                    initWorkspace(targetWorkspaceId, workspace.path, currentThread?.enableArtifacts ?? false);
+                    initWorkspace(
+                        targetWorkspaceId,
+                        workspace.path,
+                        currentThread?.enableArtifacts ?? false,
+                        currentThread?.metadata?.showHiddenFiles,
+                        currentThread?.id
+                    );
                 }
             } catch (error: unknown) {
                 console.error('Failed to initialize workspace:', error);
@@ -368,7 +374,15 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             }
         };
         initWorkspaceForThread();
-    }, [threadId, currentThread?.id, currentThread?.enableArtifacts, currentThread?.artifactWorkspaceId, currentThread?.workspaceId, initWorkspace]);
+    }, [
+        threadId,
+        currentThread?.id,
+        currentThread?.enableArtifacts,
+        currentThread?.artifactWorkspaceId,
+        currentThread?.workspaceId,
+        currentThread?.metadata?.showHiddenFiles,
+        initWorkspace,
+    ]);
 
     // Sync SWR thread data to local state (for real-time updates from WebSocket)
     useEffect(() => {

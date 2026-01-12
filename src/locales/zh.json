@@ -1410,7 +1410,9 @@
             "placeholder": "输入新名称",
             "cancel": "取消",
             "save": "保存"
-        }
+        },
+        "showHiddenFiles": "显示隐藏文件",
+        "hideHiddenFiles": "隐藏隐藏文件"
     },
     "workspace": {
         "title": "工作目录",

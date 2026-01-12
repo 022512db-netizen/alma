@@ -6165,12 +6165,23 @@ export class APIServer {
 
                 console.log(`Workspace watcher client connected for ${workspaceId}`);
 
-                // Send initial file tree
-                buildFileTree(workspace.path).then(files => {
-                    if (ws.readyState === WebSocket.OPEN) {
-                        ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
+                // Track showHiddenFiles setting for this connection
+                let showHiddenFiles = false;
+
+                // Helper to build and send file tree
+                const sendFileTree = async () => {
+                    try {
+                        const files = await buildFileTree(workspace.path, '', { showHiddenFiles });
+                        if (ws.readyState === WebSocket.OPEN) {
+                            ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
+                        }
+                    } catch (error) {
+                        console.error('[Workspace WS] Failed to build file tree:', error);
                     }
-                });
+                };
+
+                // Send initial file tree
+                sendFileTree();
 
                 // Debounced file tree rebuild to avoid excessive CPU usage
                 // when multiple file changes occur in quick succession
@@ -6179,17 +6190,23 @@ export class APIServer {
                     if (fileTreeRebuildTimer) {
                         clearTimeout(fileTreeRebuildTimer);
                     }
-                    fileTreeRebuildTimer = setTimeout(async () => {
-                        try {
-                            const files = await buildFileTree(workspace.path);
-                            if (ws.readyState === WebSocket.OPEN) {
-                                ws.send(JSON.stringify({ type: 'file_tree_sync', files }));
-                            }
-                        } catch (error) {
-                            console.error('[Workspace WS] Failed to build file tree after change:', error);
-                        }
-                    }, 1000); // Wait 1 second after last change before rebuilding
+                    fileTreeRebuildTimer = setTimeout(sendFileTree, 1000); // Wait 1 second after last change before rebuilding
                 };
+
+                // Handle incoming messages from client
+                ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
+                    try {
+                        const message = JSON.parse(data.toString());
+                        if (message.type === 'set_show_hidden_files') {
+                            showHiddenFiles = message.showHiddenFiles === true;
+                            console.log(`[Workspace WS] showHiddenFiles set to ${showHiddenFiles} for ${workspaceId}`);
+                            // Immediately rebuild file tree with new setting
+                            sendFileTree();
+                        }
+                    } catch (error) {
+                        console.error('[Workspace WS] Failed to parse message:', error);
+                    }
+                });
 
                 // Set up file watching callback
                 const callback = async (event: FileChangeEvent) => {
@@ -11304,7 +11321,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
     private async getWorkspaceFiles(req: express.Request, res: express.Response) {
         try {
             const { id } = req.params;
-            console.log(`[getWorkspaceFiles] Requested workspace ID: ${id}`);
+            const showHiddenFiles = req.query.showHiddenFiles === 'true';
+            console.log(`[getWorkspaceFiles] Requested workspace ID: ${id}, showHiddenFiles: ${showHiddenFiles}`);
 
             // List all workspaces for debugging
             const allWorkspaces = databaseService.getAllWorkspaces();
@@ -11325,7 +11343,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
 
             console.log(`[getWorkspaceFiles] Building file tree for: ${workspace.path}`);
-            const fileTree = await buildFileTree(workspace.path);
+            const fileTree = await buildFileTree(workspace.path, '', { showHiddenFiles });
             console.log(`[getWorkspaceFiles] File tree built with ${fileTree.length} items`);
             res.json({ files: fileTree, workspacePath: workspace.path });
         } catch (error) {

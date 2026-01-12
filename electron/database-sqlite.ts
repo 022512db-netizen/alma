@@ -1736,6 +1736,17 @@ export class DatabaseService {
             ...updates,
         };
 
+        // Merge metadata instead of replacing
+        if (updates.metadata !== undefined) {
+            const existingThread = this.getThreadById(id);
+            if (existingThread) {
+                updateData.metadata = {
+                    ...(existingThread.metadata || {}),
+                    ...updates.metadata,
+                };
+            }
+        }
+
         // If enabling artifacts and no valid artifact workspace exists, create one
         if (updates.enableArtifacts === true) {
             const existingThread = this.getThreadById(id);
