@@ -708,7 +708,7 @@ export const FileExplorer = memo(function FileExplorer() {
                         onClick={handleToggleHiddenFiles}
                         title={showHiddenFiles ? t('fileExplorer.hideHiddenFiles') : t('fileExplorer.showHiddenFiles')}
                     >
-                        {showHiddenFiles ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
+                        {showHiddenFiles ? <Eye className="size-3" /> : <EyeOff className="size-3" />}
                     </Button>
                     <Button variant="ghost" size="icon" className="size-6 rounded-md" onClick={handleRefresh} disabled={isLoadingFiles}>
                         <RefreshCw className={cn('size-3', isLoadingFiles && 'animate-spin')} />
