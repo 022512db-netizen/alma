@@ -33,6 +33,18 @@
 | [PM-014](./014-export-functionality.md) | 数据导出功能问题 | P1 高 | 01-03 | 6 |
 | [PM-015](./015-skills-auto-selection.md) | Skills 自动选择问题 | P1 高 | 12-31 ~ 01-03 | 7 |
 
+### 更早期的 fix commits (2025-12-09 ~ 2025-12-24)
+
+| ID | 标题 | 严重级别 | 时间范围 | 修复数 |
+|----|------|---------|---------|--------|
+| [PM-016](./016-artifact-sidebar-preview.md) | Artifact Sidebar/Preview 问题 | P2 中 | 12-15 ~ 12-25 | 20 |
+| [PM-017](./017-claude-subscription-oauth.md) | Claude Subscription OAuth 实现 | P1 高 | 12-24 | 9 |
+| [PM-018](./018-acp-codex-integration.md) | ACP/Codex 集成问题 | P1 高 | 12-19 ~ 12-20 | 18 |
+| [PM-019](./019-streaming-delta-performance.md) | Streaming Delta 性能问题 | P1 高 | 12-17 ~ 12-25 | 12 |
+| [PM-020](./020-gallery-masonry-layout.md) | Gallery Masonry 布局问题 | P2 中 | 12-09 ~ 12-10 | 15 |
+| [PM-021](./021-thread-sidebar-dom.md) | Thread/Sidebar DOM 管理问题 | P2 中 | 12-10 ~ 12-18 | 14 |
+| [PM-022](./022-diff-view-ui.md) | Diff View UI 问题 | P2 中 | 12-21 | 13 |
+
 ## 严重级别定义
 
 | 级别 | 定义 | 示例 |
@@ -47,28 +59,29 @@
 ### 按问题类型分布
 
 ```
-竞态条件/并发问题:     ██████████████ 6 (PM-003, PM-004, PM-006, PM-008, PM-010, PM-013)
-UI/视觉渲染问题:       ████████       4 (PM-009, PM-011, PM-014, PM-015)
-API/SDK 兼容性:        ██████         3 (PM-002, PM-007, PM-012)
-架构理解错误:          ████           2 (PM-001, PM-008)
-资源生命周期管理:      ██             1 (PM-005)
+竞态条件/并发问题:     ████████████████████ 9 (PM-003, PM-004, PM-006, PM-008, PM-010, PM-013, PM-019, PM-020, PM-021)
+UI/视觉渲染问题:       ████████████████     8 (PM-009, PM-011, PM-014, PM-015, PM-016, PM-020, PM-021, PM-022)
+API/SDK 兼容性:        ██████████           5 (PM-002, PM-007, PM-012, PM-017, PM-018)
+架构理解错误:          ██████               3 (PM-001, PM-008, PM-018)
+资源生命周期管理:      ████                 2 (PM-005, PM-016)
+流式传输问题:          ████                 2 (PM-013, PM-019)
 ```
 
 ### 按严重级别分布
 
 ```
-P0 严重:  █       1 (PM-003)
-P1 高:    ██████████████████████ 11 (PM-001, PM-002, PM-004, PM-006, PM-007, PM-008, PM-010, PM-012, PM-013, PM-014, PM-015)
-P2 中:    ██████   3 (PM-005, PM-009, PM-011)
+P0 严重:  █           1 (PM-003)
+P1 高:    ██████████████████████████████ 15 (PM-001, PM-002, PM-004, PM-006, PM-007, PM-008, PM-010, PM-012, PM-013, PM-014, PM-015, PM-017, PM-018, PM-019)
+P2 中:    ████████████ 6 (PM-005, PM-009, PM-011, PM-016, PM-020, PM-021, PM-022)
 ```
 
 ### 涉及的主要文件
 
 | 文件 | 涉及的 Postmortem |
 |------|-------------------|
-| `electron/server.ts` | PM-001, PM-004, PM-006, PM-007, PM-013, PM-014, PM-015 |
-| `src/pages/Chat.tsx` | PM-003, PM-004 |
-| `src/components/ChatLayout.tsx` | PM-003, PM-004, PM-013 |
+| `electron/server.ts` | PM-001, PM-004, PM-006, PM-007, PM-013, PM-014, PM-015, PM-017, PM-019 |
+| `src/pages/Chat.tsx` | PM-003, PM-004, PM-019 |
+| `src/components/ChatLayout.tsx` | PM-003, PM-004, PM-013, PM-021 |
 | `electron/plugins/` | PM-002, PM-005, PM-006, PM-008, PM-010 |
 | `electron/tools/webSearch.ts` | PM-005, PM-012 |
 | `electron/tools/webFetch.ts` | PM-012 |
@@ -76,7 +89,12 @@ P2 中:    ██████   3 (PM-005, PM-009, PM-011)
 | `src/themes/` | PM-011 |
 | `src/components/ai-elements/infographic-block.tsx` | PM-009 |
 | `electron/skills/skillsManager.ts` | PM-015 |
-| `electron/database-sqlite.ts` | PM-014, PM-015 |
+| `electron/database-sqlite.ts` | PM-014, PM-015, PM-020 |
+| `src/components/artifacts/` | PM-016 |
+| `electron/acp/` | PM-018 |
+| `src/components/gallery/` | PM-020 |
+| `src/components/sidebar/` | PM-021 |
+| `src/components/diff/` | PM-022 |
 
 ## 关键教训总结
 
@@ -122,6 +140,18 @@ P2 中:    ██████   3 (PM-005, PM-009, PM-011)
 - **添加调试日志**：关键流程需要可观测性
 - **快速回滚是正确的策略**：问题变更应优先回滚
 
+### 7. 第三方集成
+
+- **逆向工程需谨慎**：API 集成需要深入了解隐式验证机制
+- **研究现有实现**：集成前研究已有的开源实现（如 opencode-anthropic-auth）
+- **简单优于复杂**：优先采用简单、经过验证的方法
+
+### 8. 虚拟化和布局
+
+- **虚拟列表特殊处理**：sticky 定位、宽度计算需要额外处理
+- **CSS 布局算法**：理解 columns vs grid 的排列差异
+- **数学公式验证**：宽高比等简单公式也需要验证
+
 ## 推荐行动项
 
 ### 短期（1-2 周）
@@ -166,5 +196,5 @@ P2 中:    ██████   3 (PM-005, PM-009, PM-011)
 ---
 
 *最后更新: 2026-01-12*
-*报告总数: 15*
-*覆盖 commits: ~200+*
+*报告总数: 22*
+*覆盖 commits: ~300+*
