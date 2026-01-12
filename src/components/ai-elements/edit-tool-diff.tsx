@@ -113,6 +113,29 @@ export const EditToolDiff = ({ className, oldString, newString, filePath, maxVis
         [data-change-icon] {
             display: none;
         }
+        /* Style the separator/expand bar */
+        [data-separator] {
+            background-color: transparent !important;
+            min-height: 28px !important;
+        }
+        [data-separator-wrapper] {
+            background-color: transparent !important;
+            opacity: 0.5;
+            font-size: 11px;
+        }
+        [data-separator-content] {
+            background-color: transparent !important;
+            height: 28px !important;
+        }
+        [data-expand-button] {
+            background-color: transparent !important;
+            width: 24px !important;
+            height: 24px !important;
+            opacity: 0.4;
+        }
+        [data-expand-button]:hover {
+            opacity: 0.8;
+        }
         /* Override color variables for more subtle colors */
         :host {
             /* Muted text colors for +/- indicators */
