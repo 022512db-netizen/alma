@@ -1,8 +1,9 @@
 import { useState, useMemo, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
-import { ChevronUp, Circle, CheckCircle2, Loader2 } from 'lucide-react';
+import { ChevronUp, Circle, CheckCircle2, Loader2, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 export type TodoStatus = 'pending' | 'in_progress' | 'completed';
 
@@ -16,9 +17,10 @@ export type TodoItem = {
 interface TodoListIndicatorProps {
     todos: TodoItem[];
     className?: string;
+    onClear?: () => void;
 }
 
-export function TodoListIndicator({ todos, className }: TodoListIndicatorProps) {
+export function TodoListIndicator({ todos, className, onClear }: TodoListIndicatorProps) {
     const { t } = useI18n();
 
     const { completedCount, totalCount, currentTask, allCompleted } = useMemo(() => {
@@ -59,28 +61,47 @@ export function TodoListIndicator({ todos, className }: TodoListIndicatorProps) 
     return (
         <div className={cn('rounded-lg border border-border/50 bg-muted/30 overflow-hidden', className)}>
             {/* Header - clickable to toggle */}
-            <button
-                type="button"
-                className="flex w-full items-center justify-between px-4 py-3 hover:bg-muted/50 transition-colors"
-                onClick={() => setIsExpanded(!isExpanded)}
-            >
-                {!isExpanded && currentTask ? (
-                    /* Collapsed with current task: show task name + progress */
-                    <div className="flex items-center gap-2.5 text-sm min-w-0">
-                        <Loader2 className="size-4 text-muted-foreground animate-spin shrink-0" />
-                        <span className="text-foreground truncate">{currentTask.activeForm || currentTask.content}</span>
-                        <span className="text-muted-foreground shrink-0">
-                            ({completedCount}/{totalCount})
-                        </span>
-                    </div>
-                ) : (
-                    /* Expanded or no current task: show full progress */
-                    <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                        <ChevronUp className={cn('size-4 text-muted-foreground transition-transform duration-200', !isExpanded && 'rotate-180')} />
-                        <span>{t('chat.todo.progress', { completed: completedCount, total: totalCount })}</span>
-                    </div>
+            <div className="flex items-center justify-between px-4 py-3">
+                <button
+                    type="button"
+                    className="flex flex-1 items-center hover:bg-muted/50 transition-colors rounded -mx-2 px-2 py-1"
+                    onClick={() => setIsExpanded(!isExpanded)}
+                >
+                    {!isExpanded && currentTask ? (
+                        /* Collapsed with current task: show task name + progress */
+                        <div className="flex items-center gap-2.5 text-sm min-w-0">
+                            <Loader2 className="size-4 text-muted-foreground animate-spin shrink-0" />
+                            <span className="text-foreground truncate">{currentTask.activeForm || currentTask.content}</span>
+                            <span className="text-muted-foreground shrink-0">
+                                ({completedCount}/{totalCount})
+                            </span>
+                        </div>
+                    ) : (
+                        /* Expanded or no current task: show full progress */
+                        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                            <ChevronUp className={cn('size-4 text-muted-foreground transition-transform duration-200', !isExpanded && 'rotate-180')} />
+                            <span>{t('chat.todo.progress', { completed: completedCount, total: totalCount })}</span>
+                        </div>
+                    )}
+                </button>
+                {onClear && (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button
+                                type="button"
+                                className="ml-2 p-1 rounded hover:bg-muted/50 transition-colors text-muted-foreground hover:text-foreground"
+                                onClick={e => {
+                                    e.stopPropagation();
+                                    onClear();
+                                }}
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">{t('chat.todo.clear')}</TooltipContent>
+                    </Tooltip>
                 )}
-            </button>
+            </div>
 
             {/* Task list - collapsible */}
             <AnimatePresence initial={false}>

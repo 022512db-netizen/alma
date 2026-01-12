@@ -62,15 +62,28 @@ function extractTodosFromMessages(messages: UIMessage[] | undefined): TodoItem[]
     return [];
 }
 
-export function useThreadTodos(messages: UIMessage[] | undefined) {
+// Track cleared threads globally so it persists across hook instances
+const clearedThreadIds = new Set<string>();
+
+export function useThreadTodos(messages: UIMessage[] | undefined, threadId?: string) {
     // State to hold the current todos (from messages or WebSocket updates)
     const [realtimeTodos, setRealtimeTodos] = useState<TodoItem[] | null>(null);
+    // Track if current thread is manually cleared
+    const [manuallyCleared, setManuallyCleared] = useState(() => (threadId ? clearedThreadIds.has(threadId) : false));
+
+    // Sync manuallyCleared state when threadId changes
+    useEffect(() => {
+        if (threadId) {
+            setManuallyCleared(clearedThreadIds.has(threadId));
+        }
+    }, [threadId]);
 
     // Extract todos from messages
     const messagesBasedTodos = useMemo(() => extractTodosFromMessages(messages), [messages]);
 
     // Use realtime todos if available (from WebSocket), otherwise use messages-based
-    const todos = realtimeTodos ?? messagesBasedTodos;
+    // But return empty if user manually cleared
+    const todos = manuallyCleared ? [] : (realtimeTodos ?? messagesBasedTodos);
 
     // Reset realtime todos when messages change significantly (e.g., thread switch)
     const messageCount = messages?.length ?? 0;
@@ -83,18 +96,35 @@ export function useThreadTodos(messages: UIMessage[] | undefined) {
     }, [messageCount, messagesBasedTodos.length]);
 
     // Update todos from WebSocket
-    const updateTodos = useCallback((newTodos: TodoItem[]) => {
-        setRealtimeTodos(newTodos);
-    }, []);
+    const updateTodos = useCallback(
+        (newTodos: TodoItem[]) => {
+            setRealtimeTodos(newTodos);
+            // Reset manually cleared flag when new todos arrive from WebSocket
+            if (threadId) {
+                clearedThreadIds.delete(threadId);
+            }
+            setManuallyCleared(false);
+        },
+        [threadId]
+    );
 
     // Clear realtime todos (when switching threads)
     const clearRealtimeTodos = useCallback(() => {
         setRealtimeTodos(null);
     }, []);
 
+    // Clear all todos (user-initiated)
+    const clearTodos = useCallback(() => {
+        if (threadId) {
+            clearedThreadIds.add(threadId);
+        }
+        setManuallyCleared(true);
+    }, [threadId]);
+
     return {
         todos,
         updateTodos,
         clearRealtimeTodos,
+        clearTodos,
     };
 }

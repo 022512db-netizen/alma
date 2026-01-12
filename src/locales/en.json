@@ -126,7 +126,8 @@
             "files": "file(s)"
         },
         "todo": {
-            "progress": "{{completed}} out of {{total}} tasks completed"
+            "progress": "{{completed}} out of {{total}} tasks completed",
+            "clear": "Clear todo list"
         },
         "messageMenu": {
             "copy": "Copy",

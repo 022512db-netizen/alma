@@ -126,7 +126,8 @@
             "files": "个文件"
         },
         "todo": {
-            "progress": "已完成 {{completed}} / {{total}} 个任务"
+            "progress": "已完成 {{completed}} / {{total}} 个任务",
+            "clear": "清除任务列表"
         },
         "messageMenu": {
             "copy": "复制",

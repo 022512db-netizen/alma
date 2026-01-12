@@ -126,7 +126,8 @@
             "files": "ファイル"
         },
         "todo": {
-            "progress": "{{completed}} / {{total}} タスク完了"
+            "progress": "{{completed}} / {{total}} タスク完了",
+            "clear": "タスクリストをクリア"
         },
         "messageMenu": {
             "copy": "コピー",

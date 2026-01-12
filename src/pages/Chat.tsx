@@ -307,7 +307,7 @@ export function Chat({
     const [contextUsage, setContextUsage] = useState<{ usagePercent: number; totalTokens: number; contextWindow: number } | null>(null);
     // Todo list from hook - extracts from message history
     const uiMessages = useMemo(() => currentThread?.messages?.map(m => m.message), [currentThread?.messages]);
-    const { todos, updateTodos, clearRealtimeTodos } = useThreadTodos(uiMessages);
+    const { todos, updateTodos, clearRealtimeTodos, clearTodos } = useThreadTodos(uiMessages, threadId);
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -2244,7 +2244,7 @@ export function Chat({
                 )}
 
                 {/* Todo list indicator */}
-                {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" />}
+                {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" onClear={clearTodos} />}
 
                 {/* Edit mode indicator */}
                 {editingTargetId && (
