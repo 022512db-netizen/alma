@@ -215,21 +215,29 @@ P2 中:    ██████████████ 7 (PM-005, PM-009, PM-011,
 
 ### Pre-release 检查 (postmortem-check.yml)
 
-在发布新版本前，自动分析即将发布的 commits，检查是否可能触发已知的 postmortem 问题。
+在发布新版本前，自动分析即将发布的 commits，检查是否可能触发已知的 postmortem 问题。**如果检测到问题，会自动调用 Claude Code CLI 进行修复。**
 
 **触发方式**：
-- 手动触发：指定 base_ref 和 head_ref
+- 手动触发：指定 base_ref、head_ref 和 auto_fix 选项
 - PR 触发：自动检查 PR 中的 commits
 
 **工作原理**：
 1. 加载所有现有 postmortem 报告
 2. 分析 commits 涉及的文件和模式
 3. 使用 Claude AI 检测是否可能重现已知问题
-4. 如有问题，在 PR 中评论并阻止合并
+4. **如有问题，自动调用 Claude Code CLI 进行修复**
+5. 修复后自动创建 PR
+
+```
+检测到问题 → Claude Code CLI 读取 postmortem → 自动修复 → 创建 PR
+```
 
 ```bash
 # 手动运行检查
 ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-check.ts v0.0.200 HEAD
+
+# 使用 dry-run 模式测试
+npx tsx scripts/postmortem-check.ts v0.0.200 HEAD --dry-run
 ```
 
 ### Post-release 生成 (postmortem-generate.yml)

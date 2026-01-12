@@ -261,9 +261,35 @@ async function main() {
         }
         console.log(`\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
         console.log(`\n❌ Found ${result.issues.length} potential issue(s). Please review before release.`);
+
+        // Output issues to a file for Claude Code CLI to use
+        const issuesForFix = result.issues.map(issue => {
+            const pm = postmortems.find(p => p.id === issue.postmortemId);
+            return {
+                ...issue,
+                postmortemFile: pm ? `postmortem/${issue.postmortemId.replace('PM-', '').padStart(3, '0')}-*.md` : null,
+                lessonsLearned: pm?.lessonsLearned || [],
+            };
+        });
+
+        const outputPath = path.join(process.cwd(), '.postmortem-issues.json');
+        fs.writeFileSync(outputPath, JSON.stringify(issuesForFix, null, 2));
+        console.log(`\n📄 Issues written to ${outputPath}`);
+
+        // Output to GITHUB_OUTPUT if available
+        if (process.env.GITHUB_OUTPUT) {
+            const issuesSummary = result.issues.map(i => `${i.postmortemId}: ${i.reason}`).join(' | ');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_issues=true\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `issues_count=${result.issues.length}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `issues_summary=${issuesSummary.slice(0, 500)}\n`);
+        }
+
         process.exit(1);
     } else {
         console.log('\n✅ No potential issues found. Safe to release!');
+        if (process.env.GITHUB_OUTPUT) {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_issues=false\n`);
+        }
         process.exit(0);
     }
 }
