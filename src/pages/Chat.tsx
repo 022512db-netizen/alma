@@ -1336,6 +1336,22 @@ export function Chat({
                     }
                     return next;
                 });
+            } else if (message.type === 'message_deleted') {
+                // Handle message deletion - clean up associated permission requests
+                const data = message.data as { id: string; threadId?: string };
+                const deletedMessageId = data.id;
+                setPendingPermissionRequests(prev => {
+                    // Find and remove any permission requests associated with the deleted message
+                    const next = new Map(prev);
+                    let hasChanges = false;
+                    for (const [toolCallId, request] of prev) {
+                        if (request.messageId === deletedMessageId) {
+                            next.delete(toolCallId);
+                            hasChanges = true;
+                        }
+                    }
+                    return hasChanges ? next : prev;
+                });
             } else if (message.type === 'context_compaction_started') {
                 // Handle context compaction started
                 const startData = message.data as { threadId: string; messageCount: number };
