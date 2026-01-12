@@ -24,6 +24,10 @@ on:
     branches: [main]
     types: [opened, synchronize]
 
+permissions:
+  contents: write
+  pull-requests: write
+
 jobs:
   postmortem-check:
     runs-on: ubuntu-latest
@@ -116,17 +120,26 @@ jobs:
             # Run Claude Code CLI
             claude -p "$PROMPT" --allowedTools "Edit,Read,Glob,Grep,Bash" --max-turns 20 2>&1 | tee claude-output.log
 
-            # Check if any files were modified
-            if [[ -n $(git status --porcelain) ]]; then
+            # Check if any code files were modified (excluding temp files)
+            MODIFIED=$(git status --porcelain | grep -v '.postmortem-issues.json' | grep -v 'claude-output.log' || true)
+            if [[ -n "$MODIFIED" ]]; then
               echo "has_fixes=true" >> $GITHUB_OUTPUT
+              echo "Modified files:"
+              echo "$MODIFIED"
             else
               echo "has_fixes=false" >> $GITHUB_OUTPUT
+              echo "No code fixes were made by Claude Code CLI"
             fi
           else
             echo "No issues file found"
             echo "has_fixes=false" >> $GITHUB_OUTPUT
           fi
         continue-on-error: true
+
+      - name: Clean up temp files before PR
+        if: steps.autofix.outputs.has_fixes == 'true'
+        run: |
+          rm -f .postmortem-issues.json claude-output.log
 
       - name: Create Pull Request with fixes
         if: steps.autofix.outputs.has_fixes == 'true'

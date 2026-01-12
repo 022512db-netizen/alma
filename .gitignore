@@ -34,6 +34,10 @@ out
 
 .beads/
 
+# Postmortem check artifacts
+.postmortem-issues.json
+claude-output.log
+
 # Vendor binaries (downloaded during build)
 vendor/
 
