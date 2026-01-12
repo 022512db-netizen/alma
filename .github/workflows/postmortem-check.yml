@@ -1,0 +1,93 @@
+name: Pre-release Postmortem Check
+
+on:
+  # Run before creating a release tag
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: 'Base ref to compare from (e.g., v0.0.200 or last release tag)'
+        required: true
+        type: string
+      head_ref:
+        description: 'Head ref to compare to (default: HEAD)'
+        required: false
+        default: 'HEAD'
+        type: string
+
+  # Also run on PRs to main for early detection
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+
+jobs:
+  postmortem-check:
+    runs-on: ubuntu-latest
+    name: Check for Postmortem Regressions
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Full history for commit analysis
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 9
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Get base ref
+        id: refs
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "base_ref=${{ github.event.inputs.base_ref }}" >> $GITHUB_OUTPUT
+            echo "head_ref=${{ github.event.inputs.head_ref }}" >> $GITHUB_OUTPUT
+          else
+            # For PRs, compare against the base branch
+            echo "base_ref=${{ github.event.pull_request.base.sha }}" >> $GITHUB_OUTPUT
+            echo "head_ref=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run postmortem check
+        id: check
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          npx tsx scripts/postmortem-check.ts "${{ steps.refs.outputs.base_ref }}" "${{ steps.refs.outputs.head_ref }}"
+        continue-on-error: true
+
+      - name: Comment on PR (if issues found)
+        if: github.event_name == 'pull_request' && steps.check.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## ⚠️ Postmortem Check Warning
+
+            This PR may introduce issues similar to those documented in our postmortem reports.
+
+            Please review the workflow logs for details and address any potential regressions before merging.
+
+            [View Workflow Run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`
+            })
+
+      - name: Fail if issues found
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "❌ Postmortem check found potential issues. Please review before release."
+          exit 1
+
+      - name: Success
+        if: steps.check.outcome == 'success'
+        run: |
+          echo "✅ No postmortem regressions detected!"

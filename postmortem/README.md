@@ -211,6 +211,51 @@ P2 中:    ██████████████ 7 (PM-005, PM-009, PM-011,
 3. **Onboarding**：作为新成员了解常见陷阱的资料
 4. **事故处理**：作为模板编写新的事后分析报告
 
+## 自动化工作流
+
+### Pre-release 检查 (postmortem-check.yml)
+
+在发布新版本前，自动分析即将发布的 commits，检查是否可能触发已知的 postmortem 问题。
+
+**触发方式**：
+- 手动触发：指定 base_ref 和 head_ref
+- PR 触发：自动检查 PR 中的 commits
+
+**工作原理**：
+1. 加载所有现有 postmortem 报告
+2. 分析 commits 涉及的文件和模式
+3. 使用 Claude AI 检测是否可能重现已知问题
+4. 如有问题，在 PR 中评论并阻止合并
+
+```bash
+# 手动运行检查
+ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-check.ts v0.0.200 HEAD
+```
+
+### Post-release 生成 (postmortem-generate.yml)
+
+在发布新版本后，自动分析该版本的 fix commits 并生成新的 postmortem 报告。
+
+**触发方式**：
+- Release 发布后自动触发
+- 手动触发：指定版本范围
+
+**工作原理**：
+1. 获取版本范围内的所有 fix commits
+2. 使用 Claude AI 将 commits 分组为事故类别
+3. 为每个类别生成详细的 postmortem 报告
+4. 创建 PR 将报告合并到主分支
+
+```bash
+# 手动生成报告
+ANTHROPIC_API_KEY=xxx npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
+```
+
+### 配置要求
+
+需要在 GitHub Secrets 中配置：
+- `ANTHROPIC_API_KEY`: Claude API 密钥
+
 ## 贡献指南
 
 当遇到需要多个 commits 修复的 bug 时，考虑编写 postmortem：
