@@ -8663,9 +8663,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     console.log(`[AutoCompact:prepareStep] Compacted ${compactionResult.compactedCount} messages`);
 
                                     // Broadcast compaction result via websocket
+                                    // Note: originalTokens/compactedTokens are estimates since ModelMessage compaction
+                                    // doesn't track exact token counts
                                     broadcastThreadSync('context_compacted', {
                                         threadId,
                                         compactedMessageCount: compactionResult.compactedCount,
+                                        originalTokens: totalTokens,
+                                        compactedTokens: Math.floor(contextWindow * 0.6), // Estimate based on target
                                         success: true,
                                         duringMultiTurn: true,
                                     });

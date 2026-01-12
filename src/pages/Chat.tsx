@@ -2151,26 +2151,27 @@ export function Chat({
                     })()}
                     <div ref={messagesEndRef} />
                 </div>
-                {/* Typing indicator */}
-                {(localIsLoading || retryingMessageId) &&
+                {/* Typing indicator - show when loading/retrying with user message last, OR when compacting */}
+                {((localIsLoading || retryingMessageId) &&
                     visibleMessages.length > 0 &&
-                    (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user') && (
-                        <div className="pb-4">
-                            <TypingIndicator
-                                toolAnalysisStage={toolAnalysisStage}
-                                toolAnalysisMessage={toolAnalysisMessage}
-                                selectedTools={toolAnalysisSelectedTools}
-                                skillAnalysisStage={skillAnalysisStage}
-                                skillAnalysisMessage={skillAnalysisMessage}
-                                selectedSkills={skillAnalysisSelectedSkills}
-                                memoryRetrievalStage={memoryRetrievalStage}
-                                memoryRetrievalMessage={memoryRetrievalMessage}
-                                retrievedMemories={retrievedMemories}
-                                isCompacting={isCompacting}
-                                compactionInfo={compactionInfo}
-                            />
-                        </div>
-                    )}
+                    (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user')) ||
+                isCompacting ? (
+                    <div className="pb-4">
+                        <TypingIndicator
+                            toolAnalysisStage={toolAnalysisStage}
+                            toolAnalysisMessage={toolAnalysisMessage}
+                            selectedTools={toolAnalysisSelectedTools}
+                            skillAnalysisStage={skillAnalysisStage}
+                            skillAnalysisMessage={skillAnalysisMessage}
+                            selectedSkills={skillAnalysisSelectedSkills}
+                            memoryRetrievalStage={memoryRetrievalStage}
+                            memoryRetrievalMessage={memoryRetrievalMessage}
+                            retrievedMemories={retrievedMemories}
+                            isCompacting={isCompacting}
+                            compactionInfo={compactionInfo}
+                        />
+                    </div>
+                ) : null}
             </div>
 
             {!followBottom && (
