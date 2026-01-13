@@ -58,7 +58,7 @@ import { useChristmas } from '@/contexts/ChristmasContext';
 import { CHRISTMAS_MARKER, SnowAccumulation } from '@/components/ChristmasEffects';
 import { threadStates } from '@/lib/threadState';
 import { cn } from '@/lib/utils';
-import { PromptsPicker, type PickerSelectResult } from '@/components/PromptsPicker';
+import { PromptsPicker, type PickerSelectResult, type BuiltInCommand } from '@/components/PromptsPicker';
 import { WorkspaceFilesPicker } from '@/components/WorkspaceFilesPicker';
 import { useACPCommands, usePluginCommands } from '@/hooks';
 import { PluginStatusBarInline } from '@/components/PluginStatusBar';
@@ -443,6 +443,9 @@ export function Chat({
     // Fetch plugin commands
     const { commands: pluginCommands, executeCommand: executePluginCommand } = usePluginCommands();
 
+    // Built-in commands
+    const builtInCommands = useMemo<BuiltInCommand[]>(() => [{ id: 'compact', description: t('chat.compact.commandDescription') }], [t]);
+
     // Memoize model options for the combobox to prevent re-renders during streaming
     const modelOptions = useMemo(
         () =>
@@ -771,9 +774,9 @@ export function Chat({
             }
 
             // Detect "/" trigger for prompts picker
-            // Only trigger when "/" is at start or after whitespace, and there are prompts or plugin commands available
+            // Only trigger when "/" is at start or after whitespace, and there are prompts, plugin commands, or built-in commands available
             const match = value.match(/(?:^|\s)\/(\S*)$/);
-            if (match && (prompts.length > 0 || pluginCommands.length > 0)) {
+            if (match && (prompts.length > 0 || pluginCommands.length > 0 || builtInCommands.length > 0)) {
                 setPromptsSearchValue(match[1] || '');
                 setPromptsPickerOpen(true);
             } else {
@@ -792,7 +795,7 @@ export function Chat({
                 setFilesSearchValue('');
             }
         },
-        [threadId, saveThreadState, prompts.length, pluginCommands.length, workspaceId, fileTree.length]
+        [threadId, saveThreadState, prompts.length, pluginCommands.length, builtInCommands.length, workspaceId, fileTree.length]
     );
 
     // Stable callback for textarea onChange to avoid unnecessary re-renders
@@ -852,7 +855,7 @@ export function Chat({
                     }, 50);
                 }
                 // If has input hint, user will type the input and submit manually
-            } else {
+            } else if (result.type === 'plugin-command') {
                 // For plugin commands: execute immediately
                 const command = result.command;
                 setInput(baseInput); // Clear the /command text
@@ -866,6 +869,24 @@ export function Chat({
                     success: `${commandName} completed`,
                     error: err => `${commandName} failed: ${err?.message || 'Unknown error'}`,
                 });
+            } else if (result.type === 'built-in-command') {
+                // For built-in commands: insert command text and auto-submit
+                const command = result.command;
+                const commandText = `/${command.id}`;
+                const finalContent = baseInput ? `${baseInput} ${commandText}` : commandText;
+
+                pendingPromptContentRef.current = finalContent;
+                setInput(finalContent);
+                setPromptsPickerOpen(false);
+                setPromptsSearchValue('');
+
+                // Auto-submit after a short delay
+                setTimeout(() => {
+                    const form = document.querySelector('form[data-slot="prompt-input"]');
+                    if (form) {
+                        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                    }
+                }, 50);
             }
         },
         [input, executePluginCommand]
@@ -2501,6 +2522,7 @@ export function Chat({
                             searchValue={promptsSearchValue}
                             acpCommands={acpCommands}
                             pluginCommands={pluginCommands}
+                            builtInCommands={builtInCommands}
                         />
                         {/* Workspace Files Picker */}
                         <WorkspaceFilesPicker

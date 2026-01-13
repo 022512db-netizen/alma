@@ -118,7 +118,8 @@
         "compact": {
             "success": "Compacted {{count}} messages, saved ~{{tokens}} tokens",
             "error": "Failed to compact context",
-            "noMessages": "Not enough messages to compact"
+            "noMessages": "Not enough messages to compact",
+            "commandDescription": "Compress conversation history to save tokens"
         },
         "contextUsage": {
             "title": "Context Usage",

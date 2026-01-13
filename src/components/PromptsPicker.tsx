@@ -7,9 +7,21 @@ import type { Prompt } from '@/types/prompt';
 import type { ACPAvailableCommand } from '@/types/acp';
 
 /**
- * Unified item type for the picker (can be either a prompt, an ACP command, or a plugin command)
+ * Built-in command definition
  */
-type PickerItem = { type: 'prompt'; data: Prompt } | { type: 'acp-command'; data: ACPAvailableCommand } | { type: 'plugin-command'; data: PluginCommand };
+export interface BuiltInCommand {
+    id: string;
+    description: string;
+}
+
+/**
+ * Unified item type for the picker (can be either a prompt, an ACP command, a plugin command, or a built-in command)
+ */
+type PickerItem =
+    | { type: 'prompt'; data: Prompt }
+    | { type: 'acp-command'; data: ACPAvailableCommand }
+    | { type: 'plugin-command'; data: PluginCommand }
+    | { type: 'built-in-command'; data: BuiltInCommand };
 
 export interface PromptSelectResult {
     type: 'prompt';
@@ -26,7 +38,12 @@ export interface PluginCommandSelectResult {
     command: PluginCommand;
 }
 
-export type PickerSelectResult = PromptSelectResult | ACPCommandSelectResult | PluginCommandSelectResult;
+export interface BuiltInCommandSelectResult {
+    type: 'built-in-command';
+    command: BuiltInCommand;
+}
+
+export type PickerSelectResult = PromptSelectResult | ACPCommandSelectResult | PluginCommandSelectResult | BuiltInCommandSelectResult;
 
 export interface PromptsPickerProps {
     open: boolean;
@@ -37,17 +54,24 @@ export interface PromptsPickerProps {
     acpCommands?: ACPAvailableCommand[];
     /** Plugin commands */
     pluginCommands?: PluginCommand[];
+    /** Built-in commands */
+    builtInCommands?: BuiltInCommand[];
 }
 
-export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCommands = [], pluginCommands = [] }: PromptsPickerProps) {
+export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCommands = [], pluginCommands = [], builtInCommands = [] }: PromptsPickerProps) {
     const { t } = useI18n();
     const { prompts } = usePrompts();
     const [selectedIndex, setSelectedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 
-    // Combine and filter prompts, ACP commands, and plugin commands based on search value
+    // Combine and filter prompts, ACP commands, plugin commands, and built-in commands based on search value
     const filteredItems = useMemo((): PickerItem[] => {
         const search = searchValue.toLowerCase();
+
+        // Filter built-in commands
+        const filteredBuiltInCommands: PickerItem[] = builtInCommands
+            .filter(c => !searchValue || c.id.toLowerCase().includes(search) || c.description.toLowerCase().includes(search))
+            .map(c => ({ type: 'built-in-command' as const, data: c }));
 
         // Filter prompts
         const filteredPrompts: PickerItem[] = prompts
@@ -70,9 +94,9 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
             )
             .map(c => ({ type: 'plugin-command' as const, data: c }));
 
-        // Show ACP commands first, then plugin commands, then prompts
-        return [...filteredACPCommands, ...filteredPluginCommands, ...filteredPrompts];
-    }, [prompts, acpCommands, pluginCommands, searchValue]);
+        // Show built-in commands first, then ACP commands, then plugin commands, then prompts
+        return [...filteredBuiltInCommands, ...filteredACPCommands, ...filteredPluginCommands, ...filteredPrompts];
+    }, [prompts, acpCommands, pluginCommands, builtInCommands, searchValue]);
 
     // Reset selection when filtered list changes or picker opens
     useEffect(() => {
@@ -96,8 +120,10 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                 onSelect({ type: 'prompt', prompt: item.data });
             } else if (item.type === 'acp-command') {
                 onSelect({ type: 'acp-command', command: item.data });
-            } else {
+            } else if (item.type === 'plugin-command') {
                 onSelect({ type: 'plugin-command', command: item.data });
+            } else {
+                onSelect({ type: 'built-in-command', command: item.data });
             }
             onOpenChange(false);
         },
@@ -155,12 +181,12 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
     }, [open, onOpenChange, filteredItems, selectedIndex, handleSelect]);
 
     // Don't render if there are no items to show
-    if (prompts.length === 0 && acpCommands.length === 0 && pluginCommands.length === 0) {
+    if (prompts.length === 0 && acpCommands.length === 0 && pluginCommands.length === 0 && builtInCommands.length === 0) {
         return null;
     }
 
     // Determine header text based on what we're showing
-    const hasCommands = acpCommands.length > 0 || pluginCommands.length > 0;
+    const hasCommands = acpCommands.length > 0 || pluginCommands.length > 0 || builtInCommands.length > 0;
     const hasPrompts = prompts.length > 0;
     const headerText = hasCommands && hasPrompts ? t('chat.commandsAndPrompts') : hasCommands ? t('chat.commands') : t('settings.prompts.title');
 
@@ -190,7 +216,9 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                             ? `prompt-${item.data.id}`
                                             : item.type === 'acp-command'
                                               ? `acp-${item.data.name}`
-                                              : `plugin-${item.data.id}`
+                                              : item.type === 'plugin-command'
+                                                ? `plugin-${item.data.id}`
+                                                : `builtin-${item.data.id}`
                                     }
                                     data-index={index}
                                     onClick={() => handleSelect(item)}
@@ -223,7 +251,7 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                                 <p className="text-xs text-gray-500 truncate mt-0.5">{item.data.description}</p>
                                             </div>
                                         </>
-                                    ) : (
+                                    ) : item.type === 'plugin-command' ? (
                                         <>
                                             <Plug size={14} className="text-blue-500 flex-shrink-0" />
                                             <div className="flex-1 min-w-0">
@@ -233,6 +261,16 @@ export function PromptsPicker({ open, onOpenChange, onSelect, searchValue, acpCo
                                                 <p className="text-xs text-gray-500 truncate mt-0.5">
                                                     {item.data.description || item.data.title || 'Plugin command'}
                                                 </p>
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Terminal size={14} className="text-green-500 flex-shrink-0" />
+                                            <div className="flex-1 min-w-0">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-mono text-xs text-primary">/{item.data.id}</span>
+                                                </div>
+                                                <p className="text-xs text-gray-500 truncate mt-0.5">{item.data.description}</p>
                                             </div>
                                         </>
                                     )}

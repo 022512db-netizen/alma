@@ -118,7 +118,8 @@
         "compact": {
             "success": "{{count}}件のメッセージを圧縮、約{{tokens}}トークンを節約",
             "error": "コンテキストの圧縮に失敗しました",
-            "noMessages": "圧縮するのに十分なメッセージがありません"
+            "noMessages": "圧縮するのに十分なメッセージがありません",
+            "commandDescription": "会話履歴を圧縮してトークンを節約"
         },
         "contextUsage": {
             "title": "コンテキスト使用量",
