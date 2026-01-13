@@ -5233,15 +5233,38 @@ export class APIServer {
         // Mark compacted messages (don't delete them, just mark for LLM to skip)
         const compactedIdSet = new Set(compactionResult.compactedMessageIds);
         const compactedDbIds: string[] = [];
+        const matchingDebug: { dbId: string; uiMsgId: string; matches: boolean }[] = [];
 
         for (const dbMsg of dbMessages) {
             const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
-            if (compactedIdSet.has(uiMsgId)) {
+            const matches = compactedIdSet.has(uiMsgId);
+            matchingDebug.push({ dbId: dbMsg.id, uiMsgId, matches });
+            if (matches) {
                 compactedDbIds.push(dbMsg.id);
                 // Mark message as compacted (will be skipped when sending to LLM)
                 databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
             }
         }
+
+        // DEBUG: Write to file
+        const debugCompactionPath = path.join(app.getPath('userData'), 'debug-compaction.json');
+        fs.writeFileSync(
+            debugCompactionPath,
+            JSON.stringify(
+                {
+                    timestamp: new Date().toISOString(),
+                    threadId,
+                    compactedMessageIds: compactionResult.compactedMessageIds,
+                    dbMessagesIds: dbMessages.map(m => ({ dbId: m.id, uiId: m.message.id })),
+                    matchingDebug,
+                    markedCount: compactedDbIds.length,
+                    markedIds: compactedDbIds,
+                },
+                null,
+                2
+            )
+        );
+        console.log(`[persistCompactionResult] Debug written to: ${debugCompactionPath}`);
 
         // Broadcast metadata updates so frontend knows these messages are compacted
         for (const dbId of compactedDbIds) {
