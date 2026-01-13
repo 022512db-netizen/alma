@@ -1891,7 +1891,12 @@ export function Chat({
             console.log('[Chat] Starting manual compact for thread:', threadId);
             setIsCompacting(true);
             setFollowBottom(true);
-            scrollToBottom();
+            // Delay scroll to ensure compacting UI is rendered first
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    scrollToBottom();
+                });
+            });
             chatApiClient
                 .compactThread(threadId)
                 .then(result => {
