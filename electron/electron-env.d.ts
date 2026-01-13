@@ -27,8 +27,10 @@ interface Window {
     windowControls: {
         minimize: () => Promise<void>;
         maximize: () => Promise<boolean>;
+        fullscreen: () => Promise<boolean>;
         close: () => Promise<void>;
         isMaximized: () => Promise<boolean>;
+        isFullScreen: () => Promise<boolean>;
         isFocused: () => Promise<boolean>;
         onFocusChange: (callback: (focused: boolean) => void) => () => void;
     };

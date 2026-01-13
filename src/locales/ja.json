@@ -1208,7 +1208,9 @@
         "minimize": "最小化",
         "maximize": "最大化",
         "restore": "復元",
-        "close": "閉じる"
+        "close": "閉じる",
+        "fullscreen": "フルスクリーンにする",
+        "exitFullscreen": "フルスクリーンを解除"
     },
     "errors": {
         "failedToCreateThread": "会話の作成に失敗しました",

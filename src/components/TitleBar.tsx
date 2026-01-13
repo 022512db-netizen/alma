@@ -5,22 +5,6 @@ import { useI18n } from '@/hooks';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 
-declare global {
-    interface Window {
-        windowControls: {
-            minimize: () => Promise<void>;
-            maximize: () => Promise<boolean>;
-            close: () => Promise<void>;
-            isMaximized: () => Promise<boolean>;
-            isFocused: () => Promise<boolean>;
-            onFocusChange: (callback: (focused: boolean) => void) => () => void;
-        };
-        platform: {
-            get: () => Promise<string>;
-        };
-    }
-}
-
 interface ChatThreadInfo {
     title: string;
     messageCount: number;

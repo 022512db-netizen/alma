@@ -5,22 +5,6 @@ import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
 
-declare global {
-    interface Window {
-        windowControls: {
-            minimize: () => Promise<void>;
-            maximize: () => Promise<boolean>;
-            close: () => Promise<void>;
-            isMaximized: () => Promise<boolean>;
-            isFocused: () => Promise<boolean>;
-            onFocusChange: (callback: (focused: boolean) => void) => () => void;
-        };
-        platform: {
-            get: () => Promise<string>;
-        };
-    }
-}
-
 interface WindowControlsProps {
     onSidebarToggle?: () => void;
 }
@@ -29,21 +13,24 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
     const { t } = useI18n();
     const { isMac } = usePlatformContext();
     const [isMaximized, setIsMaximized] = useState(false);
+    const [isFullScreen, setIsFullScreen] = useState(false);
     const [isFocused, setIsFocused] = useState(true);
 
     useEffect(() => {
         const initializeWindow = async () => {
             if (window.windowControls) {
                 setIsMaximized(await window.windowControls.isMaximized());
+                setIsFullScreen(await window.windowControls.isFullScreen());
                 setIsFocused(await window.windowControls.isFocused());
             }
         };
 
         initializeWindow();
 
-        const handleMaximizeChange = () => {
+        const handleWindowStateChange = () => {
             if (window.windowControls) {
                 window.windowControls.isMaximized().then(setIsMaximized);
+                window.windowControls.isFullScreen().then(setIsFullScreen);
             }
         };
 
@@ -52,7 +39,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
             cleanupFocusListener = window.windowControls.onFocusChange(setIsFocused);
         }
 
-        const interval = setInterval(handleMaximizeChange, 1000);
+        const interval = setInterval(handleWindowStateChange, 1000);
 
         return () => {
             clearInterval(interval);
@@ -72,6 +59,13 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
         if (window.windowControls) {
             const maximized = await window.windowControls.maximize();
             setIsMaximized(maximized);
+        }
+    };
+
+    const handleFullScreen = async () => {
+        if (window.windowControls) {
+            const fullscreen = await window.windowControls.fullscreen();
+            setIsFullScreen(fullscreen);
         }
     };
 
@@ -119,9 +113,9 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                 </button>
 
                 <button
-                    onClick={handleMaximize}
+                    onClick={handleFullScreen}
                     className="flex items-center justify-center w-3 h-3 group"
-                    title={isMaximized ? t('windowControls.restore') : t('windowControls.maximize')}
+                    title={isFullScreen ? t('windowControls.exitFullscreen') : t('windowControls.fullscreen')}
                 >
                     <div
                         className={cn(
@@ -129,7 +123,7 @@ export function WindowControls({ onSidebarToggle }: WindowControlsProps) {
                             isFocused ? 'bg-green-500 group-hover:bg-green-600' : 'bg-gray-400 group-hover:bg-green-500'
                         )}
                     >
-                        {isMaximized ? (
+                        {isFullScreen ? (
                             <Square
                                 size={6}
                                 className={cn(

@@ -28,8 +28,10 @@ contextBridge.exposeInMainWorld('ipcRenderer', {
 contextBridge.exposeInMainWorld('windowControls', {
     minimize: () => ipcRenderer.invoke('window-minimize'),
     maximize: () => ipcRenderer.invoke('window-maximize'),
+    fullscreen: () => ipcRenderer.invoke('window-fullscreen'),
     close: () => ipcRenderer.invoke('window-close'),
     isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
+    isFullScreen: () => ipcRenderer.invoke('window-is-fullscreen'),
     isFocused: () => ipcRenderer.invoke('window-is-focused'),
     onFocusChange: (callback: (focused: boolean) => void) => {
         ipcRenderer.on('window-focus-changed', (_, focused) => callback(focused));

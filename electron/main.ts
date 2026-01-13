@@ -544,6 +544,21 @@ ipcMain.handle('window-maximize', event => {
     return false;
 });
 
+ipcMain.handle('window-fullscreen', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    if (senderWindow && !senderWindow.isDestroyed()) {
+        const isFullScreen = senderWindow.isFullScreen();
+        senderWindow.setFullScreen(!isFullScreen);
+        return !isFullScreen;
+    }
+    return false;
+});
+
+ipcMain.handle('window-is-fullscreen', event => {
+    const senderWindow = BrowserWindow.fromWebContents(event.sender);
+    return senderWindow && !senderWindow.isDestroyed() ? senderWindow.isFullScreen() : false;
+});
+
 ipcMain.handle('window-close', event => {
     const senderWindow = BrowserWindow.fromWebContents(event.sender);
     if (senderWindow && !senderWindow.isDestroyed()) {
@@ -2021,6 +2036,12 @@ app.whenReady().then(async () => {
     });
     logStartup('Permission handler set');
 
+    // Fix PATH before starting API server
+    // This is needed for MCP servers and Bash tool to find executables in /opt/homebrew/bin, etc.
+    logStartup('Starting PATH fix...');
+    ensurePathFixed();
+    logStartup('PATH fix completed');
+
     // Start API server
     logStartup('Creating APIServer...');
     apiServer = new APIServer();
@@ -2051,14 +2072,6 @@ app.whenReady().then(async () => {
     // Create system tray
     createTray();
     logStartup('Tray created');
-
-    // Fix PATH after window is shown (deferred to not block UI)
-    // This is needed for Bash tool to find executables in /opt/homebrew/bin, etc.
-    setImmediate(() => {
-        logStartup('Starting PATH fix...');
-        ensurePathFixed();
-        logStartup('PATH fix completed');
-    });
 
     // Register default quick chat shortcut
     const defaultShortcut = getDefaultQuickChatShortcut();

@@ -1213,7 +1213,9 @@
         "minimize": "Minimize",
         "maximize": "Maximize",
         "restore": "Restore",
-        "close": "Close"
+        "close": "Close",
+        "fullscreen": "Enter Full Screen",
+        "exitFullscreen": "Exit Full Screen"
     },
     "errors": {
         "failedToCreateThread": "Failed to create thread",
