@@ -166,6 +166,17 @@ class ChatAPIClient {
         });
     }
 
+    async compactThread(threadId: string): Promise<{
+        success: boolean;
+        compactedCount?: number;
+        savedTokens?: number;
+        error?: string;
+    }> {
+        return this.request(`/api/threads/${threadId}/compact`, {
+            method: 'POST',
+        });
+    }
+
     async searchThreads(query: string, options?: { limit?: number; signal?: AbortSignal }): Promise<ThreadSearchResult[]> {
         const trimmed = query.trim();
         if (!trimmed) {

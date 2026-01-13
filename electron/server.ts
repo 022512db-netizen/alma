@@ -1313,6 +1313,7 @@ export class APIServer {
         this.app.delete('/api/threads/:id', this.deleteThread.bind(this));
         this.app.post('/api/threads/:id/branch', this.branchThread.bind(this));
         this.app.post('/api/threads/:id/activate', this.activateThread.bind(this));
+        this.app.post('/api/threads/:id/compact', this.compactThread.bind(this));
 
         // Chat message routes
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
@@ -5216,6 +5217,174 @@ export class APIServer {
         } catch (error) {
             console.error('Error activating thread:', error);
             res.status(500).json({ error: 'Failed to activate thread' });
+        }
+    }
+
+    /**
+     * Manually compact the context for a thread
+     * POST /api/threads/:id/compact
+     */
+    private async compactThread(req: express.Request, res: express.Response) {
+        const { id: threadId } = req.params;
+
+        try {
+            // Get thread and messages
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+
+            const dbMessages = databaseService.getMessagesByThreadId(threadId);
+            if (dbMessages.length < 3) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Not enough messages to compact (minimum 3 required)',
+                });
+            }
+
+            // Get settings
+            const settingsResult = databaseService.getSettings();
+            const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
+            const autoCompactSettings = parsedSettings?.chat?.autoCompact;
+
+            // Determine summary model
+            let summaryModelString = autoCompactSettings?.summaryModel;
+            if (!summaryModelString) {
+                summaryModelString = parsedSettings?.toolModel?.model;
+            }
+            if (!summaryModelString) {
+                summaryModelString = thread.model;
+            }
+            if (!summaryModelString) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'No model configured for summarization',
+                });
+            }
+
+            // Parse model string
+            const summaryParsed = parseModelString(summaryModelString);
+            if (!summaryParsed) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Invalid summary model configuration',
+                });
+            }
+
+            // Get provider
+            const summaryProvider = databaseService.getProviderById(summaryParsed.providerId);
+            if (!summaryProvider || !summaryProvider.enabled) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Summary model provider not found or disabled',
+                });
+            }
+
+            // Get model capabilities for context window
+            const modelCapabilities = await getModelCapabilities(summaryParsed.modelId, summaryProvider.type);
+            const contextWindow = modelCapabilities.contextWindow || 128000; // Default to 128k if not specified
+
+            // Get workspace path from thread
+            const workspace = thread.workspaceId ? databaseService.getAllWorkspaces().find(w => w.id === thread.workspaceId) : undefined;
+            const workspacePath = workspace?.path;
+
+            // Create AI model instance
+            const summaryAiModel = await this.getAIModel(summaryProvider, summaryParsed.modelId, {
+                threadId,
+                workspacePath: workspacePath || undefined,
+            });
+
+            // Broadcast compaction start
+            this.broadcastThreadSync('context_compaction_started', {
+                threadId,
+                messageCount: dbMessages.length,
+            });
+
+            // Get keep recent messages setting
+            const keepRecentMessages = autoCompactSettings?.keepRecentMessages || 4;
+
+            // Convert db messages to UIMessages
+            const messages = dbMessages.map(m => m.message);
+
+            // Perform compaction
+            const compactionResult = await compactContext(messages, '', {
+                targetTokenLimit: Math.floor(contextWindow * 0.6),
+                keepRecentMessages,
+                model: summaryAiModel,
+                onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
+            });
+
+            if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
+                // Persist compaction to database
+                const compactedIdSet = new Set(compactionResult.compactedMessageIds);
+                const dbIdsToDelete: string[] = [];
+
+                for (const dbMsg of dbMessages) {
+                    const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
+                    if (compactedIdSet.has(uiMsgId)) {
+                        dbIdsToDelete.push(dbMsg.id);
+                    }
+                }
+
+                // Delete compacted messages
+                for (const dbId of dbIdsToDelete) {
+                    databaseService.deleteMessage(dbId);
+                }
+
+                // Broadcast message deletions
+                for (const dbId of dbIdsToDelete) {
+                    this.broadcastThreadSync('message_deleted', { messageId: dbId, threadId });
+                }
+
+                // Add summary message if we have one
+                if (compactionResult.summaryMessage) {
+                    const [summaryDbMsg] = databaseService.addMessage(threadId, compactionResult.summaryMessage, {
+                        appendToActivePath: false, // Insert at beginning
+                        metadata: {
+                            isCompactionSummary: true,
+                        },
+                    });
+
+                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(summaryDbMsg));
+                }
+
+                console.log(
+                    `[ManualCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
+                        `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
+                );
+            }
+
+            // Broadcast compaction completion
+            this.broadcastThreadSync('context_compacted', {
+                threadId,
+                originalTokens: compactionResult.originalTokenCount,
+                compactedTokens: compactionResult.compactedTokenCount,
+                compactedMessageCount: compactionResult.compactedMessageCount,
+                success: compactionResult.success,
+            });
+
+            res.json({
+                success: compactionResult.success,
+                compactedCount: compactionResult.compactedMessageCount,
+                savedTokens: compactionResult.originalTokenCount - compactionResult.compactedTokenCount,
+                error: compactionResult.error,
+            });
+        } catch (error) {
+            console.error('Error compacting thread:', error);
+
+            // Broadcast failure to ensure UI doesn't get stuck
+            this.broadcastThreadSync('context_compacted', {
+                threadId,
+                originalTokens: 0,
+                compactedTokens: 0,
+                compactedMessageCount: 0,
+                success: false,
+            });
+
+            res.status(500).json({
+                success: false,
+                error: error instanceof Error ? error.message : 'Failed to compact thread',
+            });
         }
     }
 

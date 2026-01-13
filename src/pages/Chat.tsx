@@ -1856,6 +1856,38 @@ export function Chat({
         // Format message content with quote if present
         const messageContent = fileQuote ? formatQuoteForSubmission(fileQuote, rawMessageContent.trim()) : rawMessageContent;
 
+        // Handle /compact command
+        if (messageContent.trim().toLowerCase() === '/compact') {
+            handleInputChange('');
+            if (!threadId) {
+                toast.error(t('chat.compact.error'));
+                return;
+            }
+            setIsCompacting(true);
+            toast.promise(
+                chatApiClient.compactThread(threadId).then(result => {
+                    if (!result.success) {
+                        throw new Error(result.error || t('chat.compact.error'));
+                    }
+                    return result;
+                }),
+                {
+                    loading: t('chat.autoCompact.compacting'),
+                    success: result => {
+                        if (result.compactedCount === 0) {
+                            return t('chat.compact.noMessages');
+                        }
+                        return t('chat.compact.success', {
+                            count: result.compactedCount,
+                            tokens: result.savedTokens?.toLocaleString() || '0',
+                        });
+                    },
+                    error: err => err.message || t('chat.compact.error'),
+                }
+            );
+            return;
+        }
+
         if ((!messageContent.trim() && attachedFiles.length === 0 && !fileQuote) || !selectedModel) return;
 
         // If currently generating, queue the message instead of sending

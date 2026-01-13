@@ -115,6 +115,11 @@
             "indicatorMessages": "{{count}} 条消息已摘要",
             "indicatorTokens": "节省约 {{saved}} tokens"
         },
+        "compact": {
+            "success": "已压缩 {{count}} 条消息，节省约 {{tokens}} 个 token",
+            "error": "压缩上下文失败",
+            "noMessages": "消息数量不足，无法压缩"
+        },
         "contextUsage": {
             "title": "上下文使用量",
             "tokens": "{{used}} / {{total}} tokens"

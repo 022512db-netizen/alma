@@ -115,6 +115,11 @@
             "indicatorMessages": "{{count}} messages summarized",
             "indicatorTokens": "saved ~{{saved}} tokens"
         },
+        "compact": {
+            "success": "Compacted {{count}} messages, saved ~{{tokens}} tokens",
+            "error": "Failed to compact context",
+            "noMessages": "Not enough messages to compact"
+        },
         "contextUsage": {
             "title": "Context Usage",
             "tokens": "{{used}} / {{total}} tokens"
