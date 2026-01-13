@@ -15,10 +15,11 @@ function PopoverAnchor({ ...props }: React.ComponentProps<typeof PopoverPrimitiv
     return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />;
 }
 
-function PopoverContent({ className, align = 'center', sideOffset = 4, ...props }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
-    return (
+const PopoverContent = React.forwardRef<React.ComponentRef<typeof PopoverPrimitive.Content>, React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>>(
+    ({ className, align = 'center', sideOffset = 4, ...props }, ref) => (
         <PopoverPrimitive.Portal>
             <PopoverPrimitive.Content
+                ref={ref}
                 data-slot="popover-content"
                 align={align}
                 sideOffset={sideOffset}
@@ -30,7 +31,8 @@ function PopoverContent({ className, align = 'center', sideOffset = 4, ...props 
                 {...props}
             />
         </PopoverPrimitive.Portal>
-    );
-}
+    )
+);
+PopoverContent.displayName = PopoverPrimitive.Content.displayName;
 
 export { Popover, PopoverTrigger, PopoverContent, PopoverAnchor };

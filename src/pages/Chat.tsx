@@ -1901,7 +1901,7 @@ export function Chat({
                 .catch(err => {
                     setIsCompacting(false);
                     console.error('[Chat] /compact error:', err);
-                    toast.error(t('chat.compact.error'));
+                    toast.error(err.message || t('chat.compact.error'));
                 });
             return;
         }

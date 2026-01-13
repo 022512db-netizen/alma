@@ -5300,9 +5300,10 @@ export class APIServer {
                 messageCount: dbMessages.length,
             });
 
-            // For manual compact, use a smaller keepRecentMessages (2) to allow compacting more content
-            // This is different from auto-compact which uses the user's configured value
-            const keepRecentMessages = Math.min(autoCompactSettings?.keepRecentMessages || 4, 2);
+            // For manual compact, use a more aggressive value than auto-compact
+            // Cap at 1 to ensure at least some compaction when user explicitly requests it
+            const configuredKeep = autoCompactSettings?.keepRecentMessages || 4;
+            const keepRecentMessages = Math.min(configuredKeep, 1);
 
             // Convert db messages to UIMessages
             const messages = dbMessages.map(m => m.message);
