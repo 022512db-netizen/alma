@@ -102,8 +102,13 @@ class WorkspaceAPIClient {
     }
 
     // Workspace file operations (for artifact sidebar)
-    async getWorkspaceFiles(workspaceId: string): Promise<{ files: FileTreeNode[]; workspacePath: string }> {
-        return this.request(`/api/workspaces/${workspaceId}/files`);
+    async getWorkspaceFiles(workspaceId: string, options?: { showHiddenFiles?: boolean }): Promise<{ files: FileTreeNode[]; workspacePath: string }> {
+        const params = new URLSearchParams();
+        if (options?.showHiddenFiles) {
+            params.set('showHiddenFiles', 'true');
+        }
+        const query = params.toString();
+        return this.request(`/api/workspaces/${workspaceId}/files${query ? `?${query}` : ''}`);
     }
 
     async getWorkspaceFileContent(workspaceId: string, filePath: string): Promise<{ content: string; language: string; path: string }> {

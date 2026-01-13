@@ -63,6 +63,8 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const [isLoadingFiles, setIsLoadingFiles] = useState(false);
     const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
     const [showHiddenFiles, setShowHiddenFilesState] = useState(false);
+    // Ref to track latest showHiddenFiles value for use in callbacks
+    const showHiddenFilesRef = useRef(false);
 
     // File content state
     const [selectedFileContent, setSelectedFileContent] = useState<string | null>(null);
@@ -131,6 +133,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
     const setShowHiddenFiles = useCallback(
         (show: boolean) => {
             setShowHiddenFilesState(show);
+            showHiddenFilesRef.current = show;
             // Send message to WebSocket to update file tree
             if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
                 wsRef.current.send(JSON.stringify({ type: 'set_show_hidden_files', showHiddenFiles: show }));
@@ -191,7 +194,10 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
 
             setIsLoadingFiles(true);
             try {
-                const data = await workspaceApiClient.getWorkspaceFiles(wsId);
+                // Use ref to get latest showHiddenFiles value
+                const data = await workspaceApiClient.getWorkspaceFiles(wsId, {
+                    showHiddenFiles: showHiddenFilesRef.current,
+                });
                 // Double-check workspace hasn't changed during async operation
                 if (globalInitializedWorkspaceId !== wsId) {
                     console.log('[ArtifactWorkspace] refreshFileTree result discarded - workspace changed');
@@ -456,7 +462,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
             setWorkspaceId(newWorkspaceId);
             setWorkspacePath(newWorkspacePath);
             setIsArtifactModeEnabled(enableArtifacts);
-            setShowHiddenFilesState(initialShowHiddenFiles ?? false);
+            const initialHidden = initialShowHiddenFiles ?? false;
+            setShowHiddenFilesState(initialHidden);
+            showHiddenFilesRef.current = initialHidden;
             setCurrentThreadId(threadId ?? null);
             setFileTree([]);
             setSelectedFilePath(null);
@@ -594,6 +602,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
         setWorkspacePath(null);
         setIsArtifactModeEnabled(false);
         setShowHiddenFilesState(false);
+        showHiddenFilesRef.current = false;
         setCurrentThreadId(null);
         setFileTree([]);
         setSelectedFilePath(null);
