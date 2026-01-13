@@ -6616,16 +6616,30 @@ export class APIServer {
             databaseService.updateThread(threadId, { isGenerating: false });
             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
 
-            // Update the last message to mark reasoning as complete (not streaming)
+            // Update the last message to mark reasoning as complete and stop running tools
             const messages = databaseService.getMessagesByThreadId(threadId);
             if (messages.length > 0) {
                 const lastMessage = messages[messages.length - 1];
                 if (lastMessage.message.parts) {
                     let updated = false;
                     const updatedParts = lastMessage.message.parts.map(part => {
+                        // Mark streaming reasoning as done
                         if (part.type === 'reasoning' && (part as any).state === 'streaming') {
                             updated = true;
                             return { ...part, state: 'done' as const };
+                        }
+                        // Mark running tool parts as stopped (output-error with errorText)
+                        // This handles both regular tools (tool-*) and dynamic tools
+                        if (
+                            (part.type?.startsWith('tool-') || part.type === 'dynamic-tool') &&
+                            ((part as any).state === 'input-streaming' || (part as any).state === 'input-available')
+                        ) {
+                            updated = true;
+                            return {
+                                ...part,
+                                state: 'output-error' as const,
+                                errorText: 'Generation stopped',
+                            };
                         }
                         return part;
                     });
