@@ -5337,10 +5337,45 @@ export class APIServer {
                     this.broadcastThreadSync('message_deleted', { messageId: dbId, threadId });
                 }
 
-                // Add summary message if we have one
-                if (compactionResult.summaryMessage) {
-                    const [summaryDbMsg] = databaseService.addMessage(threadId, compactionResult.summaryMessage, {
-                        appendToActivePath: false, // Insert at beginning
+                // Add compaction indicator message (shows in the chat as a divider)
+                const compactionIndicatorMessage: UIMessage = {
+                    id: `compaction-${Date.now()}`,
+                    role: 'assistant',
+                    parts: [
+                        {
+                            type: 'text',
+                            text: `---\n\n🗜️ **Context Compacted**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
+                        },
+                    ],
+                };
+
+                const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
+                    appendToActivePath: true,
+                    metadata: {
+                        isCompactionIndicator: true,
+                        compactedMessageCount: compactionResult.compactedMessageCount,
+                        originalTokens: compactionResult.originalTokenCount,
+                        compactedTokens: compactionResult.compactedTokenCount,
+                    },
+                });
+
+                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
+
+                // Add summary message as context for AI (hidden from user)
+                if (compactionResult.summary && compactionResult.summaryMessage) {
+                    const summaryUserMessage: UIMessage = {
+                        id: `summary-context-${Date.now()}`,
+                        role: 'user',
+                        parts: [
+                            {
+                                type: 'text',
+                                text: `<context_from_earlier_conversation>\n${compactionResult.summary}\n</context_from_earlier_conversation>`,
+                            },
+                        ],
+                    };
+
+                    const [summaryDbMsg] = databaseService.addMessage(threadId, summaryUserMessage, {
+                        appendToActivePath: true,
                         metadata: {
                             isCompactionSummary: true,
                         },
