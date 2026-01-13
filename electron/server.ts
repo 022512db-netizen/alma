@@ -5222,6 +5222,69 @@ export class APIServer {
     }
 
     /**
+     * Persist compaction result to database: mark messages as compacted and add indicator
+     * Shared by both manual and auto compaction
+     */
+    private persistCompactionResult(threadId: string, compactionResult: CompactionResult, dbMessages: { id: string; message: UIMessage }[]): void {
+        if (!compactionResult.success || compactionResult.compactedMessageCount === 0) {
+            return;
+        }
+
+        // Mark compacted messages (don't delete them, just mark for LLM to skip)
+        const compactedIdSet = new Set(compactionResult.compactedMessageIds);
+        const compactedDbIds: string[] = [];
+
+        for (const dbMsg of dbMessages) {
+            const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
+            if (compactedIdSet.has(uiMsgId)) {
+                compactedDbIds.push(dbMsg.id);
+                // Mark message as compacted (will be skipped when sending to LLM)
+                databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
+            }
+        }
+
+        // Broadcast metadata updates so frontend knows these messages are compacted
+        for (const dbId of compactedDbIds) {
+            const updatedMsg = databaseService.getMessageById(dbId);
+            if (updatedMsg) {
+                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
+            }
+        }
+
+        // Create and add compaction indicator message (shows in the chat as a divider)
+        // Store the summary in the indicator's metadata so LLM can use it
+        const compactionIndicatorMessage: UIMessage = {
+            id: `compaction-${Date.now()}`,
+            role: 'assistant',
+            parts: [
+                {
+                    type: 'text',
+                    text: `---\n\n🗜️ **Context Compacted**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
+                },
+            ],
+        };
+
+        const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
+            appendToActivePath: true,
+            metadata: {
+                isCompactionIndicator: true,
+                compactedMessageCount: compactionResult.compactedMessageCount,
+                compactedMessageIds: compactedDbIds, // Store which messages were compacted
+                compactionSummary: compactionResult.summary, // Store summary for LLM context
+                originalTokens: compactionResult.originalTokenCount,
+                compactedTokens: compactionResult.compactedTokenCount,
+            },
+        });
+
+        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
+
+        console.log(
+            `[Compaction] Persisted: ${compactionResult.compactedMessageCount} messages marked, indicator added. ` +
+                `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
+        );
+    }
+
+    /**
      * Manually compact the context for a thread
      * POST /api/threads/:id/compact
      */
@@ -5317,60 +5380,8 @@ export class APIServer {
                 onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
             });
 
-            if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                // Mark compacted messages (don't delete them, just mark for LLM to skip)
-                const compactedIdSet = new Set(compactionResult.compactedMessageIds);
-                const compactedDbIds: string[] = [];
-
-                for (const dbMsg of dbMessages) {
-                    const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
-                    if (compactedIdSet.has(uiMsgId)) {
-                        compactedDbIds.push(dbMsg.id);
-                        // Mark message as compacted (will be skipped when sending to LLM)
-                        databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
-                    }
-                }
-
-                // Broadcast metadata updates so frontend knows these messages are compacted
-                for (const dbId of compactedDbIds) {
-                    const updatedMsg = databaseService.getMessageById(dbId);
-                    if (updatedMsg) {
-                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
-                    }
-                }
-
-                // Add compaction indicator message (shows in the chat as a divider)
-                // Store the summary in the indicator's metadata so LLM can use it
-                const compactionIndicatorMessage: UIMessage = {
-                    id: `compaction-${Date.now()}`,
-                    role: 'assistant',
-                    parts: [
-                        {
-                            type: 'text',
-                            text: `---\n\n🗜️ **Context Compacted**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
-                        },
-                    ],
-                };
-
-                const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
-                    appendToActivePath: true,
-                    metadata: {
-                        isCompactionIndicator: true,
-                        compactedMessageCount: compactionResult.compactedMessageCount,
-                        compactedMessageIds: compactedDbIds, // Store which messages were compacted
-                        compactionSummary: compactionResult.summary, // Store summary for LLM context
-                        originalTokens: compactionResult.originalTokenCount,
-                        compactedTokens: compactionResult.compactedTokenCount,
-                    },
-                });
-
-                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
-
-                console.log(
-                    `[ManualCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
-                        `Tokens: ${compactionResult.originalTokenCount} -> ${compactionResult.compactedTokenCount}`
-                );
-            }
+            // Persist compaction result (mark messages, add indicator)
+            this.persistCompactionResult(threadId, compactionResult, dbMessages);
 
             // Broadcast compaction completion
             this.broadcastThreadSync('context_compacted', {
@@ -8262,64 +8273,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                             // Persist compaction to database and broadcast result
                             if (compactionResult && compactionResult.compactedMessageCount > 0 && compactionResult.success) {
-                                // Get all messages from the database to find the ones to delete
                                 const dbMessages = databaseService.getMessagesByThreadId(threadId);
-
-                                // Build a set of UIMessage IDs that were compacted
-                                const compactedIdSet = new Set(compactionResult.compactedMessageIds);
-
-                                // Mark compacted messages (don't delete them, just mark for LLM to skip)
-                                const compactedDbIds: string[] = [];
-                                for (const dbMsg of dbMessages) {
-                                    // Extract the UIMessage ID from the database ID
-                                    const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
-                                    if (compactedIdSet.has(uiMsgId)) {
-                                        compactedDbIds.push(dbMsg.id);
-                                        // Mark message as compacted (will be skipped when sending to LLM)
-                                        databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
-                                    }
-                                }
-
-                                console.log(`[AutoCompact] Marking ${compactedDbIds.length} messages as compacted`);
-
-                                // Broadcast metadata updates so frontend knows these messages are compacted
-                                for (const dbId of compactedDbIds) {
-                                    const updatedMsg = databaseService.getMessageById(dbId);
-                                    if (updatedMsg) {
-                                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
-                                    }
-                                }
-
-                                // Create and add a compaction indicator message (shows in the chat as a divider)
-                                // Store the summary in the indicator's metadata so LLM can use it
-                                const compactionIndicatorMessage: UIMessage = {
-                                    id: `compaction-${Date.now()}`,
-                                    role: 'assistant',
-                                    parts: [
-                                        {
-                                            type: 'text',
-                                            text: `---\n\n🗜️ **Context Compacted**\n\n${compactionResult.compactedMessageCount} earlier messages were summarized to save context space.\nTokens: ${compactionResult.originalTokenCount.toLocaleString()} → ${compactionResult.compactedTokenCount.toLocaleString()} (saved ~${(compactionResult.originalTokenCount - compactionResult.compactedTokenCount).toLocaleString()})\n\n---`,
-                                        },
-                                    ],
-                                };
-
-                                // Add the compaction indicator message to the database
-                                const [indicatorDbMsg] = databaseService.addMessage(threadId, compactionIndicatorMessage, {
-                                    appendToActivePath: true,
-                                    metadata: {
-                                        isCompactionIndicator: true,
-                                        compactedMessageCount: compactionResult.compactedMessageCount,
-                                        compactedMessageIds: compactedDbIds, // Store which messages were compacted
-                                        compactionSummary: compactionResult.summary, // Store summary for LLM context
-                                        originalTokens: compactionResult.originalTokenCount,
-                                        compactedTokens: compactionResult.compactedTokenCount,
-                                    },
-                                });
-
-                                // Broadcast the indicator message so frontend shows it immediately
-                                this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
-
-                                console.log(`[AutoCompact] Compaction persisted. Messages marked, indicator added.`);
+                                this.persistCompactionResult(threadId, compactionResult, dbMessages);
                             }
 
                             // Always broadcast compaction completion after context_compaction_started was sent
