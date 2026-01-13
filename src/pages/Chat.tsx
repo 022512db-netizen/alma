@@ -1890,6 +1890,8 @@ export function Chat({
             // WebSocket events will also update the state, and handle the completion
             console.log('[Chat] Starting manual compact for thread:', threadId);
             setIsCompacting(true);
+            setFollowBottom(true);
+            scrollToBottom();
             chatApiClient
                 .compactThread(threadId)
                 .then(result => {
