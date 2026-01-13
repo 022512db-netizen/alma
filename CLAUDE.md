@@ -4,6 +4,15 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Important: Check Postmortem Reports First
+
+**Before investigating issues, fixing bugs, or implementing new features**, always search the `postmortem/` directory for related postmortem reports. These reports document past incidents with:
+- Root cause analysis
+- Code snippets showing problematic patterns and fixes
+- Lessons learned and prevention measures
+
+Be careful not to repeat the same mistakes. Learn from historical issues to write more robust code.
+
 ## Development Commands
 
 - `pnpm dev` or `npm run dev` - Start development server with hot reload
