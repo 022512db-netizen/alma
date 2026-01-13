@@ -1625,11 +1625,6 @@ export class DatabaseService {
         const metadata = (thread.metadata || {}) as any;
         if (Array.isArray(metadata.activePath) && metadata.activePath.length > 0) {
             activePath = metadata.activePath;
-            // Debug: Check if activePath contains compaction messages
-            const compactionIds = activePath.filter(id => id.includes('compaction') || id.includes('summary-context'));
-            if (compactionIds.length > 0) {
-                console.log(`[getThreadWithMessages] activePath contains compaction IDs:`, compactionIds);
-            }
         } else {
             // Fallback: linearize by timestamp order - use lightweight query (no message content)
             const linear = this.db
@@ -1677,12 +1672,6 @@ export class DatabaseService {
             const fetchedMessages = this.db.select().from(chatMessages).where(inArray(chatMessages.id, activePath)).all();
             const t5 = Date.now();
             console.log(`[getThreadWithMessages] fetchMessages query: ${t5 - t4}ms, count=${fetchedMessages.length}`);
-            // Debug: Check for compaction messages
-            for (const m of fetchedMessages) {
-                if (m.metadata?.isCompactionIndicator || m.metadata?.isCompactionSummary) {
-                    console.log(`[getThreadWithMessages] Found compaction message in DB: id=${m.id}, metadata=`, JSON.stringify(m.metadata));
-                }
-            }
             // Sort by activePath order
             const mapById = new Map(fetchedMessages.map(m => [m.id, m]));
             messages = activePath.map(mid => mapById.get(mid)).filter((m): m is ChatMessage => m !== undefined);
@@ -1701,13 +1690,6 @@ export class DatabaseService {
                 versionIndex: idx === -1 ? 0 : idx,
                 versionCount: siblings.length,
             };
-        }
-
-        // Debug: Check for compaction messages after enrichment
-        for (const m of messages) {
-            if (m.metadata?.isCompactionIndicator || m.metadata?.isCompactionSummary) {
-                console.log(`[getThreadWithMessages] After enrichment - compaction message: id=${m.id}, metadata=`, JSON.stringify(m.metadata));
-            }
         }
 
         return { ...thread, messages };
