@@ -4965,6 +4965,13 @@ export class APIServer {
             const extractTime = Date.now() - extractStart;
             const totalTime = Date.now() - startTime;
             console.log(`[getThread] id=${id} dbTime=${dbTime}ms extractTime=${extractTime}ms totalTime=${totalTime}ms messageCount=${thread.messages.length}`);
+
+            // Debug: Log compaction indicator messages
+            for (const m of messagesWithExtractedImages) {
+                if (m.metadata?.isCompactionIndicator) {
+                    console.log(`[getThread] Found compaction indicator message: id=${m.id}, metadata=`, JSON.stringify(m.metadata));
+                }
+            }
             res.json({ ...thread, messages: messagesWithExtractedImages });
         } catch (error) {
             console.error('Error getting thread:', error);
