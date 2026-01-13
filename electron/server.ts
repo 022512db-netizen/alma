@@ -7452,8 +7452,10 @@ ${memoryList}`;
             // For compaction indicators, inject the summary as context instead of the indicator itself
             if (dbMsg.metadata?.isCompactionIndicator && dbMsg.metadata?.compactionSummary) {
                 // Add summary as a user message for context
+                // IMPORTANT: Keep the original message ID so that subsequent compactions can correctly
+                // match and mark this message if it needs to be compacted again
                 messages.push({
-                    id: `${dbMsg.message.id}-summary`,
+                    id: dbMsg.message.id,
                     role: 'user',
                     parts: [
                         {
@@ -8233,21 +8235,23 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                         // Only check overflow if the last assistant message is not already a summary
                         // This prevents infinite compaction loops (matching opencode's lastFinished.summary !== true check)
-                        if (lastAssistantUsage && !lastAssistantIsSummary) {
-                            // Get model's output limit for proper overflow calculation
-                            const modelCapabilities = await getModelCapabilities(modelId, provider?.type ?? 'openai');
-                            const outputLimit = modelCapabilities.maxOutputTokens;
+                        if (lastAssistantIsSummary) {
+                            console.log('[AutoCompact] Skipping pre-request check: last assistant message is already a compaction summary');
+                        } else if (lastAssistantUsage) {
+                            // Use actual API token count with threshold check
+                            const threshold = autoCompactSettings.threshold || 80;
+                            const count = lastAssistantUsage.inputTokens + (lastAssistantUsage.cacheReadTokens ?? 0) + lastAssistantUsage.outputTokens;
+                            const usagePercent = (count / contextWindow) * 100;
 
-                            // Use isOverflow: returns true if count > (context - output_reserve)
-                            shouldDoCompact = isOverflow(lastAssistantUsage, contextWindow, outputLimit, autoCompactSettings.enabled);
+                            // Trigger compaction if usage exceeds threshold
+                            shouldDoCompact = usagePercent >= threshold;
 
                             if (shouldDoCompact) {
                                 console.log(
-                                    `[AutoCompact] isOverflow=true: inputTokens=${lastAssistantUsage.inputTokens}, outputTokens=${lastAssistantUsage.outputTokens}, cacheRead=${lastAssistantUsage.cacheReadTokens}, contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}`
+                                    `[AutoCompact] Threshold exceeded: ${usagePercent.toFixed(1)}% >= ${threshold}%, ` +
+                                        `tokens=${count}, contextWindow=${contextWindow}`
                                 );
                             }
-                        } else if (lastAssistantIsSummary) {
-                            console.log('[AutoCompact] Skipping pre-request check: last assistant message is already a compaction summary');
                         } else {
                             // No previous usage data, fall back to character-based estimation with threshold
                             const threshold = autoCompactSettings.threshold || 80;
@@ -9518,7 +9522,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 if (dbMsg.metadata?.isCompacted) continue;
                                 if (dbMsg.metadata?.isCompactionIndicator && dbMsg.metadata?.compactionSummary) {
                                     effectiveMessages.push({
-                                        id: `${dbMsg.message.id}-summary`,
+                                        id: dbMsg.message.id,
                                         role: 'user',
                                         parts: [{ type: 'text', text: dbMsg.metadata.compactionSummary }],
                                     });
