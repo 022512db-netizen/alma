@@ -5235,10 +5235,10 @@ export class APIServer {
             }
 
             const dbMessages = databaseService.getMessagesByThreadId(threadId);
-            if (dbMessages.length < 3) {
+            if (dbMessages.length < 2) {
                 return res.status(400).json({
                     success: false,
-                    error: 'Not enough messages to compact (minimum 3 required)',
+                    error: 'Not enough messages to compact (minimum 2 required)',
                 });
             }
 
@@ -5300,8 +5300,9 @@ export class APIServer {
                 messageCount: dbMessages.length,
             });
 
-            // Get keep recent messages setting
-            const keepRecentMessages = autoCompactSettings?.keepRecentMessages || 4;
+            // For manual compact, use a smaller keepRecentMessages (2) to allow compacting more content
+            // This is different from auto-compact which uses the user's configured value
+            const keepRecentMessages = Math.min(autoCompactSettings?.keepRecentMessages || 4, 2);
 
             // Convert db messages to UIMessages
             const messages = dbMessages.map(m => m.message);

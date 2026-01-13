@@ -161,8 +161,8 @@ export async function compactContext(messages: UIMessage[], systemPrompt: string
     // Calculate original token count
     const originalTokenCount = estimateMessagesTokens(messages) + estimateTokensFromText(systemPrompt);
 
-    // If we have too few messages, don't compact
-    if (messages.length <= keepRecentMessages + 2) {
+    // If we have too few messages to compact (need at least 1 message beyond keepRecentMessages), don't compact
+    if (messages.length <= keepRecentMessages) {
         return {
             summary: '',
             compactedMessages: messages,
