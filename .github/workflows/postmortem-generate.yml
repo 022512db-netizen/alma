@@ -1,9 +1,10 @@
 name: Post-release Postmortem Generator
 
 on:
-  # Trigger after a release is published
-  release:
-    types: [published]
+  # Trigger after a release tag is pushed
+  push:
+    tags:
+      - 'v*'
 
   # Manual trigger for generating postmortems
   workflow_dispatch:
@@ -48,13 +49,13 @@ jobs:
       - name: Get release refs
         id: refs
         run: |
-          if [[ "${{ github.event_name }}" == "release" ]]; then
-            # Get the current release tag
-            CURRENT_TAG="${{ github.event.release.tag_name }}"
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            # Get the current release tag from push event
+            CURRENT_TAG="${{ github.ref_name }}"
             echo "head_ref=$CURRENT_TAG" >> $GITHUB_OUTPUT
 
             # Get the previous release tag
-            PREV_TAG=$(git tag --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '2p')
+            PREV_TAG=$(git tag --sort=-version:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -v "^${CURRENT_TAG}$" | head -1)
             if [ -z "$PREV_TAG" ]; then
               # If no previous tag, use first commit
               PREV_TAG=$(git rev-list --max-parents=0 HEAD)

@@ -1,7 +1,7 @@
 name: Pre-release Postmortem Check
 
 on:
-  # Run before creating a release tag
+  # Manual trigger for checking before release
   workflow_dispatch:
     inputs:
       base_ref:
@@ -13,19 +13,14 @@ on:
         required: false
         default: 'HEAD'
         type: string
-      auto_fix:
-        description: 'Automatically fix issues using Claude Code CLI'
+      fail_on_issues:
+        description: 'Fail the workflow if issues are found'
         required: false
-        default: true
+        default: false
         type: boolean
 
-  # Also run on PRs to main for early detection
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize]
-
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
 
 jobs:
@@ -52,174 +47,42 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Get base ref
-        id: refs
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            echo "base_ref=${{ github.event.inputs.base_ref }}" >> $GITHUB_OUTPUT
-            echo "head_ref=${{ github.event.inputs.head_ref }}" >> $GITHUB_OUTPUT
-            echo "auto_fix=${{ github.event.inputs.auto_fix }}" >> $GITHUB_OUTPUT
-          else
-            # For PRs, compare against the base branch
-            echo "base_ref=${{ github.event.pull_request.base.sha }}" >> $GITHUB_OUTPUT
-            echo "head_ref=${{ github.event.pull_request.head.sha }}" >> $GITHUB_OUTPUT
-            echo "auto_fix=true" >> $GITHUB_OUTPUT
-          fi
-
       - name: Run postmortem check
         id: check
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          npx tsx scripts/postmortem-check.ts "${{ steps.refs.outputs.base_ref }}" "${{ steps.refs.outputs.head_ref }}"
-        continue-on-error: true
+          # Run the check script and capture exit code
+          set +e
+          npx tsx scripts/postmortem-check.ts "${{ github.event.inputs.base_ref }}" "${{ github.event.inputs.head_ref }}"
+          EXIT_CODE=$?
+          set -e
 
-      - name: Install Claude Code CLI
-        if: steps.check.outcome == 'failure' && steps.refs.outputs.auto_fix == 'true'
-        run: |
-          npm install -g @anthropic-ai/claude-code
-
-      - name: Auto-fix with Claude Code CLI
-        id: autofix
-        if: steps.check.outcome == 'failure' && steps.refs.outputs.auto_fix == 'true'
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: |
-          echo "🔧 Attempting to auto-fix issues with Claude Code CLI..."
-
-          # Read the issues file
-          if [[ -f ".postmortem-issues.json" ]]; then
-            ISSUES=$(cat .postmortem-issues.json)
-
-            # Create a prompt for Claude Code
-            PROMPT=$(cat <<'PROMPT_EOF'
-          You are fixing potential regression issues detected by our postmortem check system.
-
-          The following issues were detected in the codebase that might trigger previously documented problems:
-
-          ISSUES_PLACEHOLDER
-
-          For each issue:
-          1. Read the related postmortem file to understand the root cause and fix patterns
-          2. Examine the commit mentioned to understand what was changed
-          3. Apply the recommended fix following the lessons learned from the postmortem
-
-          Important:
-          - Only make minimal, targeted changes to fix the specific issues
-          - Follow the patterns documented in the postmortem reports
-          - Do not introduce new features or refactor unrelated code
-          - If a fix requires significant changes, explain what needs to be done instead of making partial fixes
-
-          After fixing, briefly summarize what was changed.
-          PROMPT_EOF
-          )
-
-            # Replace placeholder with actual issues
-            PROMPT="${PROMPT/ISSUES_PLACEHOLDER/$ISSUES}"
-
-            # Run Claude Code CLI
-            claude -p "$PROMPT" --allowedTools "Edit,Read,Glob,Grep,Bash" --max-turns 20 2>&1 | tee claude-output.log
-
-            # Check if any code files were modified (excluding temp files)
-            MODIFIED=$(git status --porcelain | grep -v '.postmortem-issues.json' | grep -v 'claude-output.log' || true)
-            if [[ -n "$MODIFIED" ]]; then
-              echo "has_fixes=true" >> $GITHUB_OUTPUT
-              echo "Modified files:"
-              echo "$MODIFIED"
-            else
-              echo "has_fixes=false" >> $GITHUB_OUTPUT
-              echo "No code fixes were made by Claude Code CLI"
-            fi
+          if [[ $EXIT_CODE -ne 0 ]]; then
+            echo "issues_found=true" >> $GITHUB_OUTPUT
           else
-            echo "No issues file found"
-            echo "has_fixes=false" >> $GITHUB_OUTPUT
+            echo "issues_found=false" >> $GITHUB_OUTPUT
           fi
-        continue-on-error: true
-
-      - name: Clean up temp files before PR
-        if: steps.autofix.outputs.has_fixes == 'true'
-        run: |
-          rm -f .postmortem-issues.json claude-output.log
-
-      - name: Create Pull Request with fixes
-        if: steps.autofix.outputs.has_fixes == 'true'
-        uses: peter-evans/create-pull-request@v6
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: 'fix: auto-fix postmortem regression issues'
-          title: '🔧 Auto-fix: Postmortem Regression Issues'
-          body: |
-            ## Automated Fix for Postmortem Regressions
-
-            This PR contains automated fixes for potential regression issues detected by the postmortem check system.
-
-            ### Issues Detected
-            ${{ steps.check.outputs.issues_summary || 'See workflow logs for details' }}
-
-            ### What was fixed
-            Claude Code CLI analyzed the issues and applied fixes based on lessons learned from previous postmortem reports.
-
-            ### Review Checklist
-            - [ ] Verify the fixes address the detected issues
-            - [ ] Ensure no unintended side effects
-            - [ ] Run tests to confirm functionality
-
-            ---
-            *This PR was automatically generated by the postmortem-check workflow.*
-
-            <details>
-            <summary>Claude Code Output</summary>
-
-            ```
-            See workflow logs for Claude Code CLI output
-            ```
-            </details>
-          branch: fix/postmortem-regression-${{ github.run_id }}
-          delete-branch: true
-          labels: |
-            bug
-            automated
-            postmortem-fix
-
-      - name: Comment on PR (if issues found and not auto-fixed)
-        if: github.event_name == 'pull_request' && steps.check.outcome == 'failure' && steps.autofix.outputs.has_fixes != 'true'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `## ⚠️ Postmortem Check Warning
-
-            This PR may introduce issues similar to those documented in our postmortem reports.
-
-            **Issues detected:** ${{ steps.check.outputs.issues_count || 'Unknown' }}
-
-            Auto-fix was attempted but could not resolve all issues. Please review the workflow logs and fix manually.
-
-            [View Workflow Run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`
-            })
 
       - name: Summary
         run: |
           echo "## Postmortem Check Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Base Ref:** ${{ github.event.inputs.base_ref }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Head Ref:** ${{ github.event.inputs.head_ref }}" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
 
-          if [[ "${{ steps.check.outcome }}" == "failure" ]]; then
-            echo "⚠️ **Issues Detected:** ${{ steps.check.outputs.issues_count || 'Yes' }}" >> $GITHUB_STEP_SUMMARY
-
-            if [[ "${{ steps.autofix.outputs.has_fixes }}" == "true" ]]; then
-              echo "✅ **Auto-fix Applied:** A PR has been created with fixes" >> $GITHUB_STEP_SUMMARY
-            else
-              echo "❌ **Auto-fix:** Could not automatically fix all issues" >> $GITHUB_STEP_SUMMARY
-            fi
+          if [[ "${{ steps.check.outputs.issues_found }}" == "true" ]]; then
+            echo "⚠️ **Potential issues detected.** Please review the findings above." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "These are AI-analyzed warnings based on historical postmortem reports." >> $GITHUB_STEP_SUMMARY
+            echo "They may not be actual bugs - please evaluate each finding manually." >> $GITHUB_STEP_SUMMARY
           else
-            echo "✅ **No Issues Detected:** Safe to proceed with release" >> $GITHUB_STEP_SUMMARY
+            echo "✅ **No potential issues detected.** Safe to proceed with release." >> $GITHUB_STEP_SUMMARY
           fi
 
-      - name: Fail if issues not fixed
-        if: steps.check.outcome == 'failure' && steps.autofix.outputs.has_fixes != 'true'
+      - name: Fail if requested
+        if: steps.check.outputs.issues_found == 'true' && github.event.inputs.fail_on_issues == 'true'
         run: |
-          echo "❌ Postmortem check found issues that could not be auto-fixed. Please review manually."
+          echo "❌ Postmortem check found potential issues and fail_on_issues is enabled."
           exit 1
