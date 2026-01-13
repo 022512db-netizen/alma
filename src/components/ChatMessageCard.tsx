@@ -1989,22 +1989,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         const compactedTokens = message.metadata?.compactedTokens ?? 0;
         const savedTokens = originalTokens - compactedTokens;
 
-        // Find the summary message (next message after this one with isCompactionSummary)
-        const currentIndex = currentThread.messages.findIndex(m => m.id === message.id);
-        let summaryContent = '';
-        if (currentIndex !== -1 && currentIndex + 1 < currentThread.messages.length) {
-            const nextMessage = currentThread.messages[currentIndex + 1];
-            if (nextMessage.metadata?.isCompactionSummary) {
-                // Extract text from the summary message
-                const textParts = (nextMessage.message.parts || []).filter(isTextPart);
-                summaryContent = textParts
-                    .map(p => p.text)
-                    .join('\n')
-                    .replace(/<context_from_earlier_conversation>\n?/g, '')
-                    .replace(/\n?<\/context_from_earlier_conversation>/g, '')
-                    .trim();
-            }
-        }
+        // Get summary content from metadata (stored directly in the indicator message)
+        const summaryContent = message.metadata?.compactionSummary ?? '';
 
         return (
             <div className="flex items-center justify-center py-4 px-4">
