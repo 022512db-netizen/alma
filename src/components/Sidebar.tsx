@@ -61,6 +61,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     const previousThreadsRef = useRef<ChatThread[]>([]);
     // Track threads that completed Web Animation - these should not be restored by useEffect cleanup
     const animationCompletedIdsRef = useRef<Set<string>>(new Set());
+    // Use ref to store threads to avoid re-creating callbacks on every threads update
+    const threadsRef = useRef(threads);
+    threadsRef.current = threads;
 
     // Inline rename state
     const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
@@ -212,8 +215,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
     const markThreadDeleting = useCallback(
         (thread: ChatThread, fallbackIndex?: number, wasActive?: boolean) => {
-            const baseIndex = threads.findIndex(item => item.id === thread.id);
-            const snapshotIndex = baseIndex >= 0 ? baseIndex : typeof fallbackIndex === 'number' ? fallbackIndex : threads.length;
+            const currentThreads = threadsRef.current;
+            const baseIndex = currentThreads.findIndex(item => item.id === thread.id);
+            const snapshotIndex = baseIndex >= 0 ? baseIndex : typeof fallbackIndex === 'number' ? fallbackIndex : currentThreads.length;
             if (!deletionSnapshotsRef.current.has(thread.id)) {
                 deletionSnapshotsRef.current.set(thread.id, { thread, index: snapshotIndex, wasActive: wasActive ?? false });
             }
@@ -245,7 +249,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 finalizeThreadDeletion(thread.id);
             }, MESSAGE_SMOKE_DURATION_MS);
         },
-        [threads, finalizeThreadDeletion]
+        [finalizeThreadDeletion]
     );
 
     useEffect(() => {
@@ -267,7 +271,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
     const handleThreadDelete = useCallback(
         (thread: ChatThread, isActive: boolean) => {
-            const fallbackIndex = threads.findIndex(item => item.id === thread.id);
+            const currentThreads = threadsRef.current;
+            const fallbackIndex = currentThreads.findIndex(item => item.id === thread.id);
 
             // Use Web Animations API for immediate animation start
             const threadElement = document.querySelector(`[data-thread-id="${thread.id}"]`);
@@ -309,7 +314,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 }, MESSAGE_SMOKE_DURATION_MS);
             }
         },
-        [deleteThread, markThreadDeleting, navigate, threads]
+        [deleteThread, markThreadDeleting, navigate]
     );
 
     // Handle inline rename

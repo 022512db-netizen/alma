@@ -11,7 +11,7 @@ import { useI18n, useSettings, useThreads } from '@/hooks';
 import { ModelWithProvider } from '@/services';
 import { keybindingManager } from '@/lib/keybindings';
 import { getPlatformDefaultKeybindings } from '@/lib/settings';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { ThreadSearchModal } from '@/components/ThreadSearchModal';
 import { useReveal } from '@/contexts/useRevealContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
@@ -51,6 +51,11 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     const [searchOpen, setSearchOpen] = useState(false);
     const [toolModelReminderDismissed, setToolModelReminderDismissed] = useState(false);
     const { buttonsVisible, contentVisible, fadeDuration, immediate } = useReveal();
+
+    // Use ref to store threads to avoid re-running useEffect on every threads update
+    // This prevents excessive re-renders during message generation
+    const threadsRef = useRef(threads);
+    threadsRef.current = threads;
 
     // Extract current thread ID from URL
     const currentThreadId = location.pathname.startsWith('/chat/') ? location.pathname.replace('/chat/', '') : null;
@@ -172,33 +177,35 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
     }, [handleWriteClick, toggleSidebar]);
 
     // Handle thread navigation shortcuts (Ctrl+Tab / Ctrl+Shift+Tab)
+    // Using threadsRef to avoid re-running this effect on every threads update
     useEffect(() => {
         const navigateToThread = (direction: 'next' | 'previous') => {
-            if (threads.length === 0) return;
+            const currentThreads = threadsRef.current;
+            if (currentThreads.length === 0) return;
 
             // If not on a chat page, navigate to the first thread
             if (!currentThreadId) {
-                navigate(`/chat/${threads[0].id}`);
+                navigate(`/chat/${currentThreads[0].id}`);
                 return;
             }
 
             // Find current thread index
-            const currentIndex = threads.findIndex(t => t.id === currentThreadId);
+            const currentIndex = currentThreads.findIndex(t => t.id === currentThreadId);
             if (currentIndex === -1) {
                 // Current thread not found, navigate to first thread
-                navigate(`/chat/${threads[0].id}`);
+                navigate(`/chat/${currentThreads[0].id}`);
                 return;
             }
 
             // Calculate next index with wrap-around
             let nextIndex: number;
             if (direction === 'next') {
-                nextIndex = (currentIndex + 1) % threads.length;
+                nextIndex = (currentIndex + 1) % currentThreads.length;
             } else {
-                nextIndex = (currentIndex - 1 + threads.length) % threads.length;
+                nextIndex = (currentIndex - 1 + currentThreads.length) % currentThreads.length;
             }
 
-            navigate(`/chat/${threads[nextIndex].id}`);
+            navigate(`/chat/${currentThreads[nextIndex].id}`);
         };
 
         const handleNextThread = () => navigateToThread('next');
@@ -211,7 +218,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
             window.removeEventListener('app:nextThread', handleNextThread);
             window.removeEventListener('app:previousThread', handlePreviousThread);
         };
-    }, [threads, currentThreadId, navigate]);
+    }, [currentThreadId, navigate]);
 
     // Initialize and update keybindings when settings change
     useEffect(() => {
