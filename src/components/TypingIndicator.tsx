@@ -78,6 +78,9 @@ export function TypingIndicator({
     let displayMessage: string;
     if (isCompacting) {
         displayMessage = t('chat.autoCompact.compacting');
+    } else if (compactionInfo) {
+        // Show compaction result message when we have compactionInfo but not actively compacting
+        displayMessage = t('chat.autoCompact.compactedTitle');
     } else if (memoryRetrievalStage === 'retrieving' && memoryRetrievalMessage) {
         displayMessage = t('chat.memory.retrieving');
     } else if (skillAnalysisStage && skillAnalysisMessage && !(isConclusiveSkillMessage && hideConclusiveSkillMessage)) {

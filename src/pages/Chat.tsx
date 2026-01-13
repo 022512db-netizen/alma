@@ -2222,11 +2222,12 @@ export function Chat({
                     })()}
                     <div ref={messagesEndRef} />
                 </div>
-                {/* Typing indicator - show when loading/retrying with user message last, OR when compacting */}
+                {/* Typing indicator - show when loading/retrying with user message last, OR when compacting, OR when showing compaction result */}
                 {((localIsLoading || retryingMessageId) &&
                     visibleMessages.length > 0 &&
                     (retryingMessageId || visibleMessages[visibleMessages.length - 1].message.role === 'user')) ||
-                isCompacting ? (
+                isCompacting ||
+                compactionInfo ? (
                     <div className="pb-4">
                         <TypingIndicator
                             toolAnalysisStage={toolAnalysisStage}
