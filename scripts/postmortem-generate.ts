@@ -21,9 +21,12 @@ const POSTMORTEM_DIR = path.join(process.cwd(), 'postmortem');
 
 interface CommitInfo {
     hash: string;
+    shortHash: string;
     message: string;
     diff: string;
+    fullDiff: string;
     date: string;
+    files: string[];
 }
 
 interface PostmortemCategory {
@@ -40,24 +43,48 @@ function getFixCommitsBetween(baseRef: string, headRef: string): CommitInfo[] {
         const lines = output.trim().split('\n').filter(Boolean);
 
         return lines.map(line => {
-            const [hash, ...messageParts] = line.split(' ');
+            const [shortHash, ...messageParts] = line.split(' ');
             const message = messageParts.join(' ');
 
             let diff = '';
+            let fullDiff = '';
             let date = '';
+            let files: string[] = [];
+            let hash = shortHash;
+
             try {
-                diff = execSync(`git show --stat ${hash}`, {
+                // Get full hash
+                hash = execSync(`git rev-parse ${shortHash}`, {
+                    encoding: 'utf-8',
+                }).trim();
+
+                // Get stat diff
+                diff = execSync(`git show --stat ${shortHash}`, {
                     encoding: 'utf-8',
                     maxBuffer: 1024 * 1024,
                 }).slice(0, 3000);
-                date = execSync(`git show -s --format=%ci ${hash}`, {
+
+                // Get full diff for code analysis
+                fullDiff = execSync(`git show -p ${shortHash}`, {
+                    encoding: 'utf-8',
+                    maxBuffer: 5 * 1024 * 1024,
+                }).slice(0, 15000);
+
+                // Get date
+                date = execSync(`git show -s --format=%ci ${shortHash}`, {
                     encoding: 'utf-8',
                 }).trim();
+
+                // Get changed files
+                const filesOutput = execSync(`git show --name-only --format="" ${shortHash}`, {
+                    encoding: 'utf-8',
+                });
+                files = filesOutput.trim().split('\n').filter(Boolean);
             } catch {
                 // Ignore errors
             }
 
-            return { hash, message, diff, date };
+            return { hash, shortHash, message, diff, fullDiff, date, files };
         });
     } catch {
         return [];
@@ -83,30 +110,33 @@ function getNextPostmortemId(): number {
     return maxId + 1;
 }
 
-function loadExistingPostmortems(): string {
-    if (!fs.existsSync(POSTMORTEM_DIR)) {
-        return '';
+function loadSamplePostmortem(): string {
+    // Load a high-quality postmortem as reference
+    const sampleFiles = ['003-thread-switching-data-leakage.md', '025-chat-scroll-state.md', '004-chat-streaming-retry.md'];
+
+    for (const filename of sampleFiles) {
+        const filepath = path.join(POSTMORTEM_DIR, filename);
+        if (fs.existsSync(filepath)) {
+            return fs.readFileSync(filepath, 'utf-8');
+        }
     }
 
-    const files = fs.readdirSync(POSTMORTEM_DIR).filter(f => f.endsWith('.md') && f !== 'README.md');
-    const summaries: string[] = [];
-
-    for (const file of files.slice(-10)) {
-        // Only load recent 10
-        const content = fs.readFileSync(path.join(POSTMORTEM_DIR, file), 'utf-8');
-        const titleMatch = content.match(/^# .*?: (.+)$/m);
-        summaries.push(`- ${file}: ${titleMatch?.[1] || 'Unknown'}`);
-    }
-
-    return summaries.join('\n');
+    return '';
 }
 
-async function categorizeCommits(commits: CommitInfo[]): Promise<PostmortemCategory[]> {
+interface PostmortemCategoryRaw {
+    titleChinese: string;
+    titleEnglish: string;
+    severity: string;
+    commitHashes: string[];
+}
+
+async function categorizeCommits(commits: CommitInfo[]): Promise<(PostmortemCategory & { titleEnglish: string })[]> {
     const client = new Anthropic();
 
     const commitsInfo = commits
         .slice(0, 50)
-        .map(c => `[${c.hash}] ${c.message}\nDate: ${c.date}\nFiles: ${c.diff.slice(0, 500)}`)
+        .map(c => `[${c.shortHash}] ${c.message}\nDate: ${c.date}\nFiles: ${c.files.join(', ')}`)
         .join('\n\n---\n\n');
 
     const response = await client.messages.create({
@@ -133,12 +163,19 @@ Respond in JSON format:
 {
   "categories": [
     {
-      "title": "Short descriptive title in Chinese",
+      "titleChinese": "中文标题（简短描述性标题）",
+      "titleEnglish": "english-slug-for-filename",
       "severity": "P0|P1|P2|P3",
       "commitHashes": ["hash1", "hash2", ...]
     }
   ]
 }
+
+IMPORTANT for titleEnglish:
+- Use lowercase kebab-case (e.g., "thread-switching-data-leakage", "chat-scroll-state")
+- Keep it concise but descriptive (2-5 words)
+- This will be used as the filename, so NO Chinese characters
+- Examples: "gemini-attemptcompletion", "plugin-esbuild-build", "oauth-mcp-connection"
 
 Severity levels:
 - P0: Data security or complete feature failure
@@ -160,10 +197,11 @@ Only create categories with 2+ related commits. Single isolated fixes should be 
         const jsonMatch = content.text.match(/\{[\s\S]*\}/);
         if (jsonMatch) {
             const parsed = JSON.parse(jsonMatch[0]);
-            const commitMap = new Map(commits.map(c => [c.hash, c]));
+            const commitMap = new Map(commits.map(c => [c.shortHash, c]));
 
-            return parsed.categories.map((cat: { title: string; severity: string; commitHashes: string[] }) => ({
-                title: cat.title,
+            return parsed.categories.map((cat: PostmortemCategoryRaw) => ({
+                title: cat.titleChinese,
+                titleEnglish: cat.titleEnglish,
                 severity: cat.severity,
                 commits: cat.commitHashes.map((h: string) => commitMap.get(h)).filter((c: CommitInfo | undefined): c is CommitInfo => c !== undefined),
             }));
@@ -175,32 +213,62 @@ Only create categories with 2+ related commits. Single isolated fixes should be 
     return [];
 }
 
-async function generatePostmortem(category: PostmortemCategory, id: number, existingPostmortems: string): Promise<string> {
+async function generatePostmortem(category: PostmortemCategory & { titleEnglish: string }, id: number, samplePostmortem: string): Promise<string> {
     const client = new Anthropic();
 
-    const commitsDetail = category.commits.map(c => `### ${c.hash}: ${c.message}\nDate: ${c.date}\n\`\`\`\n${c.diff}\n\`\`\``).join('\n\n');
+    // Prepare detailed commit information with full diffs
+    const commitsDetail = category.commits
+        .map(
+            c => `### Commit \`${c.shortHash}\`: ${c.message}
+**Date**: ${c.date}
+**Files**: ${c.files.join(', ')}
+
+<diff>
+${c.fullDiff}
+</diff>`
+        )
+        .join('\n\n---\n\n');
+
+    // Create commit table for timeline
+    const commitTable = category.commits
+        .map(c => {
+            const dateStr = c.date.split(' ')[0]; // Extract just the date part
+            return `| ${dateStr} | ${c.message} | \`${c.shortHash}\` |`;
+        })
+        .join('\n');
+
+    // Create commit reference table
+    const commitRefTable = category.commits.map(c => `| \`${c.shortHash}\` | ${c.message} |`).join('\n');
 
     const response = await client.messages.create({
         model: 'claude-sonnet-4-20250514',
-        max_tokens: 8192,
+        max_tokens: 16384,
         messages: [
             {
                 role: 'user',
-                content: `You are an expert at writing professional postmortem reports for software incidents.
+                content: `You are an expert at writing professional, detailed postmortem reports for software incidents.
 
-## Existing Postmortems (for reference)
-${existingPostmortems}
+## REFERENCE: High-Quality Sample Postmortem
+Study this sample postmortem carefully. Your output should match this level of detail, structure, and professionalism:
+
+<sample_postmortem>
+${samplePostmortem.slice(0, 8000)}
+</sample_postmortem>
 
 ## Incident Information
-Title: ${category.title}
-Severity: ${category.severity}
-Number of Fixes: ${category.commits.length}
+- **ID**: PM-${String(id).padStart(3, '0')}
+- **Title (Chinese)**: ${category.title}
+- **Title (English)**: ${category.titleEnglish}
+- **Severity**: ${category.severity}
+- **Number of Fixes**: ${category.commits.length}
 
-## Commits Detail
+## Commits Detail (with full diffs)
 ${commitsDetail}
 
-## Task
-Write a detailed postmortem report in Chinese following this structure:
+## TASK
+Write a comprehensive, professional postmortem report in **Chinese** that matches the quality and detail level of the sample above.
+
+### REQUIRED STRUCTURE:
 
 # Postmortem: ${category.title}
 
@@ -209,61 +277,96 @@ Write a detailed postmortem report in Chinese following this structure:
 | 属性 | 值 |
 |------|-----|
 | **事故 ID** | PM-${String(id).padStart(3, '0')} |
-| **严重级别** | ${category.severity} |
-| **影响范围** | [describe affected users/features] |
-| **发生时间** | [date range from commits] |
-| **持续时间** | [duration] |
+| **严重级别** | ${category.severity} - [Chinese severity description] |
+| **影响范围** | [Specific description of affected users/features based on the code changes] |
+| **发生时间** | [Date range from commits] |
+| **持续时间** | [Calculate duration from first to last fix commit] |
 | **修复 Commits** | ${category.commits.length} 个 |
 
 ## 事故描述
 
-[Detailed description of what went wrong]
+[Write a detailed paragraph explaining:
+- What went wrong (based on the fix commits)
+- How it manifested to users
+- The scope of the problem]
 
 ## 时间线
 
 | 时间 | 事件 | Commit |
 |------|------|--------|
-[Timeline of each fix commit]
+${commitTable}
 
 ## 根因分析
 
-### 问题 1: [Problem Title]
+[For EACH significant problem found in the commits, create a section like this:]
 
-**问题**：[Description]
+### 问题 N: [Descriptive Problem Title]
 
-**修复**：
+**文件**: \`[filepath]\`
+
+**问题**：[Detailed explanation of what was wrong]
+
 \`\`\`typescript
-// Code snippet showing the fix
+// 问题代码
+[Extract the BEFORE code from the diff - lines starting with -]
 \`\`\`
 
-[Repeat for each major problem]
+**修复**：[Explanation of how it was fixed]
+
+\`\`\`typescript
+// 修复代码
+[Extract the AFTER code from the diff - lines starting with +]
+\`\`\`
+
+## 修复事故的 Commits
+
+| Commit | 描述 |
+|--------|------|
+${commitRefTable}
 
 ## 用户影响
 
-| 影响类型 | 描述 |
-|---------|------|
-[Impact table]
+| 影响类型 | 严重程度 | 描述 |
+|---------|---------|------|
+[List specific impacts based on the code changes]
 
 ## 经验教训
 
 ### 1. [Lesson Title]
-[Description with actionable items]
+[Detailed lesson with actionable items]
+
+**行动项**: [Specific action to prevent recurrence]
+
+[Add 2-3 lessons learned]
 
 ## 预防措施
 
 ### 短期
-- [ ] [Action item]
+- [ ] [Specific short-term action item]
+- [ ] [Another action item]
 
 ### 长期
-- [ ] [Action item]
+- [ ] [Long-term architectural improvement]
+- [ ] [Process improvement]
 
 ## 相关文档
 
-- [File paths and references]
+[List all files mentioned in the commits]
+- \`filepath1\` - [Brief description]
+- \`filepath2\` - [Brief description]
 
 ---
 
-Write a complete, professional postmortem following this format exactly. Include actual code snippets from the commits when relevant.`,
+### CRITICAL REQUIREMENTS:
+1. **Extract actual code snippets** from the diffs - show real BEFORE/AFTER code
+2. **Be specific** - use actual file names, function names, and line numbers from the commits
+3. **Professional tone** - this is a formal incident report
+4. **Chinese language** - all content should be in Chinese (except code and technical terms)
+5. **Match sample quality** - your report should be as detailed and well-structured as the sample
+6. **Include all commits** - reference every commit in the timeline and analysis
+7. **Root cause analysis** - deeply analyze WHY the bug occurred, not just what was changed
+
+Output ONLY the postmortem document, no additional commentary.`,
             },
         ],
     });
@@ -350,8 +453,11 @@ async function main() {
         process.exit(0);
     }
 
-    // Load existing postmortems for context
-    const existingPostmortems = loadExistingPostmortems();
+    // Load sample postmortem for reference
+    const samplePostmortem = loadSamplePostmortem();
+    if (!samplePostmortem) {
+        console.warn('⚠️ No sample postmortem found for reference');
+    }
 
     // Generate postmortems
     let nextId = getNextPostmortemId();
@@ -362,13 +468,13 @@ async function main() {
 
         console.log(`\n📝 Generating postmortem for: ${category.title}`);
 
-        const postmortem = await generatePostmortem(category, nextId, existingPostmortems);
+        const postmortem = await generatePostmortem(category, nextId, samplePostmortem);
         if (!postmortem) continue;
 
-        // Generate filename
-        const slug = category.title
+        // Generate filename using English slug
+        const slug = category.titleEnglish
             .toLowerCase()
-            .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-')
+            .replace(/[^a-z0-9]+/g, '-')
             .replace(/^-|-$/g, '')
             .slice(0, 50);
 
