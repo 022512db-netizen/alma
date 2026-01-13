@@ -5380,6 +5380,16 @@ export class APIServer {
                 onProgress: (stage, msg) => console.log(`[ManualCompact] ${stage}: ${msg}`),
             });
 
+            // Try to get accurate originalTokenCount from last assistant message's usage
+            for (let i = dbMessages.length - 1; i >= 0; i--) {
+                const usage = dbMessages[i].metadata?.usage;
+                if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
+                    // Use accurate API value instead of estimate
+                    compactionResult.originalTokenCount = usage.inputTokens + (usage.outputTokens ?? 0);
+                    break;
+                }
+            }
+
             // Persist compaction result (mark messages, add indicator)
             this.persistCompactionResult(threadId, compactionResult, dbMessages);
 
@@ -8311,6 +8321,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             // Persist compaction to database and broadcast result
                             if (compactionResult && compactionResult.compactedMessageCount > 0 && compactionResult.success) {
                                 const dbMessages = databaseService.getMessagesByThreadId(threadId);
+
+                                // Try to get accurate originalTokenCount from last assistant message's usage
+                                for (let i = dbMessages.length - 1; i >= 0; i--) {
+                                    const usage = dbMessages[i].metadata?.usage;
+                                    if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
+                                        // Use accurate API value instead of estimate
+                                        compactionResult.originalTokenCount = usage.inputTokens + (usage.outputTokens ?? 0);
+                                        break;
+                                    }
+                                }
+
                                 this.persistCompactionResult(threadId, compactionResult, dbMessages);
                             }
 
