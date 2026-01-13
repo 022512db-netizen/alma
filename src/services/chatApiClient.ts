@@ -61,12 +61,6 @@ class ChatAPIClient {
             // thread_generating and todo_update also need immediate handling for UI state updates
             const rawData = event.data;
 
-            // Debug log for streaming messages
-            if (typeof rawData === 'string' && (rawData.includes('"type":"message_delta"') || rawData.includes('"type":"message_added"'))) {
-                const typeMatch = rawData.match(/"type":"([^"]+)"/);
-                console.log(`[WS_DEBUG_FE] Received WebSocket message, type=${typeMatch?.[1]}, dataLen=${rawData.length}`);
-            }
-
             const isHighPriority =
                 typeof rawData === 'string' &&
                 (rawData.includes('"type":"permission_request"') ||
@@ -81,10 +75,6 @@ class ChatAPIClient {
             const processMessage = () => {
                 try {
                     const message = JSON.parse(rawData);
-                    // Debug log for streaming messages
-                    if (message.type === 'message_delta' || message.type === 'message_added') {
-                        console.log(`[WS_DEBUG_FE] Processing message, type=${message.type}, listenerCount=${this.threadListeners.size}`);
-                    }
                     this.handleThreadSyncMessage(message);
                 } catch (error) {
                     console.error('Thread sync message error:', error);

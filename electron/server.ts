@@ -6084,11 +6084,6 @@ export class APIServer {
         const message = JSON.stringify({ type, data, timestamp: new Date().toISOString() });
         const target = options?.target;
 
-        // Debug log for streaming messages
-        if (type === 'message_delta' || type === 'message_added') {
-            console.log(`[WS_DEBUG] broadcastThreadSync called, type=${type}, clientCount=${this.threadSyncClients.size}`);
-        }
-
         if (target && target.readyState === WebSocket.OPEN) {
             try {
                 target.send(message);
@@ -6097,7 +6092,6 @@ export class APIServer {
             }
         }
 
-        let sentCount = 0;
         this.threadSyncClients.forEach(client => {
             if (options?.exclude && client === options.exclude) {
                 return;
@@ -6105,17 +6099,11 @@ export class APIServer {
             if (client.readyState === WebSocket.OPEN) {
                 try {
                     client.send(message);
-                    sentCount++;
                 } catch (error) {
                     console.error('Failed to broadcast thread sync message:', error);
                 }
             }
         });
-
-        // Debug log for streaming messages
-        if (type === 'message_delta' || type === 'message_added') {
-            console.log(`[WS_DEBUG] broadcastThreadSync done, type=${type}, sentCount=${sentCount}`);
-        }
     }
 
     private broadcastSettingsSync(type: string, data: any) {
@@ -7480,6 +7468,32 @@ ${memoryList}`;
             // Regular message - include as-is
             messages.push(dbMsg.message);
         }
+
+        // DEBUG: Dump messages to file for debugging compaction issues
+        const debugDumpPath = path.join(app.getPath('userData'), 'debug-llm-messages.json');
+        const debugData = {
+            timestamp: new Date().toISOString(),
+            threadId,
+            dbMessagesCount: dbMessages.length,
+            compactedCount: dbMessages.filter(m => m.metadata?.isCompacted).length,
+            indicatorCount: dbMessages.filter(m => m.metadata?.isCompactionIndicator).length,
+            filteredMessagesCount: messages.length,
+            dbMessages: dbMessages.map(m => ({
+                id: m.id,
+                role: m.message.role,
+                isCompacted: m.metadata?.isCompacted,
+                isCompactionIndicator: m.metadata?.isCompactionIndicator,
+                compactionSummary: m.metadata?.compactionSummary ? '[PRESENT]' : undefined,
+            })),
+            messages: messages.map(m => ({
+                id: m.id,
+                role: m.role,
+                partsCount: m.parts?.length,
+                textPreview: m.parts?.find(p => p.type === 'text')?.text?.slice(0, 200),
+            })),
+        };
+        fs.writeFileSync(debugDumpPath, JSON.stringify(debugData, null, 2));
+        console.log(`[handleGeneration] Debug dump written to: ${debugDumpPath}`);
 
         // DEBUG: Check for duplicate toolCallIds in messages loaded from database
         debugCheckDuplicateToolCallIds('DB_READ', messages);
@@ -9121,13 +9135,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                           });
 
                     let streamLoopIterationCount = 0;
-                    console.log(`[STREAM_DEBUG] Starting stream loop for thread: ${threadId}, messageId: ${messageStorageId}`);
 
                     for await (const uiMessage of messageStream) {
                         streamLoopIterationCount++;
-                        console.log(
-                            `[STREAM_DEBUG] Stream iteration #${streamLoopIterationCount}, threadId: ${threadId}, partsCount: ${uiMessage.parts?.length ?? 0}`
-                        );
 
                         // Check if generation was aborted
                         if (abortController.signal.aborted) {
@@ -9199,9 +9209,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                         // Check if delta tracker already has this message (indicates it's an update, not first message)
                         const isStreamingUpdate = streamingDeltaTracker.hasMessage(uiMessageId);
-                        console.log(
-                            `[STREAM_DEBUG] isStreamingUpdate=${isStreamingUpdate}, uiMessageId=${uiMessageId}, iteration=#${streamLoopIterationCount}`
-                        );
 
                         if (isStreamingUpdate) {
                             // DEBUG: Check for duplicate toolCallIds before storing (only logs if duplicates found)
@@ -9226,14 +9233,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             // Use cached activePath with 500ms refresh to reduce DB queries
                             const currentActivePath = refreshActivePath();
                             const isInActivePath = currentActivePath.length === 0 || currentActivePath.includes(messageStorageId);
-                            console.log(
-                                `[STREAM_DEBUG] isInActivePath=${isInActivePath}, activePathLen=${currentActivePath.length}, messageStorageId=${messageStorageId}`
-                            );
 
                             if (isInActivePath) {
                                 // Compute and send deltas
                                 const deltas = streamingDeltaTracker.computeDeltas(uiMessageId, threadId, uiMessage.parts || [], messageStorageId);
-                                console.log(`[STREAM_DEBUG] Computed deltas count: ${deltas.length}, iteration=#${streamLoopIterationCount}`);
 
                                 if (deltas.length > 0) {
                                     const deltaPayload: MessageDeltaPayload = {
@@ -9241,24 +9244,15 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                         threadId,
                                         deltas,
                                     };
-                                    console.log(
-                                        `[STREAM_DEBUG] Broadcasting message_delta, deltaCount=${deltas.length}, types=${deltas.map(d => d.type).join(',')}`
-                                    );
                                     this.broadcastThreadSync('message_delta', deltaPayload);
-                                } else {
-                                    console.log(`[STREAM_DEBUG] No deltas to send (empty array)`);
                                 }
-                            } else {
-                                console.log(`[STREAM_DEBUG] Skipping delta send - message not in active path`);
                             }
                         } else {
                             // DEBUG: Check for duplicate toolCallIds before first store (only logs if duplicates found)
                             debugCheckDuplicateToolCallIds('FIRST_MESSAGE_BEFORE_STORE', uiMessage);
-                            console.log(`[STREAM_DEBUG] FIRST MESSAGE branch, inserting to DB...`);
 
                             // FIRST MESSAGE: Need to insert to DB first to get proper structure
                             const [message, exists] = databaseService.addMessage(threadId, uiMessage, insertOptions);
-                            console.log(`[STREAM_DEBUG] DB insert result: exists=${exists}, messageId=${message.id}`);
                             let m = message;
                             const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
                             if (!isReasoning && prevIsReasoning) {
@@ -9272,7 +9266,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 // Note: Don't check isInActivePath here - new messages aren't in the path yet
                                 const mForBroadcast = this.extractAndPersistImages(m);
                                 const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
-                                console.log(`[STREAM_DEBUG] Broadcasting message_added (new message), id=${enrichedMessage.id}`);
                                 this.broadcastThreadSync('message_added', enrichedMessage);
                                 // Initialize delta tracking for this message (use uiMessageId for consistency)
                                 streamingDeltaTracker.initMessage(uiMessageId, threadId);
@@ -9285,7 +9278,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 // so we must send it even if the message exists in DB
                                 const mForBroadcast = this.extractAndPersistImages(m);
                                 const enrichedMessage = this.enrichMessageForBroadcast(mForBroadcast);
-                                console.log(`[STREAM_DEBUG] Broadcasting message_added (existing in DB), id=${enrichedMessage.id}`);
                                 this.broadcastThreadSync('message_added', enrichedMessage);
                                 // Initialize delta tracking
                                 streamingDeltaTracker.initMessage(uiMessageId, threadId);
@@ -9294,8 +9286,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             }
                         }
                     }
-
-                    console.log(`[STREAM_DEBUG] Stream loop finished, total iterations: ${streamLoopIterationCount}`);
 
                     // Detect empty stream (LLM returned no content) - will be handled by outer retry logic
                     if (streamLoopIterationCount === 0 && !abortController.signal.aborted) {

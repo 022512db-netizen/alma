@@ -461,15 +461,12 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle message_added: preserve slotId from optimistic message at same position
             if (message.type === 'message_added') {
                 const newMessage = message.data as ChatMessage;
-                console.log(`[STREAM_DEBUG_FE] Received message_added, id=${newMessage.id}, threadId=${newMessage.threadId}`);
 
                 // Always initialize delta accumulator (keeps state when user switches away and back)
                 deltaAccumulator.initMessage(newMessage);
-                console.log(`[STREAM_DEBUG_FE] Initialized delta accumulator for message ${newMessage.id}`);
 
                 // Only update React state for current thread
                 if (newMessage.threadId !== threadId) {
-                    console.log(`[STREAM_DEBUG_FE] Skipping message_added - different thread (payload=${newMessage.threadId}, current=${threadId})`);
                     return;
                 }
 
@@ -599,34 +596,23 @@ export function ChatLayout({ children }: ChatLayoutProps) {
             // Handle delta-based streaming updates (new efficient approach)
             if (message.type === 'message_delta') {
                 const deltaPayload = message.data as MessageDeltaPayload;
-                console.log(
-                    `[STREAM_DEBUG_FE] Received message_delta, messageId=${deltaPayload.messageId}, threadId=${deltaPayload.threadId}, deltasCount=${deltaPayload.deltas.length}`
-                );
 
                 // Always apply deltas to accumulator (keeps state current when user switches away and back)
                 const updatedMessage = deltaAccumulator.applyDeltas(deltaPayload);
-                console.log(`[STREAM_DEBUG_FE] applyDeltas result: ${updatedMessage ? 'success' : 'null'}`);
 
                 // Only update React state for current thread
                 if (deltaPayload.threadId !== threadId) {
-                    console.log(`[STREAM_DEBUG_FE] Skipping - different thread (payload=${deltaPayload.threadId}, current=${threadId})`);
                     return;
                 }
 
                 // Check if the message is in the current active path
                 if (activePathRef.current.length > 0 && !activePathRef.current.includes(deltaPayload.messageId)) {
-                    console.log(
-                        `[STREAM_DEBUG_FE] Skipping - message not in active path, messageId=${deltaPayload.messageId}, activePath=${activePathRef.current.join(',')}`
-                    );
                     return;
                 }
 
                 if (!updatedMessage) {
-                    console.log(`[STREAM_DEBUG_FE] Skipping - updatedMessage is null`);
                     return;
                 }
-
-                console.log(`[STREAM_DEBUG_FE] Scheduling React state update for messageId=${deltaPayload.messageId}`);
 
                 // Batch updates using requestAnimationFrame to avoid render queue buildup
                 // This is especially important for large Write tool content
