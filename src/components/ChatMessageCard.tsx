@@ -1496,6 +1496,14 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const isCompactionIndicator = message.metadata?.isCompactionIndicator === true;
     const isCompactionSummary = message.metadata?.isCompactionSummary === true;
 
+    // Debug: Log messages with compaction metadata
+    if (message.metadata?.isCompactionIndicator || message.metadata?.isCompactionSummary) {
+        console.log(
+            `[ChatMessageCard] Compaction message: id=${message.id}, isIndicator=${message.metadata?.isCompactionIndicator}, isSummary=${message.metadata?.isCompactionSummary}, metadata=`,
+            message.metadata
+        );
+    }
+
     useEffect(() => {
         const onDocClick = (e: MouseEvent) => {
             if (!menuRef.current) return;
