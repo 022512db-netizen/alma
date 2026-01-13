@@ -42,8 +42,11 @@ export interface ChatMessageMetadata {
     retrievedMemoriesCount?: number;
     // Context compaction metadata
     isCompactionIndicator?: boolean; // True if this message is a compaction indicator
-    isCompactionSummary?: boolean; // True if this message contains the summary of compacted messages
+    isCompactionSummary?: boolean; // True if this message contains the summary of compacted messages (legacy, no longer used)
+    isCompacted?: boolean; // True if this message has been compacted (should be skipped when sending to LLM)
     compactedMessageCount?: number; // Number of messages that were compacted
+    compactedMessageIds?: string[]; // IDs of messages that were compacted (stored in indicator message)
+    compactionSummary?: string; // Summary text to use instead of compacted messages (stored in indicator message)
     originalTokens?: number; // Token count before compaction
     compactedTokens?: number; // Token count after compaction
 }

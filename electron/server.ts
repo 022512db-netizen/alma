@@ -5324,28 +5324,29 @@ export class APIServer {
             });
 
             if (compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                // Persist compaction to database
+                // Mark compacted messages (don't delete them, just mark for LLM to skip)
                 const compactedIdSet = new Set(compactionResult.compactedMessageIds);
-                const dbIdsToDelete: string[] = [];
+                const compactedDbIds: string[] = [];
 
                 for (const dbMsg of dbMessages) {
                     const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
                     if (compactedIdSet.has(uiMsgId)) {
-                        dbIdsToDelete.push(dbMsg.id);
+                        compactedDbIds.push(dbMsg.id);
+                        // Mark message as compacted (will be skipped when sending to LLM)
+                        databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
                     }
                 }
 
-                // Delete compacted messages
-                for (const dbId of dbIdsToDelete) {
-                    databaseService.deleteMessage(dbId);
-                }
-
-                // Broadcast message deletions
-                for (const dbId of dbIdsToDelete) {
-                    this.broadcastThreadSync('message_deleted', { messageId: dbId, threadId });
+                // Broadcast metadata updates so frontend knows these messages are compacted
+                for (const dbId of compactedDbIds) {
+                    const updatedMsg = databaseService.getMessageById(dbId);
+                    if (updatedMsg) {
+                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
+                    }
                 }
 
                 // Add compaction indicator message (shows in the chat as a divider)
+                // Store the summary in the indicator's metadata so LLM can use it
                 const compactionIndicatorMessage: UIMessage = {
                     id: `compaction-${Date.now()}`,
                     role: 'assistant',
@@ -5362,35 +5363,14 @@ export class APIServer {
                     metadata: {
                         isCompactionIndicator: true,
                         compactedMessageCount: compactionResult.compactedMessageCount,
+                        compactedMessageIds: compactedDbIds, // Store which messages were compacted
+                        compactionSummary: compactionResult.summary, // Store summary for LLM context
                         originalTokens: compactionResult.originalTokenCount,
                         compactedTokens: compactionResult.compactedTokenCount,
                     },
                 });
 
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
-
-                // Add summary message as context for AI (hidden from user)
-                if (compactionResult.summary && compactionResult.summaryMessage) {
-                    const summaryUserMessage: UIMessage = {
-                        id: `summary-context-${Date.now()}`,
-                        role: 'user',
-                        parts: [
-                            {
-                                type: 'text',
-                                text: `<context_from_earlier_conversation>\n${compactionResult.summary}\n</context_from_earlier_conversation>`,
-                            },
-                        ],
-                    };
-
-                    const [summaryDbMsg] = databaseService.addMessage(threadId, summaryUserMessage, {
-                        appendToActivePath: true,
-                        metadata: {
-                            isCompactionSummary: true,
-                        },
-                    });
-
-                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(summaryDbMsg));
-                }
 
                 console.log(
                     `[ManualCompact] Successfully compacted ${compactionResult.compactedMessageCount} messages. ` +
@@ -7420,7 +7400,34 @@ ${memoryList}`;
                 dbMessages = dbMessages.slice(0, retryIndex);
             }
         }
-        let messages: UIMessage[] = dbMessages.map(m => m.message);
+
+        // Process messages for LLM: skip compacted messages and inject summaries
+        let messages: UIMessage[] = [];
+        for (const dbMsg of dbMessages) {
+            // Skip messages that have been compacted (they're replaced by the summary)
+            if (dbMsg.metadata?.isCompacted) {
+                continue;
+            }
+
+            // For compaction indicators, inject the summary as context instead of the indicator itself
+            if (dbMsg.metadata?.isCompactionIndicator && dbMsg.metadata?.compactionSummary) {
+                // Add summary as a user message for context
+                messages.push({
+                    id: `${dbMsg.message.id}-summary`,
+                    role: 'user',
+                    parts: [
+                        {
+                            type: 'text',
+                            text: `<context_from_earlier_conversation>\n${dbMsg.metadata.compactionSummary}\n</context_from_earlier_conversation>`,
+                        },
+                    ],
+                });
+                continue;
+            }
+
+            // Regular message - include as-is
+            messages.push(dbMsg.message);
+        }
 
         // DEBUG: Check for duplicate toolCallIds in messages loaded from database
         debugCheckDuplicateToolCallIds('DB_READ', messages);
