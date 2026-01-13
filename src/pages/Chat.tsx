@@ -1884,28 +1884,16 @@ export function Chat({
                 toast.error(t('chat.compact.error'));
                 return;
             }
+            // Set compacting state immediately for responsive UI
+            // WebSocket events will also update the state, and handle the completion
             setIsCompacting(true);
-            toast.promise(
-                chatApiClient.compactThread(threadId).then(result => {
-                    if (!result.success) {
-                        throw new Error(result.error || t('chat.compact.error'));
-                    }
-                    return result;
-                }),
-                {
-                    loading: t('chat.autoCompact.compacting'),
-                    success: result => {
-                        if (result.compactedCount === 0) {
-                            return t('chat.compact.noMessages');
-                        }
-                        return t('chat.compact.success', {
-                            count: result.compactedCount,
-                            tokens: result.savedTokens?.toLocaleString() || '0',
-                        });
-                    },
-                    error: err => err.message || t('chat.compact.error'),
+            chatApiClient.compactThread(threadId).then(result => {
+                if (!result.success) {
+                    setIsCompacting(false);
+                    toast.error(result.error || t('chat.compact.error'));
                 }
-            );
+                // On success, isCompacting will be cleared by WebSocket 'context_compacted' event
+            });
             return;
         }
 
