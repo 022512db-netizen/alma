@@ -1414,6 +1414,8 @@ export function Chat({
                         compactedCount: compactionData.compactedMessageCount,
                         savedTokens: compactionData.originalTokens - compactionData.compactedTokens,
                     });
+                    // Refresh context usage to reflect the compaction
+                    globalMutate(['context-usage', threadId, selectedModel]);
                     // Auto-hide compaction info after 5 seconds
                     setTimeout(() => setCompactionInfo(null), 5000);
                 }
@@ -1445,7 +1447,7 @@ export function Chat({
         return () => {
             unsubscribeThreads();
         };
-    }, [threadId, handleIsLoadingChange, saveThreadState, t, updateTodos]);
+    }, [threadId, handleIsLoadingChange, saveThreadState, t, updateTodos, globalMutate, selectedModel]);
 
     // Clear retryingMessageId when the message is no longer in the thread (replaced by new response)
     useEffect(() => {

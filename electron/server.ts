@@ -5567,23 +5567,60 @@ export class APIServer {
                 contextWindow = capabilities.contextWindow || 128000;
             }
 
+            // Filter messages to match what will actually be sent to LLM:
+            // - Skip messages marked as compacted (isCompacted: true)
+            // - For compaction indicators, use the summary text instead
+            const effectiveMessages: UIMessage[] = [];
+            for (const msg of messages) {
+                // Skip compacted messages
+                if (msg.metadata?.isCompacted) {
+                    continue;
+                }
+
+                // For compaction indicators, create a message with the summary content
+                if (msg.metadata?.isCompactionIndicator && msg.metadata?.compactionSummary) {
+                    effectiveMessages.push({
+                        id: msg.message.id,
+                        role: 'user',
+                        parts: [
+                            {
+                                type: 'text',
+                                text: `<context_from_earlier_conversation>\n${msg.metadata.compactionSummary}\n</context_from_earlier_conversation>`,
+                            },
+                        ],
+                    });
+                    continue;
+                }
+
+                // Skip compaction indicators without summary (shouldn't happen, but be safe)
+                if (msg.metadata?.isCompactionIndicator) {
+                    continue;
+                }
+
+                // Regular message - include as-is
+                effectiveMessages.push(msg.message);
+            }
+
             // Try to get actual token usage from the last assistant message's usage metadata
-            // Use inputTokens + outputTokens to reflect total context after the response
-            // This is more accurate than character-based estimation since it comes from the API
+            // But only if there are no compacted messages (otherwise the usage is stale)
             let totalTokens: number | undefined;
-            for (let i = messages.length - 1; i >= 0; i--) {
-                const msg = messages[i];
-                const usage = msg.metadata?.usage;
-                if (msg.message.role === 'assistant' && usage?.inputTokens) {
-                    totalTokens = usage.inputTokens + (usage.outputTokens ?? 0);
-                    break;
+            const hasCompactedMessages = messages.some(m => m.metadata?.isCompacted);
+
+            if (!hasCompactedMessages) {
+                for (let i = messages.length - 1; i >= 0; i--) {
+                    const msg = messages[i];
+                    const usage = msg.metadata?.usage;
+                    if (msg.message.role === 'assistant' && usage?.inputTokens) {
+                        totalTokens = usage.inputTokens + (usage.outputTokens ?? 0);
+                        break;
+                    }
                 }
             }
 
             // Fall back to character-based estimation if no API usage data available
+            // or if we have compacted messages (stale usage data)
             if (totalTokens === undefined) {
-                const uiMessages = messages.map(m => m.message);
-                totalTokens = estimateTotalContextTokens('', uiMessages);
+                totalTokens = estimateTotalContextTokens('', effectiveMessages);
             }
 
             const usagePercent = contextWindow > 0 ? (totalTokens / contextWindow) * 100 : 0;
