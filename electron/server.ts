@@ -8268,24 +8268,30 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 // Build a set of UIMessage IDs that were compacted
                                 const compactedIdSet = new Set(compactionResult.compactedMessageIds);
 
-                                // Find database message IDs to delete (format: threadId--uiMessageId)
-                                const dbIdsToDelete: string[] = [];
+                                // Mark compacted messages (don't delete them, just mark for LLM to skip)
+                                const compactedDbIds: string[] = [];
                                 for (const dbMsg of dbMessages) {
                                     // Extract the UIMessage ID from the database ID
                                     const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
                                     if (compactedIdSet.has(uiMsgId)) {
-                                        dbIdsToDelete.push(dbMsg.id);
+                                        compactedDbIds.push(dbMsg.id);
+                                        // Mark message as compacted (will be skipped when sending to LLM)
+                                        databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
                                     }
                                 }
 
-                                console.log(`[AutoCompact] Persisting compaction: deleting ${dbIdsToDelete.length} messages from database`);
+                                console.log(`[AutoCompact] Marking ${compactedDbIds.length} messages as compacted`);
 
-                                // Delete the compacted messages
-                                for (const dbId of dbIdsToDelete) {
-                                    databaseService.deleteMessage(dbId);
+                                // Broadcast metadata updates so frontend knows these messages are compacted
+                                for (const dbId of compactedDbIds) {
+                                    const updatedMsg = databaseService.getMessageById(dbId);
+                                    if (updatedMsg) {
+                                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
+                                    }
                                 }
 
                                 // Create and add a compaction indicator message (shows in the chat as a divider)
+                                // Store the summary in the indicator's metadata so LLM can use it
                                 const compactionIndicatorMessage: UIMessage = {
                                     id: `compaction-${Date.now()}`,
                                     role: 'assistant',
@@ -8303,6 +8309,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     metadata: {
                                         isCompactionIndicator: true,
                                         compactedMessageCount: compactionResult.compactedMessageCount,
+                                        compactedMessageIds: compactedDbIds, // Store which messages were compacted
+                                        compactionSummary: compactionResult.summary, // Store summary for LLM context
                                         originalTokens: compactionResult.originalTokenCount,
                                         compactedTokens: compactionResult.compactedTokenCount,
                                     },
@@ -8311,37 +8319,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 // Broadcast the indicator message so frontend shows it immediately
                                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
 
-                                // If we have a summary, add it as a user message (for context)
-                                if (compactionResult.summary && compactionResult.summaryMessage) {
-                                    // Create a user message containing the summary (so AI sees it as context)
-                                    const summaryUserMessage: UIMessage = {
-                                        id: `summary-context-${Date.now()}`,
-                                        role: 'user',
-                                        parts: [
-                                            {
-                                                type: 'text',
-                                                text: `<context_from_earlier_conversation>\n${compactionResult.summary}\n</context_from_earlier_conversation>`,
-                                            },
-                                        ],
-                                    };
-
-                                    const [summaryDbMsg] = databaseService.addMessage(threadId, summaryUserMessage, {
-                                        appendToActivePath: true,
-                                        metadata: {
-                                            isCompactionSummary: true,
-                                        },
-                                    });
-
-                                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(summaryDbMsg));
-
-                                    console.log(`[AutoCompact] Added summary context message to database`);
-                                }
-
-                                // Re-read messages from database after persistence
-                                // This ensures we use the correct messages (with proper IDs) for the API call
-                                const updatedDbMessages = databaseService.getMessagesByThreadId(threadId);
-                                messagesWithMemory = updatedDbMessages.map(m => m.message);
-                                console.log(`[AutoCompact] Compaction persisted. Using ${messagesWithMemory.length} messages for API call`);
+                                console.log(`[AutoCompact] Compaction persisted. Messages marked, indicator added.`);
                             }
 
                             // Always broadcast compaction completion after context_compaction_started was sent
