@@ -357,6 +357,9 @@ export function Chat({
         setMemoryRetrievalStage(null);
         setMemoryRetrievalMessage(null);
         setRetrievedMemories([]);
+        // Clear context compaction state
+        setIsCompacting(false);
+        setCompactionInfo(null);
         // Clear realtime todos to prevent cross-thread leakage
         clearRealtimeTodos();
     }, [threadId, clearRealtimeTodos]);
