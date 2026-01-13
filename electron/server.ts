@@ -5233,38 +5233,15 @@ export class APIServer {
         // Mark compacted messages (don't delete them, just mark for LLM to skip)
         const compactedIdSet = new Set(compactionResult.compactedMessageIds);
         const compactedDbIds: string[] = [];
-        const matchingDebug: { dbId: string; uiMsgId: string; matches: boolean }[] = [];
 
         for (const dbMsg of dbMessages) {
             const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
-            const matches = compactedIdSet.has(uiMsgId);
-            matchingDebug.push({ dbId: dbMsg.id, uiMsgId, matches });
-            if (matches) {
+            if (compactedIdSet.has(uiMsgId)) {
                 compactedDbIds.push(dbMsg.id);
                 // Mark message as compacted (will be skipped when sending to LLM)
                 databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
             }
         }
-
-        // DEBUG: Write to file
-        const debugCompactionPath = path.join(app.getPath('userData'), 'debug-compaction.json');
-        fs.writeFileSync(
-            debugCompactionPath,
-            JSON.stringify(
-                {
-                    timestamp: new Date().toISOString(),
-                    threadId,
-                    compactedMessageIds: compactionResult.compactedMessageIds,
-                    dbMessagesIds: dbMessages.map(m => ({ dbId: m.id, uiId: m.message.id })),
-                    matchingDebug,
-                    markedCount: compactedDbIds.length,
-                    markedIds: compactedDbIds,
-                },
-                null,
-                2
-            )
-        );
-        console.log(`[persistCompactionResult] Debug written to: ${debugCompactionPath}`);
 
         // Broadcast metadata updates so frontend knows these messages are compacted
         for (const dbId of compactedDbIds) {
@@ -7492,35 +7469,6 @@ ${memoryList}`;
             messages.push(dbMsg.message);
         }
 
-        // DEBUG: Dump messages to file for debugging compaction issues
-        const debugDumpPath = path.join(app.getPath('userData'), 'debug-llm-messages.json');
-        const debugData = {
-            timestamp: new Date().toISOString(),
-            threadId,
-            dbMessagesCount: dbMessages.length,
-            compactedCount: dbMessages.filter(m => m.metadata?.isCompacted).length,
-            indicatorCount: dbMessages.filter(m => m.metadata?.isCompactionIndicator).length,
-            filteredMessagesCount: messages.length,
-            dbMessages: dbMessages.map(m => ({
-                id: m.id,
-                role: m.message.role,
-                isCompacted: m.metadata?.isCompacted,
-                isCompactionIndicator: m.metadata?.isCompactionIndicator,
-                compactionSummary: m.metadata?.compactionSummary ? '[PRESENT]' : undefined,
-            })),
-            messages: messages.map(m => ({
-                id: m.id,
-                role: m.role,
-                partsCount: m.parts?.length,
-                textPreview: m.parts?.find(p => p.type === 'text')?.text?.slice(0, 200),
-            })),
-        };
-        fs.writeFileSync(debugDumpPath, JSON.stringify(debugData, null, 2));
-        console.log(`[handleGeneration] Debug dump written to: ${debugDumpPath}`);
-
-        // DEBUG: Check for duplicate toolCallIds in messages loaded from database
-        debugCheckDuplicateToolCallIds('DB_READ', messages);
-
         // Track if we've attempted compaction for token limit errors
         let hasAttemptedTokenLimitCompaction = false;
 
@@ -9562,11 +9510,38 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     getModelCapabilities(modelId, providerTypeForCapabilities)
                         .then(caps => {
                             const contextWindow = caps.contextWindow || 128000; // Default to 128k if unknown
+
+                            // Filter out compacted messages for accurate estimation
+                            // This matches the filtering done in handleGeneration and getThreadContextUsage
+                            const effectiveMessages: UIMessage[] = [];
+                            for (const dbMsg of dbMessages) {
+                                if (dbMsg.metadata?.isCompacted) continue;
+                                if (dbMsg.metadata?.isCompactionIndicator && dbMsg.metadata?.compactionSummary) {
+                                    effectiveMessages.push({
+                                        id: `${dbMsg.message.id}-summary`,
+                                        role: 'user',
+                                        parts: [{ type: 'text', text: dbMsg.metadata.compactionSummary }],
+                                    });
+                                    continue;
+                                }
+                                if (dbMsg.metadata?.isCompactionIndicator) continue;
+                                effectiveMessages.push(dbMsg.message);
+                            }
+
                             // Prefer actual token usage from API response (input + output), fall back to estimation
-                            const contextTokens =
-                                totalUsage?.inputTokens != null
-                                    ? totalUsage.inputTokens + (totalUsage.outputTokens ?? 0)
-                                    : estimateTotalContextTokens(systemPrompt, freshMessages);
+                            // But skip API usage if there are compacted messages (the API usage is for THIS request,
+                            // but we want to show total context including what was already in context before this turn)
+                            const hasCompactedMessages = dbMessages.some(m => m.metadata?.isCompacted);
+                            let contextTokens: number;
+
+                            if (totalUsage?.inputTokens != null && !hasCompactedMessages) {
+                                // Use API value only if no compaction has happened
+                                contextTokens = totalUsage.inputTokens + (totalUsage.outputTokens ?? 0);
+                            } else {
+                                // Use estimation on filtered messages when compaction is active
+                                contextTokens = estimateTotalContextTokens(systemPrompt, effectiveMessages);
+                            }
+
                             const usagePercent = contextWindow > 0 ? (contextTokens / contextWindow) * 100 : 0;
 
                             this.broadcastThreadSync('context_usage_update', {
