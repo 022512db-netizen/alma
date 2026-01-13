@@ -2156,7 +2156,17 @@ export class DatabaseService {
         return this.db.select().from(providers).orderBy(desc(providers.createdAt)).all();
     }
 
-    getProviderById(id: string): Provider | undefined {
+    /**
+     * Get a provider by ID from DATABASE ONLY.
+     *
+     * ⚠️ WARNING: This does NOT include plugin providers!
+     * For most use cases, use `getUnifiedProvider()` from ai-model.ts instead,
+     * which handles both database providers AND plugin providers.
+     *
+     * Only use this method when you specifically need database-only operations
+     * (e.g., updating provider config, importing settings).
+     */
+    getProviderByIdFromDatabaseOnly(id: string): Provider | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -2236,7 +2246,7 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        const provider = this.getProviderById(providerId);
+        const provider = this.getProviderByIdFromDatabaseOnly(providerId);
         if (!provider) {
             return undefined;
         }
@@ -2252,7 +2262,7 @@ export class DatabaseService {
             throw new Error('Database not initialized');
         }
 
-        const provider = this.getProviderById(providerId);
+        const provider = this.getProviderByIdFromDatabaseOnly(providerId);
         if (!provider) {
             return undefined;
         }

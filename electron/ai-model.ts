@@ -12,6 +12,7 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
+import { type StoredProviderModel } from './database-schema';
 import { networkFetch, wrapFetchWithProxy } from './network';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -312,7 +313,7 @@ export async function getProviderTypeById(providerId: string): Promise<string | 
     } else {
         // Database provider
         const { databaseService } = await import('./database-sqlite');
-        const provider = databaseService.getProviderById(providerId);
+        const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
         if (!provider || !provider.enabled) {
             return null;
         }
@@ -341,10 +342,64 @@ export async function getAIModelByProviderId(providerId: string, modelId: string
     } else {
         // Database provider
         const { databaseService } = await import('./database-sqlite');
-        const provider = databaseService.getProviderById(providerId);
+        const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
         if (!provider || !provider.enabled) {
             return null;
         }
         return getAIModel(provider, modelId);
+    }
+}
+
+/**
+ * Unified provider interface that abstracts both database and plugin providers.
+ * This allows code to work with providers without knowing the underlying source.
+ */
+export interface UnifiedProvider {
+    id: string;
+    type: string;
+    enabled: boolean;
+    models?: StoredProviderModel[];
+    /** True if this is a plugin provider */
+    isPlugin: boolean;
+    /** Original database provider (only available for database providers) */
+    dbProvider?: Provider;
+}
+
+/**
+ * Get a unified provider by ID.
+ * Automatically handles both database providers and plugin providers.
+ *
+ * @param providerId - The provider ID (database ID or plugin ID like "plugin:xxx:yyy")
+ * @returns UnifiedProvider or null if not found/disabled/not authenticated
+ */
+export async function getUnifiedProvider(providerId: string): Promise<UnifiedProvider | null> {
+    if (isPluginProvider(providerId)) {
+        // Plugin provider - check authentication
+        const isAuth = await providerRegistry.isAuthenticated(providerId);
+        if (!isAuth) {
+            return null;
+        }
+        const sdkType = providerRegistry.getSDKType(providerId);
+        return {
+            id: providerId,
+            type: sdkType ?? 'openai',
+            enabled: true, // Plugin providers are "enabled" if authenticated
+            isPlugin: true,
+        };
+    } else {
+        // Database provider
+        const { databaseService } = await import('./database-sqlite');
+        const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+        if (!provider || !provider.enabled) {
+            return null;
+        }
+        return {
+            id: provider.id,
+            type: provider.type,
+            enabled: provider.enabled,
+            models: provider.models,
+            isPlugin: false,
+            dbProvider: provider,
+        };
     }
 }

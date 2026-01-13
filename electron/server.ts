@@ -83,7 +83,7 @@ import {
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
 import { parseModelString, extractModelId } from './model-utils';
-import { getProviderTypeById, getAIModelByProviderId } from './ai-model';
+import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
@@ -1960,7 +1960,7 @@ export class APIServer {
             const updates = req.body;
 
             // Check if baseURL is changing - if so, we need to clear the models cache
-            const oldProvider = databaseService.getProviderById(id);
+            const oldProvider = databaseService.getProviderByIdFromDatabaseOnly(id);
             const baseURLChanging = oldProvider && 'baseURL' in updates && oldProvider.baseURL !== updates.baseURL;
 
             const updatedProvider = databaseService.updateProvider(id, updates);
@@ -2008,7 +2008,13 @@ export class APIServer {
         try {
             const providerId = req.params.id;
             const { modelId: requestedModelId } = req.body as { modelId?: string };
-            const provider = databaseService.getProviderById(providerId);
+
+            // Check if this is a plugin provider first
+            if (providerRegistry.isPluginProvider(providerId)) {
+                return this.testPluginProvider(res, providerId, requestedModelId);
+            }
+
+            const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
 
             if (!provider) {
                 return res.status(404).json({ error: 'Provider not found' });
@@ -2114,6 +2120,60 @@ export class APIServer {
         }
     }
 
+    // Test plugin provider connection
+    private async testPluginProvider(res: express.Response, providerId: string, requestedModelId?: string) {
+        const startTime = Date.now();
+
+        try {
+            // Check if plugin provider is authenticated
+            const isAuth = await providerRegistry.isAuthenticated(providerId);
+            if (!isAuth) {
+                return res.status(400).json({ error: 'Plugin provider not authenticated' });
+            }
+
+            // Get models from plugin provider
+            const models = await providerRegistry.getModels(providerId);
+            if (models.length === 0) {
+                return res.json({
+                    success: true,
+                    latencyMs: Date.now() - startTime,
+                    error: 'No models available',
+                });
+            }
+
+            // Use requested model or first available model
+            const testModelId = requestedModelId || models[0].id;
+
+            // Get AI model for testing
+            const aiModel = await getAIModelByProviderId(providerId, testModelId);
+            if (!aiModel) {
+                return res.status(400).json({ error: 'Failed to create AI model for testing' });
+            }
+
+            // Test with a simple request
+            const result = await generateText({
+                model: aiModel,
+                messages: [{ role: 'user', content: 'Hi' }],
+                maxOutputTokens: 16,
+            });
+
+            console.log(`[TestProvider] plugin - Success, response: ${result.text?.substring(0, 50)}...`);
+            return res.json({
+                success: true,
+                latencyMs: Date.now() - startTime,
+                modelId: testModelId,
+            });
+        } catch (error) {
+            const errorMessage = error instanceof Error ? error.message : 'Connection failed';
+            console.error(`[TestProvider] plugin - Error:`, errorMessage);
+            return res.json({
+                success: false,
+                error: errorMessage,
+                latencyMs: Date.now() - startTime,
+            });
+        }
+    }
+
     private async getModels(_req: express.Request, res: express.Response) {
         try {
             const providersWithModels = databaseService.getAllProviders().filter(provider => provider.enabled);
@@ -2214,7 +2274,33 @@ export class APIServer {
     private async getProviderModels(req: express.Request, res: express.Response) {
         try {
             const providerId = req.params.id;
-            const provider = databaseService.getProviderById(providerId);
+
+            // Check if this is a plugin provider
+            if (providerRegistry.isPluginProvider(providerId)) {
+                try {
+                    const models = await providerRegistry.getModels(providerId);
+                    const sdkType = providerRegistry.getSDKType(providerId);
+
+                    const modelsWithCapabilities = await Promise.all(
+                        models.map(async m => ({
+                            id: m.id,
+                            name: m.name || m.id,
+                            capabilities: await getModelCapabilitiesForApi(m.id, sdkType),
+                            autoDetectedCapabilities: await getModelCapabilitiesForApi(m.id, sdkType),
+                        }))
+                    );
+
+                    return res.json({
+                        data: modelsWithCapabilities.map(m => m.id),
+                        models: modelsWithCapabilities,
+                    });
+                } catch (error) {
+                    console.error('Error getting plugin provider models:', error);
+                    return res.status(500).json({ error: 'Failed to get plugin provider models' });
+                }
+            }
+
+            const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
 
             if (!provider) {
                 return res.status(404).json({ error: 'Provider not found' });
@@ -2263,7 +2349,7 @@ export class APIServer {
             const { threadId, providerId } = req.params;
 
             // Check if the provider exists and is an ACP provider
-            const provider = databaseService.getProviderById(providerId);
+            const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
             if (!provider) {
                 return res.status(404).json({ error: 'Provider not found' });
             }
@@ -2490,7 +2576,7 @@ export class APIServer {
                 }
             }
 
-            const provider = databaseService.getProviderById(providerId);
+            const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
 
             if (!provider) {
                 return res.status(404).json({ error: 'Provider not found' });
@@ -3019,7 +3105,7 @@ export class APIServer {
 
                     // If an external API provider is configured, fetch models from that provider instead
                     if (provider.acpApiProviderId) {
-                        const linkedProvider = databaseService.getProviderById(provider.acpApiProviderId);
+                        const linkedProvider = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
                         if (linkedProvider && linkedProvider.apiKey) {
                             console.log(`[ACP] Fetching models from linked provider: ${linkedProvider.name} (${linkedProvider.type})`);
 
@@ -3756,7 +3842,7 @@ export class APIServer {
                 let apiProviderEnv: ACPSessionConfig['apiProviderEnv'] | undefined;
                 let codexLinkedProviderId: string | undefined;
                 if (provider.acpApiProviderId) {
-                    const linkedProvider = databaseService.getProviderById(provider.acpApiProviderId);
+                    const linkedProvider = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
                     if (linkedProvider && linkedProvider.apiKey) {
                         // Determine environment variables based on ACP command type
                         if (provider.acpCommand === 'claude-code-acp') {
@@ -3891,7 +3977,7 @@ export class APIServer {
                 // For Codex ACP, use the selected modelId directly
                 let actualTargetModelId: string | undefined;
                 if (codexLinkedProviderId) {
-                    const linkedProvider = databaseService.getProviderById(provider.acpApiProviderId!);
+                    const linkedProvider = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId!);
                     if (provider.acpCommand === 'claude-code-acp') {
                         // Use model mapping for Claude Code ACP
                         const modelMapping = provider.acpModelMapping;
@@ -4303,7 +4389,7 @@ export class APIServer {
                 providerType = 'plugin';
             } else {
                 // Load provider configuration from database
-                const provider = databaseService.getProviderById(providerId);
+                const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
 
                 if (!provider || !provider.enabled) {
                     return res.status(404).json({ error: 'Provider not found or disabled' });
@@ -4539,7 +4625,7 @@ export class APIServer {
             }
 
             // Look up the provider from database
-            const provider = databaseService.getProviderById(providerId);
+            const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
             if (!provider) {
                 return res.status(404).json({
                     error: {
@@ -4662,7 +4748,7 @@ export class APIServer {
             }
 
             // Look up the provider from database
-            const provider = databaseService.getProviderById(providerId);
+            const provider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
             if (!provider) {
                 return res.status(404).json({
                     type: 'error',
@@ -5193,8 +5279,9 @@ export class APIServer {
             const triggerHook = async () => {
                 let pricing: { input?: number; output?: number; cacheRead?: number } | undefined;
                 if (modelId) {
-                    const provider = providerId ? databaseService.getProviderById(providerId) : undefined;
-                    const caps = await getModelCapabilities(modelId, provider?.type);
+                    // Use getUnifiedProvider to support both database and plugin providers
+                    const unifiedProvider = providerId ? await getUnifiedProvider(providerId) : undefined;
+                    const caps = await getModelCapabilities(modelId, unifiedProvider?.type);
                     pricing = caps.pricing;
                 }
 
@@ -5336,9 +5423,9 @@ export class APIServer {
                 });
             }
 
-            // Get provider
-            const summaryProvider = databaseService.getProviderById(summaryParsed.providerId);
-            if (!summaryProvider || !summaryProvider.enabled) {
+            // Get provider (supports both database and plugin providers)
+            const summaryProvider = await getUnifiedProvider(summaryParsed.providerId);
+            if (!summaryProvider) {
                 return res.status(400).json({
                     success: false,
                     error: 'Summary model provider not found or disabled',
@@ -5354,10 +5441,21 @@ export class APIServer {
             const workspacePath = workspace?.path;
 
             // Create AI model instance
-            const summaryAiModel = await this.getAIModel(summaryProvider, summaryParsed.modelId, {
-                threadId,
-                workspacePath: workspacePath || undefined,
-            });
+            let summaryAiModel;
+            if (summaryProvider.isPlugin) {
+                summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
+            } else if (summaryProvider.dbProvider) {
+                summaryAiModel = await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                    threadId,
+                    workspacePath: workspacePath || undefined,
+                });
+            }
+            if (!summaryAiModel) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Failed to create AI model for summarization',
+                });
+            }
 
             // Broadcast compaction start
             this.broadcastThreadSync('context_compaction_started', {
@@ -5568,7 +5666,7 @@ export class APIServer {
                     contextWindow = capabilities.contextWindow || 128000;
                 }
             } else {
-                const provider = databaseService.getProviderById(parsed.providerId);
+                const provider = databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId);
                 if (!provider) {
                     return res.status(404).json({ error: 'Provider not found' });
                 }
@@ -7546,7 +7644,7 @@ ${memoryList}`;
                 let enabledModel: StoredProviderModel | null = null;
 
                 if (!isPluginProvider) {
-                    provider = databaseService.getProviderById(providerId) ?? null;
+                    provider = databaseService.getProviderByIdFromDatabaseOnly(providerId) ?? null;
                     if (!provider || !provider.enabled) {
                         throw new Error('Provider not found or disabled');
                     }
@@ -8201,16 +8299,22 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         console.log(`[AutoCompact] Summary model string: ${summaryModelString}`);
                         const parsedSummaryModel = parseModelString(summaryModelString);
                         if (parsedSummaryModel) {
-                            const summaryProvider = databaseService.getProviderById(parsedSummaryModel.providerId);
+                            // Use getUnifiedProvider to support both database and plugin providers
+                            const summaryProvider = await getUnifiedProvider(parsedSummaryModel.providerId);
                             console.log(
-                                `[AutoCompact] Summary provider: ${parsedSummaryModel.providerId}, found: ${!!summaryProvider}, enabled: ${summaryProvider?.enabled}`
+                                `[AutoCompact] Summary provider: ${parsedSummaryModel.providerId}, found: ${!!summaryProvider}, isPlugin: ${summaryProvider?.isPlugin}`
                             );
-                            if (summaryProvider && summaryProvider.enabled) {
-                                // Pass threadId for ACP providers (if summary model is ACP)
-                                summaryAiModel = await this.getAIModel(summaryProvider, parsedSummaryModel.modelId, {
-                                    threadId,
-                                    workspacePath: workspacePath || undefined,
-                                });
+                            if (summaryProvider) {
+                                // Create AI model based on provider type
+                                if (summaryProvider.isPlugin) {
+                                    const pluginModel = await getAIModelByProviderId(parsedSummaryModel.providerId, parsedSummaryModel.modelId);
+                                    summaryAiModel = pluginModel ?? undefined;
+                                } else if (summaryProvider.dbProvider) {
+                                    summaryAiModel = await this.getAIModel(summaryProvider.dbProvider, parsedSummaryModel.modelId, {
+                                        threadId,
+                                        workspacePath: workspacePath || undefined,
+                                    });
+                                }
                                 console.log(`[AutoCompact] Summary AI model initialized: ${!!summaryAiModel}`);
                             }
                         } else {
@@ -9796,8 +9900,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 throw (error as any).originalError || error;
                             }
 
-                            const provider = databaseService.getProviderById(parsedModel.providerId);
-                            const providerType = provider?.type ?? 'openai';
+                            // Use getUnifiedProvider to support both database and plugin providers
+                            const unifiedProvider = await getUnifiedProvider(parsedModel.providerId);
+                            const providerType = unifiedProvider?.type ?? 'openai';
                             const modelCapabilities = await getModelCapabilities(parsedModel.modelId, providerType);
                             const contextWindow = modelCapabilities.contextWindow;
 
@@ -9818,16 +9923,27 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                 throw (error as any).originalError || error;
                             }
 
-                            const summaryProvider = databaseService.getProviderById(summaryParsed.providerId);
-                            if (!summaryProvider || !summaryProvider.enabled) {
+                            // Use getUnifiedProvider to support both database and plugin providers
+                            const summaryProvider = await getUnifiedProvider(summaryParsed.providerId);
+                            if (!summaryProvider) {
                                 console.log('[TokenLimit] Summary provider not found or disabled, cannot compact');
                                 throw (error as any).originalError || error;
                             }
 
-                            const summaryAiModel = await this.getAIModel(summaryProvider, summaryParsed.modelId, {
-                                threadId,
-                                workspacePath: workspacePath || undefined,
-                            });
+                            // Create AI model based on provider type
+                            let summaryAiModel;
+                            if (summaryProvider.isPlugin) {
+                                summaryAiModel = await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId);
+                            } else if (summaryProvider.dbProvider) {
+                                summaryAiModel = await this.getAIModel(summaryProvider.dbProvider, summaryParsed.modelId, {
+                                    threadId,
+                                    workspacePath: workspacePath || undefined,
+                                });
+                            }
+                            if (!summaryAiModel) {
+                                console.log('[TokenLimit] Failed to create summary AI model, cannot compact');
+                                throw (error as any).originalError || error;
+                            }
 
                             // Broadcast compaction start
                             this.broadcastThreadSync('context_compaction_started', {
@@ -14003,7 +14119,7 @@ Rules:
                         if (provider.apiKey === '***REDACTED***') {
                             provider.apiKey = '';
                         }
-                        const existing = databaseService.getProviderById(provider.id);
+                        const existing = databaseService.getProviderByIdFromDatabaseOnly(provider.id);
                         if (!existing) {
                             // Use customId parameter to preserve original ID
                             const newProvider = databaseService.createProvider(
