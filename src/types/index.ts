@@ -45,6 +45,7 @@ export interface AppSettings {
 
     // UI settings
     ui: {
+        fontFamily?: string; // Global font family for the application
         fontSize: number;
         density: 'compact' | 'comfortable' | 'spacious';
         sidebarWidth: number;

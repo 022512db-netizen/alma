@@ -132,7 +132,17 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         }
 
         const root = document.documentElement;
-        const { fontSize = DEFAULT_FONT_SIZE, density = 'comfortable' } = settings.ui;
+        const { fontFamily, fontSize = DEFAULT_FONT_SIZE, density = 'comfortable' } = settings.ui;
+
+        // Apply global font family
+        if (fontFamily) {
+            root.style.setProperty('--ui-font-family', fontFamily);
+            root.style.fontFamily = fontFamily;
+        } else {
+            root.style.removeProperty('--ui-font-family');
+            root.style.fontFamily = '';
+        }
+
         const resolvedFontSize = Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, fontSize));
         root.style.setProperty('--ui-root-font-size', `${resolvedFontSize}px`);
         root.setAttribute('data-ui-font-size', resolvedFontSize.toString());

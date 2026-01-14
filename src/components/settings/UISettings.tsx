@@ -24,12 +24,14 @@ const TERMINAL_FONT_SIZE_MIN = 8;
 const TERMINAL_FONT_SIZE_MAX = 24;
 const DEFAULT_TERMINAL_FONT_SIZE = 13;
 const DEFAULT_TERMINAL_FONT_FAMILY = 'Menlo, Monaco, "Courier New", monospace';
+const DEFAULT_GLOBAL_FONT_FAMILY = '';
 
 export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const { t } = useI18n();
     const { theme, setTheme } = useTheme();
     const [systemFonts, setSystemFonts] = useState<string[]>([]);
     const [fontComboOpen, setFontComboOpen] = useState(false);
+    const [globalFontComboOpen, setGlobalFontComboOpen] = useState(false);
     const [isLoadingFonts, setIsLoadingFonts] = useState(false);
 
     // Fetch system fonts on mount
@@ -102,6 +104,7 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
         handleTerminalUpdate('fontSize', clamped);
     };
 
+    const globalFontFamily = settings.ui?.fontFamily ?? DEFAULT_GLOBAL_FONT_FAMILY;
     const terminalFontFamily = settings.terminal?.fontFamily ?? DEFAULT_TERMINAL_FONT_FAMILY;
     const terminalFontSize = settings.terminal?.fontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
 
@@ -145,6 +148,60 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.fontSettings')}</h3>
                 <div className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.ui.fontFamily')}</label>
+                        <Popover open={globalFontComboOpen} onOpenChange={setGlobalFontComboOpen}>
+                            <PopoverTrigger asChild>
+                                <Button
+                                    variant="outline"
+                                    role="combobox"
+                                    aria-expanded={globalFontComboOpen}
+                                    className="w-full justify-between font-normal"
+                                    disabled={isLoadingFonts}
+                                >
+                                    <span style={{ fontFamily: globalFontFamily || undefined }} className="truncate">
+                                        {globalFontFamily || t('settings.ui.systemDefault')}
+                                    </span>
+                                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                </Button>
+                            </PopoverTrigger>
+                            <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+                                <Command>
+                                    <CommandInput placeholder={t('settings.ui.searchFonts')} />
+                                    <CommandList>
+                                        <CommandEmpty>{t('settings.ui.noFontsFound')}</CommandEmpty>
+                                        <CommandGroup>
+                                            <CommandItem
+                                                value=""
+                                                onSelect={() => {
+                                                    handleUIUpdate('fontFamily', '');
+                                                    setGlobalFontComboOpen(false);
+                                                }}
+                                            >
+                                                <Check className={cn('mr-2 h-4 w-4', !globalFontFamily ? 'opacity-100' : 'opacity-0')} />
+                                                <span>{t('settings.ui.systemDefault')}</span>
+                                            </CommandItem>
+                                            {systemFonts.map(font => (
+                                                <CommandItem
+                                                    key={font}
+                                                    value={font}
+                                                    onSelect={() => {
+                                                        handleUIUpdate('fontFamily', font);
+                                                        setGlobalFontComboOpen(false);
+                                                    }}
+                                                >
+                                                    <Check className={cn('mr-2 h-4 w-4', globalFontFamily === font ? 'opacity-100' : 'opacity-0')} />
+                                                    <span style={{ fontFamily: font }}>{font}</span>
+                                                </CommandItem>
+                                            ))}
+                                        </CommandGroup>
+                                    </CommandList>
+                                </Command>
+                            </PopoverContent>
+                        </Popover>
+                        <p className="text-xs text-muted-foreground mt-2">{t('settings.ui.fontFamilyDesc')}</p>
+                    </div>
+
                     <div>
                         <label className="block text-sm font-medium mb-2">{t('settings.ui.fontSize')}</label>
                         <div className="flex items-center gap-3">

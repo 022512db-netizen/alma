@@ -47,6 +47,7 @@ const defaultSettings: AppSettings = {
         },
     },
     ui: {
+        fontFamily: undefined,
         fontSize: 15,
         density: 'comfortable',
         sidebarWidth: 256,
