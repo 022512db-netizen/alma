@@ -254,6 +254,75 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
 };
 
 /**
+ * Cache control options for different providers.
+ * Reference: opencode's implementation in transform.ts
+ */
+const PROMPT_CACHE_PROVIDER_OPTIONS = {
+    anthropic: {
+        cacheControl: { type: 'ephemeral' },
+    },
+    openrouter: {
+        cacheControl: { type: 'ephemeral' },
+    },
+    bedrock: {
+        cachePoint: { type: 'ephemeral' },
+    },
+    openaiCompatible: {
+        cache_control: { type: 'ephemeral' },
+    },
+} as const;
+
+/**
+ * Apply prompt caching markers to messages for supported providers.
+ * This enables ephemeral caching on the first 2 system messages and the last 2 non-system messages.
+ * Reference: opencode's applyCaching function in transform.ts
+ *
+ * @param msgs - The model messages to apply caching to
+ * @param providerType - The provider type (anthropic, openrouter, custom, aihubmix, etc.)
+ * @returns The messages with cache control markers applied
+ */
+const applyCaching = (msgs: ModelMessage[], providerType: string): ModelMessage[] => {
+    // Only apply caching for supported providers
+    const supportedProviders = ['anthropic', 'openrouter', 'aihubmix', 'custom', 'deepseek'];
+    if (!supportedProviders.includes(providerType)) {
+        return msgs;
+    }
+
+    // Get first 2 system messages and last 2 non-system messages
+    const systemMessages = msgs.filter(msg => msg.role === 'system').slice(0, 2);
+    const nonSystemMessages = msgs.filter(msg => msg.role !== 'system');
+    const finalMessages = nonSystemMessages.slice(-2);
+
+    // Combine and deduplicate
+    const messagesToCache = new Set([...systemMessages, ...finalMessages]);
+
+    for (const msg of messagesToCache) {
+        // For anthropic, apply cache control at message level
+        // For other providers, apply at content level if array content exists
+        const shouldUseContentOptions = providerType !== 'anthropic' && Array.isArray(msg.content) && msg.content.length > 0;
+
+        if (shouldUseContentOptions) {
+            const lastContent = msg.content[msg.content.length - 1];
+            if (lastContent && typeof lastContent === 'object') {
+                (lastContent as any).providerOptions = {
+                    ...(lastContent as any).providerOptions,
+                    ...PROMPT_CACHE_PROVIDER_OPTIONS,
+                };
+                continue;
+            }
+        }
+
+        // Apply at message level
+        (msg as any).providerOptions = {
+            ...(msg as any).providerOptions,
+            ...PROMPT_CACHE_PROVIDER_OPTIONS,
+        };
+    }
+
+    return msgs;
+};
+
+/**
  * Custom stream processor for ACP providers.
  * The AI SDK's readUIMessageStream has a bug where it merges all text into a single part,
  * ignoring tool call boundaries. This causes text after tool calls to be merged into text
@@ -4444,6 +4513,11 @@ export class APIServer {
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
 
+                    // Apply prompt caching markers for supported providers
+                    // For plugin providers, try to get SDK type; otherwise use providerType directly
+                    const apiEffectiveProviderType = providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : providerType || '';
+                    convertedMessages = applyCaching(convertedMessages, apiEffectiveProviderType);
+
                     // Inject thought signatures for Gemini image generation models (only for Google provider)
                     if (providerType === 'google') {
                         const modelSupportsImageOutputForApi = await supportsImageOutput(modelId, providerType);
@@ -4532,6 +4606,10 @@ export class APIServer {
                     const normalizedMessages = normalizeMessagesForConversion(messages);
                     let convertedMessages = await convertToModelMessages(normalizedMessages, selectedTools ? { tools: selectedTools } : undefined);
                     convertedMessages = await this.processFilePartsToText(convertedMessages);
+
+                    // Apply prompt caching markers for supported providers
+                    const nonStreamEffectiveProviderType = providerType === 'plugin' ? providerRegistry.getSDKType(providerId) || 'plugin' : providerType || '';
+                    convertedMessages = applyCaching(convertedMessages, nonStreamEffectiveProviderType);
 
                     // Inject thought signatures for Gemini image generation models (only for Google provider)
                     if (providerType === 'google') {
@@ -8774,6 +8852,15 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             console.log(`[ProviderOptions] Merged user-configured options (fallback) for model ${modelId}:`, userOptions);
                         }
                     }
+                }
+
+                // Apply prompt caching markers for supported providers
+                // This enables ephemeral caching on the first 2 system messages and the last 2 non-system messages
+                // Reference: opencode's applyCaching function in transform.ts
+                const effectiveProviderType = pluginSdkType || provider?.type || '';
+                modelMessages = applyCaching(modelMessages, effectiveProviderType);
+                if (['anthropic', 'openrouter', 'aihubmix', 'custom', 'deepseek'].includes(effectiveProviderType)) {
+                    console.log(`[PromptCache] Applied ephemeral cache markers for ${effectiveProviderType} provider`);
                 }
 
                 // Inject thought signatures for Gemini image generation models
