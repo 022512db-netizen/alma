@@ -8690,6 +8690,42 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     }
                 }
 
+                // OpenAI provider options
+                // Reference: opencode's implementation in transform.ts
+                const isOpenAIProvider = provider?.type === 'openai' || pluginSdkType === 'openai';
+                if (isOpenAIProvider) {
+                    providerOptions.openai = {
+                        ...(providerOptions.openai || {}),
+                        // promptCacheKey: Enable prompt caching with threadId as the cache key
+                        // Reference: opencode transform.ts line 460-462
+                        // Applied to ALL OpenAI providers (not just plugins)
+                        promptCacheKey: threadId,
+                    };
+
+                    // Additional options for plugin providers using Responses API (e.g., openai-codex-auth)
+                    // Reference: opencode's implementation in llm.ts and transform.ts
+                    if (isPluginProvider && pluginSdkType === 'openai') {
+                        const sdkConfig = await providerRegistry.getSDKConfig(providerId);
+                        if (sdkConfig?.useResponsesAPI) {
+                            providerOptions.openai = {
+                                ...providerOptions.openai,
+                                // store=false: Prevent AI SDK from generating item_reference for stateless mode
+                                // Without this, SDK generates item_reference for messages with itemId,
+                                // which get filtered out by the plugin, causing context loss
+                                // Reference: opencode transform.ts line 474-476, llm.ts line 104
+                                store: false,
+                                // include: Request encrypted reasoning content for stateless operation
+                                // Reference: opencode transform.ts line 488
+                                include: ['reasoning.encrypted_content'],
+                                // reasoningSummary: Auto-generate reasoning summaries
+                                // Reference: opencode transform.ts line 489
+                                reasoningSummary: 'auto',
+                            };
+                            console.log(`[ProviderOptions] Set OpenAI Responses API options for plugin: ${providerId}`);
+                        }
+                    }
+                }
+
                 // Merge user-configured providerOptions from model settings (skip for plugin providers)
                 // User options override auto-generated options (deep merge)
                 if (enabledModel?.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {
