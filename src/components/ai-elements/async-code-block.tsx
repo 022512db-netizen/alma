@@ -1,7 +1,8 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { memo, useState, useEffect, useMemo, useCallback, type ReactNode, isValidElement } from 'react';
+import { memo, useState, useEffect, useMemo, useCallback, useRef, type ReactNode, isValidElement } from 'react';
+import { createPortal } from 'react-dom';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { InfographicBlock } from './infographic-block';
@@ -28,6 +29,74 @@ interface AsyncCodeBlockProps {
 }
 
 /**
+ * Hook to create a sticky copy button that follows the scroll container
+ */
+function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, buttonRef: React.RefObject<HTMLButtonElement | null>) {
+    const [stickyState, setStickyState] = useState<{ isSticky: boolean; top: number; right: number } | null>(null);
+    // Store the button's right position when it's not sticky
+    const buttonRightRef = useRef<number | null>(null);
+
+    useEffect(() => {
+        const container = containerRef.current;
+        const button = buttonRef.current;
+        if (!container) return;
+
+        // Find the scroll container (the element with overflow-y-auto)
+        let scrollContainer: HTMLElement | null = container.parentElement;
+        while (scrollContainer && !scrollContainer.classList.contains('overflow-y-auto')) {
+            scrollContainer = scrollContainer.parentElement;
+        }
+        if (!scrollContainer) return;
+
+        const updateStickyState = () => {
+            const containerRect = container.getBoundingClientRect();
+            const scrollRect = scrollContainer!.getBoundingClientRect();
+            const scrollContainerHeight = scrollRect.height;
+
+            // Only enable sticky if code block is taller than the visible area
+            if (containerRect.height <= scrollContainerHeight) {
+                setStickyState(null);
+                return;
+            }
+
+            // Capture button position when visible
+            if (button && !stickyState?.isSticky) {
+                const buttonRect = button.getBoundingClientRect();
+                buttonRightRef.current = window.innerWidth - buttonRect.right;
+            }
+
+            // Button should be sticky when:
+            // 1. The container's top is above the scroll container's top
+            // 2. The container's bottom is still below the scroll container's top + some padding
+            const shouldBeSticky = containerRect.top < scrollRect.top && containerRect.bottom > scrollRect.top + 50;
+
+            if (shouldBeSticky && buttonRightRef.current !== null) {
+                setStickyState({
+                    isSticky: true,
+                    top: scrollRect.top + 12, // Match header p-3 padding
+                    right: buttonRightRef.current,
+                });
+            } else if (!shouldBeSticky) {
+                setStickyState(null);
+            }
+        };
+
+        scrollContainer.addEventListener('scroll', updateStickyState, { passive: true });
+        window.addEventListener('resize', updateStickyState, { passive: true });
+
+        // Initial check
+        updateStickyState();
+
+        return () => {
+            scrollContainer?.removeEventListener('scroll', updateStickyState);
+            window.removeEventListener('resize', updateStickyState);
+        };
+    }, [containerRef, buttonRef, stickyState?.isSticky]);
+
+    return stickyState;
+}
+
+/**
  * Async code block component that uses our queue-based highlighter
  * instead of Streamdown's synchronous Shiki which blocks the main thread
  */
@@ -36,6 +105,10 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
     const isDark = effectiveTheme === 'dark';
     const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const buttonRef = useRef<HTMLButtonElement>(null);
+
+    const stickyState = useStickyButton(containerRef, buttonRef);
 
     const handleCopy = useCallback(async () => {
         try {
@@ -73,22 +146,42 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
         [isDark]
     );
 
+    const copyButton = (
+        <button
+            ref={buttonRef}
+            onClick={handleCopy}
+            className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted-foreground/10 hover:text-foreground"
+            title={copied ? 'Copied!' : 'Copy code'}
+        >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+        </button>
+    );
+
     return (
-        <div className={cn('my-4 w-full overflow-hidden rounded-xl border border-border', className)} data-language={language} data-streamdown="code-block">
+        <div ref={containerRef} className={cn('my-4 w-full rounded-xl border border-border', className)} data-language={language} data-streamdown="code-block">
             <div
-                className="flex items-center justify-between bg-muted/80 p-3 text-muted-foreground text-xs"
+                className="flex items-center justify-between rounded-t-xl bg-muted p-3 text-muted-foreground text-xs"
                 data-language={language}
                 data-streamdown="code-block-header"
             >
                 <span className="ml-1 font-mono lowercase">{language}</span>
-                <button
-                    onClick={handleCopy}
-                    className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted hover:text-foreground"
-                    title={copied ? 'Copied!' : 'Copy code'}
-                >
-                    {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                </button>
+                {!stickyState?.isSticky && copyButton}
             </div>
+            {stickyState?.isSticky &&
+                createPortal(
+                    <button
+                        onClick={handleCopy}
+                        className="fixed z-[100] flex items-center gap-1 rounded px-2 py-1 text-muted-foreground transition-colors hover:text-foreground"
+                        style={{
+                            top: stickyState.top,
+                            right: stickyState.right,
+                        }}
+                        title={copied ? 'Copied!' : 'Copy code'}
+                    >
+                        {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                    </button>,
+                    document.body
+                )}
             {highlightedHtml ? (
                 <div
                     className="p-4 text-sm overflow-x-auto [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0 [&_code]:!bg-transparent"
