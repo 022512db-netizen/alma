@@ -8726,21 +8726,54 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     }
                 }
 
-                // Merge user-configured providerOptions from model settings (skip for plugin providers)
+                // Merge user-configured providerOptions from model settings
                 // User options override auto-generated options (deep merge)
                 if (enabledModel?.providerOptions && Object.keys(enabledModel.providerOptions).length > 0) {
-                    for (const [key, value] of Object.entries(enabledModel.providerOptions)) {
-                        if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-                            // Deep merge for nested objects
-                            providerOptions[key] = {
-                                ...(providerOptions[key] || {}),
-                                ...value,
+                    const userOptions = enabledModel.providerOptions;
+                    // Known provider keys that indicate user is using nested format
+                    const knownProviderKeys = ['openai', 'anthropic', 'google', 'openrouter', 'deepseek', 'azure'];
+                    const hasProviderKey = Object.keys(userOptions).some(key => knownProviderKeys.includes(key));
+
+                    if (hasProviderKey) {
+                        // User already using nested format like {"openai": {"store": false}}
+                        // Deep merge as before
+                        for (const [key, value] of Object.entries(userOptions)) {
+                            if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+                                providerOptions[key] = {
+                                    ...(providerOptions[key] || {}),
+                                    ...value,
+                                };
+                            } else {
+                                providerOptions[key] = value;
+                            }
+                        }
+                        console.log(`[ProviderOptions] Merged user-configured options (nested format) for model ${modelId}:`, userOptions);
+                    } else {
+                        // User using flat format like {"store": false}
+                        // Auto-wrap into the appropriate provider key based on provider type
+                        const providerKey = pluginSdkType || provider?.type;
+                        const targetKey = providerKey === 'custom' ? 'openai' : providerKey; // custom providers use openai-compatible API
+                        if (targetKey && knownProviderKeys.includes(targetKey)) {
+                            providerOptions[targetKey] = {
+                                ...(providerOptions[targetKey] || {}),
+                                ...userOptions,
                             };
+                            console.log(`[ProviderOptions] Auto-wrapped user options into "${targetKey}" for model ${modelId}:`, userOptions);
                         } else {
-                            providerOptions[key] = value;
+                            // Unknown provider type, merge at top level as fallback
+                            for (const [key, value] of Object.entries(userOptions)) {
+                                if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+                                    providerOptions[key] = {
+                                        ...(providerOptions[key] || {}),
+                                        ...value,
+                                    };
+                                } else {
+                                    providerOptions[key] = value;
+                                }
+                            }
+                            console.log(`[ProviderOptions] Merged user-configured options (fallback) for model ${modelId}:`, userOptions);
                         }
                     }
-                    console.log(`[ProviderOptions] Merged user-configured options for model ${modelId}:`, enabledModel.providerOptions);
                 }
 
                 // Inject thought signatures for Gemini image generation models
