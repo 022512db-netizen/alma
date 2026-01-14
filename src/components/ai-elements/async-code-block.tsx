@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { InfographicBlock } from './infographic-block';
+import { LanguageIcon } from './language-icon';
 import { Check, Copy } from 'lucide-react';
 
 // Pattern to extract language from className
@@ -164,7 +165,10 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
                 data-language={language}
                 data-streamdown="code-block-header"
             >
-                <span className="ml-1 font-mono lowercase">{language}</span>
+                <span className="ml-1 flex items-center gap-1.5 font-mono lowercase">
+                    <LanguageIcon language={language} size={14} />
+                    {language}
+                </span>
                 {!stickyState?.isSticky && copyButton}
             </div>
             {stickyState?.isSticky &&
