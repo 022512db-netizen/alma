@@ -25,13 +25,93 @@ import type { ThemeRegistration } from 'shiki';
 import type { Base16Colors, Base46Theme } from './types';
 
 /**
+ * Parse hex color to RGB values
+ */
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    if (!result) {
+        return { r: 0, g: 0, b: 0 };
+    }
+    return {
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16),
+    };
+}
+
+/**
+ * Convert RGB to hex color
+ */
+function rgbToHex(r: number, g: number, b: number): string {
+    return '#' + [r, g, b].map(x => Math.round(x).toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Calculate relative luminance of a color (WCAG formula)
+ */
+function getLuminance(hex: string): number {
+    const { r, g, b } = hexToRgb(hex);
+    const [rs, gs, bs] = [r, g, b].map(c => {
+        c = c / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+}
+
+/**
+ * Calculate contrast ratio between two colors (WCAG formula)
+ */
+function getContrastRatio(fg: string, bg: string): number {
+    const l1 = getLuminance(fg);
+    const l2 = getLuminance(bg);
+    const lighter = Math.max(l1, l2);
+    const darker = Math.min(l1, l2);
+    return (lighter + 0.05) / (darker + 0.05);
+}
+
+/**
+ * Lighten a color by a given factor
+ */
+function lightenColor(hex: string, factor: number): string {
+    const { r, g, b } = hexToRgb(hex);
+    return rgbToHex(r + (255 - r) * factor, g + (255 - g) * factor, b + (255 - b) * factor);
+}
+
+/**
+ * Ensure comment color has sufficient contrast with background
+ * Minimum contrast ratio of 3.5:1 for readability
+ */
+function ensureCommentContrast(commentColor: string, backgroundColor: string, isDark: boolean): string {
+    const MIN_CONTRAST_RATIO = 3.5;
+    let color = commentColor;
+    let iterations = 0;
+    const maxIterations = 20;
+
+    while (getContrastRatio(color, backgroundColor) < MIN_CONTRAST_RATIO && iterations < maxIterations) {
+        // For dark themes, lighten the comment color; for light themes, darken it
+        color = isDark ? lightenColor(color, 0.15) : darkenColor(color, 0.15);
+        iterations++;
+    }
+
+    return color;
+}
+
+/**
+ * Darken a color by a given factor
+ */
+function darkenColor(hex: string, factor: number): string {
+    const { r, g, b } = hexToRgb(hex);
+    return rgbToHex(r * (1 - factor), g * (1 - factor), b * (1 - factor));
+}
+
+/**
  * Default base16 colors (One Dark Pro inspired) used when theme doesn't have base_16
  */
 const DEFAULT_DARK_BASE16: Required<Base16Colors> = {
     base00: '#282c34',
     base01: '#353b45',
     base02: '#3e4451',
-    base03: '#545862',
+    base03: '#7f848e', // Increased brightness for better contrast with dark backgrounds
     base04: '#565c64',
     base05: '#abb2bf',
     base06: '#b6bdca',
@@ -66,17 +146,27 @@ const DEFAULT_LIGHT_BASE16: Required<Base16Colors> = {
 };
 
 /**
- * Get complete base16 colors with fallbacks
+ * Get complete base16 colors with fallbacks and contrast adjustments
  */
 function getCompleteBase16(theme: Base46Theme): Required<Base16Colors> {
     const defaults = theme.type === 'dark' ? DEFAULT_DARK_BASE16 : DEFAULT_LIGHT_BASE16;
     const { base_16 } = theme;
+    const isDark = theme.type === 'dark';
+
+    // Get the background color first
+    const base00 = base_16.base00 ?? defaults.base00;
+
+    // Get the raw comment color
+    const rawBase03 = base_16.base03 ?? defaults.base03;
+
+    // Ensure comment color has sufficient contrast with background
+    const base03 = ensureCommentContrast(rawBase03, base00, isDark);
 
     return {
-        base00: base_16.base00 ?? defaults.base00,
+        base00,
         base01: base_16.base01 ?? defaults.base01,
         base02: base_16.base02 ?? defaults.base02,
-        base03: base_16.base03 ?? defaults.base03,
+        base03,
         base04: base_16.base04 ?? defaults.base04,
         base05: base_16.base05 ?? defaults.base05,
         base06: base_16.base06 ?? defaults.base06,
