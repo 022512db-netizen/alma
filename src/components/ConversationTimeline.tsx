@@ -42,9 +42,10 @@ function getMessagePreview(message: ChatMessage, maxLength: number = 50): string
     return fullText.slice(0, maxLength).trim() + '...';
 }
 
-const MARKER_SPACING = 8;
 const MIN_MARKER_WIDTH = 8;
 const MAX_MARKER_WIDTH = 20;
+const MAX_TIMELINE_HEIGHT = 300; // Maximum height in pixels
+const MIN_MARKER_SPACING = 4; // Minimum spacing between markers
 
 function getMessageContentLength(message: ChatMessage): number {
     const parts = message.message.parts || [];
@@ -81,7 +82,20 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
         return idx >= 0 ? idx : 0;
     }, [currentMessageId, visibleMessages]);
 
-    const totalMarkersHeight = (visibleMessages.length - 1) * MARKER_SPACING;
+    // Calculate dynamic marker spacing to fit within max height
+    const { totalMarkersHeight, markerSpacing } = useMemo(() => {
+        if (visibleMessages.length <= 1) {
+            return { totalMarkersHeight: 0, markerSpacing: MIN_MARKER_SPACING };
+        }
+        const naturalHeight = (visibleMessages.length - 1) * MIN_MARKER_SPACING;
+        if (naturalHeight <= MAX_TIMELINE_HEIGHT) {
+            // Use minimum spacing if it fits within max height
+            return { totalMarkersHeight: naturalHeight, markerSpacing: MIN_MARKER_SPACING };
+        }
+        // Calculate spacing to fit within max height
+        const spacing = MAX_TIMELINE_HEIGHT / (visibleMessages.length - 1);
+        return { totalMarkersHeight: MAX_TIMELINE_HEIGHT, markerSpacing: Math.max(spacing, 1) };
+    }, [visibleMessages.length]);
 
     const canGoPrev = currentIndex > 0;
     const canGoNext = currentIndex < visibleMessages.length - 1;
@@ -111,7 +125,7 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
         return null;
     }
 
-    const previewY = hoveredIndex !== null ? hoveredIndex * MARKER_SPACING : 0;
+    const previewY = hoveredIndex !== null ? hoveredIndex * markerSpacing : 0;
 
     return (
         <div
@@ -138,7 +152,7 @@ export function ConversationTimeline({ messages, currentMessageId, onMessageClic
                 {visibleMessages.map((message, index) => {
                     const isCurrent = index === currentIndex;
                     const isMarkerHovered = index === hoveredIndex;
-                    const y = index * MARKER_SPACING + 4;
+                    const y = index * markerSpacing + 4;
                     const baseWidth = markerWidths[index] || MIN_MARKER_WIDTH;
                     const width = isCurrent || isMarkerHovered ? baseWidth : baseWidth * 0.6;
 
