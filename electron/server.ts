@@ -6786,7 +6786,7 @@ export class APIServer {
 
             // Cancel any pending permission requests for this thread
             toolPermissionManager.cancelRequestsByThread(threadId);
-            toolPermissionManager.setContext(null);
+            toolHooksContext.clearContext();
 
             // Set thread as not generating
             databaseService.updateThread(threadId, { isGenerating: false });
@@ -9209,15 +9209,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         durations: new Map(),
                     };
 
-                    // Set the permission manager context so tools can access threadId and messageId
+                    // Set the tool hooks context so tools and plugin hooks can access threadId and messageId
                     // IMPORTANT: Must be set BEFORE streamText() so tools have context when executed
-                    toolPermissionManager.setContext({
-                        threadId,
-                        messageId: messageStorageId,
-                    });
-
-                    // Set the tool hooks context so plugin hooks can access threadId and messageId
-                    // IMPORTANT: Must be set BEFORE streamText() so hooks are triggered for tool executions
                     toolHooksContext.setContext({
                         threadId,
                         messageId: messageStorageId,
@@ -9922,7 +9915,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                     // Clean up and set thread as not generating
                     this.activeGenerations.delete(threadId);
-                    toolPermissionManager.setContext(null);
                     toolHooksContext.clearContext();
                     clearCurrentModelContext(threadId);
                     clearSubagentContextForThread(threadId);
@@ -9949,7 +9941,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 // Clean up
                 this.activeGenerations.delete(threadId);
-                toolPermissionManager.setContext(null);
                 toolHooksContext.clearContext();
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
@@ -10014,7 +10005,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             console.error(`[RETRY] Max retries (${MAX_EMPTY_STREAM_RETRIES}) exceeded for empty stream`);
                             // Clean up
                             this.activeGenerations.delete(threadId);
-                            toolPermissionManager.setContext(null);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
@@ -10223,7 +10213,6 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             const originalError = (error as any).originalError || error;
                             // Clean up
                             this.activeGenerations.delete(threadId);
-                            toolPermissionManager.setContext(null);
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);

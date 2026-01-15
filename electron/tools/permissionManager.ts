@@ -43,8 +43,7 @@ export interface ToolExecutionContext {
  *
  * Note: This manager uses toolHooksContext (AsyncLocalStorage-based) to get the
  * execution context, ensuring proper thread isolation when user switches threads
- * during tool execution. The legacy setContext/getContext methods are kept for
- * backward compatibility but are no longer used internally.
+ * during tool execution.
  */
 class ToolPermissionManager {
     private pendingRequests: Map<string, ToolPermissionRequest> = new Map();
@@ -53,23 +52,6 @@ class ToolPermissionManager {
     private onDecisionCallback: PermissionDecisionCallback | null = null;
     // Threads with auto-approve enabled (Accept All was clicked)
     private autoApproveThreads: Set<string> = new Set();
-
-    /**
-     * @deprecated Use toolHooksContext instead. This is kept for backward compatibility.
-     * The context is now obtained from toolHooksContext (AsyncLocalStorage) in requestPermission().
-     */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    setContext(_context: ToolExecutionContext | null): void {
-        // No-op: context is now obtained from toolHooksContext
-    }
-
-    /**
-     * @deprecated Use toolHooksContext.getContext() instead.
-     * Returns the context from toolHooksContext for backward compatibility.
-     */
-    getContext(): ToolExecutionContext | null {
-        return toolHooksContext.getContext();
-    }
 
     /**
      * Set callback to be called when a new permission request is created.

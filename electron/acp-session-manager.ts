@@ -9,6 +9,7 @@ import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { toolPermissionManager } from './tools/permissionManager';
+import { toolHooksContext } from './tools/toolHooks';
 
 /**
  * Callback data for tool_call_update session updates
@@ -345,13 +346,13 @@ class ACPSessionManager {
                         const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
                         console.log(`[ACP] Permission request for ${sessionKey}:`, toolName);
 
-                        // Ensure context is set for permission manager
+                        // Ensure context is set for tool hooks (used by permission manager)
                         // Context should already be set by server.ts before streaming starts,
                         // but we verify and set a fallback if needed
-                        const existingContext = toolPermissionManager.getContext();
+                        const existingContext = toolHooksContext.getContext();
                         if (!existingContext || existingContext.threadId !== session.threadId) {
-                            console.log(`[ACP] Setting permission context for thread ${session.threadId}`);
-                            toolPermissionManager.setContext({
+                            console.log(`[ACP] Setting tool hooks context for thread ${session.threadId}`);
+                            toolHooksContext.setContext({
                                 threadId: session.threadId,
                                 // Use tool call ID as message ID fallback if context not set
                                 messageId: existingContext?.messageId || `acp-${params.toolCall.toolCallId}`,
