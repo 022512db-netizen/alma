@@ -1,4 +1,19 @@
-import { app, BrowserWindow, ipcMain, globalShortcut, screen, shell, dialog, systemPreferences, session, clipboard, nativeImage, Tray, Menu } from 'electron';
+import {
+    app,
+    BrowserWindow,
+    ipcMain,
+    globalShortcut,
+    screen,
+    shell,
+    dialog,
+    systemPreferences,
+    session,
+    clipboard,
+    nativeImage,
+    Tray,
+    Menu,
+    MenuItemConstructorOptions,
+} from 'electron';
 import fs from 'fs';
 import os from 'os';
 import path from 'node:path';
@@ -335,7 +350,75 @@ function openSettingsWindow(initialTab?: string): string {
         pendingSettingsTab = null;
     });
 
+    // Setup context menu for text selection
+    setupContextMenu(settingsWin);
+
     return 'opened';
+}
+
+// Setup context menu for text selection (copy, cut, paste, etc.)
+function setupContextMenu(targetWindow: BrowserWindow) {
+    targetWindow.webContents.on('context-menu', (_, params) => {
+        const menuTemplate: MenuItemConstructorOptions[] = [];
+        const { editFlags, selectionText, isEditable, linkURL } = params;
+
+        // Add link-related options if there's a link
+        if (linkURL) {
+            menuTemplate.push(
+                {
+                    label: 'Open Link',
+                    click: () => shell.openExternal(linkURL),
+                },
+                {
+                    label: 'Copy Link',
+                    click: () => clipboard.writeText(linkURL),
+                },
+                { type: 'separator' }
+            );
+        }
+
+        // Add selection-related options if there's selected text
+        if (selectionText) {
+            menuTemplate.push({
+                label: 'Copy',
+                accelerator: 'CmdOrCtrl+C',
+                enabled: editFlags.canCopy,
+                click: () => targetWindow.webContents.copy(),
+            });
+        }
+
+        // Add edit-related options for editable fields
+        if (isEditable) {
+            if (selectionText) {
+                menuTemplate.push({
+                    label: 'Cut',
+                    accelerator: 'CmdOrCtrl+X',
+                    enabled: editFlags.canCut,
+                    click: () => targetWindow.webContents.cut(),
+                });
+            }
+            menuTemplate.push(
+                {
+                    label: 'Paste',
+                    accelerator: 'CmdOrCtrl+V',
+                    enabled: editFlags.canPaste,
+                    click: () => targetWindow.webContents.paste(),
+                },
+                {
+                    label: 'Select All',
+                    accelerator: 'CmdOrCtrl+A',
+                    enabled: editFlags.canSelectAll,
+                    click: () => targetWindow.webContents.selectAll(),
+                }
+            );
+        }
+
+        // Only show menu if there are items
+        if (menuTemplate.length > 0) {
+            const menu = Menu.buildFromTemplate(menuTemplate);
+            menu.popup({ window: targetWindow });
+        }
+    });
 }
 
 function createTray() {
@@ -492,6 +575,9 @@ function createWindow() {
 
     // Start periodic OAuth token refresh to prevent token expiration
     mcpOAuthManager.startPeriodicRefresh();
+
+    // Setup context menu for text selection
+    setupContextMenu(win);
 }
 
 // Quit when all windows are closed, except on macOS. There, it's common
@@ -719,6 +805,9 @@ ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
         pendingPromptApps.delete(webContentsId);
     });
 
+    // Setup context menu for text selection
+    setupContextMenu(promptAppWin);
+
     return 'opened';
 });
 
@@ -858,6 +947,9 @@ function createQuickChatWindow() {
     quickChatWin.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
         console.error('Quick chat window failed to load:', errorCode, errorDescription);
     });
+
+    // Setup context menu for text selection
+    setupContextMenu(quickChatWin);
 }
 
 // Quick chat window IPC handlers
@@ -977,6 +1069,9 @@ ipcMain.handle('gallery-window-open', (_, imageId?: string) => {
         galleryWin = null;
     });
 
+    // Setup context menu for text selection
+    setupContextMenu(galleryWin);
+
     return 'opened';
 });
 
@@ -1081,6 +1176,9 @@ ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[];
         lightboxWin = null;
         pendingLightboxData = null;
     });
+
+    // Setup context menu for text selection
+    setupContextMenu(lightboxWin);
 
     return 'opened';
 });
@@ -1290,6 +1388,9 @@ function openPromptAppRunnerFromShortcut(promptAppId: string, name: string) {
         promptAppRunnerWindows.delete(windowId);
         pendingPromptApps.delete(webContentsId);
     });
+
+    // Setup context menu for text selection
+    setupContextMenu(promptAppWin);
 }
 
 async function initializePromptAppShortcuts() {
