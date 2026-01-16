@@ -223,7 +223,7 @@ export function MCPInstalledServers() {
                         <AlertDialogAction
                             onClick={handleDelete}
                             disabled={isDeleting}
-                            className="bg-destructive/90 hover:bg-destructive text-destructive-foreground"
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                         >
                             {isDeleting ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Trash2 size={16} className="mr-2" />}
                             {t('common.delete')}
