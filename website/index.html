@@ -217,7 +217,7 @@
                 display: flex;
                 align-items: center;
                 justify-content: center;
-                padding: 6rem 2rem 4rem;
+                padding: 8rem 2rem 4rem;
                 position: relative;
                 overflow: hidden;
             }
@@ -1056,6 +1056,37 @@
                 text-shadow: 0 0 8px rgba(97, 175, 239, 0.4);
             }
 
+            /* Disclaimer */
+            .disclaimer {
+                position: fixed;
+                top: 73px;
+                left: 0;
+                right: 0;
+                z-index: 99;
+                padding: 0.6rem 1rem;
+                background: rgba(114, 153, 160, 0.12);
+                border-bottom: 1px solid var(--border);
+                text-align: center;
+                backdrop-filter: blur(10px);
+            }
+
+            body.dark .disclaimer {
+                background: rgba(97, 175, 239, 0.1);
+                border-bottom-color: var(--border-dark);
+            }
+
+            .disclaimer p {
+                max-width: 1000px;
+                margin: 0 auto;
+                font-size: 0.85rem;
+                font-weight: 500;
+                color: var(--muted);
+            }
+
+            body.dark .disclaimer p {
+                color: var(--muted);
+            }
+
             /* Footer */
             footer {
                 padding: 4rem 2rem;
@@ -1195,6 +1226,11 @@
                 </div>
             </div>
         </nav>
+
+        <section class="disclaimer">
+            <p data-i18n="disclaimer-zh" style="display: none;">郑重声明：Alma 过去、现在、将来都不会参与任何与虚拟货币相关的事情！请不要相信任何关于 Alma 的代币。</p>
+            <p data-i18n="disclaimer-en" style="display: none;">Important Notice: Alma has never been, is not, and will never be involved in any cryptocurrency-related activities! Please do not trust any tokens claiming to be associated with Alma.</p>
+        </section>
 
         <section class="hero">
             <div class="hero-content">
@@ -1751,6 +1787,15 @@
                     }
                 });
             });
+
+            // i18n for disclaimer
+            (function () {
+                const lang = navigator.language || navigator.userLanguage || 'en';
+                const isZh = lang.toLowerCase().startsWith('zh');
+                const selector = isZh ? '[data-i18n="disclaimer-zh"]' : '[data-i18n="disclaimer-en"]';
+                const el = document.querySelector(selector);
+                if (el) el.style.display = '';
+            })();
 
             // Coming soon hover animation
             (function () {
