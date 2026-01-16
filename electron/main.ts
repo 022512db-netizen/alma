@@ -651,7 +651,17 @@ ipcMain.handle('window-close', event => {
         // Hide main window instead of closing (standard behavior on macOS and Windows)
         // Other windows (settings, gallery, etc.) should close normally
         if (senderWindow === win) {
-            senderWindow.hide();
+            // Exit fullscreen first before hiding to prevent black screen on macOS
+            if (senderWindow.isFullScreen()) {
+                senderWindow.once('leave-full-screen', () => {
+                    if (senderWindow && !senderWindow.isDestroyed()) {
+                        senderWindow.hide();
+                    }
+                });
+                senderWindow.setFullScreen(false);
+            } else {
+                senderWindow.hide();
+            }
         } else {
             senderWindow.close();
         }
