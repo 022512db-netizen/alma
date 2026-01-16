@@ -12,7 +12,15 @@ export type UIPart = NonNullable<UIMessage['parts']>[number];
 /**
  * Delta operation types for granular message streaming updates.
  */
-export type DeltaOperationType = 'text_append' | 'text_done' | 'part_add' | 'part_update' | 'tool_input_append' | 'tool_output_set' | 'metadata_update';
+export type DeltaOperationType =
+    | 'text_append'
+    | 'text_done'
+    | 'part_add'
+    | 'part_update'
+    | 'tool_input_append'
+    | 'tool_output_set'
+    | 'tool_output_streaming'
+    | 'metadata_update';
 
 /**
  * Base interface for all delta operations
@@ -63,12 +71,30 @@ export interface ToolOutputSetDelta extends BaseDelta {
     errorText?: string;
 }
 
+export interface ToolOutputStreamingDelta extends BaseDelta {
+    type: 'tool_output_streaming';
+    partIndex: number;
+    toolCallId: string;
+    stream: {
+        stdout?: string;
+        stderr?: string;
+    };
+}
+
 export interface MetadataUpdateDelta extends BaseDelta {
     type: 'metadata_update';
     metadata: Partial<ChatMessageMetadata>;
 }
 
-export type MessageDelta = TextAppendDelta | TextDoneDelta | PartAddDelta | PartUpdateDelta | ToolInputAppendDelta | ToolOutputSetDelta | MetadataUpdateDelta;
+export type MessageDelta =
+    | TextAppendDelta
+    | TextDoneDelta
+    | PartAddDelta
+    | PartUpdateDelta
+    | ToolInputAppendDelta
+    | ToolOutputSetDelta
+    | ToolOutputStreamingDelta
+    | MetadataUpdateDelta;
 
 /**
  * Payload for message_delta WebSocket event

@@ -88,6 +88,11 @@ class DeltaAccumulatorClass {
                 if ('output' in part && part.output && typeof part.output === 'object') {
                     cloned.output = Array.isArray(part.output) ? [...part.output] : { ...part.output };
                 }
+                // Deep clone streamingOutput object for tool parts
+                const partWithStreaming = part as { streamingOutput?: { stdout: string; stderr: string } };
+                if ('streamingOutput' in part && partWithStreaming.streamingOutput && typeof partWithStreaming.streamingOutput === 'object') {
+                    cloned.streamingOutput = { ...partWithStreaming.streamingOutput };
+                }
                 return cloned as UIPart;
             };
 
@@ -193,6 +198,27 @@ class DeltaAccumulatorClass {
                     part.state = delta.state;
                     if (delta.errorText) {
                         part.errorText = delta.errorText;
+                    }
+                }
+                break;
+            }
+
+            case 'tool_output_streaming': {
+                const part = parts[delta.partIndex] as {
+                    type: string;
+                    streamingOutput?: { stdout: string; stderr: string };
+                };
+                if (part && part.type?.startsWith('tool-')) {
+                    // Initialize streaming output if not present
+                    if (!part.streamingOutput) {
+                        part.streamingOutput = { stdout: '', stderr: '' };
+                    }
+                    // Append streaming output
+                    if (delta.stream.stdout) {
+                        part.streamingOutput.stdout += delta.stream.stdout;
+                    }
+                    if (delta.stream.stderr) {
+                        part.streamingOutput.stderr += delta.stream.stderr;
                     }
                 }
                 break;

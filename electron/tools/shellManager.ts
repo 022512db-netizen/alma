@@ -87,7 +87,9 @@ export type RunResult = {
     timedOut: boolean;
 };
 
-export async function runForegroundCommand(command: string, timeoutMs: number): Promise<RunResult> {
+export type StreamCallback = (chunk: { stdout?: string; stderr?: string }) => void;
+
+export async function runForegroundCommand(command: string, timeoutMs: number, onStream?: StreamCallback): Promise<RunResult> {
     const start = performance.now();
     const shellInfo = getShellInfo();
     const child = spawn(shellInfo.path, [...shellInfo.args, command], {
@@ -110,10 +112,14 @@ export async function runForegroundCommand(command: string, timeoutMs: number): 
 
     return new Promise<RunResult>((resolve, reject) => {
         child.stdout?.on('data', chunk => {
-            stdoutChunks.push(chunk.toString());
+            const text = chunk.toString();
+            stdoutChunks.push(text);
+            onStream?.({ stdout: text });
         });
         child.stderr?.on('data', chunk => {
-            stderrChunks.push(chunk.toString());
+            const text = chunk.toString();
+            stderrChunks.push(text);
+            onStream?.({ stderr: text });
         });
         child.on('error', error => {
             if (timeoutHandle) clearTimeout(timeoutHandle);

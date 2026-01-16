@@ -1,0 +1,86 @@
+import { toolHooksContext } from './toolHooks';
+import { getCurrentThreadId } from './todoState';
+
+/**
+ * Runtime context for bash streaming output.
+ * This is set by the server before streaming starts and read by the Bash tool.
+ */
+export interface BashStreamingContext {
+    threadId: string;
+    messageId: string;
+    /**
+     * Broadcast bash streaming output.
+     * threadId and messageId are captured in the closure when context is created.
+     * @param toolCallId - The tool call ID from bash.ts
+     * @param partIndex - The part index in the message parts array
+     * @param chunk - The streaming output chunk
+     */
+    broadcastBashStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => void;
+}
+
+// Map of threadId to context (for concurrent generations)
+const threadContextMap = new Map<string, BashStreamingContext>();
+
+/**
+ * Set the bash streaming context for a thread (called by server before streamText)
+ */
+export function setBashStreamingContextForThread(threadId: string, context: BashStreamingContext): void {
+    threadContextMap.set(threadId, context);
+}
+
+/**
+ * Get the bash streaming context for a thread
+ */
+export function getBashStreamingContextForThread(threadId: string): BashStreamingContext | null {
+    return threadContextMap.get(threadId) || null;
+}
+
+/**
+ * Clear the bash streaming context for a thread (called when generation completes)
+ */
+export function clearBashStreamingContextForThread(threadId: string): void {
+    threadContextMap.delete(threadId);
+}
+
+// ============================================================================
+// Bash streaming callback provider for Bash tool
+// ============================================================================
+
+export interface BashStreamingInfo {
+    threadId: string;
+    messageId: string;
+    onStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => void;
+}
+
+/**
+ * Get the bash streaming info for the current thread.
+ * Called by the Bash tool to get streaming context.
+ *
+ * Uses toolHooksContext (AsyncLocalStorage-based) to get the threadId,
+ * ensuring correct thread association even when user switches threads
+ * during tool execution. Falls back to getCurrentThreadId() for backward
+ * compatibility when no tool hooks context is available.
+ */
+export function getBashStreamingInfo(): BashStreamingInfo | null {
+    // Prefer AsyncLocalStorage-based context for proper isolation during concurrent requests
+    const hooksContext = toolHooksContext.getContext();
+    const threadId = hooksContext?.threadId ?? getCurrentThreadId();
+
+    if (!threadId) {
+        console.warn('[BashStreamingContext] No current thread ID set');
+        return null;
+    }
+
+    const threadContext = getBashStreamingContextForThread(threadId);
+    if (!threadContext) {
+        // This is normal - bash streaming context is not always set
+        // (e.g., during initial setup or background commands)
+        return null;
+    }
+
+    return {
+        threadId,
+        messageId: threadContext.messageId,
+        onStream: threadContext.broadcastBashStream,
+    };
+}

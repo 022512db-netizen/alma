@@ -15,6 +15,7 @@ export type DeltaOperationType =
     | 'part_update' // Update part properties (tool state, etc.)
     | 'tool_input_append' // Append to tool input (streaming tool args)
     | 'tool_output_set' // Set tool output when complete
+    | 'tool_output_streaming' // Streaming tool output (stdout/stderr) during execution
     | 'metadata_update'; // Update message metadata
 
 /**
@@ -85,6 +86,19 @@ export interface ToolOutputSetDelta extends BaseDelta {
 }
 
 /**
+ * Streaming tool output during execution (stdout/stderr)
+ */
+export interface ToolOutputStreamingDelta extends BaseDelta {
+    type: 'tool_output_streaming';
+    partIndex: number;
+    toolCallId: string;
+    stream: {
+        stdout?: string;
+        stderr?: string;
+    };
+}
+
+/**
  * Update message-level metadata
  */
 export interface MetadataUpdateDelta extends BaseDelta {
@@ -95,7 +109,15 @@ export interface MetadataUpdateDelta extends BaseDelta {
 /**
  * Union type of all possible delta operations
  */
-export type MessageDelta = TextAppendDelta | TextDoneDelta | PartAddDelta | PartUpdateDelta | ToolInputAppendDelta | ToolOutputSetDelta | MetadataUpdateDelta;
+export type MessageDelta =
+    | TextAppendDelta
+    | TextDoneDelta
+    | PartAddDelta
+    | PartUpdateDelta
+    | ToolInputAppendDelta
+    | ToolOutputSetDelta
+    | ToolOutputStreamingDelta
+    | MetadataUpdateDelta;
 
 /**
  * Payload for message_delta WebSocket event

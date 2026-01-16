@@ -1,9 +1,10 @@
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { startBackgroundCommand, runForegroundCommand } from './shellManager';
+import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
 import { getWorkspaceRoot } from './utils';
 import { toolPermissionManager } from './permissionManager';
 import { analyzeBashCommand } from './bash-analyzer';
+import { getBashStreamingInfo } from './bashStreamingContext';
 
 const bashInputSchema = z.object({
     command: z.string().min(1),
@@ -94,15 +95,63 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
                 startedAt: snapshot.startedAt,
             };
         }
-        const result = await runForegroundCommand(command, timeout);
-        return {
-            stdout: result.stdout,
-            stderr: result.stderr,
-            exitCode: result.exitCode,
-            durationMs: result.durationMs,
-            timedOut: result.timedOut,
-            cwd,
-            background: false,
+
+        // Get streaming context for real-time output
+        const streamingInfo = getBashStreamingInfo();
+
+        // Create throttled streaming callback (50ms interval) to avoid WebSocket overload
+        let throttleBuffer = { stdout: '', stderr: '' };
+        let throttleTimeout: NodeJS.Timeout | null = null;
+        const THROTTLE_INTERVAL = 50; // ms
+
+        const flushBuffer = () => {
+            if (throttleBuffer.stdout || throttleBuffer.stderr) {
+                // Get current parts count to determine partIndex
+                // Since we don't have direct access to parts array, we pass -1 and let server handle it
+                streamingInfo?.onStream(toolCallId, -1, {
+                    stdout: throttleBuffer.stdout || undefined,
+                    stderr: throttleBuffer.stderr || undefined,
+                });
+                throttleBuffer = { stdout: '', stderr: '' };
+            }
+            throttleTimeout = null;
         };
+
+        const onStream: StreamCallback | undefined = streamingInfo
+            ? chunk => {
+                  if (chunk.stdout) throttleBuffer.stdout += chunk.stdout;
+                  if (chunk.stderr) throttleBuffer.stderr += chunk.stderr;
+
+                  // Set up throttled flush if not already scheduled
+                  if (!throttleTimeout) {
+                      throttleTimeout = setTimeout(flushBuffer, THROTTLE_INTERVAL);
+                  }
+              }
+            : undefined;
+
+        try {
+            const result = await runForegroundCommand(command, timeout, onStream);
+
+            // Flush any remaining buffered output
+            if (throttleTimeout) {
+                clearTimeout(throttleTimeout);
+                flushBuffer();
+            }
+
+            return {
+                stdout: result.stdout,
+                stderr: result.stderr,
+                exitCode: result.exitCode,
+                durationMs: result.durationMs,
+                timedOut: result.timedOut,
+                cwd,
+                background: false,
+            };
+        } finally {
+            // Ensure timeout is cleared on any exit path
+            if (throttleTimeout) {
+                clearTimeout(throttleTimeout);
+            }
+        }
     },
 });

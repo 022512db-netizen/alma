@@ -4,7 +4,7 @@ import { Message, MessageContent } from '@/components/ai-elements/message';
 import { Response } from '@/components/ai-elements/response';
 import { ResponseWithCitations } from '@/components/ai-elements/response-with-citations';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
-import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
+import { Tool as ToolCollapsible, ToolContent, ToolHeader, ToolInput, ToolOutput, BashToolContent } from '@/components/ai-elements/tool';
 import { TaskToolBlock } from '@/components/ai-elements/task-tool';
 import { AttemptCompletionBlock } from '@/components/ai-elements/attempt-completion-block';
 import { ToolPermission } from '@/components/ai-elements/tool-permission';
@@ -554,9 +554,12 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
         [onPermissionDecision]
     );
 
+    const isBashTool = toolName === 'Bash';
+    const shouldAutoExpand = toolName === 'Edit' || toolName === 'Write' || isBashTool;
+
     return (
         <div className="space-y-2 min-w-[300px]">
-            <ToolCollapsible defaultOpen={toolName === 'Edit' || toolName === 'Write'}>
+            <ToolCollapsible defaultOpen={shouldAutoExpand}>
                 <ToolHeader
                     type={toolName}
                     state={effectiveState}
@@ -564,23 +567,39 @@ const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionReque
                     toolName={toolName}
                     input={'input' in part ? part.input : undefined}
                 />
-                <ToolContent>
-                    <ToolInput input={'input' in part ? part.input : undefined} output={'output' in part ? part.output : undefined} toolName={toolName} />
-                    <ToolOutput
+                {isBashTool ? (
+                    <BashToolContent
+                        input={'input' in part ? part.input : undefined}
                         output={'output' in part ? part.output : undefined}
                         errorText={'errorText' in part ? part.errorText : undefined}
-                        defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
+                        streamingOutput={
+                            'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
+                        }
+                        isStreaming={effectiveState === 'input-available'}
                     />
-                    {metadata.length > 0 && (
-                        <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
-                            {metadata.map(item => (
-                                <span key={`${part.toolCallId}-${item.label}`}>
-                                    {item.label}: <span className="font-mono text-foreground">{item.value}</span>
-                                </span>
-                            ))}
-                        </div>
-                    )}
-                </ToolContent>
+                ) : (
+                    <ToolContent>
+                        <ToolInput input={'input' in part ? part.input : undefined} output={'output' in part ? part.output : undefined} toolName={toolName} />
+                        <ToolOutput
+                            output={'output' in part ? part.output : undefined}
+                            errorText={'errorText' in part ? part.errorText : undefined}
+                            defaultCollapsed={toolName === 'Edit' || toolName === 'Write'}
+                            streamingOutput={
+                                'streamingOutput' in part ? (part as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput : undefined
+                            }
+                            isStreaming={effectiveState === 'input-available'}
+                        />
+                        {metadata.length > 0 && (
+                            <div className="flex flex-wrap gap-4 px-4 pb-4 text-xs text-muted-foreground">
+                                {metadata.map(item => (
+                                    <span key={`${part.toolCallId}-${item.label}`}>
+                                        {item.label}: <span className="font-mono text-foreground">{item.value}</span>
+                                    </span>
+                                ))}
+                            </div>
+                        )}
+                    </ToolContent>
+                )}
             </ToolCollapsible>
             {/* Permission request UI - rendered below the tool */}
             {permissionRequest && (

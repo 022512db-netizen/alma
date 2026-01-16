@@ -190,8 +190,25 @@ const getWebToolDisplayInfo = (toolName: string | undefined, input: unknown): We
     return null;
 };
 
+// Helper to extract Bash tool subtitle (description or command)
+const getBashToolSubtitle = (toolName: string | undefined, input: unknown): string | null => {
+    if (toolName !== 'Bash') return null;
+    const unwrapped = isPlainObject(input) && 'args' in input && isPlainObject(input.args) ? input.args : input;
+    if (!isPlainObject(unwrapped)) return null;
+
+    // Prefer description, fallback to command
+    if (typeof unwrapped.description === 'string' && unwrapped.description.trim()) {
+        return unwrapped.description;
+    }
+    if (typeof unwrapped.command === 'string' && unwrapped.command.trim()) {
+        return unwrapped.command;
+    }
+    return null;
+};
+
 export const ToolHeader = ({ className, type, state, durationLabel, toolName, input, ...props }: ToolHeaderProps) => {
     const webToolInfo = getWebToolDisplayInfo(toolName, input);
+    const bashSubtitle = getBashToolSubtitle(toolName, input);
     const hasCustomDisplay = webToolInfo !== null;
     const IconComponent = webToolInfo?.icon ?? WrenchIcon;
     const displayName = webToolInfo?.displayName ?? type;
@@ -200,10 +217,15 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
 
     return (
         <CollapsibleTrigger className={cn('flex w-full items-center justify-between gap-4 p-3', className)} {...props}>
-            <div className="flex items-center gap-3 min-w-0">
-                <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                     <IconComponent className="size-4 shrink-0 text-muted-foreground" />
-                    <span className={cn('font-medium text-sm truncate', showAnimation && 'fleeting highlight')}>{displayName}</span>
+                    <span className={cn('font-medium text-sm shrink-0', showAnimation && 'fleeting highlight')}>{displayName}</span>
+                    {bashSubtitle && (
+                        <span className="text-xs text-muted-foreground truncate font-mono" title={bashSubtitle}>
+                            {bashSubtitle}
+                        </span>
+                    )}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                     {getStatusBadge(state)}
@@ -231,6 +253,43 @@ export const ToolContent = ({ className, ...props }: ToolContentProps) => (
         {...props}
     />
 );
+
+// Bash tool content - shows command and output only
+export type BashToolContentProps = {
+    input?: unknown;
+    output?: unknown;
+    errorText?: string;
+    streamingOutput?: { stdout: string; stderr: string };
+    isStreaming?: boolean;
+};
+
+// Helper to extract Bash command from input
+const getBashCommand = (input: unknown): string | null => {
+    const unwrapped = isPlainObject(input) && 'args' in input && isPlainObject(input.args) ? input.args : input;
+    if (!isPlainObject(unwrapped)) return null;
+    if (typeof unwrapped.command === 'string') return unwrapped.command;
+    return null;
+};
+
+export const BashToolContent = ({ input, output, errorText, streamingOutput, isStreaming }: BashToolContentProps) => {
+    const command = getBashCommand(input);
+
+    return (
+        <ToolContent>
+            {/* Command */}
+            {command && (
+                <div className="space-y-2 p-4 pb-2">
+                    <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Command</h4>
+                    <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-3">
+                        <code className="block whitespace-pre-wrap font-mono text-sm text-foreground">{command}</code>
+                    </div>
+                </div>
+            )}
+            {/* Output */}
+            <ToolOutput output={output} errorText={errorText} streamingOutput={streamingOutput} isStreaming={isStreaming} />
+        </ToolContent>
+    );
+};
 
 export type ToolInputProps = ComponentProps<'div'> & {
     input?: ToolUIPart['input'] | unknown;
@@ -353,10 +412,55 @@ export const ToolInput = ({ className, input: rawInput, output, toolName, ...pro
     );
 };
 
+// Streaming output display with line limit
+const STREAMING_LINE_LIMIT = 10;
+
+interface StreamingOutputDisplayProps extends ComponentProps<'div'> {
+    streamingOutput: { stdout: string; stderr: string };
+}
+
+const StreamingOutputDisplay = ({ className, streamingOutput, ...props }: StreamingOutputDisplayProps) => {
+    const [isExpanded, setIsExpanded] = useState(false);
+
+    const combinedOutput = [streamingOutput.stdout, streamingOutput.stderr].filter(Boolean).join('\n');
+    const lines = combinedOutput.split('\n');
+    const totalLines = lines.length;
+    const hasMoreLines = totalLines > STREAMING_LINE_LIMIT;
+    const hiddenLines = totalLines - STREAMING_LINE_LIMIT;
+
+    const displayedOutput = isExpanded ? combinedOutput : lines.slice(0, STREAMING_LINE_LIMIT).join('\n');
+
+    return (
+        <div className={cn('space-y-2 p-4', className)} {...props}>
+            <div className="flex items-center gap-2">
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Output</h4>
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+                    Running
+                </span>
+            </div>
+            <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
+                <div className={cn('overflow-auto', isExpanded ? 'max-h-[60vh]' : 'max-h-[200px]')}>
+                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground">{displayedOutput}</pre>
+                </div>
+                {hasMoreLines && (
+                    <div className="mt-2 pt-2 border-t border-border/60">
+                        <button type="button" className="text-xs text-primary hover:underline" onClick={() => setIsExpanded(prev => !prev)}>
+                            {isExpanded ? 'Collapse output' : `Show ${hiddenLines} more line${hiddenLines > 1 ? 's' : ''}...`}
+                        </button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
 export type ToolOutputProps = ComponentProps<'div'> & {
     output?: unknown;
     errorText?: ToolUIPart['errorText'];
     defaultCollapsed?: boolean;
+    streamingOutput?: { stdout: string; stderr: string };
+    isStreaming?: boolean;
 };
 
 // Thresholds for output size handling
@@ -373,9 +477,10 @@ const formatBytes = (size: number) => {
     return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
 };
 
-export const ToolOutput = ({ className, output, errorText, defaultCollapsed = false, ...props }: ToolOutputProps) => {
+export const ToolOutput = ({ className, output, errorText, defaultCollapsed = false, streamingOutput, isStreaming = false, ...props }: ToolOutputProps) => {
     const isToolOpen = useContext(ToolOpenContext);
     const hasOutput = output !== undefined && output !== null;
+    const hasStreamingOutput = !!(streamingOutput?.stdout || streamingOutput?.stderr);
     const [showFullOutput, setShowFullOutput] = useState(false);
     const [hasBeenOpened, setHasBeenOpened] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
@@ -422,8 +527,13 @@ export const ToolOutput = ({ className, output, errorText, defaultCollapsed = fa
         }
     }, [formattedOutput, outputLength]);
 
-    if (!(hasOutput || errorText)) {
+    if (!(hasOutput || errorText || hasStreamingOutput)) {
         return null;
+    }
+
+    // Show streaming output while command is running
+    if (isStreaming && hasStreamingOutput && !hasOutput) {
+        return <StreamingOutputDisplay className={className} streamingOutput={streamingOutput} {...props} />;
     }
 
     // Lazy rendering: don't render content until tool has been opened at least once

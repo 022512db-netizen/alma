@@ -61,7 +61,8 @@ import { toolHooksContext, wrapToolsWithHooks } from './tools/toolHooks';
 import { setTodoChangeCallback, setCurrentThreadId, type TodoState } from './tools/todoState';
 import { setCurrentModelContext, clearCurrentModelContext } from './tools/modelRegistry';
 import { setSubagentContextForThread, clearSubagentContextForThread, type SubagentRuntimeContext } from './tools/subagentContext';
-import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType } from './streaming-delta-types';
+import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
+import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
 import { runWithWorkspaceAsync } from './tools/utils';
 import { resolveWindowsAcpCommand } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
@@ -9340,6 +9341,49 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     };
                     setSubagentContextForThread(threadId, subagentRuntimeContext);
 
+                    // Set up bash streaming context for real-time command output
+                    let bashStreamSeq = 0;
+                    const bashStreamingContext: BashStreamingContext = {
+                        threadId,
+                        messageId: messageStorageId,
+                        broadcastBashStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => {
+                            // Find the correct partIndex by toolCallId if not provided
+                            let resolvedPartIndex = partIndex;
+                            if (partIndex === -1) {
+                                // Look up the part index from current message state
+                                const msg = databaseService.getMessageById(messageStorageId);
+                                if (msg?.message?.parts) {
+                                    resolvedPartIndex = (msg.message.parts as any[]).findIndex(
+                                        (p: any) => p && typeof p === 'object' && 'toolCallId' in p && p.toolCallId === toolCallId
+                                    );
+                                }
+                            }
+
+                            if (resolvedPartIndex === -1) {
+                                // Part not found yet, skip this chunk
+                                // This can happen if the tool call delta hasn't been processed yet
+                                return;
+                            }
+
+                            const delta: ToolOutputStreamingDelta = {
+                                type: 'tool_output_streaming',
+                                messageId: messageStorageId,
+                                threadId,
+                                seq: ++bashStreamSeq,
+                                partIndex: resolvedPartIndex,
+                                toolCallId,
+                                stream: chunk,
+                            };
+
+                            this.broadcastThreadSync('message_delta', {
+                                messageId: messageStorageId,
+                                threadId,
+                                deltas: [delta],
+                            });
+                        },
+                    };
+                    setBashStreamingContextForThread(threadId, bashStreamingContext);
+
                     let prevIsReasoning = false;
                     let firstTokenTimestamp: number | null = null;
                     let lastStreamTimestamp: number | null = null;
@@ -9918,6 +9962,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     toolHooksContext.clearContext();
                     clearCurrentModelContext(threadId);
                     clearSubagentContextForThread(threadId);
+                    clearBashStreamingContextForThread(threadId);
                     databaseService.updateThread(threadId, { isGenerating: false });
                     this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
                 } // End of attemptCompletionRetryLoop while loop
@@ -9944,6 +9989,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 toolHooksContext.clearContext();
                 clearCurrentModelContext(threadId);
                 clearSubagentContextForThread(threadId);
+                clearBashStreamingContextForThread(threadId);
                 toolPermissionManager.cancelRequestsByThread(threadId);
 
                 // Set thread as not generating
@@ -10008,6 +10054,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
+                            clearBashStreamingContextForThread(threadId);
                             toolPermissionManager.cancelRequestsByThread(threadId);
                             // Set thread as not generating
                             databaseService.updateThread(threadId, { isGenerating: false });
@@ -10216,6 +10263,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             toolHooksContext.clearContext();
                             clearCurrentModelContext(threadId);
                             clearSubagentContextForThread(threadId);
+                            clearBashStreamingContextForThread(threadId);
                             toolPermissionManager.cancelRequestsByThread(threadId);
                             databaseService.updateThread(threadId, { isGenerating: false });
                             this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
