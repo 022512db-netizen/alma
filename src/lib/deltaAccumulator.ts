@@ -11,20 +11,34 @@ interface AccumulatorState {
     message: ChatMessage;
     lastSeq: number;
     pendingDeltas: MessageDelta[]; // For out-of-order handling
+    // Buffer for streaming deltas that arrive before the tool part is added
+    pendingStreamingDeltas: Map<string, { stdout: string; stderr: string }>;
 }
 
 class DeltaAccumulatorClass {
     private accumulators = new Map<string, AccumulatorState>();
+    // Global buffer for streaming deltas that arrive before the message is initialized
+    // Key: messageId, Value: Map<toolCallId, {stdout, stderr}>
+    private earlyStreamingDeltas = new Map<string, Map<string, { stdout: string; stderr: string }>>();
 
     /**
      * Initialize accumulator with a full message (from message_added)
      */
     initMessage(message: ChatMessage): void {
+        // Check for early streaming deltas
+        const earlyDeltas = this.earlyStreamingDeltas.get(message.id);
+
         this.accumulators.set(message.id, {
             message: structuredClone(message),
             lastSeq: 0,
             pendingDeltas: [],
+            pendingStreamingDeltas: earlyDeltas || new Map(),
         });
+
+        // Clean up early deltas
+        if (earlyDeltas) {
+            this.earlyStreamingDeltas.delete(message.id);
+        }
     }
 
     /**
@@ -43,7 +57,20 @@ class DeltaAccumulatorClass {
         const acc = this.accumulators.get(messageId);
 
         if (!acc) {
-            // Message not initialized, can't apply deltas
+            // Message not initialized yet - buffer streaming deltas for later
+            for (const delta of deltas) {
+                if (delta.type === 'tool_output_streaming') {
+                    let messageBuffer = this.earlyStreamingDeltas.get(messageId);
+                    if (!messageBuffer) {
+                        messageBuffer = new Map();
+                        this.earlyStreamingDeltas.set(messageId, messageBuffer);
+                    }
+                    const pending = messageBuffer.get(delta.toolCallId) || { stdout: '', stderr: '' };
+                    if (delta.stream.stdout) pending.stdout += delta.stream.stdout;
+                    if (delta.stream.stderr) pending.stderr += delta.stream.stderr;
+                    messageBuffer.set(delta.toolCallId, pending);
+                }
+            }
             return null;
         }
 
@@ -52,21 +79,26 @@ class DeltaAccumulatorClass {
 
         let hasChanges = false;
         for (const delta of sorted) {
-            // Skip if already applied
-            if (delta.seq <= acc.lastSeq) {
+            // Skip if already applied - but NOT for tool_output_streaming deltas
+            // which use a separate sequence counter on the backend
+            if (delta.seq <= acc.lastSeq && delta.type !== 'tool_output_streaming') {
                 continue;
             }
 
             // Handle out-of-order deltas (gap detection)
             // But if lastSeq is 0, this is the first delta - accept any seq to sync with backend
-            if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1) {
+            // Also skip this check for tool_output_streaming which has separate sequence counter
+            if (acc.lastSeq > 0 && delta.seq > acc.lastSeq + 1 && delta.type !== 'tool_output_streaming') {
                 // Store for later processing
                 acc.pendingDeltas.push(delta);
                 continue;
             }
 
             this.applyDelta(acc.message, delta);
-            acc.lastSeq = delta.seq;
+            // Don't update lastSeq for streaming deltas - they have separate sequence counter
+            if (delta.type !== 'tool_output_streaming') {
+                acc.lastSeq = delta.seq;
+            }
             hasChanges = true;
 
             // Process any pending deltas that are now in order
@@ -170,7 +202,21 @@ class DeltaAccumulatorClass {
             }
 
             case 'part_add': {
-                parts.push(structuredClone(delta.part));
+                const newPart = structuredClone(delta.part);
+                parts.push(newPart);
+                // Check if there are buffered streaming deltas for this tool part
+                if ('toolCallId' in newPart && typeof newPart.toolCallId === 'string') {
+                    const acc = this.accumulators.get(message.id);
+                    const pendingStreaming = acc?.pendingStreamingDeltas.get(newPart.toolCallId);
+                    if (pendingStreaming && (pendingStreaming.stdout || pendingStreaming.stderr)) {
+                        // Apply buffered streaming output to the new part
+                        (newPart as { streamingOutput?: { stdout: string; stderr: string } }).streamingOutput = {
+                            stdout: pendingStreaming.stdout,
+                            stderr: pendingStreaming.stderr,
+                        };
+                        acc?.pendingStreamingDeltas.delete(newPart.toolCallId);
+                    }
+                }
                 break;
             }
 
@@ -204,7 +250,28 @@ class DeltaAccumulatorClass {
             }
 
             case 'tool_output_streaming': {
-                const part = parts[delta.partIndex] as {
+                // Find the part - try by partIndex first, then by toolCallId
+                let partIndex = delta.partIndex;
+                if (partIndex === -1 && delta.toolCallId) {
+                    // Find part by toolCallId
+                    partIndex = parts.findIndex(
+                        (p: UIPart) => p && typeof p === 'object' && 'toolCallId' in p && (p as { toolCallId: string }).toolCallId === delta.toolCallId
+                    );
+                }
+
+                if (partIndex === -1) {
+                    // Part not found yet, buffer the streaming output
+                    const acc = this.accumulators.get(message.id);
+                    if (acc) {
+                        const pending = acc.pendingStreamingDeltas.get(delta.toolCallId) || { stdout: '', stderr: '' };
+                        if (delta.stream.stdout) pending.stdout += delta.stream.stdout;
+                        if (delta.stream.stderr) pending.stderr += delta.stream.stderr;
+                        acc.pendingStreamingDeltas.set(delta.toolCallId, pending);
+                    }
+                    break;
+                }
+
+                const part = parts[partIndex] as {
                     type: string;
                     streamingOutput?: { stdout: string; stderr: string };
                 };

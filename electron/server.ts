@@ -9347,30 +9347,14 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         threadId,
                         messageId: messageStorageId,
                         broadcastBashStream: (toolCallId: string, partIndex: number, chunk: { stdout?: string; stderr?: string }) => {
-                            // Find the correct partIndex by toolCallId if not provided
-                            let resolvedPartIndex = partIndex;
-                            if (partIndex === -1) {
-                                // Look up the part index from current message state
-                                const msg = databaseService.getMessageById(messageStorageId);
-                                if (msg?.message?.parts) {
-                                    resolvedPartIndex = (msg.message.parts as any[]).findIndex(
-                                        (p: any) => p && typeof p === 'object' && 'toolCallId' in p && p.toolCallId === toolCallId
-                                    );
-                                }
-                            }
-
-                            if (resolvedPartIndex === -1) {
-                                // Part not found yet, skip this chunk
-                                // This can happen if the tool call delta hasn't been processed yet
-                                return;
-                            }
-
+                            // Send the delta with partIndex=-1, frontend will resolve by toolCallId
+                            // This avoids race conditions where the tool part isn't in the database yet
                             const delta: ToolOutputStreamingDelta = {
                                 type: 'tool_output_streaming',
                                 messageId: messageStorageId,
                                 threadId,
                                 seq: ++bashStreamSeq,
-                                partIndex: resolvedPartIndex,
+                                partIndex, // -1 means frontend should resolve by toolCallId
                                 toolCallId,
                                 stream: chunk,
                             };

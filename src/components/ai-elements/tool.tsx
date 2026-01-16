@@ -4,7 +4,18 @@ import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
-import { CheckCircleIcon, ChevronDownIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon, ShieldAlert, GlobeIcon, SearchIcon } from 'lucide-react';
+import {
+    CheckCircleIcon,
+    ChevronDownIcon,
+    CircleIcon,
+    ClockIcon,
+    WrenchIcon,
+    XCircleIcon,
+    ShieldAlert,
+    GlobeIcon,
+    SearchIcon,
+    TerminalSquareIcon,
+} from 'lucide-react';
 import { CodeBlock } from '@/components/ai-elements/code-block';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
@@ -209,9 +220,11 @@ const getBashToolSubtitle = (toolName: string | undefined, input: unknown): stri
 export const ToolHeader = ({ className, type, state, durationLabel, toolName, input, ...props }: ToolHeaderProps) => {
     const webToolInfo = getWebToolDisplayInfo(toolName, input);
     const bashSubtitle = getBashToolSubtitle(toolName, input);
-    const hasCustomDisplay = webToolInfo !== null;
-    const IconComponent = webToolInfo?.icon ?? WrenchIcon;
-    const displayName = webToolInfo?.displayName ?? type;
+    const isBashTool = toolName === 'Bash';
+    const hasCustomDisplay = webToolInfo !== null || isBashTool;
+    const IconComponent = isBashTool ? TerminalSquareIcon : (webToolInfo?.icon ?? WrenchIcon);
+    // For Bash tool, show subtitle as display name; for WebFetch/WebSearch, show their custom display
+    const displayName = isBashTool ? bashSubtitle : (webToolInfo?.displayName ?? type);
     const isRunning = state === 'input-streaming' || state === 'input-available';
     const showAnimation = hasCustomDisplay && isRunning;
 
@@ -220,12 +233,16 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
             <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                     <IconComponent className="size-4 shrink-0 text-muted-foreground" />
-                    <span className={cn('font-medium text-sm shrink-0', showAnimation && 'fleeting highlight')}>{displayName}</span>
-                    {bashSubtitle && (
-                        <span className="text-xs text-muted-foreground truncate font-mono" title={bashSubtitle}>
-                            {bashSubtitle}
-                        </span>
-                    )}
+                    <span
+                        className={cn(
+                            'text-sm truncate',
+                            isBashTool ? 'font-mono text-muted-foreground' : 'font-medium',
+                            showAnimation && 'fleeting highlight'
+                        )}
+                        title={displayName || undefined}
+                    >
+                        {displayName}
+                    </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                     {getStatusBadge(state)}
@@ -271,8 +288,85 @@ const getBashCommand = (input: unknown): string | null => {
     return null;
 };
 
+// Helper to extract Bash output (stdout/stderr)
+interface BashOutput {
+    stdout: string;
+    stderr: string;
+    exitCode: number;
+}
+
+const getBashOutput = (output: unknown): BashOutput | null => {
+    if (!isPlainObject(output)) return null;
+    if (typeof output.stdout === 'string' || typeof output.stderr === 'string') {
+        return {
+            stdout: typeof output.stdout === 'string' ? output.stdout : '',
+            stderr: typeof output.stderr === 'string' ? output.stderr : '',
+            exitCode: typeof output.exitCode === 'number' ? output.exitCode : 0,
+        };
+    }
+    return null;
+};
+
+// Bash output display - shows stdout/stderr with line limit
+const BashOutputDisplay = ({
+    output,
+    streamingOutput,
+    isStreaming,
+}: {
+    output?: unknown;
+    streamingOutput?: { stdout: string; stderr: string };
+    isStreaming?: boolean;
+}) => {
+    const [isExpanded, setIsExpanded] = useState(false);
+    const bashOutput = getBashOutput(output);
+    const hasStreamingOutput = !!(streamingOutput?.stdout || streamingOutput?.stderr);
+
+    // Use streaming output while running, then switch to final output
+    const displayOutput =
+        isStreaming && hasStreamingOutput
+            ? [streamingOutput.stdout, streamingOutput.stderr].filter(Boolean).join('\n')
+            : bashOutput
+              ? [bashOutput.stdout, bashOutput.stderr].filter(Boolean).join('\n')
+              : null;
+
+    if (!displayOutput && !isStreaming) return null;
+
+    const lines = displayOutput?.split('\n') || [];
+    const totalLines = lines.length;
+    const hasMoreLines = totalLines > STREAMING_LINE_LIMIT;
+    const hiddenLines = totalLines - STREAMING_LINE_LIMIT;
+    const displayedOutput = isExpanded ? displayOutput : lines.slice(0, STREAMING_LINE_LIMIT).join('\n');
+
+    return (
+        <div className="space-y-2 p-4 pt-2">
+            <div className="flex items-center gap-2">
+                <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Output</h4>
+                {isStreaming && hasStreamingOutput && (
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+                        Running
+                    </span>
+                )}
+            </div>
+            <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
+                <div className={cn('overflow-auto', isExpanded ? 'max-h-[60vh]' : 'max-h-[200px]')}>
+                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground">{displayedOutput}</pre>
+                </div>
+                {hasMoreLines && (
+                    <div className="mt-2 pt-2 border-t border-border/60">
+                        <button type="button" className="text-xs text-primary hover:underline" onClick={() => setIsExpanded(prev => !prev)}>
+                            {isExpanded ? 'Collapse output' : `Show ${hiddenLines} more line${hiddenLines > 1 ? 's' : ''}...`}
+                        </button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
 export const BashToolContent = ({ input, output, errorText, streamingOutput, isStreaming }: BashToolContentProps) => {
     const command = getBashCommand(input);
+    const bashOutput = getBashOutput(output);
 
     return (
         <ToolContent>
@@ -285,8 +379,12 @@ export const BashToolContent = ({ input, output, errorText, streamingOutput, isS
                     </div>
                 </div>
             )}
-            {/* Output */}
-            <ToolOutput output={output} errorText={errorText} streamingOutput={streamingOutput} isStreaming={isStreaming} />
+            {/* Output - use BashOutputDisplay for Bash-specific formatting */}
+            {bashOutput || streamingOutput ? (
+                <BashOutputDisplay output={output} streamingOutput={streamingOutput} isStreaming={isStreaming} />
+            ) : (
+                <ToolOutput output={output} errorText={errorText} />
+            )}
         </ToolContent>
     );
 };
