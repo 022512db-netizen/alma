@@ -101,9 +101,8 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
 
             ctx.clearRect(0, 0, width, height);
 
-            // Colors - single green color with opacity variations
+            // Colors - single green color
             const primaryColor = isDark ? '#98c379' : '#50a14f';
-            const glowColor = isDark ? 'rgba(152, 195, 121, 0.3)' : 'rgba(80, 161, 79, 0.3)';
 
             // Audio data normalization
             const minDb = -70;
@@ -118,7 +117,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
                 const rawNormalized = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
 
                 // Smooth transition (ease towards target value)
-                const smoothing = 0.3; // Lower = smoother
+                const smoothing = 0.35;
                 smoothedDataRef.current[i] += (rawNormalized - smoothedDataRef.current[i]) * smoothing;
                 const normalized = smoothedDataRef.current[i];
 
@@ -130,28 +129,13 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
                 const x = i * (barWidth + barGap) + 1;
                 const y = height - barHeight;
 
-                // Draw glow/shadow first (subtle)
-                if (normalized > 0.1) {
-                    ctx.fillStyle = glowColor;
-                    ctx.beginPath();
-                    ctx.roundRect(x - 1, y + 1, barWidth + 2, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
-                    ctx.fill();
-                }
-
-                // Draw main bar with opacity based on level
-                const opacity = 0.4 + normalized * 0.6;
-                ctx.fillStyle = isDark ? `rgba(152, 195, 121, ${opacity})` : `rgba(80, 161, 79, ${opacity})`;
+                // Draw crisp bar - solid color, no glow
+                ctx.fillStyle = primaryColor;
+                ctx.globalAlpha = 0.5 + normalized * 0.5;
                 ctx.beginPath();
-                ctx.roundRect(x, y, barWidth, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
+                ctx.roundRect(x, y, barWidth, barHeight, [2, 2, 0, 0]);
                 ctx.fill();
-
-                // Draw bright cap on top of active bars
-                if (normalized > 0.05) {
-                    ctx.fillStyle = primaryColor;
-                    ctx.beginPath();
-                    ctx.roundRect(x, y, barWidth, Math.min(3, barHeight), [barWidth / 2, barWidth / 2, 0, 0]);
-                    ctx.fill();
-                }
+                ctx.globalAlpha = 1;
             }
 
             animationFrameRef.current = requestAnimationFrame(draw);

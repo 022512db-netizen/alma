@@ -53,7 +53,6 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
         // Colors
         const primaryColor = isDark ? '#98c379' : '#50a14f';
         const primaryColorDim = isDark ? 'rgba(152, 195, 121, 0.15)' : 'rgba(80, 161, 79, 0.15)';
-        const glowColor = isDark ? 'rgba(152, 195, 121, 0.25)' : 'rgba(80, 161, 79, 0.25)';
 
         if (!isPlaying) {
             if (animationFrameRef.current) {
@@ -96,64 +95,45 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
                 const rawNormalized = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
 
                 // Smooth transition for elegant animation
-                const smoothing = 0.25;
+                const smoothing = 0.3;
                 smoothedDataRef.current[i] += (rawNormalized - smoothedDataRef.current[i]) * smoothing;
                 const normalized = smoothedDataRef.current[i];
 
                 // Bar dimensions
                 const minBarHeight = 3;
-                const maxBarHeight = height - 8;
+                const maxBarHeight = height - 12;
                 const barHeight = minBarHeight + normalized * maxBarHeight;
 
                 const x = i * (barWidth + barGap) + 1;
-                const y = height - barHeight;
+                const y = height - barHeight - 4;
 
-                // Draw subtle glow for active bars
-                if (normalized > 0.1) {
-                    ctx.fillStyle = glowColor;
-                    ctx.beginPath();
-                    ctx.roundRect(x - 1, y + 2, barWidth + 2, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
-                    ctx.fill();
-                }
-
-                // Draw main bar with opacity based on level
-                const opacity = 0.35 + normalized * 0.65;
-                ctx.fillStyle = isDark ? `rgba(152, 195, 121, ${opacity})` : `rgba(80, 161, 79, ${opacity})`;
+                // Draw crisp bar - solid color with opacity
+                ctx.fillStyle = primaryColor;
+                ctx.globalAlpha = 0.5 + normalized * 0.5;
                 ctx.beginPath();
-                ctx.roundRect(x, y, barWidth, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
+                ctx.roundRect(x, y, barWidth, barHeight, [2, 2, 0, 0]);
                 ctx.fill();
-
-                // Draw bright cap on active bars
-                if (normalized > 0.05) {
-                    ctx.fillStyle = primaryColor;
-                    ctx.beginPath();
-                    ctx.roundRect(x, y, barWidth, Math.min(4, barHeight), [barWidth / 2, barWidth / 2, 0, 0]);
-                    ctx.fill();
-                }
+                ctx.globalAlpha = 1;
             }
 
-            // Draw elegant progress indicator
+            // Draw progress indicator
             const cycleProgress = cycleTime % 1;
             const progressX = cycleProgress * width;
 
-            // Progress line with glow
-            ctx.strokeStyle = isDark ? 'rgba(152, 195, 121, 0.4)' : 'rgba(80, 161, 79, 0.4)';
+            // Progress line
+            ctx.strokeStyle = primaryColor;
+            ctx.globalAlpha = 0.6;
             ctx.lineWidth = 1;
             ctx.beginPath();
             ctx.moveTo(progressX, 4);
             ctx.lineTo(progressX, height - 4);
             ctx.stroke();
+            ctx.globalAlpha = 1;
 
             // Progress dot at bottom
             ctx.fillStyle = primaryColor;
             ctx.beginPath();
             ctx.arc(progressX, height - 4, 3, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Subtle glow around dot
-            ctx.fillStyle = glowColor;
-            ctx.beginPath();
-            ctx.arc(progressX, height - 4, 6, 0, Math.PI * 2);
             ctx.fill();
 
             animationFrameRef.current = requestAnimationFrame(draw);
