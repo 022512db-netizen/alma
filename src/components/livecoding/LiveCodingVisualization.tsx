@@ -10,6 +10,7 @@ export interface LiveCodingVisualizationProps {
 export const LiveCodingVisualization = memo(function LiveCodingVisualization({ audioData, isPlaying, cycleTime }: LiveCodingVisualizationProps) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const animationFrameRef = useRef<number | null>(null);
+    const smoothedDataRef = useRef<Float32Array>(new Float32Array(64));
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
 
@@ -20,7 +21,7 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        // Set canvas size to match container
+        // Set canvas size to match container with high DPI
         const resizeCanvas = () => {
             const rect = canvas.getBoundingClientRect();
             const dpr = window.devicePixelRatio || 1;
@@ -45,95 +46,120 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        const draw = () => {
-            const rect = canvas.getBoundingClientRect();
-            const width = rect.width;
-            const height = rect.height;
+        const rect = canvas.getBoundingClientRect();
+        const width = rect.width;
+        const height = rect.height;
 
-            // Clear canvas
-            ctx.clearRect(0, 0, width, height);
+        // Colors
+        const primaryColor = isDark ? '#98c379' : '#50a14f';
+        const primaryColorDim = isDark ? 'rgba(152, 195, 121, 0.15)' : 'rgba(80, 161, 79, 0.15)';
+        const glowColor = isDark ? 'rgba(152, 195, 121, 0.25)' : 'rgba(80, 161, 79, 0.25)';
 
-            if (!isPlaying) {
-                // Draw idle state - subtle line
-                ctx.beginPath();
-                ctx.moveTo(0, height / 2);
-                ctx.lineTo(width, height / 2);
-                ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
-                ctx.lineWidth = 1;
-                ctx.stroke();
-                return;
+        if (!isPlaying) {
+            if (animationFrameRef.current) {
+                cancelAnimationFrame(animationFrameRef.current);
+                animationFrameRef.current = null;
             }
-
-            // Draw spectrum bars
-            // Audio data is Float32Array with dB values (typically -100 to 0)
+            // Draw elegant idle state - subtle baseline bars
+            ctx.clearRect(0, 0, width, height);
             const barCount = 64;
-            const barWidth = width / barCount - 1;
-            const barGap = 1;
-            const minDb = -80; // minimum visible dB level
-            const maxDb = -10; // maximum dB level
-
-            // Colors
-            const accentColor = isDark ? '#98c379' : '#50a14f';
-            const accentColorDim = isDark ? 'rgba(152, 195, 121, 0.3)' : 'rgba(80, 161, 79, 0.3)';
-
+            const barWidth = width / barCount - 2;
+            ctx.fillStyle = primaryColorDim;
             for (let i = 0; i < barCount; i++) {
-                const dataIndex = Math.floor((i / barCount) * audioData.length);
-                const dbValue = audioData[dataIndex] ?? -100;
-
-                // Normalize dB to 0-1 range
-                const normalizedValue = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
-                const barHeight = Math.max(2, normalizedValue * height * 0.9);
-
-                const x = i * (barWidth + barGap);
-                const y = height - barHeight;
-
-                // Create gradient for bar
-                const gradient = ctx.createLinearGradient(x, height, x, y);
-                gradient.addColorStop(0, accentColorDim);
-                gradient.addColorStop(1, accentColor);
-
-                ctx.fillStyle = gradient;
-
-                // Draw rounded bar
-                const radius = Math.min(barWidth / 2, 2);
+                const x = i * (barWidth + 2) + 1;
                 ctx.beginPath();
-                ctx.roundRect(x, y, barWidth, barHeight, [radius, radius, 0, 0]);
+                ctx.roundRect(x, height - 3, barWidth, 3, barWidth / 2);
                 ctx.fill();
             }
+            // Reset smoothed data
+            smoothedDataRef.current.fill(0);
+            return;
+        }
 
-            // Draw progress indicator (cycle time)
+        const draw = () => {
+            if (!isPlaying) return;
+
+            ctx.clearRect(0, 0, width, height);
+
+            const barCount = 64;
+            const barWidth = width / barCount - 2;
+            const barGap = 2;
+            const minDb = -70;
+            const maxDb = -20;
+
+            for (let i = 0; i < barCount; i++) {
+                // Logarithmic frequency scaling for more musical response
+                const dataIndex = Math.floor(Math.pow(i / barCount, 1.5) * Math.min(audioData.length, 256));
+                const dbValue = audioData[dataIndex] ?? -100;
+
+                // Normalize to 0-1
+                const rawNormalized = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
+
+                // Smooth transition for elegant animation
+                const smoothing = 0.25;
+                smoothedDataRef.current[i] += (rawNormalized - smoothedDataRef.current[i]) * smoothing;
+                const normalized = smoothedDataRef.current[i];
+
+                // Bar dimensions
+                const minBarHeight = 3;
+                const maxBarHeight = height - 8;
+                const barHeight = minBarHeight + normalized * maxBarHeight;
+
+                const x = i * (barWidth + barGap) + 1;
+                const y = height - barHeight;
+
+                // Draw subtle glow for active bars
+                if (normalized > 0.1) {
+                    ctx.fillStyle = glowColor;
+                    ctx.beginPath();
+                    ctx.roundRect(x - 1, y + 2, barWidth + 2, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
+                    ctx.fill();
+                }
+
+                // Draw main bar with opacity based on level
+                const opacity = 0.35 + normalized * 0.65;
+                ctx.fillStyle = isDark ? `rgba(152, 195, 121, ${opacity})` : `rgba(80, 161, 79, ${opacity})`;
+                ctx.beginPath();
+                ctx.roundRect(x, y, barWidth, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
+                ctx.fill();
+
+                // Draw bright cap on active bars
+                if (normalized > 0.05) {
+                    ctx.fillStyle = primaryColor;
+                    ctx.beginPath();
+                    ctx.roundRect(x, y, barWidth, Math.min(4, barHeight), [barWidth / 2, barWidth / 2, 0, 0]);
+                    ctx.fill();
+                }
+            }
+
+            // Draw elegant progress indicator
             const cycleProgress = cycleTime % 1;
             const progressX = cycleProgress * width;
 
-            ctx.beginPath();
-            ctx.moveTo(progressX, 0);
-            ctx.lineTo(progressX, height);
-            ctx.strokeStyle = accentColor;
+            // Progress line with glow
+            ctx.strokeStyle = isDark ? 'rgba(152, 195, 121, 0.4)' : 'rgba(80, 161, 79, 0.4)';
             ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(progressX, 4);
+            ctx.lineTo(progressX, height - 4);
             ctx.stroke();
 
-            // Draw progress dot
+            // Progress dot at bottom
+            ctx.fillStyle = primaryColor;
             ctx.beginPath();
             ctx.arc(progressX, height - 4, 3, 0, Math.PI * 2);
-            ctx.fillStyle = accentColor;
+            ctx.fill();
+
+            // Subtle glow around dot
+            ctx.fillStyle = glowColor;
+            ctx.beginPath();
+            ctx.arc(progressX, height - 4, 6, 0, Math.PI * 2);
             ctx.fill();
 
             animationFrameRef.current = requestAnimationFrame(draw);
         };
 
-        if (isPlaying) {
-            draw();
-        } else {
-            // Draw idle state once
-            const rect = canvas.getBoundingClientRect();
-            ctx.clearRect(0, 0, rect.width, rect.height);
-            ctx.beginPath();
-            ctx.moveTo(0, rect.height / 2);
-            ctx.lineTo(rect.width, rect.height / 2);
-            ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)';
-            ctx.lineWidth = 1;
-            ctx.stroke();
-        }
+        draw();
 
         return () => {
             if (animationFrameRef.current) {
@@ -144,8 +170,8 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
     }, [isPlaying, audioData, cycleTime, isDark]);
 
     return (
-        <div className="w-full h-full p-2">
-            <canvas ref={canvasRef} className="w-full h-full" style={{ imageRendering: 'pixelated' }} />
+        <div className="w-full h-full p-3">
+            <canvas ref={canvasRef} className="w-full h-full rounded-lg" />
         </div>
     );
 });

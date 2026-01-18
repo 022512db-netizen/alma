@@ -53,26 +53,42 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
         setCode(code);
     }, [code, setCode]);
 
-    // Spectrum visualization
+    // Smoothed audio data for elegant transitions
+    const smoothedDataRef = useRef<Float32Array>(new Float32Array(32));
+
+    // Spectrum visualization - elegant single-color design
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas || !isPlaying) {
+        if (!canvas) return;
+
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        // Initialize smoothed data
+        if (smoothedDataRef.current.length !== 32) {
+            smoothedDataRef.current = new Float32Array(32);
+        }
+
+        if (!isPlaying) {
             if (animationFrameRef.current) {
                 cancelAnimationFrame(animationFrameRef.current);
                 animationFrameRef.current = null;
             }
-            // Clear canvas when not playing
-            if (canvas) {
-                const ctx = canvas.getContext('2d');
-                if (ctx) {
-                    ctx.clearRect(0, 0, canvas.width, canvas.height);
-                }
+            // Draw idle state - subtle baseline
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const baseColor = isDark ? 'rgba(152, 195, 121, 0.15)' : 'rgba(80, 161, 79, 0.15)';
+            ctx.fillStyle = baseColor;
+            for (let i = 0; i < 32; i++) {
+                const barWidth = canvas.width / 32 - 2;
+                const x = i * (barWidth + 2) + 1;
+                ctx.beginPath();
+                ctx.roundRect(x, canvas.height - 2, barWidth, 2, 1);
+                ctx.fill();
             }
+            // Reset smoothed data
+            smoothedDataRef.current.fill(0);
             return;
         }
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
 
         const draw = () => {
             if (!isPlaying) return;
@@ -80,37 +96,62 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
             const width = canvas.width;
             const height = canvas.height;
             const barCount = 32;
-            const barWidth = width / barCount - 1;
-            const barGap = 1;
+            const barWidth = width / barCount - 2;
+            const barGap = 2;
 
             ctx.clearRect(0, 0, width, height);
 
-            // Draw bars
-            // Audio data is Float32Array with dB values (typically -100 to 0)
-            const minDb = -80; // minimum visible dB level
-            const maxDb = -10; // maximum dB level (sounds rarely hit 0)
+            // Colors - single green color with opacity variations
+            const primaryColor = isDark ? '#98c379' : '#50a14f';
+            const glowColor = isDark ? 'rgba(152, 195, 121, 0.3)' : 'rgba(80, 161, 79, 0.3)';
+
+            // Audio data normalization
+            const minDb = -70;
+            const maxDb = -20;
 
             for (let i = 0; i < barCount; i++) {
-                const dataIndex = Math.floor((i / barCount) * audioData.length);
+                // Sample from audio data with some frequency weighting
+                const dataIndex = Math.floor(Math.pow(i / barCount, 1.5) * Math.min(audioData.length, 256));
                 const dbValue = audioData[dataIndex] ?? -100;
 
-                // Normalize dB to 0-1 range
-                const normalized = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
-                const barHeight = Math.max(1, normalized * height); // minimum 1px height when active
+                // Normalize to 0-1
+                const rawNormalized = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
 
-                const x = i * (barWidth + barGap);
+                // Smooth transition (ease towards target value)
+                const smoothing = 0.3; // Lower = smoother
+                smoothedDataRef.current[i] += (rawNormalized - smoothedDataRef.current[i]) * smoothing;
+                const normalized = smoothedDataRef.current[i];
+
+                // Bar dimensions
+                const minBarHeight = 2;
+                const maxBarHeight = height - 4;
+                const barHeight = minBarHeight + normalized * maxBarHeight;
+
+                const x = i * (barWidth + barGap) + 1;
                 const y = height - barHeight;
 
-                // Gradient color based on height
-                const hue = isDark ? 120 : 130; // Green hue
-                const lightness = isDark ? 50 + normalized * 20 : 40 + normalized * 20;
-                ctx.fillStyle = `hsl(${hue}, 60%, ${lightness}%)`;
+                // Draw glow/shadow first (subtle)
+                if (normalized > 0.1) {
+                    ctx.fillStyle = glowColor;
+                    ctx.beginPath();
+                    ctx.roundRect(x - 1, y + 1, barWidth + 2, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
+                    ctx.fill();
+                }
 
-                // Draw rounded bar
-                const radius = Math.min(barWidth / 2, 2);
+                // Draw main bar with opacity based on level
+                const opacity = 0.4 + normalized * 0.6;
+                ctx.fillStyle = isDark ? `rgba(152, 195, 121, ${opacity})` : `rgba(80, 161, 79, ${opacity})`;
                 ctx.beginPath();
-                ctx.roundRect(x, y, barWidth, barHeight, [radius, radius, 0, 0]);
+                ctx.roundRect(x, y, barWidth, barHeight, [barWidth / 2, barWidth / 2, 0, 0]);
                 ctx.fill();
+
+                // Draw bright cap on top of active bars
+                if (normalized > 0.05) {
+                    ctx.fillStyle = primaryColor;
+                    ctx.beginPath();
+                    ctx.roundRect(x, y, barWidth, Math.min(3, barHeight), [barWidth / 2, barWidth / 2, 0, 0]);
+                    ctx.fill();
+                }
             }
 
             animationFrameRef.current = requestAnimationFrame(draw);
@@ -243,8 +284,8 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
                 </TooltipProvider>
 
                 {/* Spectrum Visualization */}
-                <div className="flex-1 h-8 rounded overflow-hidden bg-background/50">
-                    <canvas ref={canvasRef} className="w-full h-full" width={200} height={32} style={{ imageRendering: 'pixelated' }} />
+                <div className="flex-1 h-8 rounded-md overflow-hidden bg-background/30">
+                    <canvas ref={canvasRef} className="w-full h-full" width={256} height={48} />
                 </div>
 
                 {/* Error Indicator */}
