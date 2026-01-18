@@ -9,6 +9,7 @@ import { InfographicBlock } from './infographic-block';
 import { StrudelBlock } from './strudel-block';
 import { LanguageIcon } from './language-icon';
 import { Check, Copy } from 'lucide-react';
+import { useStreamingContext } from './streaming-context';
 
 // Pattern to extract language from className
 const LANGUAGE_PATTERN = /language-([^\s]+)/;
@@ -22,12 +23,14 @@ interface CodeProps {
     };
     className?: string;
     children?: ReactNode;
+    isStreaming?: boolean;
 }
 
 interface AsyncCodeBlockProps {
     code: string;
     language: string;
     className?: string;
+    isStreaming?: boolean;
 }
 
 /**
@@ -102,7 +105,7 @@ function useStickyButton(containerRef: React.RefObject<HTMLDivElement | null>, b
  * Async code block component that uses our queue-based highlighter
  * instead of Streamdown's synchronous Shiki which blocks the main thread
  */
-const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className }: AsyncCodeBlockProps) {
+const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className, isStreaming = false }: AsyncCodeBlockProps) {
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
     const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
@@ -123,6 +126,12 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
     }, [code]);
 
     useEffect(() => {
+        // Skip highlighting during streaming to avoid flashing
+        if (isStreaming) {
+            setHighlightedHtml(null);
+            return;
+        }
+
         let cancelled = false;
 
         highlightCode(code, language, isDark)
@@ -138,7 +147,7 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
         return () => {
             cancelled = true;
         };
-    }, [code, language, isDark]);
+    }, [code, language, isDark, isStreaming]);
 
     const plainTextStyle = useMemo(
         () => ({
@@ -206,7 +215,11 @@ const AsyncCodeBlock = memo(function AsyncCodeBlock({ code, language, className 
  * Custom code component for Streamdown that handles both inline code and code blocks
  * Uses async highlighting for code blocks to prevent UI blocking
  */
-export const AsyncCode = memo(function AsyncCode({ node, className, children, ...props }: CodeProps) {
+export const AsyncCode = memo(function AsyncCode({ node, className, children, isStreaming: isStreamingProp, ...props }: CodeProps) {
+    // Use context for streaming state, with prop as fallback
+    const isStreamingFromContext = useStreamingContext();
+    const isStreaming = isStreamingProp ?? isStreamingFromContext;
+
     // Check if this is inline code (single line)
     const isInline = node?.position?.start.line === node?.position?.end.line;
 
@@ -248,5 +261,5 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, ..
         return <StrudelBlock code={code} className={className} />;
     }
 
-    return <AsyncCodeBlock code={code} language={language} className={className} />;
+    return <AsyncCodeBlock code={code} language={language} className={className} isStreaming={isStreaming} />;
 });

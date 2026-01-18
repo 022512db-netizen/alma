@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
-import { highlightCode } from '@/lib/shikiHighlighter';
+import { highlightCodeImmediate } from '@/lib/shikiHighlighter';
 import { PlayIcon, SquareIcon, CopyIcon, CheckIcon, ExternalLinkIcon, AlertCircleIcon, Loader2Icon } from 'lucide-react';
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTheme, useI18n } from '@/hooks';
@@ -129,9 +129,9 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
         };
     }, [instanceId, stop]);
 
-    // Highlight code with Shiki
+    // Highlight code with Shiki immediately (no debounce)
     useEffect(() => {
-        highlightCode(code, 'javascript', isDark)
+        highlightCodeImmediate(code, 'javascript', isDark)
             .then(html => setHighlightedHtml(html))
             .catch(() => setHighlightedHtml(''));
     }, [code, isDark]);
@@ -283,6 +283,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
                 error && 'border-destructive/50',
                 className
             )}
+            data-strudel-block
         >
             {/* Header */}
             <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
@@ -321,18 +322,15 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
             {/* Code Display */}
             <div className="relative overflow-auto max-h-64 p-3 bg-background/50">
                 <div className="relative">
-                    {/* Syntax highlighted code (Shiki) */}
-                    {highlightedHtml ? (
-                        <code
-                            ref={codeRef}
-                            className="block whitespace-pre-wrap break-all text-sm font-mono [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0"
-                            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-                        />
-                    ) : (
-                        <pre ref={codeRef as React.RefObject<HTMLPreElement>} className="whitespace-pre-wrap break-all text-sm font-mono">
-                            {code}
-                        </pre>
-                    )}
+                    {/* Always use the same DOM structure to avoid re-render flashing */}
+                    <code
+                        ref={codeRef}
+                        className="block whitespace-pre-wrap break-all text-sm font-mono [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0"
+                        data-strudel-code
+                        dangerouslySetInnerHTML={{
+                            __html: highlightedHtml,
+                        }}
+                    />
                     {/* Active location overlay highlights */}
                     {activeOverlays}
                 </div>

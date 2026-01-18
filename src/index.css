@@ -1025,7 +1025,18 @@
 }
 
 /* Animated typing cursor at the end of streaming content */
-.streaming-response > *:last-child::after {
+/* Exclude strudel blocks as they have their own cursor inside the code area */
+.streaming-response > *:last-child:not([data-strudel-block])::after {
+    content: '▎';
+    display: inline;
+    margin-left: 2px;
+    color: var(--primary);
+    font-weight: 400;
+    animation: streamingCursorPulse 1.2s ease-in-out infinite;
+}
+
+/* Strudel block streaming cursor - placed inside the code area */
+.streaming-response > [data-strudel-block]:last-child [data-strudel-code]::after {
     content: '▎';
     display: inline;
     margin-left: 2px;

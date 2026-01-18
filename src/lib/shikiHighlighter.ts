@@ -212,3 +212,35 @@ export function highlightCode(code: string, lang: string, isDark: boolean): Prom
     const theme = isDark ? currentDarkTheme : currentLightTheme;
     return queueHighlight(code, lang, theme);
 }
+
+/**
+ * Highlight code immediately without debounce (for streaming scenarios)
+ * Use this when you need real-time highlighting during content generation
+ */
+export async function highlightCodeImmediate(code: string, lang: string, isDark: boolean): Promise<string> {
+    const theme = isDark ? currentDarkTheme : currentLightTheme;
+    const highlighter = await getHighlighter();
+
+    // Load language if not already loaded
+    const loadedLangs = highlighter.getLoadedLanguages();
+    let langToUse = lang;
+    if (!loadedLangs.includes(lang as BundledLanguage)) {
+        try {
+            await highlighter.loadLanguage(lang as BundledLanguage);
+        } catch {
+            langToUse = 'plaintext';
+        }
+    }
+
+    // Check if theme is loaded
+    const loadedThemes = highlighter.getLoadedThemes();
+    let themeToUse = theme;
+    if (!loadedThemes.includes(theme as BundledTheme)) {
+        themeToUse = theme.includes('light') ? 'one-light' : 'one-dark-pro';
+    }
+
+    return highlighter.codeToHtml(code, {
+        lang: langToUse as BundledLanguage,
+        theme: themeToUse as BundledTheme,
+    });
+}

@@ -8,6 +8,7 @@ import { useSettings } from '@/hooks/useSettings';
 import remarkMath from 'remark-math';
 import { CitationPopover } from './citation-popover';
 import { AsyncCode } from './async-code-block';
+import { StreamingContext } from './streaming-context';
 import type { WebSearchResultItem } from '@/types/chat';
 import { createCitationMap } from '@/lib/webSearchUtils';
 import { createPortal } from 'react-dom';
@@ -375,6 +376,7 @@ export const ResponseWithCitations = memo(
         }, []);
 
         // Merge custom components with AsyncCode for async highlighting
+        // Note: isStreaming is passed via StreamingContext to avoid recreating components
         const mergedComponents = useMemo(
             () => ({
                 a: ExternalLink,
@@ -410,22 +412,24 @@ export const ResponseWithCitations = memo(
         }, [singleDollarTextMath]);
 
         return (
-            <div ref={containerRef} className="relative">
-                <StreamingErrorBoundary>
-                    <Streamdown
-                        key={`streamdown-${singleDollarTextMath}`}
-                        className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
-                        components={mergedComponents}
-                        remarkPlugins={remarkPlugins}
-                        {...props}
-                    >
-                        {children}
-                    </Streamdown>
-                </StreamingErrorBoundary>
-                {citationElements.map(({ index, source, container }, i) => (
-                    <CitationPortal key={`citation-${index}-${i}`} index={index} source={source} container={container} />
-                ))}
-            </div>
+            <StreamingContext.Provider value={isStreaming}>
+                <div ref={containerRef} className="relative">
+                    <StreamingErrorBoundary>
+                        <Streamdown
+                            key={`streamdown-${singleDollarTextMath}`}
+                            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                            components={mergedComponents}
+                            remarkPlugins={remarkPlugins}
+                            {...props}
+                        >
+                            {children}
+                        </Streamdown>
+                    </StreamingErrorBoundary>
+                    {citationElements.map(({ index, source, container }, i) => (
+                        <CitationPortal key={`citation-${index}-${i}`} index={index} source={source} container={container} />
+                    ))}
+                </div>
+            </StreamingContext.Provider>
         );
     },
     (prevProps, nextProps) =>

@@ -8,6 +8,7 @@ import { useSettings } from '@/hooks/useSettings';
 import { ImageContextMenuProvider, useImageContextMenuHandler } from '@/hooks/useImageContextMenu';
 import remarkMath from 'remark-math';
 import { AsyncCode } from './async-code-block';
+import { StreamingContext } from './streaming-context';
 import { visit } from 'unist-util-visit';
 import type { Root, Element } from 'hast';
 import { StreamingErrorBoundary } from '@/components/ErrorBoundary';
@@ -379,12 +380,16 @@ export const Response = memo(
         // Merge custom components with the ExternalLink component, AsyncCode, and LocalImage
         // AsyncCode uses async highlighting to prevent UI blocking with large code blocks
         // LocalImage handles file:// URLs by converting them to data URLs via IPC
-        const mergedComponents = {
-            a: ExternalLink,
-            code: AsyncCode,
-            img: LocalImage,
-            ...components,
-        };
+        // Note: isStreaming is passed via StreamingContext to avoid recreating components
+        const mergedComponents = useMemo(
+            () => ({
+                a: ExternalLink,
+                code: AsyncCode,
+                img: LocalImage,
+                ...components,
+            }),
+            [components]
+        );
 
         // Track singleDollarTextMath with local state to ensure re-render when settings change
         const [singleDollarTextMath, setSingleDollarTextMath] = useState(settings?.chat.singleDollarTextMath ?? false);
@@ -422,20 +427,22 @@ export const Response = memo(
         }, [isStreaming]);
 
         return (
-            <ImageContextMenuProvider>
-                <div ref={containerRef} className="relative">
-                    <StreamingErrorBoundary>
-                        <Streamdown
-                            key={`streamdown-${singleDollarTextMath}`}
-                            className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
-                            components={mergedComponents}
-                            remarkPlugins={remarkPlugins}
-                            rehypePlugins={rehypePlugins}
-                            {...props}
-                        />
-                    </StreamingErrorBoundary>
-                </div>
-            </ImageContextMenuProvider>
+            <StreamingContext.Provider value={isStreaming}>
+                <ImageContextMenuProvider>
+                    <div ref={containerRef} className="relative">
+                        <StreamingErrorBoundary>
+                            <Streamdown
+                                key={`streamdown-${singleDollarTextMath}`}
+                                className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', isStreaming && 'streaming-response', className)}
+                                components={mergedComponents}
+                                remarkPlugins={remarkPlugins}
+                                rehypePlugins={rehypePlugins}
+                                {...props}
+                            />
+                        </StreamingErrorBoundary>
+                    </div>
+                </ImageContextMenuProvider>
+            </StreamingContext.Provider>
         );
     },
     (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.isStreaming === nextProps.isStreaming
