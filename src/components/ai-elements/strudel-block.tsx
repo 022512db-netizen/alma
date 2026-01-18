@@ -319,7 +319,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
             </div>
 
             {/* Code Display */}
-            <div className="relative overflow-auto max-h-40 p-3 bg-background/50">
+            <div className="relative overflow-auto max-h-64 p-3 bg-background/50">
                 <div className="relative">
                     {/* Syntax highlighted code (Shiki) */}
                     {highlightedHtml ? (
