@@ -13,13 +13,13 @@ export const LiveCodingHelp = memo(function LiveCodingHelp({ open, onOpenChange 
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-2xl max-h-[80vh]">
-                <DialogHeader>
+            <DialogContent className="max-w-2xl max-h-[80vh] p-0">
+                <DialogHeader className="px-6 pt-6 pb-4">
                     <DialogTitle>{t('liveCoding.helpTitle', 'Live Coding Help')}</DialogTitle>
                     <DialogDescription>{t('liveCoding.helpDescription', 'Quick reference for Strudel live coding patterns')}</DialogDescription>
                 </DialogHeader>
-                <ScrollArea className="h-[60vh] pr-4">
-                    <div className="space-y-6 text-sm">
+                <ScrollArea className="h-[60vh]">
+                    <div className="space-y-6 text-sm px-6 pb-6 pr-4">
                         {/* Keyboard Shortcuts */}
                         <section>
                             <h3 className="font-semibold mb-2">{t('liveCoding.keyboardShortcuts', 'Keyboard Shortcuts')}</h3>
