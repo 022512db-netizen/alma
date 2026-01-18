@@ -3921,6 +3921,123 @@ export class DatabaseService {
 
         return this.db.insert(customThemes).values(newCustomTheme).returning().get();
     }
+
+    // Usage statistics aggregation using raw SQL for performance
+    getUsageStatsAggregated(options?: { fromDate?: string | null; toDate?: string | null; providerId?: string | null; modelId?: string | null }): {
+        byModelAndDate: Array<{
+            model: string;
+            date: string;
+            inputTokens: number;
+            outputTokens: number;
+            cachedTokens: number;
+            reasoningTokens: number;
+            totalTokens: number;
+            messageCount: number;
+        }>;
+        activityByDate: Array<{
+            date: string;
+            totalTokens: number;
+        }>;
+    } {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        // Build WHERE clause for filters
+        const conditions: string[] = ["json_extract(m.metadata, '$.usage') IS NOT NULL"];
+        const params: (string | null)[] = [];
+
+        if (options?.fromDate) {
+            conditions.push('m.timestamp >= ?');
+            params.push(options.fromDate);
+        }
+        if (options?.toDate) {
+            conditions.push('m.timestamp <= ?');
+            params.push(options.toDate);
+        }
+
+        // Provider/model filter applied in JavaScript since model is stored as "providerId:modelId"
+        const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+        // Main aggregation query: group by model and date
+        const aggregationQuery = `
+            SELECT
+                t.model as model,
+                date(m.timestamp) as date,
+                SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.inputTokens') AS INTEGER), 0)) as inputTokens,
+                SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.outputTokens') AS INTEGER), 0)) as outputTokens,
+                SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.cachedInputTokens') AS INTEGER), 0)) as cachedTokens,
+                SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.reasoningTokens') AS INTEGER), 0)) as reasoningTokens,
+                SUM(
+                    COALESCE(CAST(json_extract(m.metadata, '$.usage.totalTokens') AS INTEGER), 0) +
+                    CASE WHEN json_extract(m.metadata, '$.usage.totalTokens') IS NULL THEN
+                        COALESCE(CAST(json_extract(m.metadata, '$.usage.inputTokens') AS INTEGER), 0) +
+                        COALESCE(CAST(json_extract(m.metadata, '$.usage.outputTokens') AS INTEGER), 0)
+                    ELSE 0 END
+                ) as totalTokens,
+                COUNT(*) as messageCount
+            FROM chat_messages m
+            JOIN chat_threads t ON m.thread_id = t.id
+            ${whereClause}
+            GROUP BY t.model, date(m.timestamp)
+            ORDER BY date ASC, t.model ASC
+        `;
+
+        const byModelAndDate = this.sqlite.prepare(aggregationQuery).all(...params) as Array<{
+            model: string | null;
+            date: string;
+            inputTokens: number;
+            outputTokens: number;
+            cachedTokens: number;
+            reasoningTokens: number;
+            totalTokens: number;
+            messageCount: number;
+        }>;
+
+        // Activity data query for heatmap (no filters, past year of all token usage)
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        const oneYearAgoStr = oneYearAgo.toISOString().split('T')[0];
+
+        const activityQuery = `
+            SELECT
+                date(m.timestamp) as date,
+                SUM(
+                    COALESCE(CAST(json_extract(m.metadata, '$.usage.inputTokens') AS INTEGER), 0) +
+                    COALESCE(CAST(json_extract(m.metadata, '$.usage.outputTokens') AS INTEGER), 0)
+                ) as totalTokens
+            FROM chat_messages m
+            WHERE json_extract(m.metadata, '$.usage') IS NOT NULL
+              AND date(m.timestamp) >= ?
+            GROUP BY date(m.timestamp)
+            ORDER BY date ASC
+        `;
+
+        const activityByDate = this.sqlite.prepare(activityQuery).all(oneYearAgoStr) as Array<{
+            date: string;
+            totalTokens: number;
+        }>;
+
+        // Filter by provider/model in JavaScript if specified
+        let filteredByModelAndDate = byModelAndDate.map(row => ({
+            ...row,
+            model: row.model || 'unknown',
+        }));
+
+        if (options?.providerId || options?.modelId) {
+            filteredByModelAndDate = filteredByModelAndDate.filter(row => {
+                const [pId, mId] = row.model.includes(':') ? [row.model.split(':')[0], row.model.split(':').slice(1).join(':')] : ['', row.model];
+                if (options?.providerId && pId !== options.providerId) return false;
+                if (options?.modelId && mId !== options.modelId) return false;
+                return true;
+            });
+        }
+
+        return {
+            byModelAndDate: filteredByModelAndDate,
+            activityByDate,
+        };
+    }
 }
 
 export const databaseService = new DatabaseService();

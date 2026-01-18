@@ -945,6 +945,9 @@ export class APIServer {
     private activeGenerations = new Map<string, AbortController>();
     // Mutex lock for settings operations to prevent race conditions
     private settingsLock: Promise<void> = Promise.resolve();
+    // Cache for usage stats to avoid recomputing on every request
+    private usageStatsCache: { data: any; timestamp: number; key: string } | null = null;
+    private static USAGE_STATS_CACHE_TTL = 60000; // 60 seconds
     private subagentAccumulators = new Map<
         string,
         {
@@ -14567,31 +14570,43 @@ Rules:
         try {
             const { period, startDate, endDate, providerId, modelId } = req.query;
 
+            // Create cache key from query params
+            const cacheKey = JSON.stringify({ period, startDate, endDate, providerId, modelId });
+
+            // Check cache
+            if (
+                this.usageStatsCache &&
+                this.usageStatsCache.key === cacheKey &&
+                Date.now() - this.usageStatsCache.timestamp < APIServer.USAGE_STATS_CACHE_TTL
+            ) {
+                return res.json(this.usageStatsCache.data);
+            }
+
             // Calculate date range based on period or explicit dates
-            let fromDate: Date | null = null;
-            let toDate: Date | null = null;
+            let fromDate: string | null = null;
+            let toDate: string | null = null;
 
             if (startDate && typeof startDate === 'string') {
-                fromDate = new Date(startDate);
+                fromDate = startDate;
             }
             if (endDate && typeof endDate === 'string') {
-                toDate = new Date(endDate);
+                toDate = endDate;
             }
 
             if (!fromDate && period) {
                 const now = new Date();
                 switch (period) {
                     case 'day':
-                        fromDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                        fromDate = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
                         break;
                     case 'week':
-                        fromDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+                        fromDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
                         break;
                     case 'month':
-                        fromDate = new Date(now.getFullYear(), now.getMonth(), 1);
+                        fromDate = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
                         break;
                     case 'year':
-                        fromDate = new Date(now.getFullYear(), 0, 1);
+                        fromDate = new Date(now.getFullYear(), 0, 1).toISOString();
                         break;
                     case 'all':
                     default:
@@ -14600,10 +14615,34 @@ Rules:
                 }
             }
 
-            // Get all threads and messages
-            const threads = databaseService.getAllThreads();
+            // Use optimized SQL aggregation
+            const aggregatedData = databaseService.getUsageStatsAggregated({
+                fromDate,
+                toDate,
+                providerId: typeof providerId === 'string' ? providerId : null,
+                modelId: typeof modelId === 'string' ? modelId : null,
+            });
+
             const providers = databaseService.getAllProviders();
             const providerMap = new Map(providers.map(p => [p.id, p]));
+
+            // Collect unique models for pricing lookup
+            const uniqueModels = new Set<string>();
+            for (const row of aggregatedData.byModelAndDate) {
+                if (row.model) {
+                    uniqueModels.add(row.model);
+                }
+            }
+
+            // Pre-fetch all pricing data in parallel
+            const pricingCache = new Map<string, Awaited<ReturnType<typeof getModelPricing>>>();
+            await Promise.all(
+                Array.from(uniqueModels).map(async model => {
+                    const [pId, mId] = model.includes(':') ? [model.split(':')[0], model.split(':').slice(1).join(':')] : ['', model];
+                    const pricing = await getModelPricing(mId, pId);
+                    pricingCache.set(model, pricing);
+                })
+            );
 
             // Initialize aggregations
             const summary = {
@@ -14662,102 +14701,42 @@ Rules:
                 }
             > = {};
 
-            // Activity data for heatmap (daily counts for the past year)
-            const activityData: Array<{ date: string; count: number; level: number }> = [];
-            const activityMap = new Map<string, number>();
+            // Process aggregated data (much faster than iterating all messages)
+            for (const row of aggregatedData.byModelAndDate) {
+                const threadModel = row.model;
+                const [msgProviderId, msgModelId] = threadModel.includes(':')
+                    ? [threadModel.split(':')[0], threadModel.split(':').slice(1).join(':')]
+                    : ['', threadModel];
 
-            // Process all messages
-            for (const thread of threads) {
-                const messages = databaseService.getMessagesByThreadId(thread.id);
+                // Get cached pricing for this model
+                const pricing = pricingCache.get(threadModel);
 
-                for (const message of messages) {
-                    // Parse message timestamp
-                    const messageDate = new Date(message.timestamp);
-                    const dateKey = messageDate.toISOString().split('T')[0];
+                // Calculate cost using cached pricing
+                const tokenUsage = {
+                    inputTokens: row.inputTokens,
+                    outputTokens: row.outputTokens,
+                    cachedInputTokens: row.cachedTokens,
+                };
+                const costResult = calculateCost(tokenUsage, pricing);
+                const cost = costResult.totalCost;
 
-                    const metadata = message.metadata as any;
-                    const usage = metadata?.usage;
+                // Update summary
+                summary.totalInputTokens += row.inputTokens;
+                summary.totalOutputTokens += row.outputTokens;
+                summary.totalCachedTokens += row.cachedTokens;
+                summary.totalReasoningTokens += row.reasoningTokens;
+                summary.totalTokens += row.totalTokens;
+                summary.totalCost += cost;
+                summary.messageCount += row.messageCount;
 
-                    // Skip messages without usage data for cost/token calculations
-                    if (!usage) continue;
-
-                    // Update activity map with token count for heatmap
-                    const msgTokens = (usage.inputTokens || 0) + (usage.outputTokens || 0);
-                    activityMap.set(dateKey, (activityMap.get(dateKey) || 0) + msgTokens);
-
-                    // Apply date filters
-                    if (fromDate && messageDate < fromDate) continue;
-                    if (toDate && messageDate > toDate) continue;
-
-                    // Extract model info from thread
-                    const threadModel = thread.model || '';
-                    const [msgProviderId, msgModelId] = threadModel.includes(':')
-                        ? [threadModel.split(':')[0], threadModel.split(':').slice(1).join(':')]
-                        : ['', threadModel];
-
-                    // Apply provider/model filters
-                    if (providerId && typeof providerId === 'string' && msgProviderId !== providerId) continue;
-                    if (modelId && typeof modelId === 'string' && msgModelId !== modelId) continue;
-
-                    const inputTokens = usage.inputTokens || 0;
-                    const outputTokens = usage.outputTokens || 0;
-                    const cachedTokens = usage.cachedInputTokens || 0;
-                    const reasoningTokens = usage.reasoningTokens || 0;
-                    const totalTokens = usage.totalTokens || inputTokens + outputTokens;
-
-                    // Calculate cost
-                    const tokenUsage = {
-                        inputTokens,
-                        outputTokens,
-                        cachedInputTokens: cachedTokens,
-                    };
-                    const pricing = await getModelPricing(msgModelId, msgProviderId);
-                    const costResult = calculateCost(tokenUsage, pricing);
-                    const cost = costResult.totalCost;
-
-                    // Update summary
-                    summary.totalInputTokens += inputTokens;
-                    summary.totalOutputTokens += outputTokens;
-                    summary.totalCachedTokens += cachedTokens;
-                    summary.totalReasoningTokens += reasoningTokens;
-                    summary.totalTokens += totalTokens;
-                    summary.totalCost += cost;
-                    summary.messageCount += 1;
-
-                    // Update by provider
-                    if (msgProviderId) {
-                        const provider = providerMap.get(msgProviderId);
-                        if (!byProvider[msgProviderId]) {
-                            byProvider[msgProviderId] = {
-                                providerId: msgProviderId,
-                                providerName: provider?.name || msgProviderId,
-                                providerType: provider?.type || 'unknown',
-                                inputTokens: 0,
-                                outputTokens: 0,
-                                cachedTokens: 0,
-                                reasoningTokens: 0,
-                                totalTokens: 0,
-                                cost: 0,
-                                messageCount: 0,
-                            };
-                        }
-                        byProvider[msgProviderId].inputTokens += inputTokens;
-                        byProvider[msgProviderId].outputTokens += outputTokens;
-                        byProvider[msgProviderId].cachedTokens += cachedTokens;
-                        byProvider[msgProviderId].reasoningTokens += reasoningTokens;
-                        byProvider[msgProviderId].totalTokens += totalTokens;
-                        byProvider[msgProviderId].cost += cost;
-                        byProvider[msgProviderId].messageCount += 1;
-                    }
-
-                    // Update by model
-                    const modelKey = threadModel || 'unknown';
-                    if (!byModel[modelKey]) {
-                        const provider = providerMap.get(msgProviderId);
-                        byModel[modelKey] = {
-                            modelId: msgModelId || 'unknown',
+                // Update by provider
+                if (msgProviderId) {
+                    const provider = providerMap.get(msgProviderId);
+                    if (!byProvider[msgProviderId]) {
+                        byProvider[msgProviderId] = {
                             providerId: msgProviderId,
                             providerName: provider?.name || msgProviderId,
+                            providerType: provider?.type || 'unknown',
                             inputTokens: 0,
                             outputTokens: 0,
                             cachedTokens: 0,
@@ -14767,38 +14746,70 @@ Rules:
                             messageCount: 0,
                         };
                     }
-                    byModel[modelKey].inputTokens += inputTokens;
-                    byModel[modelKey].outputTokens += outputTokens;
-                    byModel[modelKey].cachedTokens += cachedTokens;
-                    byModel[modelKey].reasoningTokens += reasoningTokens;
-                    byModel[modelKey].totalTokens += totalTokens;
-                    byModel[modelKey].cost += cost;
-                    byModel[modelKey].messageCount += 1;
-
-                    // Update by date (dateKey was already set above for activity map)
-                    if (!byDate[dateKey]) {
-                        byDate[dateKey] = {
-                            date: dateKey,
-                            inputTokens: 0,
-                            outputTokens: 0,
-                            cachedTokens: 0,
-                            reasoningTokens: 0,
-                            totalTokens: 0,
-                            cost: 0,
-                            messageCount: 0,
-                        };
-                    }
-                    byDate[dateKey].inputTokens += inputTokens;
-                    byDate[dateKey].outputTokens += outputTokens;
-                    byDate[dateKey].cachedTokens += cachedTokens;
-                    byDate[dateKey].reasoningTokens += reasoningTokens;
-                    byDate[dateKey].totalTokens += totalTokens;
-                    byDate[dateKey].cost += cost;
-                    byDate[dateKey].messageCount += 1;
+                    byProvider[msgProviderId].inputTokens += row.inputTokens;
+                    byProvider[msgProviderId].outputTokens += row.outputTokens;
+                    byProvider[msgProviderId].cachedTokens += row.cachedTokens;
+                    byProvider[msgProviderId].reasoningTokens += row.reasoningTokens;
+                    byProvider[msgProviderId].totalTokens += row.totalTokens;
+                    byProvider[msgProviderId].cost += cost;
+                    byProvider[msgProviderId].messageCount += row.messageCount;
                 }
+
+                // Update by model
+                const modelKey = threadModel || 'unknown';
+                if (!byModel[modelKey]) {
+                    const provider = providerMap.get(msgProviderId);
+                    byModel[modelKey] = {
+                        modelId: msgModelId || 'unknown',
+                        providerId: msgProviderId,
+                        providerName: provider?.name || msgProviderId,
+                        inputTokens: 0,
+                        outputTokens: 0,
+                        cachedTokens: 0,
+                        reasoningTokens: 0,
+                        totalTokens: 0,
+                        cost: 0,
+                        messageCount: 0,
+                    };
+                }
+                byModel[modelKey].inputTokens += row.inputTokens;
+                byModel[modelKey].outputTokens += row.outputTokens;
+                byModel[modelKey].cachedTokens += row.cachedTokens;
+                byModel[modelKey].reasoningTokens += row.reasoningTokens;
+                byModel[modelKey].totalTokens += row.totalTokens;
+                byModel[modelKey].cost += cost;
+                byModel[modelKey].messageCount += row.messageCount;
+
+                // Update by date
+                const dateKey = row.date;
+                if (!byDate[dateKey]) {
+                    byDate[dateKey] = {
+                        date: dateKey,
+                        inputTokens: 0,
+                        outputTokens: 0,
+                        cachedTokens: 0,
+                        reasoningTokens: 0,
+                        totalTokens: 0,
+                        cost: 0,
+                        messageCount: 0,
+                    };
+                }
+                byDate[dateKey].inputTokens += row.inputTokens;
+                byDate[dateKey].outputTokens += row.outputTokens;
+                byDate[dateKey].cachedTokens += row.cachedTokens;
+                byDate[dateKey].reasoningTokens += row.reasoningTokens;
+                byDate[dateKey].totalTokens += row.totalTokens;
+                byDate[dateKey].cost += cost;
+                byDate[dateKey].messageCount += row.messageCount;
             }
 
-            // Generate activity data for the past year
+            // Generate activity data for the past year from SQL-aggregated data
+            const activityMap = new Map<string, number>();
+            for (const row of aggregatedData.activityByDate) {
+                activityMap.set(row.date, row.totalTokens);
+            }
+
+            const activityData: Array<{ date: string; count: number; level: number }> = [];
             const oneYearAgo = new Date();
             oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
             const today = new Date();
@@ -14818,13 +14829,22 @@ Rules:
             const byModelArray = Object.values(byModel).sort((a, b) => b.cost - a.cost);
             const byDateArray = Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
 
-            res.json({
+            const result = {
                 summary,
                 byProvider: byProviderArray,
                 byModel: byModelArray,
                 byDate: byDateArray,
                 activityData,
-            });
+            };
+
+            // Save to cache
+            this.usageStatsCache = {
+                data: result,
+                timestamp: Date.now(),
+                key: cacheKey,
+            };
+
+            res.json(result);
         } catch (error) {
             console.error('Error getting usage stats:', error);
             res.status(500).json({ error: 'Failed to get usage statistics' });
