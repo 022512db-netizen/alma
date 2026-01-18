@@ -112,6 +112,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
     const [isCopied, setIsCopied] = useState(false);
     const [activeOverlays, setActiveOverlays] = useState<React.ReactNode[]>([]);
     const codeRef = useRef<HTMLElement>(null);
+    const codeContainerRef = useRef<HTMLDivElement>(null);
 
     const { isPlaying, isReady, isLoading, error, setCode, stop, toggle, audioData, miniLocations, activeLocationIds } = useLiveCoding({
         initialCode: code,
@@ -135,6 +136,13 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
             .then(html => setHighlightedHtml(html))
             .catch(() => setHighlightedHtml(''));
     }, [code, isDark]);
+
+    // Auto-scroll to bottom when code changes (during streaming)
+    useEffect(() => {
+        if (codeContainerRef.current) {
+            codeContainerRef.current.scrollTop = codeContainerRef.current.scrollHeight;
+        }
+    }, [code]);
 
     // Update code when prop changes
     useEffect(() => {
@@ -320,7 +328,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
             </div>
 
             {/* Code Display */}
-            <div className="relative overflow-auto max-h-64 p-3 bg-background/50">
+            <div ref={codeContainerRef} className="relative overflow-auto max-h-64 p-3 bg-background/50">
                 <div className="relative">
                     {/* Always use the same DOM structure to avoid re-render flashing */}
                     <code
