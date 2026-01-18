@@ -80,6 +80,7 @@ import {
     supportsFunctionCalling,
     initializeCapabilitiesCache,
     isCapabilitiesCacheReady,
+    calculateCost,
     type ModelCapabilities,
 } from './model-capabilities';
 import { getEffectiveToolModel, getMemoryToolModel } from './tool-model';
@@ -1636,6 +1637,9 @@ export class APIServer {
         // Data export/import routes
         this.app.get('/api/data/export', this.exportAllData.bind(this));
         this.app.post('/api/data/import', this.importAllData.bind(this));
+
+        // Usage stats routes
+        this.app.get('/api/usage/stats', this.getUsageStats.bind(this));
 
         // 404 catch-all for unmatched routes (must be last)
         this.app.use('/api/{*path}', (req, res) => {
@@ -14555,6 +14559,275 @@ Rules:
         } catch (error) {
             console.error('Error importing data:', error);
             res.status(500).json({ error: 'Failed to import data' });
+        }
+    }
+
+    // Usage statistics endpoint
+    private async getUsageStats(req: express.Request, res: express.Response) {
+        try {
+            const { period, startDate, endDate, providerId, modelId } = req.query;
+
+            // Calculate date range based on period or explicit dates
+            let fromDate: Date | null = null;
+            let toDate: Date | null = null;
+
+            if (startDate && typeof startDate === 'string') {
+                fromDate = new Date(startDate);
+            }
+            if (endDate && typeof endDate === 'string') {
+                toDate = new Date(endDate);
+            }
+
+            if (!fromDate && period) {
+                const now = new Date();
+                switch (period) {
+                    case 'day':
+                        fromDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                        break;
+                    case 'week':
+                        fromDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+                        break;
+                    case 'month':
+                        fromDate = new Date(now.getFullYear(), now.getMonth(), 1);
+                        break;
+                    case 'year':
+                        fromDate = new Date(now.getFullYear(), 0, 1);
+                        break;
+                    case 'all':
+                    default:
+                        // No date filter
+                        break;
+                }
+            }
+
+            // Get all threads and messages
+            const threads = databaseService.getAllThreads();
+            const providers = databaseService.getAllProviders();
+            const providerMap = new Map(providers.map(p => [p.id, p]));
+
+            // Initialize aggregations
+            const summary = {
+                totalInputTokens: 0,
+                totalOutputTokens: 0,
+                totalCachedTokens: 0,
+                totalReasoningTokens: 0,
+                totalTokens: 0,
+                totalCost: 0,
+                messageCount: 0,
+            };
+
+            const byProvider: Record<
+                string,
+                {
+                    providerId: string;
+                    providerName: string;
+                    providerType: string;
+                    inputTokens: number;
+                    outputTokens: number;
+                    cachedTokens: number;
+                    reasoningTokens: number;
+                    totalTokens: number;
+                    cost: number;
+                    messageCount: number;
+                }
+            > = {};
+
+            const byModel: Record<
+                string,
+                {
+                    modelId: string;
+                    providerId: string;
+                    providerName: string;
+                    inputTokens: number;
+                    outputTokens: number;
+                    cachedTokens: number;
+                    reasoningTokens: number;
+                    totalTokens: number;
+                    cost: number;
+                    messageCount: number;
+                }
+            > = {};
+
+            const byDate: Record<
+                string,
+                {
+                    date: string;
+                    inputTokens: number;
+                    outputTokens: number;
+                    cachedTokens: number;
+                    reasoningTokens: number;
+                    totalTokens: number;
+                    cost: number;
+                    messageCount: number;
+                }
+            > = {};
+
+            // Activity data for heatmap (daily counts for the past year)
+            const activityData: Array<{ date: string; count: number; level: number }> = [];
+            const activityMap = new Map<string, number>();
+
+            // Process all messages
+            for (const thread of threads) {
+                const messages = databaseService.getMessagesByThreadId(thread.id);
+
+                for (const message of messages) {
+                    // Parse message timestamp
+                    const messageDate = new Date(message.timestamp);
+                    const dateKey = messageDate.toISOString().split('T')[0];
+
+                    const metadata = message.metadata as any;
+                    const usage = metadata?.usage;
+
+                    // Skip messages without usage data for cost/token calculations
+                    if (!usage) continue;
+
+                    // Update activity map with token count for heatmap
+                    const msgTokens = (usage.inputTokens || 0) + (usage.outputTokens || 0);
+                    activityMap.set(dateKey, (activityMap.get(dateKey) || 0) + msgTokens);
+
+                    // Apply date filters
+                    if (fromDate && messageDate < fromDate) continue;
+                    if (toDate && messageDate > toDate) continue;
+
+                    // Extract model info from thread
+                    const threadModel = thread.model || '';
+                    const [msgProviderId, msgModelId] = threadModel.includes(':')
+                        ? [threadModel.split(':')[0], threadModel.split(':').slice(1).join(':')]
+                        : ['', threadModel];
+
+                    // Apply provider/model filters
+                    if (providerId && typeof providerId === 'string' && msgProviderId !== providerId) continue;
+                    if (modelId && typeof modelId === 'string' && msgModelId !== modelId) continue;
+
+                    const inputTokens = usage.inputTokens || 0;
+                    const outputTokens = usage.outputTokens || 0;
+                    const cachedTokens = usage.cachedInputTokens || 0;
+                    const reasoningTokens = usage.reasoningTokens || 0;
+                    const totalTokens = usage.totalTokens || inputTokens + outputTokens;
+
+                    // Calculate cost
+                    const tokenUsage = {
+                        inputTokens,
+                        outputTokens,
+                        cachedInputTokens: cachedTokens,
+                    };
+                    const pricing = await getModelPricing(msgModelId, msgProviderId);
+                    const costResult = calculateCost(tokenUsage, pricing);
+                    const cost = costResult.totalCost;
+
+                    // Update summary
+                    summary.totalInputTokens += inputTokens;
+                    summary.totalOutputTokens += outputTokens;
+                    summary.totalCachedTokens += cachedTokens;
+                    summary.totalReasoningTokens += reasoningTokens;
+                    summary.totalTokens += totalTokens;
+                    summary.totalCost += cost;
+                    summary.messageCount += 1;
+
+                    // Update by provider
+                    if (msgProviderId) {
+                        const provider = providerMap.get(msgProviderId);
+                        if (!byProvider[msgProviderId]) {
+                            byProvider[msgProviderId] = {
+                                providerId: msgProviderId,
+                                providerName: provider?.name || msgProviderId,
+                                providerType: provider?.type || 'unknown',
+                                inputTokens: 0,
+                                outputTokens: 0,
+                                cachedTokens: 0,
+                                reasoningTokens: 0,
+                                totalTokens: 0,
+                                cost: 0,
+                                messageCount: 0,
+                            };
+                        }
+                        byProvider[msgProviderId].inputTokens += inputTokens;
+                        byProvider[msgProviderId].outputTokens += outputTokens;
+                        byProvider[msgProviderId].cachedTokens += cachedTokens;
+                        byProvider[msgProviderId].reasoningTokens += reasoningTokens;
+                        byProvider[msgProviderId].totalTokens += totalTokens;
+                        byProvider[msgProviderId].cost += cost;
+                        byProvider[msgProviderId].messageCount += 1;
+                    }
+
+                    // Update by model
+                    const modelKey = threadModel || 'unknown';
+                    if (!byModel[modelKey]) {
+                        const provider = providerMap.get(msgProviderId);
+                        byModel[modelKey] = {
+                            modelId: msgModelId || 'unknown',
+                            providerId: msgProviderId,
+                            providerName: provider?.name || msgProviderId,
+                            inputTokens: 0,
+                            outputTokens: 0,
+                            cachedTokens: 0,
+                            reasoningTokens: 0,
+                            totalTokens: 0,
+                            cost: 0,
+                            messageCount: 0,
+                        };
+                    }
+                    byModel[modelKey].inputTokens += inputTokens;
+                    byModel[modelKey].outputTokens += outputTokens;
+                    byModel[modelKey].cachedTokens += cachedTokens;
+                    byModel[modelKey].reasoningTokens += reasoningTokens;
+                    byModel[modelKey].totalTokens += totalTokens;
+                    byModel[modelKey].cost += cost;
+                    byModel[modelKey].messageCount += 1;
+
+                    // Update by date (dateKey was already set above for activity map)
+                    if (!byDate[dateKey]) {
+                        byDate[dateKey] = {
+                            date: dateKey,
+                            inputTokens: 0,
+                            outputTokens: 0,
+                            cachedTokens: 0,
+                            reasoningTokens: 0,
+                            totalTokens: 0,
+                            cost: 0,
+                            messageCount: 0,
+                        };
+                    }
+                    byDate[dateKey].inputTokens += inputTokens;
+                    byDate[dateKey].outputTokens += outputTokens;
+                    byDate[dateKey].cachedTokens += cachedTokens;
+                    byDate[dateKey].reasoningTokens += reasoningTokens;
+                    byDate[dateKey].totalTokens += totalTokens;
+                    byDate[dateKey].cost += cost;
+                    byDate[dateKey].messageCount += 1;
+                }
+            }
+
+            // Generate activity data for the past year
+            const oneYearAgo = new Date();
+            oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+            const today = new Date();
+
+            // Find max count for level calculation
+            const maxCount = Math.max(...Array.from(activityMap.values()), 1);
+
+            for (let d = new Date(oneYearAgo); d <= today; d.setDate(d.getDate() + 1)) {
+                const dateKey = d.toISOString().split('T')[0];
+                const count = activityMap.get(dateKey) || 0;
+                const level = count === 0 ? 0 : Math.min(4, Math.ceil((count / maxCount) * 4));
+                activityData.push({ date: dateKey, count, level });
+            }
+
+            // Convert objects to sorted arrays
+            const byProviderArray = Object.values(byProvider).sort((a, b) => b.cost - a.cost);
+            const byModelArray = Object.values(byModel).sort((a, b) => b.cost - a.cost);
+            const byDateArray = Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
+
+            res.json({
+                summary,
+                byProvider: byProviderArray,
+                byModel: byModelArray,
+                byDate: byDateArray,
+                activityData,
+            });
+        } catch (error) {
+            console.error('Error getting usage stats:', error);
+            res.status(500).json({ error: 'Failed to get usage statistics' });
         }
     }
 }

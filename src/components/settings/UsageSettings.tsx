@@ -1,0 +1,402 @@
+import { useState, useMemo, useRef, useEffect } from 'react';
+import useSWR from 'swr';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { ActivityCalendar, type Activity } from 'react-activity-calendar';
+import { Tooltip } from 'react-tooltip';
+import 'react-tooltip/dist/react-tooltip.css';
+import { usageApiClient, type UsageStatsResponse, type UsageStatsParams, type UsageByDate } from '@/services';
+import { useI18n } from '@/hooks';
+import { Coins, MessageSquare, ArrowDownToLine, ArrowUpFromLine, Loader2 } from 'lucide-react';
+
+type Period = 'day' | 'week' | 'month' | 'year' | 'all';
+
+function formatNumber(num: number): string {
+    if (num >= 1_000_000) {
+        return `${(num / 1_000_000).toFixed(1)}M`;
+    }
+    if (num >= 1_000) {
+        return `${(num / 1_000).toFixed(1)}K`;
+    }
+    return num.toLocaleString();
+}
+
+function formatCost(cost: number): string {
+    if (cost < 0.01) {
+        return `$${cost.toFixed(4)}`;
+    }
+    if (cost < 1) {
+        return `$${cost.toFixed(3)}`;
+    }
+    return `$${cost.toFixed(2)}`;
+}
+
+// Simple bar chart component
+function SimpleBarChart({ data, maxValue }: { data: { name: string; value: number }[]; maxValue: number }) {
+    const colors = ['bg-blue-500', 'bg-cyan-500', 'bg-indigo-500', 'bg-violet-500', 'bg-fuchsia-500'];
+
+    return (
+        <div className="space-y-3">
+            {data.map((item, idx) => (
+                <div key={item.name} className="space-y-1">
+                    <div className="flex justify-between text-sm">
+                        <span className="truncate max-w-[200px]">{item.name}</span>
+                        <span className="font-medium">{formatCost(item.value)}</span>
+                    </div>
+                    <div className="h-2 bg-muted rounded-full overflow-hidden">
+                        <div
+                            className={`h-full ${colors[idx % colors.length]} rounded-full transition-all`}
+                            style={{ width: `${maxValue > 0 ? (item.value / maxValue) * 100 : 0}%` }}
+                        />
+                    </div>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+// Simple area chart component using CSS
+function SimpleAreaChart({ data }: { data: UsageByDate[] }) {
+    if (data.length === 0) return null;
+
+    const maxCost = Math.max(...data.map(d => d.cost), 0.001);
+    const chartHeight = 200;
+
+    return (
+        <div className="relative h-[200px] w-full">
+            <div className="absolute inset-0 flex items-end justify-between gap-px">
+                {data.map(d => {
+                    const height = (d.cost / maxCost) * chartHeight;
+                    return (
+                        <div
+                            key={d.date}
+                            className="flex-1 bg-blue-500/20 hover:bg-blue-500/40 transition-colors relative group"
+                            style={{ height: `${height}px` }}
+                            data-tooltip-id="chart-tooltip"
+                            data-tooltip-content={`${d.date}: ${formatCost(d.cost)}`}
+                        >
+                            <div className="absolute bottom-0 left-0 right-0 bg-blue-500" style={{ height: '2px' }} />
+                        </div>
+                    );
+                })}
+            </div>
+            <Tooltip id="chart-tooltip" />
+        </div>
+    );
+}
+
+// Simple donut/pie chart using CSS
+function SimpleDonutChart({ data }: { data: { name: string; value: number }[] }) {
+    const total = data.reduce((sum, d) => sum + d.value, 0);
+    if (total === 0) return null;
+
+    const colors = ['#3b82f6', '#06b6d4', '#6366f1', '#8b5cf6', '#d946ef'];
+    let cumulativePercent = 0;
+
+    const gradientStops = data.map((d, idx) => {
+        const percent = (d.value / total) * 100;
+        const start = cumulativePercent;
+        cumulativePercent += percent;
+        return `${colors[idx % colors.length]} ${start}% ${cumulativePercent}%`;
+    });
+
+    return (
+        <div className="flex flex-col items-center gap-4">
+            <div
+                className="w-32 h-32 rounded-full flex-shrink-0 aspect-square"
+                style={{
+                    background: `conic-gradient(${gradientStops.join(', ')})`,
+                }}
+            />
+            <div className="flex flex-wrap gap-x-4 gap-y-1 justify-center">
+                {data.map((d, idx) => (
+                    <div key={d.name} className="flex items-center gap-1.5 text-xs">
+                        <div className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: colors[idx % colors.length] }} />
+                        <span className="truncate max-w-[100px]">{d.name}</span>
+                        <span className="text-muted-foreground">({((d.value / total) * 100).toFixed(1)}%)</span>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+// Activity heatmap container that auto-scrolls to show recent data
+function ActivityHeatmapContainer({
+    calendarData,
+    t,
+}: {
+    calendarData: Array<{ date: string; count: number; level: 0 | 1 | 2 | 3 | 4 }>;
+    t: (key: string) => string;
+}) {
+    const scrollRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        // Scroll to the right (most recent data) on mount
+        if (scrollRef.current) {
+            scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
+        }
+    }, [calendarData]);
+
+    return (
+        <div ref={scrollRef} className="overflow-x-auto py-2">
+            <div className="inline-block min-w-max">
+                <ActivityCalendar
+                    data={calendarData}
+                    theme={{
+                        dark: ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353'],
+                        light: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'],
+                    }}
+                    labels={{
+                        totalCount: `{{count}} ${t('settings.usage.tokensInPeriod')}`,
+                    }}
+                    renderBlock={(block: React.ReactElement, activity: Activity) => (
+                        <a
+                            data-tooltip-id="activity-tooltip"
+                            data-tooltip-content={`${activity.date}: ${formatNumber(activity.count)} ${t('settings.usage.tokens').toLowerCase()}`}
+                        >
+                            {block}
+                        </a>
+                    )}
+                />
+                <Tooltip id="activity-tooltip" />
+            </div>
+        </div>
+    );
+}
+
+export function UsageSettings() {
+    const { t } = useI18n();
+    const [period, setPeriod] = useState<Period>('month');
+
+    const params: UsageStatsParams = useMemo(() => ({ period }), [period]);
+
+    const { data, error, isLoading } = useSWR<UsageStatsResponse>(['usage-stats', period], () => usageApiClient.getUsageStats(params), {
+        revalidateOnFocus: false,
+        dedupingInterval: 30000,
+    });
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center h-64">
+                <Loader2 className="size-8 animate-spin text-muted-foreground" />
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div className="flex items-center justify-center h-64">
+                <p className="text-destructive">
+                    {t('common.error')}: {error.message}
+                </p>
+            </div>
+        );
+    }
+
+    if (!data) {
+        return null;
+    }
+
+    const { summary, byProvider, byModel, byDate, activityData } = data;
+
+    // Prepare data for charts
+    const providerBarData = byProvider.map(p => ({
+        name: p.providerName,
+        value: p.cost,
+    }));
+
+    const modelBarData = byModel.slice(0, 10).map(m => ({
+        name: m.modelId,
+        value: m.cost,
+    }));
+
+    const maxProviderCost = Math.max(...providerBarData.map(d => d.value), 0);
+    const maxModelCost = Math.max(...modelBarData.map(d => d.value), 0);
+
+    // Prepare activity calendar data
+    const calendarData = activityData.map(d => ({
+        date: d.date,
+        count: d.count,
+        level: d.level as 0 | 1 | 2 | 3 | 4,
+    }));
+
+    return (
+        <div className="space-y-6">
+            {/* Period Selector */}
+            <div className="flex items-center justify-between">
+                <h3 className="text-lg font-medium">{t('settings.usage.title')}</h3>
+                <Select value={period} onValueChange={(v: Period) => setPeriod(v)}>
+                    <SelectTrigger className="w-[180px]">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="day">{t('settings.usage.today')}</SelectItem>
+                        <SelectItem value="week">{t('settings.usage.thisWeek')}</SelectItem>
+                        <SelectItem value="month">{t('settings.usage.thisMonth')}</SelectItem>
+                        <SelectItem value="year">{t('settings.usage.thisYear')}</SelectItem>
+                        <SelectItem value="all">{t('settings.usage.allTime')}</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+
+            {/* Summary Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-2">
+                            <Coins className="size-4" />
+                            {t('settings.usage.totalCost')}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="text-2xl font-bold">{formatCost(summary.totalCost)}</p>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-2">
+                            <MessageSquare className="size-4" />
+                            {t('settings.usage.messages')}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="text-2xl font-bold">{formatNumber(summary.messageCount)}</p>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-2">
+                            <ArrowDownToLine className="size-4" />
+                            {t('settings.usage.inputTokens')}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="text-2xl font-bold">{formatNumber(summary.totalInputTokens)}</p>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-2">
+                            <ArrowUpFromLine className="size-4" />
+                            {t('settings.usage.outputTokens')}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="text-2xl font-bold">{formatNumber(summary.totalOutputTokens)}</p>
+                    </CardContent>
+                </Card>
+            </div>
+
+            {/* Activity Heatmap */}
+            {calendarData.length > 0 && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t('settings.usage.activityHeatmap')}</CardTitle>
+                        <CardDescription>{t('settings.usage.activityHeatmapDesc')}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <ActivityHeatmapContainer calendarData={calendarData} t={t} />
+                    </CardContent>
+                </Card>
+            )}
+
+            {/* Cost Over Time Chart */}
+            {byDate.length > 0 && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t('settings.usage.costOverTime')}</CardTitle>
+                        <CardDescription>{t('settings.usage.costOverTimeDesc')}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <SimpleAreaChart data={byDate} />
+                    </CardContent>
+                </Card>
+            )}
+
+            {/* Provider and Model Breakdown */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* By Provider */}
+                {providerBarData.length > 0 && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('settings.usage.byProvider')}</CardTitle>
+                            <CardDescription>{t('settings.usage.byProviderDesc')}</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <div className="space-y-6">
+                                <SimpleDonutChart data={providerBarData} />
+                                <SimpleBarChart data={providerBarData.slice(0, 5)} maxValue={maxProviderCost} />
+                            </div>
+                        </CardContent>
+                    </Card>
+                )}
+
+                {/* By Model */}
+                {modelBarData.length > 0 && (
+                    <Card>
+                        <CardHeader>
+                            <CardTitle>{t('settings.usage.byModel')}</CardTitle>
+                            <CardDescription>{t('settings.usage.byModelDesc')}</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <SimpleBarChart data={modelBarData} maxValue={maxModelCost} />
+                        </CardContent>
+                    </Card>
+                )}
+            </div>
+
+            {/* Detailed Stats Table */}
+            {byModel.length > 0 && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>{t('settings.usage.detailedStats')}</CardTitle>
+                        <CardDescription>{t('settings.usage.detailedStatsDesc')}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                                <thead>
+                                    <tr className="border-b">
+                                        <th className="text-left py-2 px-3 font-medium">{t('settings.usage.model')}</th>
+                                        <th className="text-left py-2 px-3 font-medium">{t('settings.usage.provider')}</th>
+                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.messages')}</th>
+                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.inputTokens')}</th>
+                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.outputTokens')}</th>
+                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.cost')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {byModel.map((m, idx) => (
+                                        <tr key={idx} className="border-b last:border-0 hover:bg-muted/50">
+                                            <td className="py-2 px-3 font-mono text-xs">{m.modelId}</td>
+                                            <td className="py-2 px-3">{m.providerName}</td>
+                                            <td className="py-2 px-3 text-right">{formatNumber(m.messageCount)}</td>
+                                            <td className="py-2 px-3 text-right">{formatNumber(m.inputTokens)}</td>
+                                            <td className="py-2 px-3 text-right">{formatNumber(m.outputTokens)}</td>
+                                            <td className="py-2 px-3 text-right font-medium">{formatCost(m.cost)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
+
+            {/* Empty State */}
+            {summary.messageCount === 0 && (
+                <Card>
+                    <CardContent className="flex flex-col items-center justify-center py-12">
+                        <MessageSquare className="size-12 text-muted-foreground mb-4" />
+                        <p className="text-lg font-medium">{t('settings.usage.noData')}</p>
+                        <p className="text-sm text-muted-foreground">{t('settings.usage.noDataDesc')}</p>
+                    </CardContent>
+                </Card>
+            )}
+        </div>
+    );
+}

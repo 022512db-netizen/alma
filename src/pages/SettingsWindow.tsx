@@ -19,6 +19,7 @@ import { WhisperSettings } from '@/components/settings/WhisperSettings';
 import { WebSearchSettings } from '@/components/settings/WebSearchSettings';
 import { ThemeSettings } from '@/components/settings/ThemeSettings';
 import { DataSettings } from '@/components/settings/DataSettings';
+import { UsageSettings } from '@/components/settings/UsageSettings';
 import {
     Bot,
     Cog,
@@ -37,6 +38,7 @@ import {
     Brush,
     HardDrive,
     Puzzle,
+    BarChart3,
 } from 'lucide-react';
 import { useI18n, useSettings, useTheme } from '@/hooks';
 import { WindowControls } from '@/components/WindowControls';
@@ -149,6 +151,12 @@ export function SettingsWindow() {
             name: t('settings.data.title'),
             icon: <HardDrive size={18} strokeWidth={1.6} />,
             component: DataSettings,
+        },
+        {
+            id: 'usage',
+            name: t('settings.usage.title'),
+            icon: <BarChart3 size={18} strokeWidth={1.6} />,
+            component: UsageSettings as unknown as SettingsTab['component'],
         },
         {
             id: 'about',

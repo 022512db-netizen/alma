@@ -5,6 +5,16 @@ export { settingsApiService } from './settingsApiService';
 export { mcpApiClient } from './mcpApiClient';
 export { workspaceApiClient, type Workspace, type CreateWorkspaceInput, type UpdateWorkspaceInput } from './workspaceApiClient';
 export {
+    usageApiClient,
+    type UsageSummary,
+    type UsageByProvider,
+    type UsageByModel,
+    type UsageByDate,
+    type ActivityData,
+    type UsageStatsResponse,
+    type UsageStatsParams,
+} from './usageApiClient';
+export {
     customThemesApiClient,
     type CustomTheme,
     type CustomThemeBase30,
