@@ -4,7 +4,9 @@ import { initStrudel, evaluate as strudelEvaluate } from '@strudel/web';
 // Declare global functions that @strudel/web provides
 declare global {
     function getAudioContext(): AudioContext;
-    function hush(): void;
+    // hush might not be defined until initStrudel is called
+    // eslint-disable-next-line no-var
+    var hush: (() => void) | undefined;
 }
 
 // Extended pattern interface with play method from @strudel/web
@@ -29,6 +31,7 @@ let engine: StrudelEngine = {
 };
 
 let initPromise: Promise<void> | null = null;
+let stopPlayback: (() => void) | null = null;
 
 export async function initStrudelEngine(): Promise<StrudelEngine> {
     if (engine.isInitialized) {
@@ -155,19 +158,39 @@ export async function play(pattern: Pattern): Promise<void> {
     }
 
     // Use the pattern's built-in .play() method from @strudel/web
+    // play() returns a stop function
     if (typeof pattern.play === 'function') {
-        pattern.play();
+        const result = pattern.play();
+        // Store the stop function if returned
+        if (typeof result === 'function') {
+            stopPlayback = result;
+        }
         playbackState.isPlaying = true;
-        console.log('[Strudel] Playing with pattern.play()');
+        console.log('[Strudel] Playing with pattern.play(), stop function:', typeof result);
     } else {
         throw new Error('Pattern does not have a play method');
     }
 }
 
 export function stop(): void {
-    // Use hush() to stop all Strudel playback
+    // First try the stored stop function from play()
+    if (stopPlayback) {
+        try {
+            stopPlayback();
+            console.log('[Strudel] Stopped with stopPlayback()');
+        } catch (e) {
+            console.warn('[Strudel] stopPlayback() error:', e);
+        }
+        stopPlayback = null;
+    }
+
+    // Also use hush() as a fallback to stop all Strudel playback
+    // hush is a global function added by @strudel/web after initStrudel()
     try {
-        hush();
+        if (typeof globalThis.hush === 'function') {
+            globalThis.hush();
+            console.log('[Strudel] Called hush()');
+        }
     } catch (e) {
         console.warn('[Strudel] hush() error:', e);
     }
