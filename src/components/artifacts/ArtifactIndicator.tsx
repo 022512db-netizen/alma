@@ -1,5 +1,5 @@
 import { memo, useCallback } from 'react';
-import { Code2, FileCode, FileText, GitBranch, Image, ExternalLink, Terminal } from 'lucide-react';
+import { Code2, FileCode, GitBranch, Image, ExternalLink, Terminal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Artifact, ArtifactType } from '@/types/artifact';
 import { useArtifactPanelContext } from '@/contexts/useArtifactPanelContext';
@@ -13,7 +13,6 @@ const typeIcons: Record<ArtifactType, typeof Code2> = {
     code: Code2,
     html: FileCode,
     react: FileCode,
-    markdown: FileText,
     mermaid: GitBranch,
     svg: Image,
     script: Terminal,
@@ -23,7 +22,6 @@ const typeLabels: Record<ArtifactType, string> = {
     code: 'Code',
     html: 'HTML',
     react: 'React',
-    markdown: 'Markdown',
     mermaid: 'Mermaid',
     svg: 'SVG',
     script: 'Script',

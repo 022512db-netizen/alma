@@ -1,4 +1,4 @@
-import { X, Code2, FileText, Image, GitBranch, FileCode, Terminal } from 'lucide-react';
+import { X, Code2, Image, GitBranch, FileCode, Terminal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Artifact, ArtifactType } from '@/types/artifact';
 
@@ -13,7 +13,6 @@ const typeIcons: Record<ArtifactType, typeof Code2> = {
     code: Code2,
     html: FileCode,
     react: FileCode,
-    markdown: FileText,
     mermaid: GitBranch,
     svg: Image,
     script: Terminal,
