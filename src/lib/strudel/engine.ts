@@ -1,6 +1,3 @@
-import { mini } from '@strudel/mini';
-import { initStrudel, evaluate as strudelEvaluate, hush as strudelHush } from '@strudel/web';
-
 // Declare global functions that @strudel/web provides
 declare global {
     function getAudioContext(): AudioContext;
@@ -30,6 +27,59 @@ let engine: StrudelEngine = {
 let initPromise: Promise<void> | null = null;
 let stopPlayback: (() => void) | null = null;
 
+// Global analyser that will be connected when AudioContext is created
+let globalAnalyser: AnalyserNode | null = null;
+let isAudioContextPatched = false;
+
+// Store intercept nodes per context
+const interceptNodes = new WeakMap<AudioContext, GainNode>();
+const contextAnalysers = new WeakMap<AudioContext, AnalyserNode>();
+
+// Patch AudioContext.prototype BEFORE any AudioContext is created
+function patchAudioContextPrototype(): void {
+    if (isAudioContextPatched) return;
+    isAudioContextPatched = true;
+
+    const originalDestinationGetter = Object.getOwnPropertyDescriptor(AudioContext.prototype, 'destination')?.get;
+
+    if (!originalDestinationGetter) {
+        console.warn('[Strudel] Could not patch AudioContext.prototype.destination');
+        return;
+    }
+
+    Object.defineProperty(AudioContext.prototype, 'destination', {
+        get: function (this: AudioContext) {
+            const realDest = originalDestinationGetter.call(this);
+
+            // Check if we already have an intercept node for this context
+            if (interceptNodes.has(this)) {
+                return interceptNodes.get(this)!;
+            }
+
+            // Create analyser for this context on first access
+            const analyser = this.createAnalyser();
+            analyser.fftSize = 256;
+            analyser.smoothingTimeConstant = 0.8;
+            contextAnalysers.set(this, analyser);
+
+            // Create intercept chain: interceptNode -> analyser -> realDestination
+            const interceptNode = this.createGain();
+            interceptNode.connect(analyser);
+            analyser.connect(realDest);
+            interceptNodes.set(this, interceptNode);
+
+            // Store globally for getAudioData
+            globalAnalyser = analyser;
+
+            console.log('[Strudel] AudioContext destination intercepted for visualization');
+            return interceptNode;
+        },
+        configurable: true,
+    });
+
+    console.log('[Strudel] AudioContext.prototype patched');
+}
+
 export async function initStrudelEngine(): Promise<StrudelEngine> {
     if (engine.isInitialized) {
         return engine;
@@ -42,18 +92,28 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
 
     initPromise = (async () => {
         try {
+            // Patch AudioContext.prototype BEFORE importing Strudel
+            // This ensures any AudioContext created by Strudel will be intercepted
+            patchAudioContextPrototype();
+
+            // Dynamically import Strudel - only from @strudel/web to avoid duplicate loading
+            const { initStrudel } = await import('@strudel/web');
+
             // Initialize Strudel with all global functions (stack, note, sound, etc.)
             await initStrudel();
 
             // Get Strudel's AudioContext
             const audioContext = getAudioContext();
 
-            // Create analyser for visualization
-            // Note: This analyser won't receive Strudel's audio directly
-            // We'll need to use a different approach for visualization
-            const analyser = audioContext.createAnalyser();
-            analyser.fftSize = 256;
-            analyser.smoothingTimeConstant = 0.8;
+            // Get the analyser that was created during the destination patch
+            // or create one if destination wasn't accessed yet
+            let analyser = contextAnalysers.get(audioContext);
+            if (!analyser) {
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+                analyser.smoothingTimeConstant = 0.8;
+                globalAnalyser = analyser;
+            }
 
             engine = {
                 audioContext,
@@ -71,6 +131,16 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
 
     await initPromise;
     return engine;
+}
+
+// Dynamic imports storage
+let strudelWeb: typeof import('@strudel/web') | null = null;
+
+async function getStrudelWeb() {
+    if (!strudelWeb) {
+        strudelWeb = await import('@strudel/web');
+    }
+    return strudelWeb;
 }
 
 export function getStrudelEngine(): StrudelEngine {
@@ -91,6 +161,7 @@ export async function evaluateCode(code: string): Promise<EvaluationResult> {
         console.log('[Strudel] Evaluating code:', code);
 
         // Use the evaluate function from @strudel/web
+        const { evaluate: strudelEvaluate } = await getStrudelWeb();
         const evalResult = await strudelEvaluate(code);
 
         console.log('[Strudel] evaluate result:', evalResult);
@@ -140,7 +211,7 @@ export async function play(pattern: Pattern): Promise<void> {
     }
 
     // Stop any existing playback
-    stop();
+    await stop();
 
     const audioContext = engine.audioContext;
     if (!audioContext) {
@@ -165,7 +236,7 @@ export async function play(pattern: Pattern): Promise<void> {
     }
 }
 
-export function stop(): void {
+export async function stop(): Promise<void> {
     // First try the stored stop function from play()
     if (stopPlayback) {
         try {
@@ -179,6 +250,7 @@ export function stop(): void {
 
     // Use hush from @strudel/web
     try {
+        const { hush: strudelHush } = await getStrudelWeb();
         strudelHush();
         console.log('[Strudel] Called hush()');
     } catch (e) {
@@ -189,8 +261,8 @@ export function stop(): void {
     playbackState.cycleTime = 0;
 }
 
-export function pause(): void {
-    stop();
+export async function pause(): Promise<void> {
+    await stop();
 }
 
 export function getAnalyser(): AnalyserNode | null {
@@ -198,7 +270,7 @@ export function getAnalyser(): AnalyserNode | null {
 }
 
 export function getAudioData(): Uint8Array {
-    const analyser = engine.analyser;
+    const analyser = engine.analyser || globalAnalyser;
     if (!analyser) {
         return new Uint8Array(128);
     }
@@ -209,8 +281,8 @@ export function getAudioData(): Uint8Array {
 }
 
 // Cleanup function
-export function cleanup(): void {
-    stop();
+export async function cleanup(): Promise<void> {
+    await stop();
 
     if (engine.analyser) {
         engine.analyser.disconnect();
@@ -225,6 +297,3 @@ export function cleanup(): void {
 
     initPromise = null;
 }
-
-// Re-export for convenience
-export { mini };

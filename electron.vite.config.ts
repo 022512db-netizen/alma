@@ -86,6 +86,8 @@ export default defineConfig({
             alias: {
                 '@': path.resolve(__dirname, './src'),
             },
+            // Dedupe Strudel packages to avoid "loaded more than once" warning
+            dedupe: ['@strudel/core', '@strudel/mini', '@strudel/tonal', '@strudel/transpiler', '@strudel/webaudio', '@strudel/web'],
         },
         plugins: [
             tailwindcss(),

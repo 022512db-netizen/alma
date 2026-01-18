@@ -84,7 +84,8 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
             if (animationFrameRef.current) {
                 cancelAnimationFrame(animationFrameRef.current);
             }
-            stopEngine();
+            // Note: stopEngine is async but we can't await in cleanup
+            stopEngine().catch(console.error);
         };
     }, []);
 
@@ -208,15 +209,15 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
         }
     }, [isReady, evaluateAndPlay]);
 
-    const stopPattern = useCallback(() => {
-        stopEngine();
+    const stopPattern = useCallback(async () => {
+        await stopEngine();
         setIsPlaying(false);
         setCycleTime(0);
     }, []);
 
     const togglePlayback = useCallback(async () => {
         if (isPlaying) {
-            stopPattern();
+            await stopPattern();
         } else {
             await playPattern();
         }
