@@ -147,12 +147,18 @@ export function LiveCodingWindow() {
                     <div className={cn('w-2 h-2 rounded-full', isPlaying ? 'bg-accent animate-pulse' : error ? 'bg-destructive' : 'bg-muted-foreground/50')} />
                     <span className="text-sm font-medium">{t('liveCoding.title', 'Live Coding')}</span>
                 </div>
-                {/* Only show custom window controls on non-Mac platforms */}
-                {!isMac && (
-                    <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                {/* Fake traffic lights on Mac for alignment, real controls on other platforms */}
+                <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                    {isMac ? (
+                        <div className="flex items-center gap-2 opacity-0 pointer-events-none">
+                            <div className="w-3 h-3 rounded-full" />
+                            <div className="w-3 h-3 rounded-full" />
+                            <div className="w-3 h-3 rounded-full" />
+                        </div>
+                    ) : (
                         <WindowControls />
-                    </div>
-                )}
+                    )}
+                </div>
             </div>
 
             {/* Transport Controls */}
