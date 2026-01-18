@@ -14673,12 +14673,35 @@ Rules:
             if (pricingCacheReady) {
                 for (const row of aggregatedData.byModelAndDate) {
                     if (row.model && !pricingCache.has(row.model)) {
-                        const [pId, mId] = row.model.includes(':') ? [row.model.split(':')[0], row.model.split(':').slice(1).join(':')] : ['', row.model];
-                        // For plugin providers, use the SDK type (openai/anthropic/google) for pricing lookup
+                        // Parse model string to extract provider ID and model ID
+                        // Plugin providers use format: plugin:pluginId:providerLocalId:modelId
+                        // Regular providers use format: providerId:modelId
+                        const parsedModel = parseModelString(row.model);
+                        const pId = parsedModel?.providerId || '';
+                        const mId = parsedModel?.modelId || row.model;
+
+                        // Determine the provider type for pricing lookup
+                        // For plugin providers, use the SDK type (openai/anthropic/google)
+                        // For regular providers, use their type from the database
+                        let providerTypeForPricing: string = '';
                         const isPluginProv = providerRegistry.isPluginProvider(pId);
                         const provider = providerMap.get(pId);
-                        const providerTypeForPricing = isPluginProv ? providerRegistry.getSDKType(pId) || pId : provider?.type || pId;
-                        pricingCache.set(row.model, getModelPricingSync(mId, providerTypeForPricing));
+
+                        if (isPluginProv) {
+                            // Plugin provider is currently registered - use its SDK type
+                            try {
+                                providerTypeForPricing = providerRegistry.getSDKType(pId);
+                            } catch {
+                                // Fallback to trying model lookup without provider type
+                                providerTypeForPricing = '';
+                            }
+                        } else if (provider) {
+                            // Regular database provider - use its type
+                            providerTypeForPricing = provider.type;
+                        }
+                        // If provider not found, providerTypeForPricing stays empty and we'll try to match model ID directly
+
+                        pricingCache.set(row.model, getModelPricingSync(mId, providerTypeForPricing || undefined));
                     }
                 }
             }
@@ -14743,9 +14766,10 @@ Rules:
             // Process aggregated data (much faster than iterating all messages)
             for (const row of aggregatedData.byModelAndDate) {
                 const threadModel = row.model;
-                const [msgProviderId, msgModelId] = threadModel.includes(':')
-                    ? [threadModel.split(':')[0], threadModel.split(':').slice(1).join(':')]
-                    : ['', threadModel];
+                // Parse model string correctly (handles plugin:pluginId:providerLocalId:modelId format)
+                const parsedModel = parseModelString(threadModel);
+                const msgProviderId = parsedModel?.providerId || '';
+                const msgModelId = parsedModel?.modelId || threadModel;
 
                 // Get cached pricing for this model
                 const pricing = pricingCache.get(threadModel);
@@ -14768,14 +14792,28 @@ Rules:
                 summary.totalCost += cost;
                 summary.messageCount += row.messageCount;
 
+                // Determine provider info (handles both database and plugin providers)
+                const dbProvider = providerMap.get(msgProviderId);
+                const isPluginProv = msgProviderId ? providerRegistry.isPluginProvider(msgProviderId) : false;
+                let providerName = dbProvider?.name || msgProviderId || 'unknown';
+                let providerType: string = dbProvider?.type || 'unknown';
+
+                if (isPluginProv) {
+                    // Use sync get() to get registered provider info
+                    const registeredProvider = providerRegistry.get(msgProviderId);
+                    if (registeredProvider) {
+                        providerName = registeredProvider.definition.name;
+                        providerType = 'plugin';
+                    }
+                }
+
                 // Update by provider
                 if (msgProviderId) {
-                    const provider = providerMap.get(msgProviderId);
                     if (!byProvider[msgProviderId]) {
                         byProvider[msgProviderId] = {
                             providerId: msgProviderId,
-                            providerName: provider?.name || msgProviderId,
-                            providerType: provider?.type || 'unknown',
+                            providerName,
+                            providerType,
                             inputTokens: 0,
                             outputTokens: 0,
                             cachedTokens: 0,
@@ -14797,11 +14835,10 @@ Rules:
                 // Update by model
                 const modelKey = threadModel || 'unknown';
                 if (!byModel[modelKey]) {
-                    const provider = providerMap.get(msgProviderId);
                     byModel[modelKey] = {
                         modelId: msgModelId || 'unknown',
                         providerId: msgProviderId,
-                        providerName: provider?.name || msgProviderId,
+                        providerName,
                         inputTokens: 0,
                         outputTokens: 0,
                         cachedTokens: 0,
