@@ -105,16 +105,48 @@ export async function evaluateCode(code: string): Promise<EvaluationResult> {
             await initStrudelEngine();
         }
 
+        // Debug: log the input code
+        console.log('[Strudel] Evaluating code:', code);
+
         // Use the evaluate function from @strudel/web
         // It returns a pattern that can be scheduled
-        const { pattern } = await strudelEvaluate(code);
+        const result = await strudelEvaluate(code);
 
+        // Debug: log the result structure
+        console.log('[Strudel] evaluate result:', result);
+        console.log('[Strudel] result keys:', result ? Object.keys(result) : 'null');
+
+        // Handle different result structures - @strudel/web might return different formats
+        let pattern = result?.pattern;
+
+        // If pattern is not in result.pattern, try result itself
+        if (!pattern && result) {
+            // Check if result itself is a pattern (has queryArc or withCps method)
+            if (typeof result.queryArc === 'function' || typeof result.withCps === 'function') {
+                pattern = result;
+            }
+        }
+
+        // Validate the pattern has the methods we need
         if (!pattern) {
+            console.error('[Strudel] No pattern found in result:', result);
+            throw new Error('Code did not produce a valid pattern');
+        }
+
+        // Check if it's a valid pattern object
+        const hasScheduler = typeof pattern.scheduler === 'function';
+        const hasWithCps = typeof pattern.withCps === 'function';
+
+        console.log('[Strudel] pattern validation:', { hasScheduler, hasWithCps });
+
+        if (!hasScheduler && !hasWithCps) {
+            console.error('[Strudel] Pattern missing required methods:', pattern);
             throw new Error('Code did not produce a valid pattern');
         }
 
         return { pattern: pattern as Pattern, error: null };
     } catch (error) {
+        console.error('[Strudel] Evaluation error:', error);
         return { pattern: null, error: error as Error };
     }
 }
