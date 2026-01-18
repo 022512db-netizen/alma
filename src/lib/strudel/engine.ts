@@ -1,6 +1,4 @@
-import { reify } from '@strudel/core';
 import { mini } from '@strudel/mini';
-import { webaudioOutput } from '@strudel/webaudio';
 import { initStrudel, evaluate as strudelEvaluate } from '@strudel/web';
 
 // Declare global functions that @strudel/web provides
@@ -9,22 +7,25 @@ declare global {
     function hush(): void;
 }
 
+// Extended pattern interface with play method from @strudel/web
+export interface Pattern {
+    _Pattern?: boolean;
+    query?: (state: unknown) => unknown[];
+    play: () => void;
+}
+
 export interface StrudelEngine {
     audioContext: AudioContext | null;
     analyser: AnalyserNode | null;
-    gainNode: GainNode | null;
     isInitialized: boolean;
     cycleTime: number;
-    scheduler: { start: () => void; stop: () => void; now: () => number } | null;
 }
 
 let engine: StrudelEngine = {
     audioContext: null,
     analyser: null,
-    gainNode: null,
     isInitialized: false,
     cycleTime: 0,
-    scheduler: null,
 };
 
 let initPromise: Promise<void> | null = null;
@@ -47,25 +48,20 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
             // Get Strudel's AudioContext (provided by initStrudel)
             const audioContext = getAudioContext();
 
-            // Create our audio chain: gainNode -> analyser -> destination
-            const gainNode = audioContext.createGain();
-            gainNode.gain.value = 1.0;
-
+            // Create analyser for visualization
             const analyser = audioContext.createAnalyser();
             analyser.fftSize = 256;
             analyser.smoothingTimeConstant = 0.8;
 
-            // Connect: gainNode -> analyser -> destination
-            gainNode.connect(analyser);
+            // Connect analyser to monitor audio output
+            // We connect it to the destination to tap into the audio stream
             analyser.connect(audioContext.destination);
 
             engine = {
                 audioContext,
                 analyser,
-                gainNode,
                 isInitialized: true,
                 cycleTime: 0,
-                scheduler: null,
             };
         } catch (error) {
             console.error('Failed to initialize Strudel engine:', error);
@@ -81,19 +77,6 @@ export function getStrudelEngine(): StrudelEngine {
     return engine;
 }
 
-export interface Pattern {
-    queryArc: (start: number, end: number) => unknown[];
-    withCps: (cps: number) => Pattern;
-    scheduler: (
-        output: unknown,
-        lookahead?: number
-    ) => {
-        start: () => void;
-        stop: () => void;
-        now: () => number;
-    };
-}
-
 export interface EvaluationResult {
     pattern: Pattern | null;
     error: Error | null;
@@ -105,33 +88,28 @@ export async function evaluateCode(code: string): Promise<EvaluationResult> {
             await initStrudelEngine();
         }
 
-        // Debug: log the input code
         console.log('[Strudel] Evaluating code:', code);
 
         // Use the evaluate function from @strudel/web
-        // It returns a pattern that can be scheduled
-        const result = await strudelEvaluate(code);
+        // It returns { pattern } or the pattern directly depending on version
+        const evalResult = await strudelEvaluate(code);
 
-        // Debug: log the result structure
-        console.log('[Strudel] evaluate result:', result);
+        console.log('[Strudel] evaluate result:', evalResult);
 
-        // Check if result is a valid Strudel pattern (has _Pattern flag or query method)
+        // Handle both { pattern } and direct pattern return formats
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const result: any = (evalResult as any)?.pattern || evalResult;
+
+        // Check if result is a valid Strudel pattern
         if (!result || (!result._Pattern && typeof result.query !== 'function')) {
             console.error('[Strudel] No valid pattern in result:', result);
             throw new Error('Code did not produce a valid pattern');
         }
 
-        // Use reify to ensure the pattern has all necessary methods
-        const pattern = reify(result);
+        // The pattern from @strudel/web should have a .play() method
+        console.log('[Strudel] pattern has play:', typeof result.play === 'function');
 
-        console.log('[Strudel] reified pattern:', pattern);
-        console.log('[Strudel] pattern methods:', {
-            hasScheduler: typeof pattern.scheduler === 'function',
-            hasWithCps: typeof pattern.withCps === 'function',
-            hasQuery: typeof pattern.query === 'function',
-        });
-
-        return { pattern: pattern as unknown as Pattern, error: null };
+        return { pattern: result as Pattern, error: null };
     } catch (error) {
         console.error('[Strudel] Evaluation error:', error);
         return { pattern: null, error: error as Error };
@@ -144,7 +122,6 @@ export interface PlaybackState {
     bpm: number;
 }
 
-let currentScheduler: { start: () => void; stop: () => void; now: () => number } | null = null;
 const playbackState: PlaybackState = {
     isPlaying: false,
     cycleTime: 0,
@@ -177,48 +154,30 @@ export async function play(pattern: Pattern): Promise<void> {
         await audioContext.resume();
     }
 
-    // Create output configuration routing through our gainNode -> analyser -> destination
-    const output = webaudioOutput({
-        audioContext,
-        destination: engine.gainNode || audioContext.destination,
-    });
-
-    // Start the scheduler
-    const cps = playbackState.bpm / 60 / 4; // cycles per second
-    currentScheduler = pattern.withCps(cps).scheduler(output, 0.1);
-
-    // Start playback
-    currentScheduler.start();
-
-    playbackState.isPlaying = true;
-    engine.scheduler = currentScheduler;
-
-    // Update cycle time periodically
-    const updateCycleTime = () => {
-        if (playbackState.isPlaying && currentScheduler) {
-            playbackState.cycleTime = currentScheduler.now();
-            requestAnimationFrame(updateCycleTime);
-        }
-    };
-    updateCycleTime();
+    // Use the pattern's built-in .play() method from @strudel/web
+    if (typeof pattern.play === 'function') {
+        pattern.play();
+        playbackState.isPlaying = true;
+        console.log('[Strudel] Playing with pattern.play()');
+    } else {
+        throw new Error('Pattern does not have a play method');
+    }
 }
 
 export function stop(): void {
-    if (currentScheduler) {
-        currentScheduler.stop();
-        currentScheduler = null;
+    // Use hush() to stop all Strudel playback
+    try {
+        hush();
+    } catch (e) {
+        console.warn('[Strudel] hush() error:', e);
     }
 
     playbackState.isPlaying = false;
     playbackState.cycleTime = 0;
-    engine.scheduler = null;
 }
 
 export function pause(): void {
-    if (currentScheduler) {
-        currentScheduler.stop();
-    }
-    playbackState.isPlaying = false;
+    stop();
 }
 
 export function getAnalyser(): AnalyserNode | null {
@@ -240,28 +199,19 @@ export function getAudioData(): Uint8Array {
 export function cleanup(): void {
     stop();
 
-    if (engine.gainNode) {
-        engine.gainNode.disconnect();
-    }
-
     if (engine.analyser) {
         engine.analyser.disconnect();
     }
 
-    // Note: Don't close Strudel's shared AudioContext
-    // as it might be used elsewhere
-
     engine = {
         audioContext: null,
         analyser: null,
-        gainNode: null,
         isInitialized: false,
         cycleTime: 0,
-        scheduler: null,
     };
 
     initPromise = null;
 }
 
 // Re-export for convenience
-export { mini, reify };
+export { mini };
