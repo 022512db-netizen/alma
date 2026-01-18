@@ -1,7 +1,7 @@
 import { reify } from '@strudel/core';
-import { mini, miniAllStrings } from '@strudel/mini';
+import { mini } from '@strudel/mini';
 import { webaudioOutput } from '@strudel/webaudio';
-import { evaluate } from '@strudel/transpiler';
+import { initStrudel, evaluate as strudelEvaluate } from '@strudel/web';
 
 export interface StrudelEngine {
     audioContext: AudioContext | null;
@@ -33,6 +33,9 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
 
     initPromise = (async () => {
         try {
+            // Initialize Strudel with all global functions (stack, note, sound, etc.)
+            await initStrudel();
+
             // Create audio context
             const audioContext = new AudioContext();
 
@@ -43,9 +46,6 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
 
             // Connect analyser to destination
             analyser.connect(audioContext.destination);
-
-            // Register mini notation for string parsing
-            miniAllStrings();
 
             engine = {
                 audioContext,
@@ -92,9 +92,9 @@ export async function evaluateCode(code: string): Promise<EvaluationResult> {
             await initStrudelEngine();
         }
 
-        // Use the evaluate function from transpiler
+        // Use the evaluate function from @strudel/web
         // It returns a pattern that can be scheduled
-        const { pattern } = await evaluate(code);
+        const { pattern } = await strudelEvaluate(code);
 
         if (!pattern) {
             throw new Error('Code did not produce a valid pattern');

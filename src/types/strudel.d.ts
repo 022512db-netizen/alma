@@ -53,3 +53,9 @@ declare module '@strudel/tonal' {
     export function scale(name: string): string[];
     export function chord(name: string): string[];
 }
+
+declare module '@strudel/web' {
+    export function initStrudel(options?: { prebake?: () => Promise<unknown> }): Promise<void>;
+    export function evaluate(code: string): Promise<{ pattern: import('@strudel/core').Pattern }>;
+    export function hush(): void;
+}
