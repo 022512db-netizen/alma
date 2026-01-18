@@ -1,6 +1,3 @@
-import { mini } from '@strudel/mini';
-import { initStrudel, evaluate as strudelEvaluate, hush as strudelHush } from '@strudel/web';
-
 // Declare global functions that @strudel/web provides
 declare global {
     function getAudioContext(): AudioContext;
@@ -33,6 +30,12 @@ let initPromise: Promise<void> | null = null;
 let stopPlayback: (() => void) | null = null;
 let audioContextPatched = false;
 
+// Strudel module references (loaded dynamically)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let strudelWeb: any = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let strudelMini: any = null;
+
 // Patch AudioContext to intercept audio output for visualization
 function patchAudioContext() {
     if (audioContextPatched) return;
@@ -40,7 +43,6 @@ function patchAudioContext() {
 
     const OriginalAudioContext = window.AudioContext;
 
-    // Create a patched AudioContext that routes through our analyser
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (window as any).AudioContext = class PatchedAudioContext extends OriginalAudioContext {
         private _patchedDestination: GainNode | null = null;
@@ -58,22 +60,33 @@ function patchAudioContext() {
             this._patchedDestination.connect(this._almaAnalyser);
             this._almaAnalyser.connect(super.destination);
 
-            console.log('[Strudel] AudioContext patched with analyser');
+            console.log('[Strudel] AudioContext created with analyser chain');
         }
 
-        // Override destination to return our gain node
-        // This makes all audio go through our analyser
         get destination(): AudioDestinationNode {
-            // Return the gain node cast as destination
-            // This is a hack but works for routing purposes
             return this._patchedDestination as unknown as AudioDestinationNode;
         }
 
-        // Keep reference to real destination if needed
         get realDestination(): AudioDestinationNode {
             return super.destination;
         }
     };
+
+    console.log('[Strudel] AudioContext patched');
+}
+
+// Load Strudel modules dynamically AFTER patching AudioContext
+async function loadStrudelModules() {
+    if (strudelWeb) return;
+
+    // Patch BEFORE loading Strudel
+    patchAudioContext();
+
+    // Dynamic imports - these will use the patched AudioContext
+    strudelWeb = await import('@strudel/web');
+    strudelMini = await import('@strudel/mini');
+
+    console.log('[Strudel] Modules loaded');
 }
 
 export async function initStrudelEngine(): Promise<StrudelEngine> {
@@ -88,11 +101,11 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
 
     initPromise = (async () => {
         try {
-            // Patch AudioContext BEFORE initStrudel creates one
-            patchAudioContext();
+            // Load Strudel modules (patches AudioContext first)
+            await loadStrudelModules();
 
             // Initialize Strudel with all global functions (stack, note, sound, etc.)
-            await initStrudel();
+            await strudelWeb.initStrudel();
 
             // Get Strudel's AudioContext (now patched)
             const audioContext = getAudioContext();
@@ -139,9 +152,8 @@ export async function evaluateCode(code: string): Promise<EvaluationResult> {
 
         console.log('[Strudel] Evaluating code:', code);
 
-        // Use the evaluate function from @strudel/web
-        // It returns { pattern } or the pattern directly depending on version
-        const evalResult = await strudelEvaluate(code);
+        // Use the evaluate function from dynamically loaded @strudel/web
+        const evalResult = await strudelWeb.evaluate(code);
 
         console.log('[Strudel] evaluate result:', evalResult);
 
@@ -230,12 +242,14 @@ export function stop(): void {
         stopPlayback = null;
     }
 
-    // Use the imported hush function from @strudel/web
+    // Use the hush function from dynamically loaded @strudel/web
     try {
-        strudelHush();
-        console.log('[Strudel] Called strudelHush()');
+        if (strudelWeb?.hush) {
+            strudelWeb.hush();
+            console.log('[Strudel] Called strudelWeb.hush()');
+        }
     } catch (e) {
-        console.warn('[Strudel] strudelHush() error:', e);
+        console.warn('[Strudel] strudelWeb.hush() error:', e);
     }
 
     playbackState.isPlaying = false;
@@ -284,5 +298,7 @@ export function cleanup(): void {
     initPromise = null;
 }
 
-// Re-export for convenience
-export { mini };
+// Re-export mini function (requires modules to be loaded first)
+export function getMini() {
+    return strudelMini?.mini;
+}
