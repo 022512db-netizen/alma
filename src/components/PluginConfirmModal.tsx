@@ -47,7 +47,7 @@ export function PluginConfirmModal() {
     const getConfirmButtonClass = () => {
         switch (request?.type) {
             case 'danger':
-                return 'bg-destructive text-destructive-foreground hover:bg-destructive/90';
+                return 'border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white';
             case 'warning':
                 return 'bg-yellow-500 text-white hover:bg-yellow-600';
             default:

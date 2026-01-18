@@ -117,7 +117,11 @@ export function MCPOAuthBadge({ serverId, serverName, serverUrl, showRevokeButto
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                             <AlertDialogCancel disabled={isRevoking}>{t('common.cancel')}</AlertDialogCancel>
-                            <AlertDialogAction onClick={handleRevoke} disabled={isRevoking}>
+                            <AlertDialogAction
+                                onClick={handleRevoke}
+                                disabled={isRevoking}
+                                className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                            >
                                 {isRevoking && <Loader2 size={16} className="mr-2 animate-spin" />}
                                 {t('settings.mcp.oauth.revoke')}
                             </AlertDialogAction>

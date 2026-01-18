@@ -931,7 +931,7 @@ export function PluginsSettings() {
                         <AlertDialogAction
                             onClick={handleDelete}
                             disabled={isDeleting}
-                            className="bg-rose-500/90 hover:bg-rose-500 dark:bg-rose-600/90 dark:hover:bg-rose-600 text-white"
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                         >
                             {isDeleting ? <Loader2 size={16} className="mr-2 animate-spin" /> : <Trash2 size={16} className="mr-2" />}
                             {t('common.uninstall', 'Uninstall')}

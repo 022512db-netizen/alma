@@ -492,7 +492,10 @@ export function ThemeSettings({ settings, onUpdate }: ThemeSettingsProps) {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleDeleteTheme} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                        <AlertDialogAction
+                            onClick={handleDeleteTheme}
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                        >
                             {t('common.delete')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

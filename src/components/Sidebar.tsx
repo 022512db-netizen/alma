@@ -774,7 +774,10 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-                        <AlertDialogAction onClick={handleDeleteConfirm} className="bg-destructive/10 text-destructive hover:bg-destructive/20">
+                        <AlertDialogAction
+                            onClick={handleDeleteConfirm}
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                        >
                             {t('common.delete')}
                         </AlertDialogAction>
                     </AlertDialogFooter>

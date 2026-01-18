@@ -76,6 +76,8 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 
 - **Menu/Dropdown hover states**: Use `focus:bg-muted focus:text-foreground` instead of `focus:bg-accent focus:text-accent-foreground`. The `--accent` color in dark mode is a bright green (#98c379) which is too vibrant for hover backgrounds. The `--muted` color provides a subtle, consistent hover effect across light and dark modes.
 
+- **Destructive/Delete buttons in dialogs**: Use `className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"` for all destructive action buttons (delete, uninstall, revoke, etc.) in AlertDialog components. This provides a consistent outline style that fills on hover.
+
 ### AI Provider Management System
 
 This application serves as an AI provider management desktop app that provides unified access to multiple LLM providers:
