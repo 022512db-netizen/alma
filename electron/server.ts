@@ -14674,7 +14674,11 @@ Rules:
                 for (const row of aggregatedData.byModelAndDate) {
                     if (row.model && !pricingCache.has(row.model)) {
                         const [pId, mId] = row.model.includes(':') ? [row.model.split(':')[0], row.model.split(':').slice(1).join(':')] : ['', row.model];
-                        pricingCache.set(row.model, getModelPricingSync(mId, pId));
+                        // For plugin providers, use the SDK type (openai/anthropic/google) for pricing lookup
+                        const isPluginProv = providerRegistry.isPluginProvider(pId);
+                        const provider = providerMap.get(pId);
+                        const providerTypeForPricing = isPluginProv ? providerRegistry.getSDKType(pId) || pId : provider?.type || pId;
+                        pricingCache.set(row.model, getModelPricingSync(mId, providerTypeForPricing));
                     }
                 }
             }
