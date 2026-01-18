@@ -3,9 +3,16 @@ import { mini } from '@strudel/mini';
 import { webaudioOutput } from '@strudel/webaudio';
 import { initStrudel, evaluate as strudelEvaluate } from '@strudel/web';
 
+// Declare global functions that @strudel/web provides
+declare global {
+    function getAudioContext(): AudioContext;
+    function hush(): void;
+}
+
 export interface StrudelEngine {
     audioContext: AudioContext | null;
     analyser: AnalyserNode | null;
+    gainNode: GainNode | null;
     isInitialized: boolean;
     cycleTime: number;
     scheduler: { start: () => void; stop: () => void; now: () => number } | null;
@@ -14,6 +21,7 @@ export interface StrudelEngine {
 let engine: StrudelEngine = {
     audioContext: null,
     analyser: null,
+    gainNode: null,
     isInitialized: false,
     cycleTime: 0,
     scheduler: null,
@@ -36,20 +44,25 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
             // Initialize Strudel with all global functions (stack, note, sound, etc.)
             await initStrudel();
 
-            // Create audio context
-            const audioContext = new AudioContext();
+            // Get Strudel's AudioContext (provided by initStrudel)
+            const audioContext = getAudioContext();
 
-            // Create analyser node for visualization
+            // Create our audio chain: gainNode -> analyser -> destination
+            const gainNode = audioContext.createGain();
+            gainNode.gain.value = 1.0;
+
             const analyser = audioContext.createAnalyser();
             analyser.fftSize = 256;
             analyser.smoothingTimeConstant = 0.8;
 
-            // Connect analyser to destination
+            // Connect: gainNode -> analyser -> destination
+            gainNode.connect(analyser);
             analyser.connect(audioContext.destination);
 
             engine = {
                 audioContext,
                 analyser,
+                gainNode,
                 isInitialized: true,
                 cycleTime: 0,
                 scheduler: null,
@@ -145,10 +158,10 @@ export async function play(pattern: Pattern): Promise<void> {
         await audioContext.resume();
     }
 
-    // Create output configuration with analyser
+    // Create output configuration routing through our gainNode -> analyser -> destination
     const output = webaudioOutput({
         audioContext,
-        destination: engine.analyser || audioContext.destination,
+        destination: engine.gainNode || audioContext.destination,
     });
 
     // Start the scheduler
@@ -208,13 +221,21 @@ export function getAudioData(): Uint8Array {
 export function cleanup(): void {
     stop();
 
-    if (engine.audioContext && engine.audioContext.state !== 'closed') {
-        engine.audioContext.close();
+    if (engine.gainNode) {
+        engine.gainNode.disconnect();
     }
+
+    if (engine.analyser) {
+        engine.analyser.disconnect();
+    }
+
+    // Note: Don't close Strudel's shared AudioContext
+    // as it might be used elsewhere
 
     engine = {
         audioContext: null,
         analyser: null,
+        gainNode: null,
         isInitialized: false,
         cycleTime: 0,
         scheduler: null,
