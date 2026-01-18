@@ -470,7 +470,8 @@ async function* innerRunStream(body: CreateResponseParams, responseObject: Respo
                                 content: null,
                                 tool_calls: [
                                     {
-                                        id: funcItem.call_id,
+                                        // Truncate to 64 chars (OpenAI API limit)
+                                        id: funcItem.call_id.slice(0, 64),
                                         type: 'function',
                                         function: {
                                             name: funcItem.name,
@@ -485,7 +486,8 @@ async function* innerRunStream(body: CreateResponseParams, responseObject: Respo
                             return {
                                 role: 'tool',
                                 content: outputItem.output,
-                                tool_call_id: outputItem.call_id,
+                                // Truncate to 64 chars (OpenAI API limit)
+                                tool_call_id: outputItem.call_id.slice(0, 64),
                             };
                         }
                         case 'message':
@@ -756,10 +758,12 @@ async function* handleOneTurnStream(
 
             if (toolCall.function?.name) {
                 // New tool call
+                // Truncate call_id to 64 chars (OpenAI Responses API limit)
+                const callId = toolCall.id ? toolCall.id.slice(0, 64) : generateUniqueId('call');
                 const newOutputObject: ResponseFunctionToolCall = {
                     type: 'function_call',
                     id: generateUniqueId('fc'),
-                    call_id: toolCall.id ?? generateUniqueId('call'),
+                    call_id: callId,
                     name: toolCall.function.name,
                     arguments: '',
                 };

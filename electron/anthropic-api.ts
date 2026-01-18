@@ -497,7 +497,8 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                 for (const result of toolResults) {
                     messages.push({
                         role: 'tool',
-                        tool_call_id: result.tool_use_id,
+                        // Truncate to 64 chars (OpenAI API limit)
+                        tool_call_id: result.tool_use_id.slice(0, 64),
                         content: result.content,
                     });
                 }
@@ -525,7 +526,8 @@ function convertToOpenAIMessages(body: AnthropicMessagesRequestInput): ChatCompl
                         }
                     } else if (block.type === 'tool_use') {
                         toolCalls.push({
-                            id: block.id,
+                            // Truncate to 64 chars (OpenAI API limit)
+                            id: block.id.slice(0, 64),
                             type: 'function',
                             function: {
                                 name: block.name,
@@ -945,9 +947,10 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                                 .map(b => b.text)
                                 .join('\n');
                         }
+                        // Truncate call_id to 64 chars (OpenAI Responses API limit)
                         input.push({
                             type: 'function_call_output',
-                            call_id: block.tool_use_id,
+                            call_id: block.tool_use_id.slice(0, 64),
                             output: block.is_error ? `Error: ${resultContent}` : resultContent,
                         });
                     }
@@ -980,9 +983,10 @@ function convertToResponsesInput(body: AnthropicMessagesRequestInput): Array<Rec
                         }
                     } else if (block.type === 'tool_use') {
                         // Add tool call as function_call
+                        // Truncate call_id to 64 chars (OpenAI Responses API limit)
                         input.push({
                             type: 'function_call',
-                            call_id: block.id,
+                            call_id: block.id.slice(0, 64),
                             name: block.name,
                             arguments: JSON.stringify(block.input),
                         });
