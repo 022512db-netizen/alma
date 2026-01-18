@@ -155,6 +155,10 @@ contextBridge.exposeInMainWorld('liveCodingWindow', {
         ipcRenderer.on('livecoding-code', (_, code) => callback(code));
         return () => ipcRenderer.removeAllListeners('livecoding-code');
     },
+    onShareCodeReceived: (callback: (code: string) => void) => {
+        ipcRenderer.on('livecoding-share-code', (_, code) => callback(code));
+        return () => ipcRenderer.removeAllListeners('livecoding-share-code');
+    },
 });
 
 contextBridge.exposeInMainWorld('almaApp', {

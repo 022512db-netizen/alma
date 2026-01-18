@@ -1456,6 +1456,17 @@ export function Chat({
         }
     }, [retryingMessageId, currentThread]);
 
+    // Listen for live coding share code event
+    useEffect(() => {
+        if (!window.liveCodingWindow?.onShareCodeReceived) return;
+        const unsubscribe = window.liveCodingWindow.onShareCodeReceived((code: string) => {
+            // Insert the code as a strudel code block
+            const codeBlock = '```strudel\n' + code + '\n```';
+            setInput(prev => (prev ? prev + '\n\n' + codeBlock : codeBlock));
+        });
+        return unsubscribe;
+    }, []);
+
     // Track streaming files from Write tool calls during generation
     // This effect watches for Write tool parts with streaming input and updates the artifact workspace
     // Throttled to reduce re-renders during rapid streaming updates

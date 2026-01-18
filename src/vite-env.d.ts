@@ -199,5 +199,6 @@ interface Window {
         close: () => Promise<void>;
         sendToChat: (code: string) => Promise<string>;
         onCodeReceived: (callback: (code: string) => void) => () => void;
+        onShareCodeReceived: (callback: (code: string) => void) => () => void;
     };
 }

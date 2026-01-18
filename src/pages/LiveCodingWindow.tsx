@@ -143,13 +143,25 @@ export function LiveCodingWindow() {
                 className="flex items-center justify-between px-4 py-2 border-b bg-card/50 backdrop-blur-sm"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
             >
-                {/* Fake traffic lights on Mac, empty space on other platforms */}
+                {/* Traffic lights on Mac, empty space on other platforms */}
                 <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                     {isMac ? (
                         <div className="flex items-center gap-2">
-                            <div className="w-3 h-3 rounded-full bg-[#ff5f57]" />
-                            <div className="w-3 h-3 rounded-full bg-[#febc2e]" />
-                            <div className="w-3 h-3 rounded-full bg-[#28c840]" />
+                            <button
+                                className="w-3 h-3 rounded-full bg-[#ff5f57] hover:bg-[#ff5f57]/80 transition-colors"
+                                onClick={() => window.windowControls?.close()}
+                                title={t('windowControls.close', 'Close')}
+                            />
+                            <button
+                                className="w-3 h-3 rounded-full bg-[#febc2e] hover:bg-[#febc2e]/80 transition-colors"
+                                onClick={() => window.windowControls?.minimize()}
+                                title={t('windowControls.minimize', 'Minimize')}
+                            />
+                            <button
+                                className="w-3 h-3 rounded-full bg-[#28c840] hover:bg-[#28c840]/80 transition-colors"
+                                onClick={() => window.windowControls?.fullscreen()}
+                                title={t('windowControls.fullscreen', 'Fullscreen')}
+                            />
                         </div>
                     ) : (
                         <div className="w-20" />
