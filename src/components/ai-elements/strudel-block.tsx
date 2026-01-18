@@ -3,8 +3,9 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
+import { highlightCode } from '@/lib/shikiHighlighter';
 import { PlayIcon, SquareIcon, CopyIcon, CheckIcon, ExternalLinkIcon, AlertCircleIcon, Loader2Icon } from 'lucide-react';
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTheme, useI18n } from '@/hooks';
 import { useLiveCoding, registerLiveCodingInstance, unregisterLiveCodingInstance, setActiveLiveCodingInstance } from '@/hooks/useLiveCoding';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -16,49 +17,89 @@ export interface StrudelBlockProps {
     className?: string;
 }
 
-// Build highlighted code with location markers
-function buildHighlightedCode(code: string, miniLocations: MiniLocation[], activeIds: Set<string>): React.ReactNode[] {
-    if (miniLocations.length === 0) {
-        return [<span key="code">{code}</span>];
+// Build overlay highlights for active locations
+function buildActiveOverlays(
+    code: string,
+    miniLocations: MiniLocation[],
+    activeIds: Set<string>,
+    codeRef: React.RefObject<HTMLElement | null>
+): React.ReactNode[] {
+    if (!codeRef.current || miniLocations.length === 0 || activeIds.size === 0) {
+        return [];
     }
 
-    // Sort locations by start position
-    const sortedLocs = [...miniLocations].sort((a, b) => a[0] - b[0]);
+    const overlays: React.ReactNode[] = [];
+    const codeElement = codeRef.current;
 
-    const result: React.ReactNode[] = [];
-    let lastEnd = 0;
+    // Create a temporary measurement element
+    const measureSpan = document.createElement('span');
+    measureSpan.style.visibility = 'hidden';
+    measureSpan.style.position = 'absolute';
+    measureSpan.style.whiteSpace = 'pre';
+    measureSpan.style.font = getComputedStyle(codeElement).font;
+    document.body.appendChild(measureSpan);
 
-    for (const [start, end] of sortedLocs) {
-        // Skip invalid ranges
-        if (start < lastEnd || end > code.length) continue;
+    try {
+        const lines = code.split('\n');
 
-        // Add text before this location
-        if (start > lastEnd) {
-            result.push(<span key={`text-${lastEnd}`}>{code.slice(lastEnd, start)}</span>);
+        for (const [start, end] of miniLocations) {
+            const locId = `${start}:${end}`;
+            if (!activeIds.has(locId)) continue;
+
+            // Find line and column for start position
+            let currentPos = 0;
+            let startLine = 0;
+            let startCol = 0;
+            let endLine = 0;
+            let endCol = 0;
+
+            for (let i = 0; i < lines.length; i++) {
+                const lineLength = lines[i].length + 1; // +1 for newline
+                if (currentPos + lineLength > start && startLine === 0 && startCol === 0) {
+                    startLine = i;
+                    startCol = start - currentPos;
+                }
+                if (currentPos + lineLength > end) {
+                    endLine = i;
+                    endCol = end - currentPos;
+                    break;
+                }
+                currentPos += lineLength;
+            }
+
+            // For single-line highlights
+            if (startLine === endLine) {
+                // Measure text width up to start
+                measureSpan.textContent = lines[startLine].substring(0, startCol);
+                const leftOffset = measureSpan.offsetWidth;
+
+                // Measure highlighted text width
+                measureSpan.textContent = lines[startLine].substring(startCol, endCol);
+                const width = measureSpan.offsetWidth;
+
+                // Calculate top offset (line height * line number)
+                const lineHeight = parseFloat(getComputedStyle(codeElement).lineHeight) || 20;
+                const topOffset = startLine * lineHeight;
+
+                overlays.push(
+                    <div
+                        key={locId}
+                        className="absolute pointer-events-none rounded-sm bg-accent/20 outline outline-1.5 outline-accent transition-opacity duration-75"
+                        style={{
+                            left: leftOffset,
+                            top: topOffset,
+                            width: Math.max(width, 4),
+                            height: lineHeight,
+                        }}
+                    />
+                );
+            }
         }
-
-        // Add the highlighted span
-        const locId = `${start}:${end}`;
-        const isActive = activeIds.has(locId);
-        result.push(
-            <span
-                key={locId}
-                data-loc-id={locId}
-                className={cn('transition-all duration-75 rounded-sm', isActive && 'bg-accent/20 outline outline-1.5 outline-accent')}
-            >
-                {code.slice(start, end)}
-            </span>
-        );
-
-        lastEnd = end;
+    } finally {
+        document.body.removeChild(measureSpan);
     }
 
-    // Add remaining text
-    if (lastEnd < code.length) {
-        result.push(<span key={`text-${lastEnd}`}>{code.slice(lastEnd)}</span>);
-    }
-
-    return result;
+    return overlays;
 }
 
 export const StrudelBlock = memo(function StrudelBlock({ code, title, className }: StrudelBlockProps) {
@@ -67,7 +108,10 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
 
+    const [highlightedHtml, setHighlightedHtml] = useState<string>('');
     const [isCopied, setIsCopied] = useState(false);
+    const [activeOverlays, setActiveOverlays] = useState<React.ReactNode[]>([]);
+    const codeRef = useRef<HTMLElement>(null);
 
     const { isPlaying, isReady, isLoading, error, setCode, stop, toggle, audioData, miniLocations, activeLocationIds } = useLiveCoding({
         initialCode: code,
@@ -85,15 +129,27 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
         };
     }, [instanceId, stop]);
 
+    // Highlight code with Shiki
+    useEffect(() => {
+        highlightCode(code, 'javascript', isDark)
+            .then(html => setHighlightedHtml(html))
+            .catch(() => setHighlightedHtml(''));
+    }, [code, isDark]);
+
     // Update code when prop changes
     useEffect(() => {
         setCode(code);
     }, [code, setCode]);
 
-    // Build highlighted code content with active location markers
-    const codeContent = useMemo(() => {
-        return buildHighlightedCode(code, miniLocations, activeLocationIds);
-    }, [code, miniLocations, activeLocationIds]);
+    // Update active overlays when playing
+    useEffect(() => {
+        if (!isPlaying || activeLocationIds.size === 0) {
+            setActiveOverlays([]);
+            return;
+        }
+        const overlays = buildActiveOverlays(code, miniLocations, activeLocationIds, codeRef);
+        setActiveOverlays(overlays);
+    }, [code, miniLocations, activeLocationIds, isPlaying]);
 
     // Smoothed audio data for elegant transitions
     const smoothedDataRef = useRef<Float32Array>(new Float32Array(32));
@@ -264,7 +320,22 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
 
             {/* Code Display */}
             <div className="relative overflow-auto max-h-40 p-3 bg-background/50">
-                <pre className="whitespace-pre-wrap break-all text-sm font-mono">{codeContent}</pre>
+                <div className="relative">
+                    {/* Syntax highlighted code (Shiki) */}
+                    {highlightedHtml ? (
+                        <code
+                            ref={codeRef}
+                            className="block whitespace-pre-wrap break-all text-sm font-mono [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:!m-0"
+                            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+                        />
+                    ) : (
+                        <pre ref={codeRef as React.RefObject<HTMLPreElement>} className="whitespace-pre-wrap break-all text-sm font-mono">
+                            {code}
+                        </pre>
+                    )}
+                    {/* Active location overlay highlights */}
+                    {activeOverlays}
+                </div>
             </div>
 
             {/* Controls & Visualization */}
