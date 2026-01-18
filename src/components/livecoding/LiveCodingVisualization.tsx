@@ -2,7 +2,7 @@ import { useEffect, useRef, memo } from 'react';
 import { useTheme } from '@/hooks';
 
 export interface LiveCodingVisualizationProps {
-    audioData: Uint8Array;
+    audioData: Float32Array;
     isPlaying: boolean;
     cycleTime: number;
 }
@@ -65,9 +65,12 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
             }
 
             // Draw spectrum bars
+            // Audio data is Float32Array with dB values (typically -100 to 0)
             const barCount = 64;
             const barWidth = width / barCount - 1;
             const barGap = 1;
+            const minDb = -80; // minimum visible dB level
+            const maxDb = -10; // maximum dB level
 
             // Colors
             const accentColor = isDark ? '#98c379' : '#50a14f';
@@ -75,8 +78,10 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
 
             for (let i = 0; i < barCount; i++) {
                 const dataIndex = Math.floor((i / barCount) * audioData.length);
-                const value = audioData[dataIndex] || 0;
-                const normalizedValue = value / 255;
+                const dbValue = audioData[dataIndex] ?? -100;
+
+                // Normalize dB to 0-1 range
+                const normalizedValue = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
                 const barHeight = Math.max(2, normalizedValue * height * 0.9);
 
                 const x = i * (barWidth + barGap);

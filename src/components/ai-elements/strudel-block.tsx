@@ -86,17 +86,24 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
             ctx.clearRect(0, 0, width, height);
 
             // Draw bars
+            // Audio data is Float32Array with dB values (typically -100 to 0)
+            const minDb = -80; // minimum visible dB level
+            const maxDb = -10; // maximum dB level (sounds rarely hit 0)
+
             for (let i = 0; i < barCount; i++) {
                 const dataIndex = Math.floor((i / barCount) * audioData.length);
-                const value = audioData[dataIndex] || 0;
-                const barHeight = (value / 255) * height;
+                const dbValue = audioData[dataIndex] ?? -100;
+
+                // Normalize dB to 0-1 range
+                const normalized = Math.max(0, Math.min(1, (dbValue - minDb) / (maxDb - minDb)));
+                const barHeight = Math.max(1, normalized * height); // minimum 1px height when active
 
                 const x = i * (barWidth + barGap);
                 const y = height - barHeight;
 
                 // Gradient color based on height
                 const hue = isDark ? 120 : 130; // Green hue
-                const lightness = isDark ? 50 + (value / 255) * 20 : 40 + (value / 255) * 20;
+                const lightness = isDark ? 50 + normalized * 20 : 40 + normalized * 20;
                 ctx.fillStyle = `hsl(${hue}, 60%, ${lightness}%)`;
 
                 // Draw rounded bar

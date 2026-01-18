@@ -5,8 +5,7 @@ import {
     play,
     stop as stopEngine,
     getPlaybackState,
-    getAnalyser,
-    getAudioData,
+    getAudioDataSync,
     setBpm as setEngineBpm,
     type Pattern,
 } from '@/lib/strudel';
@@ -26,7 +25,7 @@ export interface UseLiveCodingReturn {
     code: string;
     bpm: number;
     cycleTime: number;
-    audioData: Uint8Array;
+    audioData: Float32Array;
 
     // Operations
     setCode: (code: string) => void;
@@ -37,7 +36,6 @@ export interface UseLiveCodingReturn {
     setBpm: (bpm: number) => void;
 
     // Utilities
-    getAnalyser: () => AnalyserNode | null;
     updateAudioData: () => void;
 }
 
@@ -51,7 +49,7 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
     const [code, setCode] = useState(initialCode);
     const [bpm, setBpmState] = useState(initialBpm);
     const [cycleTime, setCycleTime] = useState(0);
-    const [audioData, setAudioData] = useState<Uint8Array>(new Uint8Array(128));
+    const [audioData, setAudioData] = useState<Float32Array>(new Float32Array(512));
 
     const patternRef = useRef<Pattern | null>(null);
     const animationFrameRef = useRef<number | null>(null);
@@ -102,7 +100,7 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
         const updateLoop = () => {
             const state = getPlaybackState();
             setCycleTime(state.cycleTime);
-            setAudioData(getAudioData());
+            setAudioData(getAudioDataSync());
             animationFrameRef.current = requestAnimationFrame(updateLoop);
         };
 
@@ -229,7 +227,7 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
     }, []);
 
     const updateAudioData = useCallback(() => {
-        setAudioData(getAudioData());
+        setAudioData(getAudioDataSync());
     }, []);
 
     const setCodeCallback = useCallback((newCode: string) => {
@@ -257,7 +255,6 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
         setBpm,
 
         // Utilities
-        getAnalyser,
         updateAudioData,
     };
 }
