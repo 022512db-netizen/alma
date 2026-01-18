@@ -194,4 +194,10 @@ interface Window {
         getAll: () => Promise<{ id: string; pluginId: string; title?: string; description?: string }[]>;
         execute: (commandId: string, ...args: unknown[]) => Promise<unknown>;
     };
+    liveCodingWindow?: {
+        open: (code?: string) => Promise<string>;
+        close: () => Promise<void>;
+        sendToChat: (code: string) => Promise<string>;
+        onCodeReceived: (callback: (code: string) => void) => () => void;
+    };
 }

@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { highlightCode } from '@/lib/shikiHighlighter';
 import { useTheme } from '@/hooks';
 import { InfographicBlock } from './infographic-block';
+import { StrudelBlock } from './strudel-block';
 import { LanguageIcon } from './language-icon';
 import { Check, Copy } from 'lucide-react';
 
@@ -240,6 +241,11 @@ export const AsyncCode = memo(function AsyncCode({ node, className, children, ..
     if (language === 'infographic') {
         const positionKey = node?.position ? `${node.position.start.line}-${node.position.end.line}` : undefined;
         return <InfographicBlock key={positionKey} code={code} className={className} positionKey={positionKey} />;
+    }
+
+    // Use StrudelBlock for strudel/tidal live coding music
+    if (language === 'strudel' || language === 'tidal') {
+        return <StrudelBlock code={code} className={className} />;
     }
 
     return <AsyncCodeBlock code={code} language={language} className={className} />;

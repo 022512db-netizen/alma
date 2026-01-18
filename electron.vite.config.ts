@@ -78,6 +78,7 @@ export default defineConfig({
                     gallery: path.resolve(__dirname, 'gallery.html'),
                     lightbox: path.resolve(__dirname, 'lightbox.html'),
                     'prompt-app-runner': path.resolve(__dirname, 'prompt-app-runner.html'),
+                    livecoding: path.resolve(__dirname, 'livecoding.html'),
                 },
             },
         },

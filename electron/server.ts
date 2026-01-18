@@ -8219,6 +8219,27 @@ Icons: Use Iconify format (mdi:icon-name). Theme auto-adapts to dark/light mode.
                     systemPrompt = `${systemPrompt}\n${infographicGuidance}`;
                 }
 
+                // Add Live Coding music guidance
+                const liveCodingGuidance = `
+LIVE CODING MUSIC - When users ask you to create music, beats, rhythms, melodies, bass lines, drum patterns, electronic music, ambient sounds, or any audio/music-related content, output code using the \`strudel\` language in a fenced code block. Strudel is a live coding music language that will render as an interactive, playable music card.
+
+Example format:
+\`\`\`strudel
+sound("bd sd hh sd")
+\`\`\`
+
+Common Strudel patterns:
+- \`sound("bd sd hh cp")\` - drum samples (bd=kick, sd=snare, hh=hihat, cp=clap)
+- \`note("c3 e3 g3 b3").s("sawtooth")\` - synth notes with waveform
+- \`stack(pattern1, pattern2)\` - layer multiple patterns
+- \`.lpf(800)\` - low-pass filter
+- \`.gain(0.5)\` - volume control
+- \`.fast(2)\` / \`.slow(2)\` - tempo changes
+- \`[a b]\` - group elements, \`a*4\` - repeat 4 times, \`~\` - rest
+
+Always use \`strudel\` as the language identifier for music code blocks.`;
+                systemPrompt = `${systemPrompt}\n${liveCodingGuidance}`;
+
                 // Add Recall tool guidance if available
                 if (selectedTools && 'Recall' in selectedTools) {
                     const recallGuidance = `

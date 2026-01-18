@@ -24,3 +24,11 @@ export type { PluginCommand } from './usePluginCommands';
 export { useThreadTodos } from './useThreadTodos';
 export type { TodoItem, TodoStatus, TodoState } from './useThreadTodos';
 export { ImageContextMenuProvider, useImageContextMenuHandler } from './useImageContextMenu';
+export {
+    useLiveCoding,
+    registerLiveCodingInstance,
+    unregisterLiveCodingInstance,
+    setActiveLiveCodingInstance,
+    getActiveLiveCodingInstance,
+} from './useLiveCoding';
+export type { UseLiveCodingOptions, UseLiveCodingReturn } from './useLiveCoding';

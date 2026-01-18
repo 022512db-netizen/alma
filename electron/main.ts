@@ -182,6 +182,7 @@ let settingsWin: BrowserWindow | null = null;
 let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
+let liveCodingWin: BrowserWindow | null = null;
 let tray: Tray | null = null;
 const promptAppRunnerWindows: Map<string, BrowserWindow> = new Map();
 const pendingPromptApps: Map<number, unknown> = new Map(); // webContentsId -> promptApp
@@ -1219,6 +1220,87 @@ ipcMain.handle('lightbox-navigate-to-thread', (_, threadId: string) => {
         win.focus();
         win.webContents.send('navigate-to-thread', threadId);
         return 'navigated';
+    }
+    return 'failed';
+});
+
+// Live Coding window management IPC handlers
+ipcMain.handle('livecoding-window-open', (_, code?: string) => {
+    if (liveCodingWin && !liveCodingWin.isDestroyed()) {
+        liveCodingWin.focus();
+        // Send code to existing window if provided
+        if (code) {
+            liveCodingWin.webContents.send('livecoding-code', code);
+        }
+        return 'focused';
+    }
+
+    const isMacLiveCoding = process.platform === 'darwin';
+
+    liveCodingWin = new BrowserWindow({
+        width: 900,
+        height: 700,
+        minWidth: 600,
+        minHeight: 500,
+        title: 'Live Coding - Alma',
+        transparent: isMacLiveCoding,
+        backgroundColor: isMacLiveCoding ? undefined : '#1a1a2e',
+        modal: false,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: isMacLiveCoding ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: isMacLiveCoding ? { x: 20, y: 20 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    // Store code to send after window loads
+    const pendingCode = code;
+
+    // Load live coding page
+    if (VITE_DEV_SERVER_URL) {
+        liveCodingWin.loadURL(VITE_DEV_SERVER_URL + '/livecoding.html');
+    } else {
+        liveCodingWin.loadFile(path.join(RENDERER_DIST, 'livecoding.html'));
+    }
+
+    // Apply liquid glass effect and send code after page loads
+    liveCodingWin.webContents.once('did-finish-load', () => {
+        if (liveCodingWin && !liveCodingWin.isDestroyed()) {
+            applyLiquidGlassEffect(liveCodingWin);
+            // Send pending code via IPC
+            if (pendingCode) {
+                liveCodingWin.webContents.send('livecoding-code', pendingCode);
+            }
+        }
+    });
+
+    // Clean up reference when window is closed
+    liveCodingWin.on('closed', () => {
+        liveCodingWin = null;
+    });
+
+    // Setup context menu for text selection
+    setupContextMenu(liveCodingWin);
+
+    return 'opened';
+});
+
+ipcMain.handle('livecoding-window-close', () => {
+    if (liveCodingWin && !liveCodingWin.isDestroyed()) {
+        liveCodingWin.close();
+    }
+});
+
+ipcMain.handle('livecoding-send-to-chat', (_, code: string) => {
+    // Send code to main window's chat
+    if (win && !win.isDestroyed()) {
+        win.webContents.send('livecoding-share-code', code);
+        return 'sent';
     }
     return 'failed';
 });

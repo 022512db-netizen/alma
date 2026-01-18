@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle } from 'lucide-react';
+import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -714,6 +714,20 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                             >
                                 <ImageIcon size={14} />
                                 <span className="text-sm">{t('gallery.title')}</span>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="justify-start gap-2 px-2"
+                                onClick={() => {
+                                    setIsMoreMenuOpen(false);
+                                    if (window.liveCodingWindow) {
+                                        window.liveCodingWindow.open().catch(console.error);
+                                    }
+                                }}
+                            >
+                                <Music size={14} />
+                                <span className="text-sm">{t('liveCoding.title')}</span>
                             </Button>
                             <Button
                                 variant="ghost"
