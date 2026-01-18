@@ -69,6 +69,16 @@ export interface UsageStatsParams {
     modelId?: string;
 }
 
+export interface UsageMigrationStatus {
+    status: 'pending' | 'running' | 'completed' | 'failed';
+    progress: number;
+    total: number;
+    percentage: number;
+    startedAt?: string;
+    completedAt?: string;
+    error?: string;
+}
+
 class UsageAPIClient {
     private baseURL: string | null = null;
 
@@ -128,6 +138,16 @@ class UsageAPIClient {
         const endpoint = `/api/usage/stats${queryString ? `?${queryString}` : ''}`;
 
         return this.request<UsageStatsResponse>(endpoint);
+    }
+
+    async getMigrationStatus(): Promise<UsageMigrationStatus> {
+        return this.request<UsageMigrationStatus>('/api/usage/migration-status');
+    }
+
+    async startMigration(): Promise<{ success: boolean; message: string }> {
+        return this.request<{ success: boolean; message: string }>('/api/usage/start-migration', {
+            method: 'POST',
+        });
     }
 }
 

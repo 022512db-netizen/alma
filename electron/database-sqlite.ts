@@ -67,6 +67,12 @@ import {
     type NewCustomTheme,
     type CustomThemeBase30,
     type CustomThemeBase16,
+    usageRecords,
+    type UsageRecord,
+    type NewUsageRecord,
+    usageMigrationStatus,
+    type UsageMigrationStatus,
+    type UsageMigrationStatusType,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -428,6 +434,41 @@ export class DatabaseService {
             )
         `;
 
+        // Usage records table for optimized usage statistics queries
+        const createUsageRecordsTable = `
+            CREATE TABLE IF NOT EXISTS usage_records (
+                id TEXT PRIMARY KEY,
+                message_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                model TEXT,
+                provider_id TEXT,
+                date TEXT NOT NULL,
+                input_tokens INTEGER DEFAULT 0,
+                output_tokens INTEGER DEFAULT 0,
+                cached_input_tokens INTEGER DEFAULT 0,
+                reasoning_tokens INTEGER DEFAULT 0,
+                total_tokens INTEGER DEFAULT 0,
+                timestamp TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE,
+                FOREIGN KEY (thread_id) REFERENCES chat_threads(id) ON DELETE CASCADE
+            )
+        `;
+
+        // Usage migration status table for tracking background migration progress
+        const createUsageMigrationStatusTable = `
+            CREATE TABLE IF NOT EXISTS usage_migration_status (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                status TEXT NOT NULL DEFAULT 'pending',
+                total_count INTEGER DEFAULT 0,
+                migrated_count INTEGER DEFAULT 0,
+                last_migrated_id TEXT,
+                started_at TEXT,
+                completed_at TEXT,
+                error_message TEXT
+            )
+        `;
+
         // Base indexes that don't depend on migrations
         const createBaseIndexes = [
             'CREATE INDEX IF NOT EXISTS idx_messages_thread_id ON chat_messages(thread_id)',
@@ -462,6 +503,12 @@ export class DatabaseService {
             'CREATE INDEX IF NOT EXISTS idx_mcp_oauth_tokens_server_id ON mcp_oauth_tokens(server_id)',
             'CREATE INDEX IF NOT EXISTS idx_custom_themes_name ON custom_themes(name)',
             'CREATE INDEX IF NOT EXISTS idx_custom_themes_type ON custom_themes(type)',
+            // Usage records indexes for fast aggregation queries
+            'CREATE INDEX IF NOT EXISTS idx_usage_records_date ON usage_records(date)',
+            'CREATE INDEX IF NOT EXISTS idx_usage_records_model_date ON usage_records(model, date)',
+            'CREATE INDEX IF NOT EXISTS idx_usage_records_provider_date ON usage_records(provider_id, date)',
+            'CREATE INDEX IF NOT EXISTS idx_usage_records_message_id ON usage_records(message_id)',
+            'CREATE INDEX IF NOT EXISTS idx_usage_records_thread_id ON usage_records(thread_id)',
         ];
 
         this.sqlite.exec(createThreadsTable);
@@ -482,6 +529,8 @@ export class DatabaseService {
         this.sqlite.exec(createMCPOAuthTokensTable);
         this.sqlite.exec(createCustomThemesTable);
         this.sqlite.exec(createMigrationsTable);
+        this.sqlite.exec(createUsageRecordsTable);
+        this.sqlite.exec(createUsageMigrationStatusTable);
         createBaseIndexes.forEach(index => this.sqlite!.exec(index));
 
         // Migration: add thread_title to gallery_images if missing (derived data, safe to rebuild)
@@ -4037,6 +4086,418 @@ export class DatabaseService {
             byModelAndDate: filteredByModelAndDate,
             activityByDate,
         };
+    }
+
+    // ============================================================================
+    // Usage Records Methods
+    // ============================================================================
+
+    /**
+     * Save a usage record for a message
+     */
+    saveUsageRecord(params: {
+        messageId: string;
+        threadId: string;
+        model: string | null;
+        usage: {
+            inputTokens?: number;
+            outputTokens?: number;
+            cachedInputTokens?: number;
+            reasoningTokens?: number;
+            totalTokens?: number;
+        };
+        timestamp: string;
+    }): UsageRecord | null {
+        if (!this.db || !this.sqlite) return null;
+
+        const { messageId, threadId, model, usage, timestamp } = params;
+
+        // Extract provider ID from model (format: providerId:modelId)
+        const providerId = model?.includes(':') ? model.split(':')[0] : null;
+
+        // Extract date from timestamp (format: YYYY-MM-DD)
+        const date = timestamp.split('T')[0];
+
+        // Calculate total tokens if not provided
+        const totalTokens = usage.totalTokens ?? (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+
+        const now = new Date().toISOString();
+        const id = `usage_${messageId}`;
+
+        const newRecord: NewUsageRecord = {
+            id,
+            messageId,
+            threadId,
+            model,
+            providerId,
+            date,
+            inputTokens: usage.inputTokens ?? 0,
+            outputTokens: usage.outputTokens ?? 0,
+            cachedInputTokens: usage.cachedInputTokens ?? 0,
+            reasoningTokens: usage.reasoningTokens ?? 0,
+            totalTokens,
+            timestamp,
+            createdAt: now,
+        };
+
+        try {
+            // Use INSERT OR REPLACE to handle re-saves
+            return this.db
+                .insert(usageRecords)
+                .values(newRecord)
+                .onConflictDoUpdate({
+                    target: usageRecords.id,
+                    set: {
+                        inputTokens: newRecord.inputTokens,
+                        outputTokens: newRecord.outputTokens,
+                        cachedInputTokens: newRecord.cachedInputTokens,
+                        reasoningTokens: newRecord.reasoningTokens,
+                        totalTokens: newRecord.totalTokens,
+                    },
+                })
+                .returning()
+                .get();
+        } catch (err) {
+            console.error('Error saving usage record:', err);
+            return null;
+        }
+    }
+
+    /**
+     * Get usage statistics from the optimized usage_records table
+     */
+    getUsageStatsFromTable(options?: { fromDate?: string | null; toDate?: string | null; providerId?: string | null; modelId?: string | null }): {
+        byModelAndDate: Array<{
+            model: string;
+            date: string;
+            inputTokens: number;
+            outputTokens: number;
+            cachedTokens: number;
+            reasoningTokens: number;
+            totalTokens: number;
+            messageCount: number;
+        }>;
+        activityByDate: Array<{
+            date: string;
+            totalTokens: number;
+        }>;
+    } {
+        if (!this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        // Build WHERE clause for filters
+        const conditions: string[] = [];
+        const params: (string | null)[] = [];
+
+        if (options?.fromDate) {
+            conditions.push('timestamp >= ?');
+            params.push(options.fromDate);
+        }
+        if (options?.toDate) {
+            conditions.push('timestamp <= ?');
+            params.push(options.toDate);
+        }
+        if (options?.providerId) {
+            conditions.push('provider_id = ?');
+            params.push(options.providerId);
+        }
+        if (options?.modelId) {
+            // modelId filter: match the model part after provider:
+            conditions.push("(model LIKE '%:' || ? OR model = ?)");
+            params.push(options.modelId, options.modelId);
+        }
+
+        const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+        // Main aggregation query: group by model and date
+        const aggregationQuery = `
+            SELECT
+                COALESCE(model, 'unknown') as model,
+                date,
+                SUM(COALESCE(input_tokens, 0)) as inputTokens,
+                SUM(COALESCE(output_tokens, 0)) as outputTokens,
+                SUM(COALESCE(cached_input_tokens, 0)) as cachedTokens,
+                SUM(COALESCE(reasoning_tokens, 0)) as reasoningTokens,
+                SUM(COALESCE(total_tokens, 0)) as totalTokens,
+                COUNT(*) as messageCount
+            FROM usage_records
+            ${whereClause}
+            GROUP BY model, date
+            ORDER BY date ASC, model ASC
+        `;
+
+        const byModelAndDate = this.sqlite.prepare(aggregationQuery).all(...params) as Array<{
+            model: string;
+            date: string;
+            inputTokens: number;
+            outputTokens: number;
+            cachedTokens: number;
+            reasoningTokens: number;
+            totalTokens: number;
+            messageCount: number;
+        }>;
+
+        // Activity data query for heatmap (no filters, past year of all token usage)
+        const oneYearAgo = new Date();
+        oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+        const oneYearAgoStr = oneYearAgo.toISOString().split('T')[0];
+
+        const activityQuery = `
+            SELECT
+                date,
+                SUM(COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0)) as totalTokens
+            FROM usage_records
+            WHERE date >= ?
+            GROUP BY date
+            ORDER BY date ASC
+        `;
+
+        const activityByDate = this.sqlite.prepare(activityQuery).all(oneYearAgoStr) as Array<{
+            date: string;
+            totalTokens: number;
+        }>;
+
+        return {
+            byModelAndDate,
+            activityByDate,
+        };
+    }
+
+    // ============================================================================
+    // Usage Migration Methods
+    // ============================================================================
+
+    /**
+     * Get the current migration status
+     */
+    getUsageMigrationStatus(): UsageMigrationStatus | null {
+        if (!this.db) return null;
+        return this.db.select().from(usageMigrationStatus).where(eq(usageMigrationStatus.id, 1)).get() || null;
+    }
+
+    /**
+     * Check if usage migration is completed
+     */
+    isUsageMigrationComplete(): boolean {
+        const status = this.getUsageMigrationStatus();
+        return status?.status === 'completed';
+    }
+
+    /**
+     * Initialize migration status if not exists
+     */
+    private initMigrationStatus(): void {
+        if (!this.sqlite) return;
+
+        const existing = this.getUsageMigrationStatus();
+        if (!existing) {
+            this.sqlite.exec(`
+                INSERT INTO usage_migration_status (id, status, total_count, migrated_count)
+                VALUES (1, 'pending', 0, 0)
+            `);
+        }
+    }
+
+    /**
+     * Update migration status
+     */
+    updateMigrationStatus(
+        update: Partial<{
+            status: UsageMigrationStatusType;
+            totalCount: number;
+            migratedCount: number;
+            lastMigratedId: string | null;
+            startedAt: string | null;
+            completedAt: string | null;
+            errorMessage: string | null;
+        }>
+    ): void {
+        if (!this.db) return;
+
+        this.initMigrationStatus();
+
+        const updateData: Record<string, unknown> = {};
+        if (update.status !== undefined) updateData.status = update.status;
+        if (update.totalCount !== undefined) updateData.totalCount = update.totalCount;
+        if (update.migratedCount !== undefined) updateData.migratedCount = update.migratedCount;
+        if (update.lastMigratedId !== undefined) updateData.lastMigratedId = update.lastMigratedId;
+        if (update.startedAt !== undefined) updateData.startedAt = update.startedAt;
+        if (update.completedAt !== undefined) updateData.completedAt = update.completedAt;
+        if (update.errorMessage !== undefined) updateData.errorMessage = update.errorMessage;
+
+        this.db.update(usageMigrationStatus).set(updateData).where(eq(usageMigrationStatus.id, 1)).run();
+    }
+
+    /**
+     * Get count of messages with usage metadata that need migration
+     */
+    getMessagesWithUsageCount(): number {
+        if (!this.sqlite) return 0;
+
+        const result = this.sqlite
+            .prepare(
+                `
+            SELECT COUNT(*) as count
+            FROM chat_messages
+            WHERE json_extract(metadata, '$.usage') IS NOT NULL
+        `
+            )
+            .get() as { count: number };
+
+        return result?.count ?? 0;
+    }
+
+    /**
+     * Get the next batch of messages to migrate
+     */
+    getNextBatchToMigrate(
+        lastId: string | null,
+        batchSize: number
+    ): Array<{
+        messageId: string;
+        threadId: string;
+        model: string | null;
+        timestamp: string;
+        usage: {
+            inputTokens?: number;
+            outputTokens?: number;
+            cachedInputTokens?: number;
+            reasoningTokens?: number;
+            totalTokens?: number;
+        };
+    }> {
+        if (!this.sqlite) return [];
+
+        const query = lastId
+            ? `
+                SELECT m.id, m.thread_id as threadId, t.model, m.timestamp, m.metadata
+                FROM chat_messages m
+                JOIN chat_threads t ON m.thread_id = t.id
+                WHERE json_extract(m.metadata, '$.usage') IS NOT NULL
+                  AND m.id > ?
+                ORDER BY m.id ASC
+                LIMIT ?
+            `
+            : `
+                SELECT m.id, m.thread_id as threadId, t.model, m.timestamp, m.metadata
+                FROM chat_messages m
+                JOIN chat_threads t ON m.thread_id = t.id
+                WHERE json_extract(m.metadata, '$.usage') IS NOT NULL
+                ORDER BY m.id ASC
+                LIMIT ?
+            `;
+
+        const params = lastId ? [lastId, batchSize] : [batchSize];
+        const rows = this.sqlite.prepare(query).all(...params) as Array<{
+            id: string;
+            threadId: string;
+            model: string | null;
+            timestamp: string;
+            metadata: string;
+        }>;
+
+        return rows.map(row => {
+            const metadata = JSON.parse(row.metadata);
+            return {
+                messageId: row.id,
+                threadId: row.threadId,
+                model: row.model,
+                timestamp: row.timestamp,
+                usage: metadata.usage || {},
+            };
+        });
+    }
+
+    /**
+     * Check if a usage record already exists for a message
+     */
+    hasUsageRecord(messageId: string): boolean {
+        if (!this.sqlite) return false;
+
+        const result = this.sqlite
+            .prepare(
+                `
+            SELECT 1 FROM usage_records WHERE message_id = ? LIMIT 1
+        `
+            )
+            .get(messageId);
+
+        return !!result;
+    }
+
+    /**
+     * Insert multiple usage records in a batch (for migration)
+     */
+    insertUsageRecordsBatch(
+        records: Array<{
+            messageId: string;
+            threadId: string;
+            model: string | null;
+            timestamp: string;
+            usage: {
+                inputTokens?: number;
+                outputTokens?: number;
+                cachedInputTokens?: number;
+                reasoningTokens?: number;
+                totalTokens?: number;
+            };
+        }>
+    ): void {
+        if (!this.sqlite || records.length === 0) return;
+
+        const now = new Date().toISOString();
+
+        const insertStmt = this.sqlite.prepare(`
+            INSERT OR IGNORE INTO usage_records (
+                id, message_id, thread_id, model, provider_id, date,
+                input_tokens, output_tokens, cached_input_tokens,
+                reasoning_tokens, total_tokens, timestamp, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+
+        const insertMany = this.sqlite.transaction((rows: typeof records) => {
+            for (const row of rows) {
+                const providerId = row.model?.includes(':') ? row.model.split(':')[0] : null;
+                const date = row.timestamp.split('T')[0];
+                const totalTokens = row.usage.totalTokens ?? (row.usage.inputTokens ?? 0) + (row.usage.outputTokens ?? 0);
+
+                insertStmt.run(
+                    `usage_${row.messageId}`,
+                    row.messageId,
+                    row.threadId,
+                    row.model,
+                    providerId,
+                    date,
+                    row.usage.inputTokens ?? 0,
+                    row.usage.outputTokens ?? 0,
+                    row.usage.cachedInputTokens ?? 0,
+                    row.usage.reasoningTokens ?? 0,
+                    totalTokens,
+                    row.timestamp,
+                    now
+                );
+            }
+        });
+
+        insertMany(records);
+    }
+
+    /**
+     * Get migrated record count from usage_records table
+     */
+    getUsageRecordsCount(): number {
+        if (!this.sqlite) return 0;
+
+        const result = this.sqlite
+            .prepare(
+                `
+            SELECT COUNT(*) as count FROM usage_records
+        `
+            )
+            .get() as { count: number };
+
+        return result?.count ?? 0;
     }
 }
 

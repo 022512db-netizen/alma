@@ -835,7 +835,9 @@
             "model": "Model",
             "provider": "Provider",
             "noData": "No usage data",
-            "noDataDesc": "Start chatting to see your usage statistics here"
+            "noDataDesc": "Start chatting to see your usage statistics here",
+            "migratingData": "Optimizing usage data for faster loading...",
+            "migrationFailed": "Usage data optimization failed"
         },
         "security": {
             "title": "Security",

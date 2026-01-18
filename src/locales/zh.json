@@ -835,7 +835,9 @@
             "model": "模型",
             "provider": "提供商",
             "noData": "暂无使用数据",
-            "noDataDesc": "开始聊天后即可在此查看使用统计"
+            "noDataDesc": "开始聊天后即可在此查看使用统计",
+            "migratingData": "正在优化使用数据以加快加载速度...",
+            "migrationFailed": "使用数据优化失败"
         },
         "security": {
             "title": "安全",

@@ -948,6 +948,8 @@ export class APIServer {
     // Cache for usage stats to avoid recomputing on every request
     private usageStatsCache: { data: any; timestamp: number; key: string } | null = null;
     private static USAGE_STATS_CACHE_TTL = 60000; // 60 seconds
+    // Background migration state
+    private usageMigrationRunning = false;
     private subagentAccumulators = new Map<
         string,
         {
@@ -1643,6 +1645,8 @@ export class APIServer {
 
         // Usage stats routes
         this.app.get('/api/usage/stats', this.getUsageStats.bind(this));
+        this.app.get('/api/usage/migration-status', this.getUsageMigrationStatus.bind(this));
+        this.app.post('/api/usage/start-migration', this.startUsageMigration.bind(this));
 
         // 404 catch-all for unmatched routes (must be last)
         this.app.use('/api/{*path}', (req, res) => {
@@ -9754,6 +9758,23 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             const updatedMessageForBroadcast = this.extractAndPersistImages(updatedMessage);
                             this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMessageForBroadcast));
                         }
+
+                        // Save usage record to the optimized usage_records table for fast stats queries
+                        if (postGenMetadata.usage && totalUsage) {
+                            databaseService.saveUsageRecord({
+                                messageId: messageStorageId,
+                                threadId,
+                                model: modelId ? `${providerId}:${modelId}` : null,
+                                usage: {
+                                    inputTokens: totalUsage.inputTokens,
+                                    outputTokens: totalUsage.outputTokens,
+                                    cachedInputTokens: totalUsage.cachedInputTokens,
+                                    reasoningTokens: totalUsage.reasoningTokens,
+                                    totalTokens: totalUsage.totalTokens,
+                                },
+                                timestamp: updatedMessage?.timestamp || new Date().toISOString(),
+                            });
+                        }
                     }
 
                     // Broadcast generation completed event for analytics
@@ -10928,6 +10949,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 } catch (error) {
                     console.error('[APISpec] Failed to generate API spec:', error);
                 }
+
+                // Start background usage data migration if needed
+                this.startBackgroundUsageMigrationIfNeeded();
 
                 resolve(this.port);
             });
@@ -14615,26 +14639,43 @@ Rules:
                 }
             }
 
-            // Ensure capabilities cache is loaded once (for sync pricing lookups)
-            await initializeCapabilitiesCache();
-
-            // Use optimized SQL aggregation
-            const aggregatedData = databaseService.getUsageStatsAggregated({
-                fromDate,
-                toDate,
-                providerId: typeof providerId === 'string' ? providerId : null,
-                modelId: typeof modelId === 'string' ? modelId : null,
-            });
+            // Use optimized SQL aggregation (this is the fast part)
+            // If migration is complete, use the new optimized usage_records table
+            // Otherwise, fall back to the slower json_extract method
+            const useMigrationOptimized = databaseService.isUsageMigrationComplete();
+            const aggregatedData = useMigrationOptimized
+                ? databaseService.getUsageStatsFromTable({
+                      fromDate,
+                      toDate,
+                      providerId: typeof providerId === 'string' ? providerId : null,
+                      modelId: typeof modelId === 'string' ? modelId : null,
+                  })
+                : databaseService.getUsageStatsAggregated({
+                      fromDate,
+                      toDate,
+                      providerId: typeof providerId === 'string' ? providerId : null,
+                      modelId: typeof modelId === 'string' ? modelId : null,
+                  });
 
             const providers = databaseService.getAllProviders();
             const providerMap = new Map(providers.map(p => [p.id, p]));
 
-            // Build pricing cache using sync lookups (much faster after cache is initialized)
+            // Check if pricing cache is ready - if not, trigger background load but don't wait
+            // This allows first load to be fast (showing tokens without cost)
+            const pricingCacheReady = isCapabilitiesCacheReady();
+            if (!pricingCacheReady) {
+                // Trigger cache load in background for next request
+                initializeCapabilitiesCache().catch(() => {});
+            }
+
+            // Build pricing cache using sync lookups (only works if cache is ready)
             const pricingCache = new Map<string, ReturnType<typeof getModelPricingSync>>();
-            for (const row of aggregatedData.byModelAndDate) {
-                if (row.model && !pricingCache.has(row.model)) {
-                    const [pId, mId] = row.model.includes(':') ? [row.model.split(':')[0], row.model.split(':').slice(1).join(':')] : ['', row.model];
-                    pricingCache.set(row.model, getModelPricingSync(mId, pId));
+            if (pricingCacheReady) {
+                for (const row of aggregatedData.byModelAndDate) {
+                    if (row.model && !pricingCache.has(row.model)) {
+                        const [pId, mId] = row.model.includes(':') ? [row.model.split(':')[0], row.model.split(':').slice(1).join(':')] : ['', row.model];
+                        pricingCache.set(row.model, getModelPricingSync(mId, pId));
+                    }
                 }
             }
 
@@ -14843,5 +14884,188 @@ Rules:
             console.error('Error getting usage stats:', error);
             res.status(500).json({ error: 'Failed to get usage statistics' });
         }
+    }
+
+    // Get usage migration status
+    private async getUsageMigrationStatus(_req: express.Request, res: express.Response) {
+        try {
+            const status = databaseService.getUsageMigrationStatus();
+            if (!status) {
+                // Not initialized yet
+                res.json({
+                    status: 'pending',
+                    progress: 0,
+                    total: 0,
+                    percentage: 0,
+                });
+                return;
+            }
+
+            const percentage = (status.totalCount ?? 0) > 0 ? ((status.migratedCount ?? 0) / (status.totalCount ?? 1)) * 100 : 0;
+
+            res.json({
+                status: status.status,
+                progress: status.migratedCount,
+                total: status.totalCount,
+                percentage: Math.round(percentage * 10) / 10,
+                startedAt: status.startedAt,
+                completedAt: status.completedAt,
+                error: status.errorMessage,
+            });
+        } catch (error) {
+            console.error('Error getting usage migration status:', error);
+            res.status(500).json({ error: 'Failed to get migration status' });
+        }
+    }
+
+    // Start usage migration (can be called manually or automatically)
+    private async startUsageMigration(_req: express.Request, res: express.Response) {
+        try {
+            if (this.usageMigrationRunning) {
+                res.json({ success: true, message: 'Migration already running' });
+                return;
+            }
+
+            // Start migration in background
+            this.runUsageMigration().catch(err => {
+                console.error('Background migration failed:', err);
+            });
+
+            res.json({ success: true, message: 'Migration started' });
+        } catch (error) {
+            console.error('Error starting usage migration:', error);
+            res.status(500).json({ error: 'Failed to start migration' });
+        }
+    }
+
+    // Run the background usage migration
+    private async runUsageMigration(): Promise<void> {
+        if (this.usageMigrationRunning) return;
+
+        // Check if already completed
+        if (databaseService.isUsageMigrationComplete()) {
+            console.log('[UsageMigration] Already completed');
+            return;
+        }
+
+        this.usageMigrationRunning = true;
+
+        try {
+            console.log('[UsageMigration] Starting background migration...');
+
+            // Update status to running
+            const totalCount = databaseService.getMessagesWithUsageCount();
+            databaseService.updateMigrationStatus({
+                status: 'running',
+                totalCount,
+                migratedCount: 0,
+                startedAt: new Date().toISOString(),
+                errorMessage: null,
+            });
+
+            // Broadcast initial status
+            this.broadcastMigrationProgress();
+
+            if (totalCount === 0) {
+                // No messages to migrate
+                databaseService.updateMigrationStatus({
+                    status: 'completed',
+                    completedAt: new Date().toISOString(),
+                });
+                this.broadcastMigrationProgress();
+                console.log('[UsageMigration] No messages to migrate, marked as completed');
+                return;
+            }
+
+            // Process in batches
+            const BATCH_SIZE = 500;
+            let lastId: string | null = null;
+            let migratedCount = 0;
+            let hasMore = true;
+
+            while (hasMore) {
+                const batch = databaseService.getNextBatchToMigrate(lastId, BATCH_SIZE);
+                if (batch.length === 0) {
+                    hasMore = false;
+                    continue;
+                }
+
+                // Insert batch
+                databaseService.insertUsageRecordsBatch(batch);
+
+                // Update progress
+                lastId = batch[batch.length - 1].messageId;
+                migratedCount += batch.length;
+
+                databaseService.updateMigrationStatus({
+                    migratedCount,
+                    lastMigratedId: lastId,
+                });
+
+                // Broadcast progress
+                this.broadcastMigrationProgress();
+
+                // Yield to event loop to avoid blocking
+                await new Promise(resolve => setImmediate(resolve));
+            }
+
+            // Mark as completed
+            databaseService.updateMigrationStatus({
+                status: 'completed',
+                migratedCount,
+                completedAt: new Date().toISOString(),
+            });
+
+            // Broadcast completion
+            this.broadcastMigrationProgress();
+
+            // Invalidate usage stats cache
+            this.usageStatsCache = null;
+
+            console.log(`[UsageMigration] Completed. Migrated ${migratedCount} records.`);
+        } catch (error) {
+            console.error('[UsageMigration] Error during migration:', error);
+            databaseService.updateMigrationStatus({
+                status: 'failed',
+                errorMessage: error instanceof Error ? error.message : 'Unknown error',
+            });
+            this.broadcastMigrationProgress();
+        } finally {
+            this.usageMigrationRunning = false;
+        }
+    }
+
+    // Broadcast migration progress to all thread sync clients
+    private broadcastMigrationProgress(): void {
+        const status = databaseService.getUsageMigrationStatus();
+        if (!status) return;
+
+        const percentage = (status.totalCount ?? 0) > 0 ? ((status.migratedCount ?? 0) / (status.totalCount ?? 1)) * 100 : 0;
+
+        this.broadcastThreadSync('usage_migration_progress', {
+            status: status.status,
+            progress: status.migratedCount,
+            total: status.totalCount,
+            percentage: Math.round(percentage * 10) / 10,
+            startedAt: status.startedAt,
+            completedAt: status.completedAt,
+            error: status.errorMessage,
+        });
+    }
+
+    // Auto-start migration if needed (called during startup)
+    startBackgroundUsageMigrationIfNeeded(): void {
+        // Check if migration is already complete
+        if (databaseService.isUsageMigrationComplete()) {
+            console.log('[UsageMigration] Already completed, skipping');
+            return;
+        }
+
+        // Start migration in background after a short delay to not block startup
+        setTimeout(() => {
+            this.runUsageMigration().catch(err => {
+                console.error('[UsageMigration] Auto-start failed:', err);
+            });
+        }, 2000);
     }
 }

@@ -5,9 +5,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ActivityCalendar, type Activity } from 'react-activity-calendar';
 import { Tooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
-import { usageApiClient, type UsageStatsResponse, type UsageStatsParams, type UsageByDate } from '@/services';
+import { usageApiClient, type UsageStatsResponse, type UsageStatsParams, type UsageByDate, type UsageMigrationStatus } from '@/services';
 import { useI18n, useTheme } from '@/hooks';
-import { Coins, MessageSquare, ArrowDownToLine, ArrowUpFromLine, Database, Loader2 } from 'lucide-react';
+import { Coins, MessageSquare, ArrowDownToLine, ArrowUpFromLine, Database, Loader2, RefreshCw } from 'lucide-react';
+import { Progress } from '@/components/ui/progress';
 
 type Period = 'day' | 'week' | 'month' | 'year' | 'all';
 
@@ -173,10 +174,36 @@ export function UsageSettings() {
 
     const params: UsageStatsParams = useMemo(() => ({ period }), [period]);
 
-    const { data, error, isLoading } = useSWR<UsageStatsResponse>(['usage-stats', period], () => usageApiClient.getUsageStats(params), {
+    // State to track if migration is currently running (for conditional refresh)
+    const [isMigrationRunning, setIsMigrationRunning] = useState(false);
+
+    // Fetch migration status
+    const { data: migrationStatus } = useSWR<UsageMigrationStatus>('usage-migration-status', () => usageApiClient.getMigrationStatus(), {
+        revalidateOnFocus: false,
+        refreshInterval: isMigrationRunning ? 1000 : 0, // Poll every 1s while running
+    });
+
+    // Update running state when migration status changes
+    useEffect(() => {
+        setIsMigrationRunning(migrationStatus?.status === 'running');
+    }, [migrationStatus?.status]);
+
+    const {
+        data,
+        error,
+        isLoading,
+        mutate: mutateStats,
+    } = useSWR<UsageStatsResponse>(['usage-stats', period], () => usageApiClient.getUsageStats(params), {
         revalidateOnFocus: false,
         dedupingInterval: 30000,
     });
+
+    // Refresh stats when migration completes
+    useEffect(() => {
+        if (migrationStatus?.status === 'completed') {
+            mutateStats();
+        }
+    }, [migrationStatus?.status, mutateStats]);
 
     if (isLoading) {
         return (
@@ -241,6 +268,38 @@ export function UsageSettings() {
                     </SelectContent>
                 </Select>
             </div>
+
+            {/* Migration Progress Banner */}
+            {migrationStatus && migrationStatus.status === 'running' && (
+                <Card className="border-blue-500/20 bg-blue-500/5">
+                    <CardContent className="py-4">
+                        <div className="flex items-center gap-3">
+                            <RefreshCw className="size-5 text-blue-500 animate-spin" />
+                            <div className="flex-1">
+                                <p className="text-sm font-medium">{t('settings.usage.migratingData')}</p>
+                                <Progress value={migrationStatus.percentage} className="mt-2 h-2" />
+                                <p className="text-xs text-muted-foreground mt-1">
+                                    {migrationStatus.progress.toLocaleString()} / {migrationStatus.total.toLocaleString()} ({migrationStatus.percentage}%)
+                                </p>
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
+
+            {/* Migration Failed Banner */}
+            {migrationStatus && migrationStatus.status === 'failed' && (
+                <Card className="border-destructive/20 bg-destructive/5">
+                    <CardContent className="py-4">
+                        <div className="flex items-center gap-3">
+                            <div className="flex-1">
+                                <p className="text-sm font-medium text-destructive">{t('settings.usage.migrationFailed')}</p>
+                                {migrationStatus.error && <p className="text-xs text-muted-foreground mt-1">{migrationStatus.error}</p>}
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
 
             {/* Summary Cards */}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">

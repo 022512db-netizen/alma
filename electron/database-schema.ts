@@ -578,6 +578,47 @@ export const customThemes = sqliteTable('custom_themes', {
 export type CustomTheme = InferSelectModel<typeof customThemes>;
 export type NewCustomTheme = InferInsertModel<typeof customThemes>;
 
+// Usage Records - optimized table for fast usage statistics queries
+export const usageRecords = sqliteTable('usage_records', {
+    id: text('id').primaryKey(),
+    messageId: text('message_id')
+        .notNull()
+        .references(() => chatMessages.id, { onDelete: 'cascade' }),
+    threadId: text('thread_id')
+        .notNull()
+        .references(() => chatThreads.id, { onDelete: 'cascade' }),
+    model: text('model'), // Denormalized from thread for fast queries
+    providerId: text('provider_id'), // Extracted from model (providerId:modelId)
+    date: text('date').notNull(), // Pre-computed date in YYYY-MM-DD format
+    inputTokens: integer('input_tokens').default(0),
+    outputTokens: integer('output_tokens').default(0),
+    cachedInputTokens: integer('cached_input_tokens').default(0),
+    reasoningTokens: integer('reasoning_tokens').default(0),
+    totalTokens: integer('total_tokens').default(0),
+    timestamp: text('timestamp').notNull(),
+    createdAt: text('created_at').notNull(),
+});
+
+export type UsageRecord = InferSelectModel<typeof usageRecords>;
+export type NewUsageRecord = InferInsertModel<typeof usageRecords>;
+
+// Usage Migration Status - tracks background migration progress
+export type UsageMigrationStatusType = 'pending' | 'running' | 'completed' | 'failed';
+
+export const usageMigrationStatus = sqliteTable('usage_migration_status', {
+    id: integer('id').primaryKey(), // Single row, always id = 1
+    status: text('status').$type<UsageMigrationStatusType>().notNull().default('pending'),
+    totalCount: integer('total_count').default(0),
+    migratedCount: integer('migrated_count').default(0),
+    lastMigratedId: text('last_migrated_id'),
+    startedAt: text('started_at'),
+    completedAt: text('completed_at'),
+    errorMessage: text('error_message'),
+});
+
+export type UsageMigrationStatus = InferSelectModel<typeof usageMigrationStatus>;
+export type NewUsageMigrationStatus = InferInsertModel<typeof usageMigrationStatus>;
+
 // ============================================================================
 // Plugin System Schema
 // ============================================================================

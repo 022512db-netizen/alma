@@ -830,7 +830,9 @@
             "model": "モデル",
             "provider": "プロバイダー",
             "noData": "使用データなし",
-            "noDataDesc": "チャットを開始すると使用統計が表示されます"
+            "noDataDesc": "チャットを開始すると使用統計が表示されます",
+            "migratingData": "使用データを最適化しています...",
+            "migrationFailed": "使用データの最適化に失敗しました"
         },
         "security": {
             "title": "セキュリティ",

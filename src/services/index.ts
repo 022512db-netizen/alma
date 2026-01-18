@@ -13,6 +13,7 @@ export {
     type ActivityData,
     type UsageStatsResponse,
     type UsageStatsParams,
+    type UsageMigrationStatus,
 } from './usageApiClient';
 export {
     customThemesApiClient,
