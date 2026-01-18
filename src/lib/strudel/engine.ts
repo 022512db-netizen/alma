@@ -16,6 +16,7 @@ export interface Pattern {
 export interface StrudelEngine {
     audioContext: AudioContext | null;
     analyser: AnalyserNode | null;
+    gainNode: GainNode | null;
     isInitialized: boolean;
     cycleTime: number;
 }
@@ -23,12 +24,57 @@ export interface StrudelEngine {
 let engine: StrudelEngine = {
     audioContext: null,
     analyser: null,
+    gainNode: null,
     isInitialized: false,
     cycleTime: 0,
 };
 
 let initPromise: Promise<void> | null = null;
 let stopPlayback: (() => void) | null = null;
+let audioContextPatched = false;
+
+// Patch AudioContext to intercept audio output for visualization
+function patchAudioContext() {
+    if (audioContextPatched) return;
+    audioContextPatched = true;
+
+    const OriginalAudioContext = window.AudioContext;
+
+    // Create a patched AudioContext that routes through our analyser
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).AudioContext = class PatchedAudioContext extends OriginalAudioContext {
+        private _patchedDestination: GainNode | null = null;
+        public _almaAnalyser: AnalyserNode | null = null;
+
+        constructor(...args: ConstructorParameters<typeof AudioContext>) {
+            super(...args);
+
+            // Create our audio chain: gainNode -> analyser -> real destination
+            this._almaAnalyser = this.createAnalyser();
+            this._almaAnalyser.fftSize = 256;
+            this._almaAnalyser.smoothingTimeConstant = 0.8;
+
+            this._patchedDestination = this.createGain();
+            this._patchedDestination.connect(this._almaAnalyser);
+            this._almaAnalyser.connect(super.destination);
+
+            console.log('[Strudel] AudioContext patched with analyser');
+        }
+
+        // Override destination to return our gain node
+        // This makes all audio go through our analyser
+        get destination(): AudioDestinationNode {
+            // Return the gain node cast as destination
+            // This is a hack but works for routing purposes
+            return this._patchedDestination as unknown as AudioDestinationNode;
+        }
+
+        // Keep reference to real destination if needed
+        get realDestination(): AudioDestinationNode {
+            return super.destination;
+        }
+    };
+}
 
 export async function initStrudelEngine(): Promise<StrudelEngine> {
     if (engine.isInitialized) {
@@ -42,27 +88,30 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
 
     initPromise = (async () => {
         try {
+            // Patch AudioContext BEFORE initStrudel creates one
+            patchAudioContext();
+
             // Initialize Strudel with all global functions (stack, note, sound, etc.)
             await initStrudel();
 
-            // Get Strudel's AudioContext (provided by initStrudel)
+            // Get Strudel's AudioContext (now patched)
             const audioContext = getAudioContext();
 
-            // Create analyser for visualization
-            const analyser = audioContext.createAnalyser();
-            analyser.fftSize = 256;
-            analyser.smoothingTimeConstant = 0.8;
-
-            // Connect analyser to monitor audio output
-            // We connect it to the destination to tap into the audio stream
-            analyser.connect(audioContext.destination);
+            // Get the analyser from our patched AudioContext
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const analyser = (audioContext as any)._almaAnalyser as AnalyserNode;
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const gainNode = (audioContext as any)._patchedDestination as GainNode;
 
             engine = {
                 audioContext,
                 analyser,
+                gainNode,
                 isInitialized: true,
                 cycleTime: 0,
             };
+
+            console.log('[Strudel] Engine initialized with patched AudioContext');
         } catch (error) {
             console.error('Failed to initialize Strudel engine:', error);
             throw error;
@@ -216,6 +265,10 @@ export function getAudioData(): Uint8Array {
 export function cleanup(): void {
     stop();
 
+    if (engine.gainNode) {
+        engine.gainNode.disconnect();
+    }
+
     if (engine.analyser) {
         engine.analyser.disconnect();
     }
@@ -223,6 +276,7 @@ export function cleanup(): void {
     engine = {
         audioContext: null,
         analyser: null,
+        gainNode: null,
         isInitialized: false,
         cycleTime: 0,
     };
