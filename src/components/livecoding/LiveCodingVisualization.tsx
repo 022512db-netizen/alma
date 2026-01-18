@@ -4,10 +4,9 @@ import { useTheme } from '@/hooks';
 export interface LiveCodingVisualizationProps {
     audioData: Float32Array;
     isPlaying: boolean;
-    cycleTime: number;
 }
 
-export const LiveCodingVisualization = memo(function LiveCodingVisualization({ audioData, isPlaying, cycleTime }: LiveCodingVisualizationProps) {
+export const LiveCodingVisualization = memo(function LiveCodingVisualization({ audioData, isPlaying }: LiveCodingVisualizationProps) {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const animationFrameRef = useRef<number | null>(null);
     const smoothedDataRef = useRef<Float32Array>(new Float32Array(64));
@@ -116,26 +115,6 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
                 ctx.globalAlpha = 1;
             }
 
-            // Draw progress indicator
-            const cycleProgress = cycleTime % 1;
-            const progressX = cycleProgress * width;
-
-            // Progress line
-            ctx.strokeStyle = primaryColor;
-            ctx.globalAlpha = 0.6;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(progressX, 4);
-            ctx.lineTo(progressX, height - 4);
-            ctx.stroke();
-            ctx.globalAlpha = 1;
-
-            // Progress dot at bottom
-            ctx.fillStyle = primaryColor;
-            ctx.beginPath();
-            ctx.arc(progressX, height - 4, 3, 0, Math.PI * 2);
-            ctx.fill();
-
             animationFrameRef.current = requestAnimationFrame(draw);
         };
 
@@ -147,7 +126,7 @@ export const LiveCodingVisualization = memo(function LiveCodingVisualization({ a
                 animationFrameRef.current = null;
             }
         };
-    }, [isPlaying, audioData, cycleTime, isDark]);
+    }, [isPlaying, audioData, isDark]);
 
     return (
         <div className="w-full h-full p-3">

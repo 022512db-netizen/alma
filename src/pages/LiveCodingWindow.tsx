@@ -22,7 +22,7 @@ export function LiveCodingWindow() {
     const editorRef = useRef<LiveCodingEditorRef | null>(null);
     const highlightFrameRef = useRef<number | null>(null);
 
-    const { isPlaying, isReady, isLoading, error, code, bpm, cycleTime, audioData, miniLocations, setCode, evaluate, play, toggle, setBpm } = useLiveCoding({
+    const { isPlaying, isReady, isLoading, error, code, bpm, audioData, miniLocations, setCode, evaluate, play, toggle, setBpm } = useLiveCoding({
         initialCode: defaultCode,
         autoPlay: false,
         bpm: 120,
@@ -245,7 +245,7 @@ export function LiveCodingWindow() {
 
                 {/* Visualization */}
                 <div className="h-24 border-t bg-background/50">
-                    <LiveCodingVisualization audioData={audioData} isPlaying={isPlaying} cycleTime={cycleTime} />
+                    <LiveCodingVisualization audioData={audioData} isPlaying={isPlaying} />
                 </div>
 
                 {/* Console/Error Display */}
