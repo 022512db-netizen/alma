@@ -2422,7 +2422,6 @@ export function NewProvidersSettings() {
                                                                         />
                                                                         <Button
                                                                             variant="outline"
-                                                                            size="sm"
                                                                             onClick={() => handleAddManualModel(provider.id)}
                                                                             disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                                         >
@@ -2709,7 +2708,6 @@ export function NewProvidersSettings() {
                                                                 />
                                                                 <Button
                                                                     variant="outline"
-                                                                    size="sm"
                                                                     onClick={() => handleAddManualModel(provider.id)}
                                                                     disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                                 >
@@ -3133,7 +3131,6 @@ export function NewProvidersSettings() {
                                                             />
                                                             <Button
                                                                 variant="outline"
-                                                                size="sm"
                                                                 onClick={() => handleAddManualModel(provider.id)}
                                                                 disabled={!manualModelInput[provider.id]?.id?.trim()}
                                                             >
