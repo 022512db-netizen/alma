@@ -216,24 +216,25 @@ export function GalleryWindow() {
         }
     }, [baseURL, hasMore, images.length, fetchImages]);
 
-    // Content scroll listener for infinite loading
+    // Window scroll listener for infinite loading
+    // NOTE: masonic requires window scroll for virtualization to work properly.
+    // Using a custom scroll container breaks masonic's ability to detect scroll position.
+    // See postmortem/020-gallery-masonry-layout.md for details.
     useEffect(() => {
         if (isLoading || !hasMore) return;
 
-        const container = contentRef.current;
-        if (!container) return;
-
         const handleScroll = () => {
-            // Check if scrolled near bottom (within 300px)
-            const { scrollTop, scrollHeight, clientHeight } = container;
+            const scrollTop = window.scrollY;
+            const windowHeight = window.innerHeight;
+            const documentHeight = document.documentElement.scrollHeight;
 
-            if (scrollHeight - scrollTop - clientHeight < 300) {
+            if (documentHeight - scrollTop - windowHeight < 300) {
                 loadMore();
             }
         };
 
-        container.addEventListener('scroll', handleScroll, { passive: true });
-        return () => container.removeEventListener('scroll', handleScroll);
+        window.addEventListener('scroll', handleScroll, { passive: true });
+        return () => window.removeEventListener('scroll', handleScroll);
     }, [isLoading, hasMore, loadMore]);
 
     // Handle image click - open lightbox in new window
@@ -255,13 +256,13 @@ export function GalleryWindow() {
     }, []);
 
     return (
-        <div className={`gallery-shell h-screen bg-transparent relative flex flex-col ${isMac ? 'rounded-[26px]' : ''}`}>
+        <div className={`gallery-shell min-h-screen bg-transparent relative ${isMac ? 'rounded-[26px] overflow-hidden' : ''}`}>
             {/* Background layer for transparent windows */}
             <div className={`absolute inset-0 bg-slate-100 dark:bg-background ${isMac ? 'rounded-[26px]' : ''}`} />
 
-            {/* Header - fixed at top */}
+            {/* Header - fixed at top for window scroll */}
             <div
-                className="flex-shrink-0 z-20 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
+                className="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-6 py-4 border-b border-border bg-slate-100 dark:bg-background"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
             >
                 <div className="flex items-center gap-3">
@@ -280,8 +281,8 @@ export function GalleryWindow() {
                 </div>
             </div>
 
-            {/* Content - scrollable area */}
-            <div ref={contentRef} className="relative z-10 flex-1 overflow-auto">
+            {/* Content - natural flow, relies on window scroll for masonic virtualization */}
+            <div ref={contentRef} className="relative z-10" style={{ paddingTop: HEADER_HEIGHT }}>
                 {isLoading ? (
                     <div className="flex items-center justify-center" style={{ height: `calc(100vh - ${HEADER_HEIGHT}px)` }}>
                         <div className="text-center">
