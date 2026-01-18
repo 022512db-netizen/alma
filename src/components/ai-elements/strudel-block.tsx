@@ -3,17 +3,62 @@
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { writeTextToClipboard } from '@/lib/clipboard';
-import { highlightCode } from '@/lib/shikiHighlighter';
 import { PlayIcon, SquareIcon, CopyIcon, CheckIcon, ExternalLinkIcon, AlertCircleIcon, Loader2Icon } from 'lucide-react';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTheme, useI18n } from '@/hooks';
 import { useLiveCoding, registerLiveCodingInstance, unregisterLiveCodingInstance, setActiveLiveCodingInstance } from '@/hooks/useLiveCoding';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import type { MiniLocation } from '@/lib/strudel';
 
 export interface StrudelBlockProps {
     code: string;
     title?: string;
     className?: string;
+}
+
+// Build highlighted code with location markers
+function buildHighlightedCode(code: string, miniLocations: MiniLocation[], activeIds: Set<string>): React.ReactNode[] {
+    if (miniLocations.length === 0) {
+        return [<span key="code">{code}</span>];
+    }
+
+    // Sort locations by start position
+    const sortedLocs = [...miniLocations].sort((a, b) => a[0] - b[0]);
+
+    const result: React.ReactNode[] = [];
+    let lastEnd = 0;
+
+    for (const [start, end] of sortedLocs) {
+        // Skip invalid ranges
+        if (start < lastEnd || end > code.length) continue;
+
+        // Add text before this location
+        if (start > lastEnd) {
+            result.push(<span key={`text-${lastEnd}`}>{code.slice(lastEnd, start)}</span>);
+        }
+
+        // Add the highlighted span
+        const locId = `${start}:${end}`;
+        const isActive = activeIds.has(locId);
+        result.push(
+            <span
+                key={locId}
+                data-loc-id={locId}
+                className={cn('transition-all duration-75 rounded-sm', isActive && 'bg-accent/20 outline outline-1.5 outline-accent')}
+            >
+                {code.slice(start, end)}
+            </span>
+        );
+
+        lastEnd = end;
+    }
+
+    // Add remaining text
+    if (lastEnd < code.length) {
+        result.push(<span key={`text-${lastEnd}`}>{code.slice(lastEnd)}</span>);
+    }
+
+    return result;
 }
 
 export const StrudelBlock = memo(function StrudelBlock({ code, title, className }: StrudelBlockProps) {
@@ -22,10 +67,9 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
     const { effectiveTheme } = useTheme();
     const isDark = effectiveTheme === 'dark';
 
-    const [highlightedHtml, setHighlightedHtml] = useState<string>('');
     const [isCopied, setIsCopied] = useState(false);
 
-    const { isPlaying, isReady, isLoading, error, setCode, stop, toggle, audioData } = useLiveCoding({
+    const { isPlaying, isReady, isLoading, error, setCode, stop, toggle, audioData, miniLocations, activeLocationIds } = useLiveCoding({
         initialCode: code,
         autoPlay: false,
     });
@@ -41,17 +85,15 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
         };
     }, [instanceId, stop]);
 
-    // Highlight code
-    useEffect(() => {
-        highlightCode(code, 'javascript', isDark)
-            .then(html => setHighlightedHtml(html))
-            .catch(() => setHighlightedHtml(''));
-    }, [code, isDark]);
-
     // Update code when prop changes
     useEffect(() => {
         setCode(code);
     }, [code, setCode]);
+
+    // Build highlighted code content with active location markers
+    const codeContent = useMemo(() => {
+        return buildHighlightedCode(code, miniLocations, activeLocationIds);
+    }, [code, miniLocations, activeLocationIds]);
 
     // Smoothed audio data for elegant transitions
     const smoothedDataRef = useRef<Float32Array>(new Float32Array(32));
@@ -175,20 +217,6 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
         }
     }, [code]);
 
-    // Parse highlighted HTML for display
-    const codeContent = useMemo(() => {
-        if (!highlightedHtml) {
-            return <pre className="whitespace-pre-wrap text-sm font-mono">{code}</pre>;
-        }
-
-        const match = highlightedHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/);
-        if (!match) {
-            return <pre className="whitespace-pre-wrap text-sm font-mono">{code}</pre>;
-        }
-
-        return <code className="text-sm font-mono" dangerouslySetInnerHTML={{ __html: match[1] }} />;
-    }, [highlightedHtml, code]);
-
     const displayTitle = title || t('liveCoding.musicSnippet', 'Music Snippet');
 
     return (
@@ -236,7 +264,7 @@ export const StrudelBlock = memo(function StrudelBlock({ code, title, className 
 
             {/* Code Display */}
             <div className="relative overflow-auto max-h-40 p-3 bg-background/50">
-                <div className="whitespace-pre-wrap break-all">{codeContent}</div>
+                <pre className="whitespace-pre-wrap break-all text-sm font-mono">{codeContent}</pre>
             </div>
 
             {/* Controls & Visualization */}

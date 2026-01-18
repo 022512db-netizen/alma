@@ -132,6 +132,7 @@ export function getStrudelEngine(): StrudelEngine {
 export interface EvaluationResult {
     pattern: Pattern | null;
     error: Error | null;
+    miniLocations: MiniLocation[];
 }
 
 export async function evaluateCode(code: string): Promise<EvaluationResult> {
@@ -169,10 +170,14 @@ export async function evaluateCode(code: string): Promise<EvaluationResult> {
             console.log('[Strudel] Added analyzer with ID:', ANALYSER_ID);
         }
 
-        return { pattern: patternWithAnalyzer as Pattern, error: null };
+        // Get mini locations from repl state (updated by evaluate)
+        const miniLocations = strudelRepl?.state?.miniLocations || [];
+        console.log('[Strudel] miniLocations:', miniLocations.length, miniLocations);
+
+        return { pattern: patternWithAnalyzer as Pattern, error: null, miniLocations };
     } catch (error) {
         console.error('[Strudel] Evaluation error:', error);
-        return { pattern: null, error: error as Error };
+        return { pattern: null, error: error as Error, miniLocations: [] };
     }
 }
 

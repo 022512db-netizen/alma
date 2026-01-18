@@ -6,8 +6,10 @@ import {
     stop as stopEngine,
     getPlaybackState,
     getAudioDataSync,
+    getActiveLocationIds,
     setBpm as setEngineBpm,
     type Pattern,
+    type MiniLocation,
 } from '@/lib/strudel';
 
 export interface UseLiveCodingOptions {
@@ -26,6 +28,8 @@ export interface UseLiveCodingReturn {
     bpm: number;
     cycleTime: number;
     audioData: Float32Array;
+    miniLocations: MiniLocation[];
+    activeLocationIds: Set<string>;
 
     // Operations
     setCode: (code: string) => void;
@@ -50,6 +54,8 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
     const [bpm, setBpmState] = useState(initialBpm);
     const [cycleTime, setCycleTime] = useState(0);
     const [audioData, setAudioData] = useState<Float32Array>(new Float32Array(512));
+    const [miniLocations, setMiniLocations] = useState<MiniLocation[]>([]);
+    const [activeLocationIds, setActiveLocationIds] = useState<Set<string>>(new Set());
 
     const patternRef = useRef<Pattern | null>(null);
     const animationFrameRef = useRef<number | null>(null);
@@ -87,13 +93,15 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
         };
     }, []);
 
-    // Update cycle time and audio data when playing
+    // Update cycle time, audio data, and active locations when playing
     useEffect(() => {
         if (!isPlaying) {
             if (animationFrameRef.current) {
                 cancelAnimationFrame(animationFrameRef.current);
                 animationFrameRef.current = null;
             }
+            // Clear active highlights when stopped
+            setActiveLocationIds(new Set());
             return;
         }
 
@@ -101,6 +109,8 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
             const state = getPlaybackState();
             setCycleTime(state.cycleTime);
             setAudioData(getAudioDataSync());
+            // Update active location IDs for highlighting
+            setActiveLocationIds(getActiveLocationIds());
             animationFrameRef.current = requestAnimationFrame(updateLoop);
         };
 
@@ -140,6 +150,8 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
             }
 
             patternRef.current = result.pattern;
+            // Store mini locations for highlighting
+            setMiniLocations(result.miniLocations);
 
             // If already playing, update the pattern
             if (isPlaying && result.pattern) {
@@ -172,6 +184,8 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
                 }
 
                 patternRef.current = result.pattern;
+                // Store mini locations for highlighting
+                setMiniLocations(result.miniLocations);
 
                 if (result.pattern) {
                     await play(result.pattern);
@@ -245,6 +259,8 @@ export function useLiveCoding(options: UseLiveCodingOptions = {}): UseLiveCoding
         bpm,
         cycleTime,
         audioData,
+        miniLocations,
+        activeLocationIds,
 
         // Operations
         setCode: setCodeCallback,
