@@ -114,37 +114,24 @@ export async function evaluateCode(code: string): Promise<EvaluationResult> {
 
         // Debug: log the result structure
         console.log('[Strudel] evaluate result:', result);
-        console.log('[Strudel] result keys:', result ? Object.keys(result) : 'null');
 
-        // Handle different result structures - @strudel/web might return different formats
-        let pattern = result?.pattern;
-
-        // If pattern is not in result.pattern, try result itself
-        if (!pattern && result) {
-            // Check if result itself is a pattern (has queryArc or withCps method)
-            if (typeof result.queryArc === 'function' || typeof result.withCps === 'function') {
-                pattern = result;
-            }
-        }
-
-        // Validate the pattern has the methods we need
-        if (!pattern) {
-            console.error('[Strudel] No pattern found in result:', result);
+        // Check if result is a valid Strudel pattern (has _Pattern flag or query method)
+        if (!result || (!result._Pattern && typeof result.query !== 'function')) {
+            console.error('[Strudel] No valid pattern in result:', result);
             throw new Error('Code did not produce a valid pattern');
         }
 
-        // Check if it's a valid pattern object
-        const hasScheduler = typeof pattern.scheduler === 'function';
-        const hasWithCps = typeof pattern.withCps === 'function';
+        // Use reify to ensure the pattern has all necessary methods
+        const pattern = reify(result);
 
-        console.log('[Strudel] pattern validation:', { hasScheduler, hasWithCps });
+        console.log('[Strudel] reified pattern:', pattern);
+        console.log('[Strudel] pattern methods:', {
+            hasScheduler: typeof pattern.scheduler === 'function',
+            hasWithCps: typeof pattern.withCps === 'function',
+            hasQuery: typeof pattern.query === 'function',
+        });
 
-        if (!hasScheduler && !hasWithCps) {
-            console.error('[Strudel] Pattern missing required methods:', pattern);
-            throw new Error('Code did not produce a valid pattern');
-        }
-
-        return { pattern: pattern as Pattern, error: null };
+        return { pattern: pattern as unknown as Pattern, error: null };
     } catch (error) {
         console.error('[Strudel] Evaluation error:', error);
         return { pattern: null, error: error as Error };
