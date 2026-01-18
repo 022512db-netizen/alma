@@ -1248,8 +1248,7 @@ ipcMain.handle('livecoding-window-open', (_, code?: string) => {
         modal: false,
         resizable: true,
         autoHideMenuBar: true,
-        titleBarStyle: isMacLiveCoding ? 'hiddenInset' : 'hidden',
-        trafficLightPosition: isMacLiveCoding ? { x: 20, y: 20 } : undefined,
+        titleBarStyle: 'hidden',
         webPreferences: {
             preload: path.join(__dirname, '../preload/index.js'),
             nodeIntegration: false,
