@@ -11,7 +11,7 @@ import { LiveCodingEditor, type LiveCodingEditorRef } from '@/components/livecod
 import { LiveCodingVisualization } from '@/components/livecoding/LiveCodingVisualization';
 import { LiveCodingHelp } from '@/components/livecoding/LiveCodingHelp';
 import { LiveCodingConsole } from '@/components/livecoding/LiveCodingConsole';
-import { defaultCode, getMiniLocations, getActiveLocationIds } from '@/lib/strudel';
+import { defaultCode, getActiveLocationIds } from '@/lib/strudel';
 import { cn } from '@/lib/utils';
 
 export function LiveCodingWindow() {
@@ -22,7 +22,7 @@ export function LiveCodingWindow() {
     const editorRef = useRef<LiveCodingEditorRef | null>(null);
     const highlightFrameRef = useRef<number | null>(null);
 
-    const { isPlaying, isReady, isLoading, error, code, bpm, cycleTime, audioData, setCode, evaluate, play, toggle, setBpm } = useLiveCoding({
+    const { isPlaying, isReady, isLoading, error, code, bpm, cycleTime, audioData, miniLocations, setCode, evaluate, play, toggle, setBpm } = useLiveCoding({
         initialCode: defaultCode,
         autoPlay: false,
         bpm: 120,
@@ -66,13 +66,15 @@ export function LiveCodingWindow() {
         [setCode]
     );
 
+    // Sync miniLocations to editor when they change
+    useEffect(() => {
+        if (editorRef.current && miniLocations.length > 0) {
+            editorRef.current.setMiniLocations(miniLocations);
+        }
+    }, [miniLocations]);
+
     const handleEvaluate = useCallback(async () => {
         await evaluate();
-        // Update mini locations after evaluation
-        const locations = getMiniLocations();
-        if (editorRef.current && locations.length > 0) {
-            editorRef.current.setMiniLocations(locations);
-        }
         if (!isPlaying) {
             await play();
         }
