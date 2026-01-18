@@ -1,12 +1,9 @@
 import { mini } from '@strudel/mini';
-import { initStrudel, evaluate as strudelEvaluate } from '@strudel/web';
+import { initStrudel, evaluate as strudelEvaluate, hush as strudelHush } from '@strudel/web';
 
 // Declare global functions that @strudel/web provides
 declare global {
     function getAudioContext(): AudioContext;
-    // hush might not be defined until initStrudel is called
-    // eslint-disable-next-line no-var
-    var hush: (() => void) | undefined;
 }
 
 // Extended pattern interface with play method from @strudel/web
@@ -184,15 +181,12 @@ export function stop(): void {
         stopPlayback = null;
     }
 
-    // Also use hush() as a fallback to stop all Strudel playback
-    // hush is a global function added by @strudel/web after initStrudel()
+    // Use the imported hush function from @strudel/web
     try {
-        if (typeof globalThis.hush === 'function') {
-            globalThis.hush();
-            console.log('[Strudel] Called hush()');
-        }
+        strudelHush();
+        console.log('[Strudel] Called strudelHush()');
     } catch (e) {
-        console.warn('[Strudel] hush() error:', e);
+        console.warn('[Strudel] strudelHush() error:', e);
     }
 
     playbackState.isPlaying = false;
