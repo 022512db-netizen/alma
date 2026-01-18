@@ -11,6 +11,41 @@ export interface Pattern {
     analyze: (id: number) => Pattern;
 }
 
+// Hap (event) with location context for highlighting
+export interface HapLocation {
+    start: number;
+    end: number;
+}
+
+export interface Hap {
+    whole?: { begin: { valueOf: () => number }; end: { valueOf: () => number } };
+    part?: { begin: { valueOf: () => number }; end: { valueOf: () => number } };
+    value?: { color?: string };
+    context?: {
+        locations?: HapLocation[];
+    };
+    hasOnset?: () => boolean;
+    isActive?: (time: number) => boolean;
+}
+
+// Mini location from transpiler [start, end]
+export type MiniLocation = [number, number];
+
+// Strudel REPL interface
+interface StrudelRepl {
+    scheduler: {
+        now: () => number;
+        pattern?: {
+            queryArc: (begin: number, end: number, options?: unknown) => Hap[];
+        };
+    };
+    state: {
+        miniLocations: MiniLocation[];
+    };
+    evaluate: (code: string, autoplay?: boolean) => Promise<unknown>;
+    stop: () => void;
+}
+
 export interface StrudelEngine {
     audioContext: AudioContext | null;
     isInitialized: boolean;
@@ -25,6 +60,9 @@ let engine: StrudelEngine = {
 
 let initPromise: Promise<void> | null = null;
 let stopPlayback: (() => void) | null = null;
+
+// Store the repl object for highlight access
+let strudelRepl: StrudelRepl | null = null;
 
 // Analyser ID for our visualization
 const ANALYSER_ID = 1;
@@ -45,7 +83,9 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
             const { initStrudel } = await import('@strudel/web');
 
             // Initialize Strudel with all global functions (stack, note, sound, etc.)
-            await initStrudel();
+            // initStrudel returns the repl object which we need for highlight access
+            const repl = await initStrudel();
+            strudelRepl = repl as unknown as StrudelRepl;
 
             // Get Strudel's AudioContext
             const audioContext = getAudioContext();
@@ -64,7 +104,7 @@ export async function initStrudelEngine(): Promise<StrudelEngine> {
                 cachedGetAnalyzerData = strudelWeb.getAnalyzerData;
             }
 
-            console.log('[Strudel] Engine initialized');
+            console.log('[Strudel] Engine initialized with repl:', !!strudelRepl);
         } catch (error) {
             console.error('Failed to initialize Strudel engine:', error);
             throw error;
@@ -277,5 +317,71 @@ export async function cleanup(): Promise<void> {
     };
 
     cachedGetAnalyzerData = null;
+    strudelRepl = null;
     initPromise = null;
+}
+
+// ============================================
+// Code Highlighting API
+// ============================================
+
+// Get mini locations from the last evaluation (for highlighting setup)
+export function getMiniLocations(): MiniLocation[] {
+    if (!strudelRepl) return [];
+    return strudelRepl.state.miniLocations || [];
+}
+
+// Get the current cycle time from the scheduler
+export function getCurrentCycleTime(): number {
+    if (!strudelRepl?.scheduler) return 0;
+    try {
+        return strudelRepl.scheduler.now();
+    } catch {
+        return 0;
+    }
+}
+
+// Query active haps at the current time
+export function getActiveHaps(lookbehind = 0.1, lookahead = 0.05): Hap[] {
+    if (!strudelRepl?.scheduler?.pattern) return [];
+
+    try {
+        const now = strudelRepl.scheduler.now();
+        const begin = now - lookbehind;
+        const end = now + lookahead;
+
+        const haps = strudelRepl.scheduler.pattern.queryArc(begin, end);
+
+        // Filter to only haps that are currently active
+        return haps.filter(hap => {
+            if (typeof hap.isActive === 'function') {
+                return hap.isActive(now);
+            }
+            // Fallback: check if current time is within the hap's whole span
+            if (hap.whole) {
+                const hapBegin = hap.whole.begin.valueOf();
+                const hapEnd = hap.whole.end.valueOf();
+                return now >= hapBegin && now < hapEnd;
+            }
+            return false;
+        });
+    } catch (e) {
+        console.warn('[Strudel] getActiveHaps error:', e);
+        return [];
+    }
+}
+
+// Get active location IDs (for efficient matching)
+export function getActiveLocationIds(): Set<string> {
+    const activeHaps = getActiveHaps();
+    const ids = new Set<string>();
+
+    for (const hap of activeHaps) {
+        if (!hap.context?.locations) continue;
+        for (const loc of hap.context.locations) {
+            ids.add(`${loc.start}:${loc.end}`);
+        }
+    }
+
+    return ids;
 }

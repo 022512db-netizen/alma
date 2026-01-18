@@ -7,11 +7,11 @@ import { useI18n, useTheme } from '@/hooks';
 import { useLiveCoding } from '@/hooks/useLiveCoding';
 import { WindowControls } from '@/components/WindowControls';
 import { usePlatformContext } from '@/contexts/usePlatformContext';
-import { LiveCodingEditor } from '@/components/livecoding/LiveCodingEditor';
+import { LiveCodingEditor, type LiveCodingEditorRef } from '@/components/livecoding/LiveCodingEditor';
 import { LiveCodingVisualization } from '@/components/livecoding/LiveCodingVisualization';
 import { LiveCodingHelp } from '@/components/livecoding/LiveCodingHelp';
 import { LiveCodingConsole } from '@/components/livecoding/LiveCodingConsole';
-import { defaultCode } from '@/lib/strudel';
+import { defaultCode, getMiniLocations, getActiveLocationIds } from '@/lib/strudel';
 import { cn } from '@/lib/utils';
 
 export function LiveCodingWindow() {
@@ -19,7 +19,8 @@ export function LiveCodingWindow() {
     const { effectiveTheme } = useTheme();
     const { isMac } = usePlatformContext();
     const [showHelp, setShowHelp] = useState(false);
-    const editorRef = useRef<{ getValue: () => string; setValue: (value: string) => void; focus: () => void } | null>(null);
+    const editorRef = useRef<LiveCodingEditorRef | null>(null);
+    const highlightFrameRef = useRef<number | null>(null);
 
     const { isPlaying, isReady, isLoading, error, code, bpm, cycleTime, audioData, setCode, evaluate, play, toggle, setBpm } = useLiveCoding({
         initialCode: defaultCode,
@@ -67,10 +68,50 @@ export function LiveCodingWindow() {
 
     const handleEvaluate = useCallback(async () => {
         await evaluate();
+        // Update mini locations after evaluation
+        const locations = getMiniLocations();
+        if (editorRef.current && locations.length > 0) {
+            editorRef.current.setMiniLocations(locations);
+        }
         if (!isPlaying) {
             await play();
         }
     }, [evaluate, isPlaying, play]);
+
+    // Real-time code highlighting during playback
+    useEffect(() => {
+        if (!isPlaying) {
+            // Clear highlights when not playing
+            if (editorRef.current) {
+                editorRef.current.setActiveLocations(new Set());
+            }
+            if (highlightFrameRef.current) {
+                cancelAnimationFrame(highlightFrameRef.current);
+                highlightFrameRef.current = null;
+            }
+            return;
+        }
+
+        const updateHighlights = () => {
+            if (!isPlaying) return;
+
+            const activeIds = getActiveLocationIds();
+            if (editorRef.current) {
+                editorRef.current.setActiveLocations(activeIds);
+            }
+
+            highlightFrameRef.current = requestAnimationFrame(updateHighlights);
+        };
+
+        highlightFrameRef.current = requestAnimationFrame(updateHighlights);
+
+        return () => {
+            if (highlightFrameRef.current) {
+                cancelAnimationFrame(highlightFrameRef.current);
+                highlightFrameRef.current = null;
+            }
+        };
+    }, [isPlaying]);
 
     const handleShareToChat = useCallback(() => {
         if (window.liveCodingWindow?.sendToChat) {

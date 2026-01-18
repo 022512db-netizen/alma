@@ -4,11 +4,15 @@ import { javascript } from '@codemirror/lang-javascript';
 import { keymap } from '@codemirror/view';
 import { useTheme } from '@/hooks';
 import { liveCodingExtensions, liveCodingLightExtensions } from '@/lib/strudel/codemirror-theme';
+import { strudelHighlightExtension, updateMiniLocations, updateActiveLocations } from '@/lib/strudel/codemirror-highlight';
+import type { MiniLocation } from '@/lib/strudel/engine';
 
 export interface LiveCodingEditorRef {
     getValue: () => string;
     setValue: (value: string) => void;
     focus: () => void;
+    setMiniLocations: (locations: MiniLocation[]) => void;
+    setActiveLocations: (activeIds: Set<string>) => void;
 }
 
 export interface LiveCodingEditorProps {
@@ -38,6 +42,18 @@ export const LiveCodingEditor = forwardRef<LiveCodingEditorRef, LiveCodingEditor
         },
         focus: () => {
             editorRef.current?.view?.focus();
+        },
+        setMiniLocations: (locations: MiniLocation[]) => {
+            const view = editorRef.current?.view;
+            if (view) {
+                updateMiniLocations(view, locations);
+            }
+        },
+        setActiveLocations: (activeIds: Set<string>) => {
+            const view = editorRef.current?.view;
+            if (view) {
+                updateActiveLocations(view, activeIds);
+            }
         },
     }));
 
@@ -78,7 +94,7 @@ export const LiveCodingEditor = forwardRef<LiveCodingEditorRef, LiveCodingEditor
             ref={editorRef}
             value={value}
             onChange={handleChange}
-            extensions={[javascript(), evaluateKeymap, ...(isDark ? liveCodingExtensions : liveCodingLightExtensions)]}
+            extensions={[javascript(), evaluateKeymap, strudelHighlightExtension, ...(isDark ? liveCodingExtensions : liveCodingLightExtensions)]}
             theme="none"
             basicSetup={{
                 lineNumbers: true,
