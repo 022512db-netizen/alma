@@ -6,8 +6,9 @@ import { skillsSyncClient } from '@/lib/skillsSync';
 
 const SKILLS_KEY = '/api/skills';
 
-export function useSkills() {
-    const { data, error, isLoading, mutate } = useSWR<Skill[]>(SKILLS_KEY, () => skillsApiClient.getSkills(), {
+export function useSkills(workspacePath?: string) {
+    const swrKey = workspacePath ? [SKILLS_KEY, workspacePath] : SKILLS_KEY;
+    const { data, error, isLoading, mutate } = useSWR<Skill[]>(swrKey, () => skillsApiClient.getSkills(workspacePath), {
         revalidateOnFocus: false,
     });
     const [isRefreshing, setIsRefreshing] = useState(false);
@@ -68,13 +69,13 @@ export function useSkills() {
         setIsRefreshing(true);
         try {
             // Run refresh and minimum delay in parallel to ensure animation is visible
-            const [skills] = await Promise.all([skillsApiClient.refreshSkills(), new Promise(resolve => setTimeout(resolve, 500))]);
+            const [skills] = await Promise.all([skillsApiClient.refreshSkills(workspacePath), new Promise(resolve => setTimeout(resolve, 500))]);
             mutate(skills, false);
             return skills;
         } finally {
             setIsRefreshing(false);
         }
-    }, [mutate]);
+    }, [mutate, workspacePath]);
 
     const enabledSkills = data?.filter(skill => skill.enabled) ?? [];
     const personalSkills = data?.filter(skill => skill.source === 'personal') ?? [];

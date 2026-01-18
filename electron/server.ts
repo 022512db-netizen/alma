@@ -7791,10 +7791,11 @@ ${memoryList}`;
                 const useAutoSkillSelection =
                     threadSkillIds === AUTO_SKILL_SELECTION || ((threadSkillIds === undefined || threadSkillIds === null) && defaultSkillSelection === 'auto');
 
-                // Prepare skills for analysis (load if needed)
-                if (useAutoSkillSelection && userTextForAnalysis.trim() && !skillsManager.isInitialized()) {
-                    console.log('[AutoSkillSelection] Skills not initialized, loading skills...');
-                    await skillsManager.loadSkills();
+                // Prepare skills for analysis (load if needed, reload if workspace changed)
+                const needsSkillReload = !skillsManager.isInitialized() || skillsManager.needsReloadForWorkspace(workspacePath || undefined);
+                if (useAutoSkillSelection && userTextForAnalysis.trim() && needsSkillReload) {
+                    console.log('[AutoSkillSelection] Loading skills for workspace:', workspacePath);
+                    await skillsManager.loadSkills(workspacePath || undefined);
                 }
                 const enabledSkills = useAutoSkillSelection ? skillsManager.getEnabledSkills() : [];
                 const skillsForAnalysis = skillsToSkillInfo(enabledSkills);
@@ -13333,11 +13334,13 @@ Rules:
     }
 
     // Skills API methods
-    private async getSkills(_req: express.Request, res: express.Response) {
+    private async getSkills(req: express.Request, res: express.Response) {
         try {
-            // Ensure skills are loaded
-            if (!skillsManager.isInitialized()) {
-                await skillsManager.loadSkills();
+            const workspacePath = req.query.workspacePath as string | undefined;
+            // Ensure skills are loaded, reload if workspace changed
+            const needsReload = !skillsManager.isInitialized() || skillsManager.needsReloadForWorkspace(workspacePath);
+            if (needsReload) {
+                await skillsManager.loadSkills(workspacePath);
             }
             const skills = skillsManager.getAllSkills();
             res.json({ skills });
@@ -13412,9 +13415,10 @@ Rules:
         }
     }
 
-    private async refreshSkills(_req: express.Request, res: express.Response) {
+    private async refreshSkills(req: express.Request, res: express.Response) {
         try {
-            const skills = await skillsManager.refresh();
+            const { workspacePath } = req.body as { workspacePath?: string };
+            const skills = await skillsManager.refresh(workspacePath);
 
             // Broadcast skills refresh to all connected clients
             this.broadcastSkillsSync('skills_refreshed', skills);

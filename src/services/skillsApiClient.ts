@@ -43,8 +43,9 @@ class SkillsAPIClient {
     }
 
     // Skills CRUD
-    async getSkills(): Promise<Skill[]> {
-        const response = await this.request<SkillsResponse>('/api/skills');
+    async getSkills(workspacePath?: string): Promise<Skill[]> {
+        const query = workspacePath ? `?workspacePath=${encodeURIComponent(workspacePath)}` : '';
+        const response = await this.request<SkillsResponse>(`/api/skills${query}`);
         return response.skills;
     }
 
@@ -65,9 +66,10 @@ class SkillsAPIClient {
         });
     }
 
-    async refreshSkills(): Promise<Skill[]> {
+    async refreshSkills(workspacePath?: string): Promise<Skill[]> {
         const response = await this.request<SkillsResponse>('/api/skills/refresh', {
             method: 'POST',
+            body: JSON.stringify({ workspacePath }),
         });
         return response.skills;
     }

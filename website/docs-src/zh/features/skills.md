@@ -75,20 +75,40 @@ description: 专业代码审查助手。用于审查代码、检查 bug 或评�
 
 ## Skill 位置
 
-Alma 从多个位置加载 Skills：
+Alma 从多个位置加载 Skills，按以下优先级排序（高优先级覆盖低优先级）：
 
 ### 个人 Skills
-`~/.alma/skills/`
+`~/.config/alma/skills/`
 
-你的个人 Skills，在所有对话中可用。
+你的个人 Skills，在所有对话中可用。具有最高优先级。
+
+### Claude Code Skills
+`~/.claude/skills/`
+
+来自 Claude Code 的 Skills，在 Alma 和 Claude Code CLI 之间共享。
+
+### 市场 Skills
+从 Claude 插件市场安装的 Skills。
 
 ### 项目 Skills
 `<workspace>/.alma/skills/`
 
-项目特定的 Skills，当该工作区激活时加载。
+项目特定的 Skills，当工作区激活时自动加载。适用于：
+- 团队共享的编码规范和约定
+- 项目特定的工作流和脚本
+- 仓库特定的文档助手
 
-### 官方 Skills
-来自 Claude Code 和 Alma 团队的内置 Skills。
+::: tip 项目 Skills 自动加载
+当你打开一个带有工作区的对话时，Alma 会自动检测并加载该工作区 `.alma/skills/` 目录中的 Skills。这些 Skills 会出现在技能选择器中，可以立即使用。
+:::
+
+### 优先级顺序
+
+当 Skills 同名时，以下优先级决定使用哪个：
+1. **个人**（最高）- `~/.config/alma/skills/`
+2. **Claude Code** - `~/.claude/skills/`
+3. **市场** - 已安装的插件
+4. **项目**（最低）- `<workspace>/.alma/skills/`
 
 ## 使用 Skills
 

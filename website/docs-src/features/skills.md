@@ -75,20 +75,40 @@ The `description` is critical - Claude uses it to determine when to activate the
 
 ## Skill Locations
 
-Alma loads Skills from multiple locations:
+Alma loads Skills from multiple locations with the following priority (higher priority overrides lower):
 
 ### Personal Skills
-`~/.alma/skills/`
+`~/.config/alma/skills/`
 
-Your personal Skills, available in all conversations.
+Your personal Skills, available in all conversations. These have the highest priority.
+
+### Claude Code Skills
+`~/.claude/skills/`
+
+Skills from Claude Code, shared between Alma and Claude Code CLI.
+
+### Marketplace Skills
+Skills installed from Claude's plugin marketplace.
 
 ### Project Skills
 `<workspace>/.alma/skills/`
 
-Project-specific Skills, loaded when that workspace is active.
+Project-specific Skills, automatically loaded when a workspace is active. Perfect for:
+- Team-shared coding standards and conventions
+- Project-specific workflows and scripts
+- Repository-specific documentation helpers
 
-### Official Skills
-Built-in Skills from Claude Code and the Alma team.
+::: tip Project Skills Auto-Loading
+When you open a chat with a workspace, Alma automatically detects and loads Skills from that workspace's `.alma/skills/` directory. The Skills appear in the skill selector and can be used immediately.
+:::
+
+### Priority Order
+
+When Skills have the same name, the following priority determines which one is used:
+1. **Personal** (highest) - `~/.config/alma/skills/`
+2. **Claude Code** - `~/.claude/skills/`
+3. **Marketplace** - Installed plugins
+4. **Project** (lowest) - `<workspace>/.alma/skills/`
 
 ## Using Skills
 

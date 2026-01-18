@@ -82,6 +82,7 @@ class SkillsManager {
     private claudeCodeSkillsPath: string;
     private claudePluginsPath: string;
     private initialized = false;
+    private lastWorkspacePath: string | undefined = undefined;
     private getSkillStates: GetSkillStatesCallback | null = null;
     private saveSkillState: SaveSkillStateCallback | null = null;
 
@@ -120,16 +121,20 @@ class SkillsManager {
      * Get all skill root directories (for path validation)
      * Returns directories where skills can be loaded from
      */
-    getAllSkillRootPaths(): string[] {
-        return [this.personalSkillsPath, this.claudeCodeSkillsPath, this.claudePluginsPath];
+    getAllSkillRootPaths(workspacePath?: string): string[] {
+        const paths = [this.personalSkillsPath, this.claudeCodeSkillsPath, this.claudePluginsPath];
+        if (workspacePath) {
+            paths.push(this.getProjectSkillsPath(workspacePath));
+        }
+        return paths;
     }
 
     /**
      * Check if a path is inside any skill directory
      */
-    isInsideSkillDirectory(targetPath: string): boolean {
+    isInsideSkillDirectory(targetPath: string, workspacePath?: string): boolean {
         const normalizedPath = path.resolve(targetPath);
-        for (const skillRoot of this.getAllSkillRootPaths()) {
+        for (const skillRoot of this.getAllSkillRootPaths(workspacePath)) {
             const normalizedRoot = path.resolve(skillRoot);
             if (normalizedPath === normalizedRoot) {
                 return true;
@@ -299,7 +304,8 @@ class SkillsManager {
      * Load all skills from filesystem and merge with DB state
      */
     async loadSkills(workspacePath?: string): Promise<Skill[]> {
-        console.log('[Skills] Loading skills...');
+        console.log('[Skills] Loading skills...', workspacePath ? `workspace: ${workspacePath}` : '(no workspace)');
+        this.lastWorkspacePath = workspacePath;
 
         // Scan personal skills
         const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
@@ -608,6 +614,13 @@ class SkillsManager {
      */
     isInitialized(): boolean {
         return this.initialized;
+    }
+
+    /**
+     * Check if skills need reloading due to workspace change
+     */
+    needsReloadForWorkspace(workspacePath?: string): boolean {
+        return this.lastWorkspacePath !== workspacePath;
     }
 }
 // Singleton instance
