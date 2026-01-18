@@ -817,6 +817,7 @@
             "messages": "Messages",
             "inputTokens": "Input Tokens",
             "outputTokens": "Output Tokens",
+            "cachedTokens": "Cached Tokens",
             "tokens": "Tokens",
             "cost": "Cost",
             "activityHeatmap": "Activity Heatmap",

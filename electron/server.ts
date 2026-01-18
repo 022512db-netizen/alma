@@ -108,7 +108,7 @@ import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult }
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens, isOverflow, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
-import { getModelCapabilities, getModelPricing } from './model-capabilities';
+import { getModelCapabilities, getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
 
 const AUTO_TOOL_SELECTION = '__auto__';
@@ -14615,6 +14615,9 @@ Rules:
                 }
             }
 
+            // Ensure capabilities cache is loaded once (for sync pricing lookups)
+            await initializeCapabilitiesCache();
+
             // Use optimized SQL aggregation
             const aggregatedData = databaseService.getUsageStatsAggregated({
                 fromDate,
@@ -14626,23 +14629,14 @@ Rules:
             const providers = databaseService.getAllProviders();
             const providerMap = new Map(providers.map(p => [p.id, p]));
 
-            // Collect unique models for pricing lookup
-            const uniqueModels = new Set<string>();
+            // Build pricing cache using sync lookups (much faster after cache is initialized)
+            const pricingCache = new Map<string, ReturnType<typeof getModelPricingSync>>();
             for (const row of aggregatedData.byModelAndDate) {
-                if (row.model) {
-                    uniqueModels.add(row.model);
+                if (row.model && !pricingCache.has(row.model)) {
+                    const [pId, mId] = row.model.includes(':') ? [row.model.split(':')[0], row.model.split(':').slice(1).join(':')] : ['', row.model];
+                    pricingCache.set(row.model, getModelPricingSync(mId, pId));
                 }
             }
-
-            // Pre-fetch all pricing data in parallel
-            const pricingCache = new Map<string, Awaited<ReturnType<typeof getModelPricing>>>();
-            await Promise.all(
-                Array.from(uniqueModels).map(async model => {
-                    const [pId, mId] = model.includes(':') ? [model.split(':')[0], model.split(':').slice(1).join(':')] : ['', model];
-                    const pricing = await getModelPricing(mId, pId);
-                    pricingCache.set(model, pricing);
-                })
-            );
 
             // Initialize aggregations
             const summary = {

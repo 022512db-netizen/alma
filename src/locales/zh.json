@@ -817,6 +817,7 @@
             "messages": "消息数",
             "inputTokens": "输入 Token",
             "outputTokens": "输出 Token",
+            "cachedTokens": "缓存 Token",
             "tokens": "Token",
             "cost": "费用",
             "activityHeatmap": "活动热力图",

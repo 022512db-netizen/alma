@@ -680,6 +680,15 @@ export async function getModelPricing(modelId: string, providerType?: string): P
 }
 
 /**
+ * Get pricing information for a model (sync version)
+ * Only use this after initializeCapabilitiesCache() has been called
+ */
+export function getModelPricingSync(modelId: string, providerType?: string): ModelPricing | undefined {
+    const capabilities = getModelCapabilitiesSync(modelId, providerType);
+    return capabilities.pricing;
+}
+
+/**
  * Token usage for cost calculation
  */
 export interface TokenUsage {

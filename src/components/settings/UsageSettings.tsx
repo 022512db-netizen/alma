@@ -6,8 +6,8 @@ import { ActivityCalendar, type Activity } from 'react-activity-calendar';
 import { Tooltip } from 'react-tooltip';
 import 'react-tooltip/dist/react-tooltip.css';
 import { usageApiClient, type UsageStatsResponse, type UsageStatsParams, type UsageByDate } from '@/services';
-import { useI18n } from '@/hooks';
-import { Coins, MessageSquare, ArrowDownToLine, ArrowUpFromLine, Loader2 } from 'lucide-react';
+import { useI18n, useTheme } from '@/hooks';
+import { Coins, MessageSquare, ArrowDownToLine, ArrowUpFromLine, Database, Loader2 } from 'lucide-react';
 
 type Period = 'day' | 'week' | 'month' | 'year' | 'all';
 
@@ -130,6 +130,7 @@ function ActivityHeatmapContainer({
     t: (key: string) => string;
 }) {
     const scrollRef = useRef<HTMLDivElement>(null);
+    const { effectiveTheme } = useTheme();
 
     useEffect(() => {
         // Scroll to the right (most recent data) on mount
@@ -143,6 +144,7 @@ function ActivityHeatmapContainer({
             <div className="inline-block min-w-max">
                 <ActivityCalendar
                     data={calendarData}
+                    colorScheme={effectiveTheme === 'dark' ? 'dark' : 'light'}
                     theme={{
                         dark: ['#161b22', '#0e4429', '#006d32', '#26a641', '#39d353'],
                         light: ['#ebedf0', '#9be9a8', '#40c463', '#30a14e', '#216e39'],
@@ -241,7 +243,7 @@ export function UsageSettings() {
             </div>
 
             {/* Summary Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                 <Card>
                     <CardHeader className="pb-2">
                         <CardDescription className="flex items-center gap-2">
@@ -287,6 +289,18 @@ export function UsageSettings() {
                     </CardHeader>
                     <CardContent>
                         <p className="text-2xl font-bold">{formatNumber(summary.totalOutputTokens)}</p>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardDescription className="flex items-center gap-2">
+                            <Database className="size-4" />
+                            {t('settings.usage.cachedTokens')}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="text-2xl font-bold">{formatNumber(summary.totalCachedTokens)}</p>
                     </CardContent>
                 </Card>
             </div>
@@ -366,6 +380,7 @@ export function UsageSettings() {
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.messages')}</th>
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.inputTokens')}</th>
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.outputTokens')}</th>
+                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.cachedTokens')}</th>
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.cost')}</th>
                                     </tr>
                                 </thead>
@@ -377,6 +392,7 @@ export function UsageSettings() {
                                             <td className="py-2 px-3 text-right">{formatNumber(m.messageCount)}</td>
                                             <td className="py-2 px-3 text-right">{formatNumber(m.inputTokens)}</td>
                                             <td className="py-2 px-3 text-right">{formatNumber(m.outputTokens)}</td>
+                                            <td className="py-2 px-3 text-right">{formatNumber(m.cachedTokens)}</td>
                                             <td className="py-2 px-3 text-right font-medium">{formatCost(m.cost)}</td>
                                         </tr>
                                     ))}

@@ -812,6 +812,7 @@
             "messages": "メッセージ数",
             "inputTokens": "入力トークン",
             "outputTokens": "出力トークン",
+            "cachedTokens": "キャッシュトークン",
             "tokens": "トークン",
             "cost": "コスト",
             "activityHeatmap": "アクティビティヒートマップ",
