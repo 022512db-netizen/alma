@@ -303,8 +303,8 @@ export function UsageSettings() {
 
             {/* Summary Cards */}
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-                <Card>
-                    <CardHeader className="pb-2">
+                <Card className="gap-1">
+                    <CardHeader className="pb-0">
                         <CardDescription className="flex items-center gap-2">
                             <Coins className="size-4" />
                             {t('settings.usage.totalCost')}
@@ -315,8 +315,8 @@ export function UsageSettings() {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader className="pb-2">
+                <Card className="gap-1">
+                    <CardHeader className="pb-0">
                         <CardDescription className="flex items-center gap-2">
                             <MessageSquare className="size-4" />
                             {t('settings.usage.messages')}
@@ -327,8 +327,8 @@ export function UsageSettings() {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader className="pb-2">
+                <Card className="gap-1">
+                    <CardHeader className="pb-0">
                         <CardDescription className="flex items-center gap-2">
                             <ArrowDownToLine className="size-4" />
                             {t('settings.usage.inputTokens')}
@@ -339,8 +339,8 @@ export function UsageSettings() {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader className="pb-2">
+                <Card className="gap-1">
+                    <CardHeader className="pb-0">
                         <CardDescription className="flex items-center gap-2">
                             <ArrowUpFromLine className="size-4" />
                             {t('settings.usage.outputTokens')}
@@ -351,8 +351,8 @@ export function UsageSettings() {
                     </CardContent>
                 </Card>
 
-                <Card>
-                    <CardHeader className="pb-2">
+                <Card className="gap-1">
+                    <CardHeader className="pb-0">
                         <CardDescription className="flex items-center gap-2">
                             <Database className="size-4" />
                             {t('settings.usage.cachedTokens')}
