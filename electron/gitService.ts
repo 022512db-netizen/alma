@@ -522,6 +522,11 @@ export async function deleteBranch(workspacePath: string, name: string, force: b
     await runGit(workspacePath, ['branch', force ? '-D' : '-d', name]);
 }
 
+// Rename a branch
+export async function renameBranch(workspacePath: string, oldName: string, newName: string): Promise<void> {
+    await runGit(workspacePath, ['branch', '-m', oldName, newName]);
+}
+
 // Get remotes
 export async function getRemotes(workspacePath: string): Promise<GitRemote[]> {
     const output = await runGit(workspacePath, ['remote', '-v']);

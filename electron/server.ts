@@ -7005,6 +7005,94 @@ export class APIServer {
         return path.join(os.homedir(), 'alma', 'worktrees');
     }
 
+    // Sanitize a branch name to ensure it's valid (ASCII-only, no special chars)
+    private sanitizeBranchName(branchName: string): string {
+        return (
+            branchName
+                .toLowerCase()
+                // Replace non-ASCII and non-alphanumeric characters with hyphens
+                .replace(/[^a-z0-9]+/g, '-')
+                // Remove consecutive hyphens
+                .replace(/-+/g, '-')
+                // Remove leading/trailing hyphens
+                .replace(/^-+|-+$/g, '')
+                // Limit length to 50 characters
+                .substring(0, 50)
+                // Remove any trailing hyphen after truncation
+                .replace(/-+$/, '')
+        );
+    }
+
+    // Generate a branch name from a title using LLM (handles non-English titles)
+    private async generateBranchNameFromTitle(title: string): Promise<string | null> {
+        try {
+            // Get the tool model for branch name generation
+            const toolModelResult = await getEffectiveToolModel();
+            if (!toolModelResult.model) {
+                console.log('[BranchGen] No tool model available');
+                return null;
+            }
+
+            const parsedToolModel = parseModelString(toolModelResult.model);
+            if (!parsedToolModel) {
+                console.log('[BranchGen] Invalid tool model format');
+                return null;
+            }
+
+            const { providerId, modelId } = parsedToolModel;
+            const aiModel = await getAIModelByProviderId(providerId, modelId);
+            if (!aiModel) {
+                console.log('[BranchGen] Tool model provider not available');
+                return null;
+            }
+
+            const result = await generateText({
+                model: aiModel,
+                messages: [
+                    {
+                        role: 'system',
+                        content: `You are a helpful assistant that converts conversation titles into valid git branch names.
+
+Rules for the branch name:
+1. Use only lowercase letters (a-z), numbers (0-9), and hyphens (-)
+2. No spaces, underscores, or special characters
+3. Must be 3-50 characters long
+4. Should be descriptive and capture the main topic
+5. Use hyphens to separate words (kebab-case)
+6. If the title is in a non-English language (Chinese, Japanese, etc.), translate the meaning to English first, then create the branch name
+
+Examples:
+- "添加深色模式切换" → "add-dark-mode-toggle"
+- "Fix authentication bug" → "fix-auth-bug"
+- "用户注册功能实现" → "implement-user-registration"
+- "データベース最適化" → "database-optimization"
+
+Output ONLY the branch name, nothing else.`,
+                    },
+                    {
+                        role: 'user',
+                        content: `Convert this title to a git branch name: "${title}"`,
+                    },
+                ],
+            });
+
+            const branchName = result.text.trim().replace(/^["']|["']$/g, '');
+            // Sanitize the result to ensure it's valid
+            const sanitized = this.sanitizeBranchName(branchName);
+
+            if (sanitized && sanitized.length >= 3) {
+                console.log(`[BranchGen] Generated branch name: "${sanitized}" from title: "${title}"`);
+                return sanitized;
+            }
+
+            console.log('[BranchGen] Generated branch name was invalid or too short');
+            return null;
+        } catch (error) {
+            console.error('[BranchGen] Failed to generate branch name:', error);
+            return null;
+        }
+    }
+
     // Get memory settings from app settings
     private getMemorySettings(): {
         enabled: boolean;
@@ -7251,6 +7339,41 @@ Do NOT include any explanation, just output the title directly.`,
             // Update the thread with the new title
             if (title && title.length > 0 && title.length <= 100) {
                 databaseService.updateThread(threadId, { title });
+
+                // Auto-rename worktree branch based on generated title (using LLM for non-English titles)
+                try {
+                    const thread = databaseService.getThreadById(threadId);
+                    if (thread?.workspaceId) {
+                        const workspace = databaseService.getWorkspaceById(thread.workspaceId);
+                        if (workspace?.isWorktree && workspace.worktreeBranch && workspace.parentWorkspaceId) {
+                            const parentWorkspace = databaseService.getWorkspaceById(workspace.parentWorkspaceId);
+                            if (parentWorkspace) {
+                                // Use LLM to generate a proper branch name from the title
+                                const newBranchName = await this.generateBranchNameFromTitle(title);
+                                if (newBranchName && newBranchName !== workspace.worktreeBranch) {
+                                    const oldBranch = workspace.worktreeBranch;
+                                    console.log(`[TitleGen] Renaming branch: ${oldBranch} -> ${newBranchName}`);
+                                    await gitService.renameBranch(workspace.path, oldBranch, newBranchName);
+
+                                    // Update workspace with new branch name and display name
+                                    const newDisplayName = `${parentWorkspace.name} (${newBranchName})`;
+                                    databaseService.updateWorkspace(workspace.id, {
+                                        worktreeBranch: newBranchName,
+                                        name: newDisplayName,
+                                    });
+
+                                    // Broadcast workspace update
+                                    this.broadcastThreadSync('workspace_updated', databaseService.getWorkspaceById(workspace.id));
+                                    console.log(`[TitleGen] Worktree branch renamed successfully`);
+                                }
+                            }
+                        }
+                    }
+                } catch (error) {
+                    console.error('[TitleGen] Failed to auto-rename worktree branch:', error);
+                    // Don't fail the title generation if branch rename fails
+                }
+
                 // Broadcast title generation complete with the new title
                 this.broadcastThreadSync('title_generated', { id: threadId, title, isGeneratingTitle: false });
                 return title;
