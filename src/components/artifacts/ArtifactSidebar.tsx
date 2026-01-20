@@ -1,21 +1,25 @@
 import { memo, useCallback, useRef, useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal } from 'lucide-react';
+import { X, FolderTree, Terminal, Globe, GripVertical, GitCommitHorizontal, FileDiff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { workspaceApiClient } from '@/services/workspaceApiClient';
+import { chatApiClient } from '@/services/chatApiClient';
 import { FileExplorer } from './files/FileExplorer';
 import { FilePreview } from './files/FilePreview';
 import { TerminalContainer } from './terminal/TerminalContainer';
 import { PreviewContainer } from './preview/PreviewContainer';
 import { GitPanel } from './git/GitPanel';
+import { WorkspaceDiffViewer } from './git/WorkspaceDiffViewer';
 import { ARTIFACT_PANEL_DEFAULTS } from '@/types/artifact';
 import { GitStatus } from '@/types/git';
+import { ThreadFileChange } from '@/types';
 
 const tabs = [
     { id: 'files' as const, label: 'Files', icon: FolderTree },
+    { id: 'diff' as const, label: 'Changes', icon: FileDiff },
     { id: 'commit' as const, label: 'Commit', icon: GitCommitHorizontal },
     { id: 'terminal' as const, label: 'Terminal', icon: Terminal },
     { id: 'preview' as const, label: 'Preview', icon: Globe },
@@ -30,7 +34,7 @@ const EXPLORER_MAX_WIDTH = 400;
 const EXPLORER_DEFAULT_WIDTH = 200;
 
 export const ArtifactSidebar = memo(function ArtifactSidebar() {
-    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, selectedFilePath, previewServer } =
+    const { isOpen, setIsOpen, width, setWidth, isResizing, setIsResizing, activeTab, setActiveTab, workspaceId, selectedFilePath, previewServer, threadId } =
         useArtifactWorkspaceContext();
     const { collapsed: sidebarCollapsed, width: mainSidebarWidth } = useSidebarContext();
 
@@ -40,8 +44,20 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
         refreshInterval: 2000,
     });
 
+    // Fetch thread file writes to show badge on Diff tab
+    const { data: fileWritesData } = useSWR<{ fileWrites: ThreadFileChange[] }>(
+        threadId ? ['thread-file-writes-badge', threadId] : null,
+        () => chatApiClient.getThreadFileWrites(threadId!),
+        {
+            revalidateOnFocus: true,
+            refreshInterval: 5000,
+        }
+    );
+
     // Count uncommitted changes (staged + unstaged + untracked)
     const uncommittedCount = (gitStatus?.staged?.length ?? 0) + (gitStatus?.unstaged?.length ?? 0);
+    // Count files written by AI in this thread
+    const fileWritesCount = fileWritesData?.fileWrites?.length ?? 0;
 
     const resizeRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -219,6 +235,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                     const Icon = tab.icon;
                     const isPreviewRunning = tab.id === 'preview' && previewServer?.status === 'running';
                     const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
+                    const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
                     return (
                         <Tooltip key={tab.id}>
                             <TooltipTrigger asChild>
@@ -240,6 +257,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     {hasUncommittedChanges && (
                                         <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-medium">
                                             {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                                        </span>
+                                    )}
+                                    {hasFileWrites && (
+                                        <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[9px] font-medium">
+                                            {fileWritesCount > 99 ? '99+' : fileWritesCount}
                                         </span>
                                     )}
                                 </button>
@@ -304,6 +326,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     const Icon = tab.icon;
                                     const isActive = activeTab === tab.id;
                                     const hasUncommittedChanges = tab.id === 'commit' && uncommittedCount > 0;
+                                    const hasFileWrites = tab.id === 'diff' && fileWritesCount > 0;
                                     return (
                                         <button
                                             key={tab.id}
@@ -318,6 +341,11 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                             {hasUncommittedChanges && (
                                                 <span className="min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-primary text-primary-foreground text-[10px] font-medium">
                                                     {uncommittedCount > 99 ? '99+' : uncommittedCount}
+                                                </span>
+                                            )}
+                                            {hasFileWrites && (
+                                                <span className="min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full bg-muted-foreground/80 text-background text-[10px] font-medium">
+                                                    {fileWritesCount > 99 ? '99+' : fileWritesCount}
                                                 </span>
                                             )}
                                         </button>
@@ -366,6 +394,8 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                     </div>
                                 </div>
                             )}
+
+                            {activeTab === 'diff' && <WorkspaceDiffViewer />}
 
                             {activeTab === 'commit' && <GitPanel />}
 

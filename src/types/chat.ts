@@ -183,6 +183,35 @@ export interface ChatMessage {
     parentToolCallId?: string | null; // For subagent messages, links to parent tool-Task part
 }
 
+// File change from Write or Edit tool call
+export type ThreadFileChangeType = 'write' | 'edit';
+
+export interface ThreadFileWriteChange {
+    type: 'write';
+    filePath: string;
+    content: string;
+    bytesWritten: number;
+    toolCallId: string;
+    messageId: string;
+    timestamp: string;
+}
+
+export interface ThreadFileEditChange {
+    type: 'edit';
+    filePath: string;
+    oldString: string;
+    newString: string;
+    replaceAll: boolean;
+    toolCallId: string;
+    messageId: string;
+    timestamp: string;
+}
+
+export type ThreadFileChange = ThreadFileWriteChange | ThreadFileEditChange;
+
+// Legacy type for backwards compatibility
+export type ThreadFileWrite = ThreadFileWriteChange;
+
 // Thread metadata stored in JSON column
 export interface ChatThreadMetadata {
     showHiddenFiles?: boolean;

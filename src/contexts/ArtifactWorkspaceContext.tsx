@@ -629,6 +629,7 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                 workspaceId,
                 workspacePath,
                 isArtifactModeEnabled,
+                threadId: currentThreadId,
                 isOpen,
                 setIsOpen,
                 width,

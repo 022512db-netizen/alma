@@ -1399,6 +1399,7 @@ export class APIServer {
         this.app.get('/api/threads/:threadId/messages', this.getMessages.bind(this));
         this.app.get('/api/threads/:threadId/subagent-messages', this.getSubagentMessages.bind(this));
         this.app.get('/api/threads/:threadId/context-usage', this.getThreadContextUsage.bind(this));
+        this.app.get('/api/threads/:threadId/file-writes', this.getThreadFileWrites.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
 
@@ -5656,6 +5657,129 @@ export class APIServer {
         } catch (error) {
             console.error('Error getting subagent messages:', error);
             res.status(500).json({ error: 'Failed to get subagent messages' });
+        }
+    }
+
+    /**
+     * Get all file changes from Write and Edit tool calls in a thread
+     * GET /api/threads/:threadId/file-writes
+     */
+    private getThreadFileWrites(req: express.Request, res: express.Response) {
+        try {
+            const { threadId } = req.params;
+            const messages = databaseService.getMessagesByThreadId(threadId);
+
+            interface FileWriteChange {
+                type: 'write';
+                filePath: string;
+                content: string;
+                bytesWritten: number;
+                toolCallId: string;
+                messageId: string;
+                timestamp: string;
+            }
+
+            interface FileEditChange {
+                type: 'edit';
+                filePath: string;
+                oldString: string;
+                newString: string;
+                replaceAll: boolean;
+                toolCallId: string;
+                messageId: string;
+                timestamp: string;
+            }
+
+            type FileChange = FileWriteChange | FileEditChange;
+
+            // Track all changes in order
+            const fileChanges: FileChange[] = [];
+            // Track latest write for each file (for deduplication in the final list)
+            const fileWritesMap = new Map<string, FileWriteChange>();
+            // Track edits per file (keep all edits)
+            const fileEditsMap = new Map<string, FileEditChange[]>();
+
+            for (const message of messages) {
+                const uiMessage = message.message;
+                if (!uiMessage || !uiMessage.parts) continue;
+
+                for (const part of uiMessage.parts) {
+                    const toolPart = part as any;
+
+                    // Check if this is a Write tool part with completed output
+                    // Note: state can be 'done' (non-ACP) or 'output-available' (ACP providers)
+                    const isWriteDone = toolPart.state === 'done' || toolPart.state === 'output-available';
+                    if (part.type === 'tool-Write' && isWriteDone && toolPart.input?.file_path && toolPart.input?.content) {
+                        const filePath = toolPart.input.file_path;
+                        const content = toolPart.input.content;
+                        const bytesWritten = toolPart.output?.bytes_written ?? Buffer.byteLength(content, 'utf8');
+
+                        const writeChange: FileWriteChange = {
+                            type: 'write',
+                            filePath,
+                            content,
+                            bytesWritten,
+                            toolCallId: toolPart.toolCallId,
+                            messageId: message.id,
+                            timestamp: message.timestamp,
+                        };
+
+                        // Keep latest write for each file
+                        fileWritesMap.set(filePath, writeChange);
+                        // Clear edits for this file since write overwrites everything
+                        fileEditsMap.delete(filePath);
+                    }
+
+                    // Check if this is an Edit tool part with completed output
+                    // Note: state can be 'done' (non-ACP) or 'output-available' (ACP providers)
+                    const isEditDone = toolPart.state === 'done' || toolPart.state === 'output-available';
+                    if (
+                        part.type === 'tool-Edit' &&
+                        isEditDone &&
+                        toolPart.input?.file_path &&
+                        toolPart.input?.old_string !== undefined &&
+                        toolPart.input?.new_string !== undefined
+                    ) {
+                        const filePath = toolPart.input.file_path;
+                        const oldString = toolPart.input.old_string;
+                        const newString = toolPart.input.new_string;
+                        const replaceAll = toolPart.input.replace_all ?? false;
+
+                        const editChange: FileEditChange = {
+                            type: 'edit',
+                            filePath,
+                            oldString,
+                            newString,
+                            replaceAll,
+                            toolCallId: toolPart.toolCallId,
+                            messageId: message.id,
+                            timestamp: message.timestamp,
+                        };
+
+                        // Add to edits list for this file
+                        const existingEdits = fileEditsMap.get(filePath) || [];
+                        existingEdits.push(editChange);
+                        fileEditsMap.set(filePath, existingEdits);
+                    }
+                }
+            }
+
+            // Build final list: writes first (deduplicated), then edits (all of them)
+            for (const writeChange of fileWritesMap.values()) {
+                fileChanges.push(writeChange);
+            }
+            for (const edits of fileEditsMap.values()) {
+                fileChanges.push(...edits);
+            }
+
+            // Sort by timestamp
+            fileChanges.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+            // Return as fileWrites for backwards compatibility
+            res.json({ fileWrites: fileChanges });
+        } catch (error) {
+            console.error('Error getting thread file writes:', error);
+            res.status(500).json({ error: 'Failed to get thread file writes' });
         }
     }
 

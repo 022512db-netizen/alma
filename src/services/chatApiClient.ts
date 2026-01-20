@@ -1,4 +1,4 @@
-import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, APIServerInfo, UIMessage } from '@/types';
+import { BroadcastMessage, ChatMessage, ChatThread, ChatThreadWithMessages, ThreadSearchResult, ThreadFileChange, APIServerInfo, UIMessage } from '@/types';
 import type { ReasoningEffort } from '@/components/ReasoningEffortAction';
 import type { PermissionDecisionAction } from '@/types/chat';
 
@@ -190,6 +190,10 @@ class ChatAPIClient {
 
     async getSubagentMessages(threadId: string): Promise<ChatMessage[]> {
         return this.request<ChatMessage[]>(`/api/threads/${threadId}/subagent-messages`);
+    }
+
+    async getThreadFileWrites(threadId: string): Promise<{ fileWrites: ThreadFileChange[] }> {
+        return this.request<{ fileWrites: ThreadFileChange[] }>(`/api/threads/${threadId}/file-writes`);
     }
 
     async deleteMessage(messageId: string): Promise<void> {

@@ -1,0 +1,451 @@
+import { memo, useMemo, useCallback, useState, useEffect } from 'react';
+import useSWR from 'swr';
+import { diffLines } from 'diff';
+import { chatApiClient } from '@/services/chatApiClient';
+import { ThreadFileChange, ThreadFileWriteChange, ThreadFileEditChange } from '@/types';
+import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Loader2, FileText, RefreshCw, AlertCircle, FileCode, FilePen, ChevronRight, ChevronDown } from 'lucide-react';
+import { highlightCode } from '@/lib/shikiHighlighter';
+import { useTheme } from '@/hooks/useTheme';
+import { cn } from '@/lib/utils';
+import { useArtifactWorkspaceContext } from '@/contexts/useArtifactWorkspaceContext';
+
+// Map file extensions to language identifiers
+function getLanguageFromPath(filePath: string): string {
+    const ext = filePath.split('.').pop()?.toLowerCase();
+    const languageMap: Record<string, string> = {
+        js: 'javascript',
+        jsx: 'jsx',
+        ts: 'typescript',
+        tsx: 'tsx',
+        py: 'python',
+        rb: 'ruby',
+        go: 'go',
+        rs: 'rust',
+        java: 'java',
+        kt: 'kotlin',
+        swift: 'swift',
+        c: 'c',
+        cpp: 'cpp',
+        h: 'c',
+        hpp: 'cpp',
+        cs: 'csharp',
+        php: 'php',
+        html: 'html',
+        css: 'css',
+        scss: 'scss',
+        sass: 'sass',
+        less: 'less',
+        json: 'json',
+        yaml: 'yaml',
+        yml: 'yaml',
+        xml: 'xml',
+        md: 'markdown',
+        sql: 'sql',
+        sh: 'bash',
+        bash: 'bash',
+        zsh: 'bash',
+        ps1: 'powershell',
+        dockerfile: 'docker',
+        toml: 'toml',
+        ini: 'ini',
+        vim: 'vim',
+        lua: 'lua',
+        r: 'r',
+        scala: 'scala',
+        clj: 'clojure',
+        ex: 'elixir',
+        exs: 'elixir',
+        erl: 'erlang',
+        hs: 'haskell',
+        ml: 'ocaml',
+        fs: 'fsharp',
+        graphql: 'graphql',
+        gql: 'graphql',
+        vue: 'vue',
+        svelte: 'svelte',
+    };
+    return languageMap[ext || ''] || 'text';
+}
+
+// Get file name from path
+function getFileName(filePath: string): string {
+    return filePath.split('/').pop() || filePath;
+}
+
+// Format bytes to human readable
+function formatBytes(bytes: number): string {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const sizes = ['B', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
+// Type guard
+function isWriteChange(change: ThreadFileChange): change is ThreadFileWriteChange {
+    return change.type === 'write';
+}
+
+interface FileWriteItemProps {
+    fileChange: ThreadFileWriteChange;
+    isExpanded: boolean;
+    onToggle: () => void;
+    highlightedContent: string | null;
+}
+
+const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onToggle, highlightedContent }: FileWriteItemProps) {
+    const lineCount = fileChange.content.split('\n').length;
+
+    return (
+        <div className="border-b border-border/50 last:border-b-0">
+            <button
+                className={cn('w-full flex items-center gap-2 px-3 py-2 hover:bg-muted/50 text-left transition-colors', isExpanded && 'bg-muted/30')}
+                onClick={onToggle}
+            >
+                {isExpanded ? (
+                    <ChevronDown className="size-4 text-muted-foreground/70 shrink-0" />
+                ) : (
+                    <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" />
+                )}
+                <FileCode className="size-4 text-emerald-600/70 dark:text-emerald-400/70 shrink-0" />
+                <span className="flex-1 truncate text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium">write</span>
+                <span className="text-xs text-muted-foreground/70 shrink-0">{formatBytes(fileChange.bytesWritten)}</span>
+                <span className="text-xs text-muted-foreground/70 shrink-0 hidden sm:inline">{lineCount} lines</span>
+            </button>
+
+            {/* File path */}
+            <div className={cn('px-3 pb-1 text-xs text-muted-foreground/70 truncate', !isExpanded && 'hidden')}>{fileChange.filePath}</div>
+
+            {/* Expanded content view */}
+            {isExpanded && (
+                <div className="border-t bg-background">
+                    <div className="overflow-x-auto">
+                        {highlightedContent ? (
+                            <pre className="text-xs p-3 leading-relaxed" dangerouslySetInnerHTML={{ __html: highlightedContent }} />
+                        ) : (
+                            <pre className="text-xs p-3 text-muted-foreground leading-relaxed whitespace-pre-wrap break-all">{fileChange.content}</pre>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+});
+
+interface FileEditItemProps {
+    fileChange: ThreadFileEditChange;
+    isExpanded: boolean;
+    onToggle: () => void;
+}
+
+// Render a single diff line
+function DiffLine({ line, type }: { line: string; type: 'added' | 'removed' | 'unchanged' }) {
+    const prefix = type === 'added' ? '+' : type === 'removed' ? '-' : ' ';
+    const bgClass =
+        type === 'added' ? 'bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]' : type === 'removed' ? 'bg-rose-500/[0.06] dark:bg-rose-500/[0.08]' : '';
+    const textClass =
+        type === 'added' ? 'text-emerald-700 dark:text-emerald-300' : type === 'removed' ? 'text-rose-700 dark:text-rose-300' : 'text-foreground/70';
+    const prefixClass =
+        type === 'added'
+            ? 'text-emerald-600/80 dark:text-emerald-400/80'
+            : type === 'removed'
+              ? 'text-rose-600/80 dark:text-rose-400/80'
+              : 'text-muted-foreground/50';
+
+    return (
+        <div className={cn('flex text-xs leading-relaxed', bgClass)}>
+            <span className={cn('w-5 shrink-0 text-center select-none', prefixClass)}>{prefix}</span>
+            <span className={cn('flex-1 whitespace-pre-wrap break-all pr-3', textClass)}>{line || ' '}</span>
+        </div>
+    );
+}
+
+const FileEditItem = memo(function FileEditItem({ fileChange, isExpanded, onToggle }: FileEditItemProps) {
+    // Compute diff
+    const diffResult = useMemo(() => {
+        const changes = diffLines(fileChange.oldString, fileChange.newString);
+        let addedLines = 0;
+        let removedLines = 0;
+
+        // Convert changes to lines with type
+        const lines: Array<{ line: string; type: 'added' | 'removed' | 'unchanged' }> = [];
+
+        for (const change of changes) {
+            const changeLines = change.value.split('\n');
+            // Remove trailing empty string from split if the value ends with \n
+            if (changeLines[changeLines.length - 1] === '') {
+                changeLines.pop();
+            }
+
+            for (const line of changeLines) {
+                if (change.added) {
+                    lines.push({ line, type: 'added' });
+                    addedLines++;
+                } else if (change.removed) {
+                    lines.push({ line, type: 'removed' });
+                    removedLines++;
+                } else {
+                    lines.push({ line, type: 'unchanged' });
+                }
+            }
+        }
+
+        return { lines, addedLines, removedLines };
+    }, [fileChange.oldString, fileChange.newString]);
+
+    const lineDiff = diffResult.addedLines - diffResult.removedLines;
+
+    return (
+        <div className="border-b border-border/50 last:border-b-0">
+            <button
+                className={cn('w-full flex items-center gap-2 px-3 py-2 hover:bg-muted/50 text-left transition-colors', isExpanded && 'bg-muted/30')}
+                onClick={onToggle}
+            >
+                {isExpanded ? (
+                    <ChevronDown className="size-4 text-muted-foreground/70 shrink-0" />
+                ) : (
+                    <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" />
+                )}
+                <FilePen className="size-4 text-sky-600/70 dark:text-sky-400/70 shrink-0" />
+                <span className="flex-1 truncate text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium">edit</span>
+                {fileChange.replaceAll && <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground/70 shrink-0">all</span>}
+                <span className="text-xs text-muted-foreground/70 shrink-0">
+                    <span className="text-rose-600/70 dark:text-rose-400/70">-{diffResult.removedLines}</span>
+                    <span className="mx-0.5 text-muted-foreground/50">/</span>
+                    <span className="text-emerald-600/70 dark:text-emerald-400/70">+{diffResult.addedLines}</span>
+                    {lineDiff !== 0 && (
+                        <span className="text-muted-foreground/50 ml-1">
+                            ({lineDiff > 0 ? '+' : ''}
+                            {lineDiff})
+                        </span>
+                    )}
+                </span>
+            </button>
+
+            {/* File path */}
+            <div className={cn('px-3 pb-1 text-xs text-muted-foreground/70 truncate', !isExpanded && 'hidden')}>{fileChange.filePath}</div>
+
+            {/* Expanded unified diff view */}
+            {isExpanded && (
+                <div className="border-t border-border/50 bg-background">
+                    <div className="overflow-x-auto py-1">
+                        {diffResult.lines.length > 0 ? (
+                            diffResult.lines.map((item, idx) => <DiffLine key={idx} line={item.line} type={item.type} />)
+                        ) : (
+                            <div className="px-3 py-2 text-xs text-muted-foreground">(no changes)</div>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+});
+
+export const WorkspaceDiffViewer = memo(function WorkspaceDiffViewer() {
+    const { threadId } = useArtifactWorkspaceContext();
+    const { effectiveTheme } = useTheme();
+    const isDark = effectiveTheme === 'dark';
+    const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set());
+    const [highlightedContents, setHighlightedContents] = useState<Map<string, string>>(new Map());
+
+    // Fetch thread file changes
+    const {
+        data: fileChangesData,
+        isLoading,
+        error,
+        mutate: refreshFileChanges,
+    } = useSWR(threadId ? ['thread-file-writes', threadId] : null, () => chatApiClient.getThreadFileWrites(threadId!), {
+        revalidateOnFocus: true,
+        refreshInterval: 5000,
+        dedupingInterval: 2000,
+    });
+
+    const fileChanges = useMemo(() => fileChangesData?.fileWrites || [], [fileChangesData?.fileWrites]);
+
+    // Get unique key for a change item
+    const getChangeKey = useCallback((change: ThreadFileChange) => `${change.type}-${change.filePath}-${change.toolCallId}`, []);
+
+    // Highlight expanded files
+    useEffect(() => {
+        const highlightExpandedFiles = async () => {
+            const newHighlighted = new Map<string, string>();
+
+            for (const key of expandedItems) {
+                const change = fileChanges.find(c => getChangeKey(c) === key);
+                if (!change) continue;
+
+                const language = getLanguageFromPath(change.filePath);
+
+                if (isWriteChange(change)) {
+                    // Skip if already highlighted
+                    if (highlightedContents.has(key)) {
+                        newHighlighted.set(key, highlightedContents.get(key)!);
+                        continue;
+                    }
+
+                    try {
+                        const html = await highlightCode(change.content, language, isDark);
+                        const codeMatch = html.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+                        if (codeMatch) {
+                            newHighlighted.set(key, codeMatch[1]);
+                        } else {
+                            newHighlighted.set(key, change.content.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+                        }
+                    } catch {
+                        newHighlighted.set(key, change.content.replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+                    }
+                }
+                // Edit changes use the diff library directly, no highlighting needed
+            }
+
+            setHighlightedContents(newHighlighted);
+        };
+
+        if (expandedItems.size > 0 && fileChanges.length > 0) {
+            highlightExpandedFiles();
+        }
+    }, [expandedItems, fileChanges, isDark, highlightedContents, getChangeKey]);
+
+    const toggleItem = useCallback((key: string) => {
+        setExpandedItems(prev => {
+            const next = new Set(prev);
+            if (next.has(key)) {
+                next.delete(key);
+            } else {
+                next.add(key);
+            }
+            return next;
+        });
+    }, []);
+
+    // Calculate stats
+    const stats = useMemo(() => {
+        let writeCount = 0;
+        let editCount = 0;
+        let totalBytes = 0;
+
+        for (const change of fileChanges) {
+            if (isWriteChange(change)) {
+                writeCount++;
+                totalBytes += change.bytesWritten;
+            } else {
+                editCount++;
+            }
+        }
+
+        return { writeCount, editCount, totalCount: fileChanges.length, totalBytes };
+    }, [fileChanges]);
+
+    if (!threadId) {
+        return (
+            <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-3 p-4">
+                <FileText className="size-8 opacity-50" />
+                <div className="text-center">
+                    <p className="text-sm font-medium">No thread selected</p>
+                    <p className="text-xs text-muted-foreground/70 mt-1">Select a conversation to view file changes</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (isLoading) {
+        return (
+            <div className="h-full flex items-center justify-center text-muted-foreground">
+                <Loader2 className="size-4 animate-spin mr-2" />
+                Loading file changes...
+            </div>
+        );
+    }
+
+    if (error) {
+        return (
+            <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-2 p-4">
+                <AlertCircle className="size-8 text-destructive/50" />
+                <p className="text-sm">Failed to load file changes</p>
+                <Button variant="outline" size="sm" onClick={() => refreshFileChanges()}>
+                    <RefreshCw className="size-3.5 mr-1.5" />
+                    Retry
+                </Button>
+            </div>
+        );
+    }
+
+    if (fileChanges.length === 0) {
+        return (
+            <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-3 p-4">
+                <FileText className="size-8 opacity-50" />
+                <div className="text-center">
+                    <p className="text-sm font-medium">No file changes</p>
+                    <p className="text-xs text-muted-foreground/70 mt-1">Files modified by the AI will appear here</p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => refreshFileChanges()}>
+                    <RefreshCw className="size-3.5 mr-1.5" />
+                    Refresh
+                </Button>
+            </div>
+        );
+    }
+
+    return (
+        <div className="h-full flex flex-col">
+            {/* Header with stats */}
+            <div className="flex items-center justify-between p-3 border-b border-border/50">
+                <div className="flex items-center gap-3 min-w-0 flex-wrap">
+                    <span className="text-sm font-medium text-foreground/80">
+                        {stats.totalCount} change{stats.totalCount !== 1 ? 's' : ''}
+                    </span>
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground/70">
+                        {stats.writeCount > 0 && (
+                            <span className="flex items-center gap-1">
+                                <FileCode className="size-3 text-emerald-600/60 dark:text-emerald-400/60" />
+                                {stats.writeCount} write{stats.writeCount !== 1 ? 's' : ''}
+                            </span>
+                        )}
+                        {stats.editCount > 0 && (
+                            <span className="flex items-center gap-1">
+                                <FilePen className="size-3 text-sky-600/60 dark:text-sky-400/60" />
+                                {stats.editCount} edit{stats.editCount !== 1 ? 's' : ''}
+                            </span>
+                        )}
+                        {stats.totalBytes > 0 && <span>{formatBytes(stats.totalBytes)}</span>}
+                    </div>
+                </div>
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-6 shrink-0 text-muted-foreground/70 hover:text-muted-foreground"
+                    onClick={() => refreshFileChanges()}
+                >
+                    <RefreshCw className="size-3.5" />
+                </Button>
+            </div>
+
+            <ScrollArea className="flex-1">
+                <div className="divide-y">
+                    {fileChanges.map(change => {
+                        const key = getChangeKey(change);
+                        const isExpanded = expandedItems.has(key);
+
+                        if (isWriteChange(change)) {
+                            return (
+                                <FileWriteItem
+                                    key={key}
+                                    fileChange={change}
+                                    isExpanded={isExpanded}
+                                    onToggle={() => toggleItem(key)}
+                                    highlightedContent={highlightedContents.get(key) || null}
+                                />
+                            );
+                        } else {
+                            return <FileEditItem key={key} fileChange={change} isExpanded={isExpanded} onToggle={() => toggleItem(key)} />;
+                        }
+                    })}
+                </div>
+            </ScrollArea>
+        </div>
+    );
+});
