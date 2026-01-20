@@ -15,6 +15,15 @@ import {
     GlobeIcon,
     SearchIcon,
     TerminalSquareIcon,
+    FileTextIcon,
+    PencilIcon,
+    FilePlusIcon,
+    FolderSearchIcon,
+    FileSearchIcon,
+    BotIcon,
+    ListTodoIcon,
+    BookOpenIcon,
+    type LucideIcon,
 } from 'lucide-react';
 import { CodeBlock } from '@/components/ai-elements/code-block';
 import { EditToolDiff } from '@/components/ai-elements/edit-tool-diff';
@@ -217,42 +226,138 @@ const getBashToolSubtitle = (toolName: string | undefined, input: unknown): stri
     return null;
 };
 
+// Map of tool names to their representative icons
+const toolIconMap: Record<string, LucideIcon> = {
+    // File operations
+    Read: FileTextIcon,
+    Edit: PencilIcon,
+    Write: FilePlusIcon,
+    // Search operations
+    Grep: FileSearchIcon,
+    Glob: FolderSearchIcon,
+    // Web operations
+    WebFetch: GlobeIcon,
+    WebSearch: SearchIcon,
+    // System operations
+    Bash: TerminalSquareIcon,
+    // Agent/Task operations
+    Task: BotIcon,
+    // Todo operations
+    TodoWrite: ListTodoIcon,
+    // Notebook operations
+    NotebookEdit: BookOpenIcon,
+};
+
+// Helper to get the icon for a tool
+const getToolIcon = (toolName: string | undefined): LucideIcon => {
+    if (!toolName) return WrenchIcon;
+    return toolIconMap[toolName] ?? WrenchIcon;
+};
+
+// Helper to get a short parameter preview for any tool (for collapsed state)
+const getToolParamsPreview = (toolName: string | undefined, input: unknown): string | null => {
+    // Skip tools that already have custom display handling
+    if (!toolName || toolName === 'Bash' || toolName === 'WebFetch' || toolName === 'WebSearch') return null;
+
+    const unwrapped = isPlainObject(input) && 'args' in input && isPlainObject(input.args) ? input.args : input;
+    if (!isPlainObject(unwrapped)) return null;
+
+    // Tool-specific key parameter extraction
+    const getKeyParam = (): string | null => {
+        switch (toolName) {
+            case 'Grep':
+            case 'Glob':
+                return typeof unwrapped.pattern === 'string' ? unwrapped.pattern : null;
+            case 'Read':
+            case 'Edit':
+            case 'Write': {
+                if (typeof unwrapped.file_path === 'string') {
+                    // Extract filename from path
+                    const parts = unwrapped.file_path.split('/');
+                    return parts[parts.length - 1] || unwrapped.file_path;
+                }
+                return null;
+            }
+            case 'Task':
+                return typeof unwrapped.description === 'string' ? unwrapped.description : null;
+            default: {
+                // For other tools, try to find a meaningful first parameter
+                const entries = Object.entries(unwrapped);
+                if (entries.length === 0) return null;
+                // Prefer common field names
+                for (const key of ['pattern', 'query', 'path', 'file_path', 'url', 'name', 'description', 'prompt']) {
+                    const val = unwrapped[key];
+                    if (typeof val === 'string' && val.trim()) return val;
+                }
+                // Fallback to first string value
+                const firstString = entries.find(([, v]) => typeof v === 'string' && (v as string).trim());
+                return firstString ? (firstString[1] as string) : null;
+            }
+        }
+    };
+
+    const param = getKeyParam();
+    if (!param) return null;
+
+    // Truncate if too long (max ~40 chars to keep it concise)
+    const maxLen = 40;
+    if (param.length > maxLen) {
+        return param.slice(0, maxLen) + '…';
+    }
+    return param;
+};
+
 export const ToolHeader = ({ className, type, state, durationLabel, toolName, input, ...props }: ToolHeaderProps) => {
     const webToolInfo = getWebToolDisplayInfo(toolName, input);
     const bashSubtitle = getBashToolSubtitle(toolName, input);
+    const paramsPreview = getToolParamsPreview(toolName, input);
     const isBashTool = toolName === 'Bash';
     const hasCustomDisplay = webToolInfo !== null || isBashTool;
-    const IconComponent = isBashTool ? TerminalSquareIcon : (webToolInfo?.icon ?? WrenchIcon);
+    // Use tool-specific icon from the icon map
+    const IconComponent = getToolIcon(toolName);
     // For Bash tool, show subtitle as display name; for WebFetch/WebSearch, show their custom display
     const displayName = isBashTool ? bashSubtitle : (webToolInfo?.displayName ?? type);
     const isRunning = state === 'input-streaming' || state === 'input-available';
     const showAnimation = hasCustomDisplay && isRunning;
+    // Show params preview for tools that don't have custom display (not Bash/WebFetch/WebSearch)
+    const showParamsPreview = paramsPreview && !hasCustomDisplay;
+
+    // Determine if displayName should truncate (for tools with long custom display like WebFetch/WebSearch)
+    const shouldTruncateDisplayName = hasCustomDisplay && !isBashTool;
 
     return (
         <CollapsibleTrigger className={cn('flex w-full items-center justify-between gap-4 p-3', className)} {...props}>
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <IconComponent className="size-4 shrink-0 text-muted-foreground" />
+            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <IconComponent className="size-4 shrink-0 text-muted-foreground" />
+                <span
+                    className={cn(
+                        'text-sm',
+                        shouldTruncateDisplayName ? 'flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium' : 'shrink-0',
+                        isBashTool && 'font-mono text-muted-foreground',
+                        !isBashTool && !shouldTruncateDisplayName && 'font-medium',
+                        showAnimation && 'fleeting highlight'
+                    )}
+                    title={displayName || undefined}
+                >
+                    {displayName}
+                </span>
+                {showParamsPreview && (
                     <span
-                        className={cn(
-                            'text-sm truncate',
-                            isBashTool ? 'font-mono text-muted-foreground' : 'font-medium',
-                            showAnimation && 'fleeting highlight'
-                        )}
-                        title={displayName || undefined}
+                        className="flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground/70 font-mono"
+                        title={paramsPreview}
                     >
-                        {displayName}
+                        {paramsPreview}
                     </span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                    {getStatusBadge(state)}
-                    {durationLabel ? (
-                        <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
-                            <ClockIcon className="size-3.5 shrink-0" />
-                            <span className="whitespace-nowrap">{durationLabel}</span>
-                        </div>
-                    ) : null}
-                </div>
+                )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+                {getStatusBadge(state)}
+                {durationLabel ? (
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
+                        <ClockIcon className="size-3.5 shrink-0" />
+                        <span className="whitespace-nowrap">{durationLabel}</span>
+                    </div>
+                ) : null}
             </div>
             <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
         </CollapsibleTrigger>
