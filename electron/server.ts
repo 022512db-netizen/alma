@@ -10046,6 +10046,22 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         }
                     }
 
+                    // Extract cache write tokens from provider metadata (Anthropic-specific)
+                    // providerMetadata.anthropic.cacheCreationInputTokens contains the tokens written to cache
+                    let cacheWriteInputTokens: number | undefined;
+                    try {
+                        // AI SDK exposes providerMetadata as a promise on the result
+                        const providerMetadata: any = await withTimeout(
+                            (result as any).providerMetadata ?? (result as any).experimental_providerMetadata,
+                            USAGE_METRICS_TIMEOUT_MS
+                        );
+                        if (providerMetadata?.anthropic?.cacheCreationInputTokens) {
+                            cacheWriteInputTokens = providerMetadata.anthropic.cacheCreationInputTokens;
+                        }
+                    } catch (providerMetadataError) {
+                        // Provider metadata not available or timed out - this is normal for non-Anthropic providers
+                    }
+
                     const timeToFirstTokenMs = firstTokenTimestamp != null ? firstTokenTimestamp - generationRequestedAt : undefined;
                     const overallDurationMs = lastStreamTimestamp != null ? lastStreamTimestamp - generationRequestedAt : undefined;
                     const streamingDurationMs =
@@ -10084,7 +10100,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         typeof totalUsage?.outputTokens === 'number' ||
                         typeof totalUsage?.totalTokens === 'number' ||
                         typeof totalUsage?.reasoningTokens === 'number' ||
-                        typeof totalUsage?.cachedInputTokens === 'number';
+                        typeof totalUsage?.cachedInputTokens === 'number' ||
+                        typeof cacheWriteInputTokens === 'number';
 
                     if (
                         hasUsageNumbers ||
@@ -10098,6 +10115,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             totalTokens: totalUsage?.totalTokens,
                             reasoningTokens: totalUsage?.reasoningTokens,
                             cachedInputTokens: totalUsage?.cachedInputTokens,
+                            cacheWriteInputTokens,
                             timeToFirstTokenMs: typeof timeToFirstTokenMs === 'number' ? Math.max(0, Math.round(timeToFirstTokenMs)) : undefined,
                             streamingDurationMs: typeof streamingDurationMs === 'number' ? Math.max(0, Math.round(streamingDurationMs)) : undefined,
                             tokensPerSecond,
@@ -10138,6 +10156,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     inputTokens: totalUsage.inputTokens,
                                     outputTokens: totalUsage.outputTokens,
                                     cachedInputTokens: totalUsage.cachedInputTokens,
+                                    cacheWriteInputTokens,
                                     reasoningTokens: totalUsage.reasoningTokens,
                                     totalTokens: totalUsage.totalTokens,
                                 },
@@ -10158,6 +10177,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                   totalTokens: totalUsage.totalTokens,
                                   reasoningTokens: totalUsage.reasoningTokens,
                                   cachedInputTokens: totalUsage.cachedInputTokens,
+                                  cacheWriteInputTokens,
                               }
                             : undefined,
                         toolCallsCount: toolTimingTracker.durations.size,
@@ -10188,6 +10208,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                                     completionTokens: totalUsage.outputTokens ?? 0,
                                                     totalTokens: totalUsage.totalTokens ?? 0,
                                                     cachedInputTokens: totalUsage.cachedInputTokens,
+                                                    cacheWriteInputTokens,
                                                 },
                                             },
                                             pricing: caps.pricing,
@@ -15225,7 +15246,8 @@ Rules:
             const summary = {
                 totalInputTokens: 0,
                 totalOutputTokens: 0,
-                totalCachedTokens: 0,
+                totalCachedTokens: 0, // Cache read tokens
+                totalCacheWriteTokens: 0, // Cache write tokens
                 totalReasoningTokens: 0,
                 totalTokens: 0,
                 totalCost: 0,
@@ -15241,6 +15263,7 @@ Rules:
                     inputTokens: number;
                     outputTokens: number;
                     cachedTokens: number;
+                    cacheWriteTokens: number;
                     reasoningTokens: number;
                     totalTokens: number;
                     cost: number;
@@ -15257,6 +15280,7 @@ Rules:
                     inputTokens: number;
                     outputTokens: number;
                     cachedTokens: number;
+                    cacheWriteTokens: number;
                     reasoningTokens: number;
                     totalTokens: number;
                     cost: number;
@@ -15271,6 +15295,7 @@ Rules:
                     inputTokens: number;
                     outputTokens: number;
                     cachedTokens: number;
+                    cacheWriteTokens: number;
                     reasoningTokens: number;
                     totalTokens: number;
                     cost: number;
@@ -15294,6 +15319,7 @@ Rules:
                     inputTokens: row.inputTokens,
                     outputTokens: row.outputTokens,
                     cachedInputTokens: row.cachedTokens,
+                    cacheWriteInputTokens: row.cacheWriteTokens,
                 };
                 const costResult = calculateCost(tokenUsage, pricing);
                 const cost = costResult.totalCost;
@@ -15302,6 +15328,7 @@ Rules:
                 summary.totalInputTokens += row.inputTokens;
                 summary.totalOutputTokens += row.outputTokens;
                 summary.totalCachedTokens += row.cachedTokens;
+                summary.totalCacheWriteTokens += row.cacheWriteTokens;
                 summary.totalReasoningTokens += row.reasoningTokens;
                 summary.totalTokens += row.totalTokens;
                 summary.totalCost += cost;
@@ -15332,6 +15359,7 @@ Rules:
                             inputTokens: 0,
                             outputTokens: 0,
                             cachedTokens: 0,
+                            cacheWriteTokens: 0,
                             reasoningTokens: 0,
                             totalTokens: 0,
                             cost: 0,
@@ -15341,6 +15369,7 @@ Rules:
                     byProvider[msgProviderId].inputTokens += row.inputTokens;
                     byProvider[msgProviderId].outputTokens += row.outputTokens;
                     byProvider[msgProviderId].cachedTokens += row.cachedTokens;
+                    byProvider[msgProviderId].cacheWriteTokens += row.cacheWriteTokens;
                     byProvider[msgProviderId].reasoningTokens += row.reasoningTokens;
                     byProvider[msgProviderId].totalTokens += row.totalTokens;
                     byProvider[msgProviderId].cost += cost;
@@ -15357,6 +15386,7 @@ Rules:
                         inputTokens: 0,
                         outputTokens: 0,
                         cachedTokens: 0,
+                        cacheWriteTokens: 0,
                         reasoningTokens: 0,
                         totalTokens: 0,
                         cost: 0,
@@ -15366,6 +15396,7 @@ Rules:
                 byModel[modelKey].inputTokens += row.inputTokens;
                 byModel[modelKey].outputTokens += row.outputTokens;
                 byModel[modelKey].cachedTokens += row.cachedTokens;
+                byModel[modelKey].cacheWriteTokens += row.cacheWriteTokens;
                 byModel[modelKey].reasoningTokens += row.reasoningTokens;
                 byModel[modelKey].totalTokens += row.totalTokens;
                 byModel[modelKey].cost += cost;
@@ -15379,6 +15410,7 @@ Rules:
                         inputTokens: 0,
                         outputTokens: 0,
                         cachedTokens: 0,
+                        cacheWriteTokens: 0,
                         reasoningTokens: 0,
                         totalTokens: 0,
                         cost: 0,
@@ -15388,6 +15420,7 @@ Rules:
                 byDate[dateKey].inputTokens += row.inputTokens;
                 byDate[dateKey].outputTokens += row.outputTokens;
                 byDate[dateKey].cachedTokens += row.cachedTokens;
+                byDate[dateKey].cacheWriteTokens += row.cacheWriteTokens;
                 byDate[dateKey].reasoningTokens += row.reasoningTokens;
                 byDate[dateKey].totalTokens += row.totalTokens;
                 byDate[dateKey].cost += cost;

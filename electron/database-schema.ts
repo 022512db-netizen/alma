@@ -7,7 +7,8 @@ export interface ChatMessageUsageMetadata {
     outputTokens?: number;
     totalTokens?: number;
     reasoningTokens?: number;
-    cachedInputTokens?: number;
+    cachedInputTokens?: number; // Cache read tokens (from cache_read_input_tokens)
+    cacheWriteInputTokens?: number; // Cache write tokens (from cache_creation_input_tokens)
     timeToFirstTokenMs?: number;
     streamingDurationMs?: number;
     tokensPerSecond?: number;
@@ -604,7 +605,8 @@ export const usageRecords = sqliteTable('usage_records', {
     date: text('date').notNull(), // Pre-computed date in YYYY-MM-DD format
     inputTokens: integer('input_tokens').default(0),
     outputTokens: integer('output_tokens').default(0),
-    cachedInputTokens: integer('cached_input_tokens').default(0),
+    cachedInputTokens: integer('cached_input_tokens').default(0), // Cache read tokens
+    cacheWriteInputTokens: integer('cache_write_input_tokens').default(0), // Cache write tokens
     reasoningTokens: integer('reasoning_tokens').default(0),
     totalTokens: integer('total_tokens').default(0),
     timestamp: text('timestamp').notNull(),

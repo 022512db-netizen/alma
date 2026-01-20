@@ -446,6 +446,7 @@ export class DatabaseService {
                 input_tokens INTEGER DEFAULT 0,
                 output_tokens INTEGER DEFAULT 0,
                 cached_input_tokens INTEGER DEFAULT 0,
+                cache_write_input_tokens INTEGER DEFAULT 0,
                 reasoning_tokens INTEGER DEFAULT 0,
                 total_tokens INTEGER DEFAULT 0,
                 timestamp TEXT NOT NULL,
@@ -757,6 +758,10 @@ export class DatabaseService {
         } catch (e) {
             console.error('Error migrating plugin_permissions table:', e);
         }
+        // Migration: Add cache_write_input_tokens column to usage_records for tracking cache write tokens
+        try {
+            this.sqlite.exec('ALTER TABLE usage_records ADD COLUMN cache_write_input_tokens INTEGER DEFAULT 0');
+        } catch {}
 
         // Create indexes that depend on migrated columns
         try {
@@ -4022,6 +4027,7 @@ export class DatabaseService {
             inputTokens: number;
             outputTokens: number;
             cachedTokens: number;
+            cacheWriteTokens: number;
             reasoningTokens: number;
             totalTokens: number;
             messageCount: number;
@@ -4059,6 +4065,7 @@ export class DatabaseService {
                 SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.inputTokens') AS INTEGER), 0)) as inputTokens,
                 SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.outputTokens') AS INTEGER), 0)) as outputTokens,
                 SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.cachedInputTokens') AS INTEGER), 0)) as cachedTokens,
+                SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.cacheWriteInputTokens') AS INTEGER), 0)) as cacheWriteTokens,
                 SUM(COALESCE(CAST(json_extract(m.metadata, '$.usage.reasoningTokens') AS INTEGER), 0)) as reasoningTokens,
                 SUM(
                     COALESCE(CAST(json_extract(m.metadata, '$.usage.totalTokens') AS INTEGER), 0) +
@@ -4081,6 +4088,7 @@ export class DatabaseService {
             inputTokens: number;
             outputTokens: number;
             cachedTokens: number;
+            cacheWriteTokens: number;
             reasoningTokens: number;
             totalTokens: number;
             messageCount: number;
@@ -4146,6 +4154,7 @@ export class DatabaseService {
             inputTokens?: number;
             outputTokens?: number;
             cachedInputTokens?: number;
+            cacheWriteInputTokens?: number;
             reasoningTokens?: number;
             totalTokens?: number;
         };
@@ -4177,6 +4186,7 @@ export class DatabaseService {
             inputTokens: usage.inputTokens ?? 0,
             outputTokens: usage.outputTokens ?? 0,
             cachedInputTokens: usage.cachedInputTokens ?? 0,
+            cacheWriteInputTokens: usage.cacheWriteInputTokens ?? 0,
             reasoningTokens: usage.reasoningTokens ?? 0,
             totalTokens,
             timestamp,
@@ -4194,6 +4204,7 @@ export class DatabaseService {
                         inputTokens: newRecord.inputTokens,
                         outputTokens: newRecord.outputTokens,
                         cachedInputTokens: newRecord.cachedInputTokens,
+                        cacheWriteInputTokens: newRecord.cacheWriteInputTokens,
                         reasoningTokens: newRecord.reasoningTokens,
                         totalTokens: newRecord.totalTokens,
                     },
@@ -4216,6 +4227,7 @@ export class DatabaseService {
             inputTokens: number;
             outputTokens: number;
             cachedTokens: number;
+            cacheWriteTokens: number;
             reasoningTokens: number;
             totalTokens: number;
             messageCount: number;
@@ -4261,6 +4273,7 @@ export class DatabaseService {
                 SUM(COALESCE(input_tokens, 0)) as inputTokens,
                 SUM(COALESCE(output_tokens, 0)) as outputTokens,
                 SUM(COALESCE(cached_input_tokens, 0)) as cachedTokens,
+                SUM(COALESCE(cache_write_input_tokens, 0)) as cacheWriteTokens,
                 SUM(COALESCE(reasoning_tokens, 0)) as reasoningTokens,
                 SUM(COALESCE(total_tokens, 0)) as totalTokens,
                 COUNT(*) as messageCount
@@ -4276,6 +4289,7 @@ export class DatabaseService {
             inputTokens: number;
             outputTokens: number;
             cachedTokens: number;
+            cacheWriteTokens: number;
             reasoningTokens: number;
             totalTokens: number;
             messageCount: number;
@@ -4482,6 +4496,7 @@ export class DatabaseService {
                 inputTokens?: number;
                 outputTokens?: number;
                 cachedInputTokens?: number;
+                cacheWriteInputTokens?: number;
                 reasoningTokens?: number;
                 totalTokens?: number;
             };
@@ -4494,9 +4509,9 @@ export class DatabaseService {
         const insertStmt = this.sqlite.prepare(`
             INSERT OR IGNORE INTO usage_records (
                 id, message_id, thread_id, model, provider_id, date,
-                input_tokens, output_tokens, cached_input_tokens,
+                input_tokens, output_tokens, cached_input_tokens, cache_write_input_tokens,
                 reasoning_tokens, total_tokens, timestamp, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
 
         const insertMany = this.sqlite.transaction((rows: typeof records) => {
@@ -4515,6 +4530,7 @@ export class DatabaseService {
                     row.usage.inputTokens ?? 0,
                     row.usage.outputTokens ?? 0,
                     row.usage.cachedInputTokens ?? 0,
+                    row.usage.cacheWriteInputTokens ?? 0,
                     row.usage.reasoningTokens ?? 0,
                     totalTokens,
                     row.timestamp,

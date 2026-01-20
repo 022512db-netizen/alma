@@ -3,7 +3,8 @@ import type { APIServerInfo } from '@/types';
 export interface UsageSummary {
     totalInputTokens: number;
     totalOutputTokens: number;
-    totalCachedTokens: number;
+    totalCachedTokens: number; // Cache read tokens
+    totalCacheWriteTokens: number; // Cache write tokens
     totalReasoningTokens: number;
     totalTokens: number;
     totalCost: number;
@@ -16,7 +17,8 @@ export interface UsageByProvider {
     providerType: string;
     inputTokens: number;
     outputTokens: number;
-    cachedTokens: number;
+    cachedTokens: number; // Cache read tokens
+    cacheWriteTokens: number; // Cache write tokens
     reasoningTokens: number;
     totalTokens: number;
     cost: number;
@@ -29,7 +31,8 @@ export interface UsageByModel {
     providerName: string;
     inputTokens: number;
     outputTokens: number;
-    cachedTokens: number;
+    cachedTokens: number; // Cache read tokens
+    cacheWriteTokens: number; // Cache write tokens
     reasoningTokens: number;
     totalTokens: number;
     cost: number;
@@ -40,7 +43,8 @@ export interface UsageByDate {
     date: string;
     inputTokens: number;
     outputTokens: number;
-    cachedTokens: number;
+    cachedTokens: number; // Cache read tokens
+    cacheWriteTokens: number; // Cache write tokens
     reasoningTokens: number;
     totalTokens: number;
     cost: number;

@@ -31,6 +31,7 @@ export interface ChatMessageDidReceiveInput {
             completionTokens: number;
             totalTokens: number;
             cachedInputTokens?: number;
+            cacheWriteInputTokens?: number;
         };
     };
     /** Pricing info for the model (costs per million tokens in USD) */
@@ -38,6 +39,7 @@ export interface ChatMessageDidReceiveInput {
         input?: number;
         output?: number;
         cacheRead?: number;
+        cacheWrite?: number;
     };
 }
 
@@ -185,12 +187,14 @@ export interface ThreadActivatedInput {
         completionTokens: number;
         totalTokens: number;
         cachedInputTokens?: number;
+        cacheWriteInputTokens?: number;
     };
     /** Pricing info for the model (costs per million tokens in USD) */
     pricing?: {
         input?: number;
         output?: number;
         cacheRead?: number;
+        cacheWrite?: number;
     };
 }
 

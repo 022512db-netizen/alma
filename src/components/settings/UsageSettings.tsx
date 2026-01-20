@@ -302,7 +302,7 @@ export function UsageSettings() {
             )}
 
             {/* Summary Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 <Card className="gap-1">
                     <CardHeader className="pb-0">
                         <CardDescription className="flex items-center gap-2">
@@ -355,11 +355,23 @@ export function UsageSettings() {
                     <CardHeader className="pb-0">
                         <CardDescription className="flex items-center gap-2">
                             <Database className="size-4" />
-                            {t('settings.usage.cachedTokens')}
+                            {t('settings.usage.cacheRead')}
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
                         <p className="text-2xl font-bold">{formatNumber(summary.totalCachedTokens)}</p>
+                    </CardContent>
+                </Card>
+
+                <Card className="gap-1">
+                    <CardHeader className="pb-0">
+                        <CardDescription className="flex items-center gap-2">
+                            <Database className="size-4" />
+                            {t('settings.usage.cacheWrite')}
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                        <p className="text-2xl font-bold">{formatNumber(summary.totalCacheWriteTokens)}</p>
                     </CardContent>
                 </Card>
             </div>
@@ -439,7 +451,8 @@ export function UsageSettings() {
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.messages')}</th>
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.inputTokens')}</th>
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.outputTokens')}</th>
-                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.cachedTokens')}</th>
+                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.cacheRead')}</th>
+                                        <th className="text-right py-2 px-3 font-medium">{t('settings.usage.cacheWrite')}</th>
                                         <th className="text-right py-2 px-3 font-medium">{t('settings.usage.cost')}</th>
                                     </tr>
                                 </thead>
@@ -452,6 +465,7 @@ export function UsageSettings() {
                                             <td className="py-2 px-3 text-right">{formatNumber(m.inputTokens)}</td>
                                             <td className="py-2 px-3 text-right">{formatNumber(m.outputTokens)}</td>
                                             <td className="py-2 px-3 text-right">{formatNumber(m.cachedTokens)}</td>
+                                            <td className="py-2 px-3 text-right">{formatNumber(m.cacheWriteTokens)}</td>
                                             <td className="py-2 px-3 text-right font-medium">{formatCost(m.cost)}</td>
                                         </tr>
                                     ))}

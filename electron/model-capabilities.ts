@@ -694,7 +694,8 @@ export function getModelPricingSync(modelId: string, providerType?: string): Mod
 export interface TokenUsage {
     inputTokens: number;
     outputTokens: number;
-    cachedInputTokens?: number;
+    cachedInputTokens?: number; // Cache read tokens
+    cacheWriteInputTokens?: number; // Cache write tokens
 }
 
 /**
@@ -706,17 +707,18 @@ export interface TokenUsage {
 export function calculateCost(
     usage: TokenUsage,
     pricing: ModelPricing | undefined
-): { inputCost: number; outputCost: number; cacheCost: number; totalCost: number } {
+): { inputCost: number; outputCost: number; cacheReadCost: number; cacheWriteCost: number; totalCost: number } {
     if (!pricing) {
-        return { inputCost: 0, outputCost: 0, cacheCost: 0, totalCost: 0 };
+        return { inputCost: 0, outputCost: 0, cacheReadCost: 0, cacheWriteCost: 0, totalCost: 0 };
     }
 
     const inputCost = pricing.input ? (usage.inputTokens / 1_000_000) * pricing.input : 0;
     const outputCost = pricing.output ? (usage.outputTokens / 1_000_000) * pricing.output : 0;
-    const cacheCost = pricing.cacheRead && usage.cachedInputTokens ? (usage.cachedInputTokens / 1_000_000) * pricing.cacheRead : 0;
-    const totalCost = inputCost + outputCost + cacheCost;
+    const cacheReadCost = pricing.cacheRead && usage.cachedInputTokens ? (usage.cachedInputTokens / 1_000_000) * pricing.cacheRead : 0;
+    const cacheWriteCost = pricing.cacheWrite && usage.cacheWriteInputTokens ? (usage.cacheWriteInputTokens / 1_000_000) * pricing.cacheWrite : 0;
+    const totalCost = inputCost + outputCost + cacheReadCost + cacheWriteCost;
 
-    return { inputCost, outputCost, cacheCost, totalCost };
+    return { inputCost, outputCost, cacheReadCost, cacheWriteCost, totalCost };
 }
 
 /**
@@ -727,7 +729,7 @@ export async function calculateModelCost(
     modelId: string,
     usage: TokenUsage,
     providerType?: string
-): Promise<{ inputCost: number; outputCost: number; cacheCost: number; totalCost: number; pricing: ModelPricing | undefined }> {
+): Promise<{ inputCost: number; outputCost: number; cacheReadCost: number; cacheWriteCost: number; totalCost: number; pricing: ModelPricing | undefined }> {
     const pricing = await getModelPricing(modelId, providerType);
     const costs = calculateCost(usage, pricing);
     return { ...costs, pricing };

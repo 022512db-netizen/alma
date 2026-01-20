@@ -1656,6 +1656,8 @@ export const ChatMessageCard = memo(function ChatMessageCard({
         ? [
               { key: 'inputTokens', label: t('chat.messageMenu.inputTokens'), value: formatTokenValue(usageStats.inputTokens) },
               { key: 'outputTokens', label: t('chat.messageMenu.outputTokens'), value: formatTokenValue(usageStats.outputTokens) },
+              { key: 'cacheRead', label: t('chat.messageMenu.cacheRead'), value: formatTokenValue(usageStats.cachedInputTokens) },
+              { key: 'cacheWrite', label: t('chat.messageMenu.cacheWrite'), value: formatTokenValue(usageStats.cacheWriteInputTokens) },
               { key: 'totalTokens', label: t('chat.messageMenu.totalTokens'), value: formatTokenValue(usageStats.totalTokens) },
               { key: 'ttft', label: t('chat.messageMenu.timeToFirstToken'), value: formatDurationValue(usageStats.timeToFirstTokenMs) },
               { key: 'tps', label: t('chat.messageMenu.tokensPerSecond'), value: formatTokensPerSecondValue(usageStats.tokensPerSecond) },

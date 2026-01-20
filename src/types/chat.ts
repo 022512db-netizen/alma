@@ -65,7 +65,8 @@ export interface GenerationCompletedData {
         outputTokens?: number;
         totalTokens?: number;
         reasoningTokens?: number;
-        cachedInputTokens?: number;
+        cachedInputTokens?: number; // Cache read tokens
+        cacheWriteInputTokens?: number; // Cache write tokens
     };
     toolCallsCount: number;
     durationMs: number;
