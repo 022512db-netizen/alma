@@ -1192,6 +1192,25 @@
         "maximize": "最大化",
         "close": "关闭"
     },
+    "share": {
+        "title": "分享对话",
+        "selectMessages": "已选择 {{selected}} / {{total}} 条消息",
+        "selectAll": "全选",
+        "deselectAll": "取消全选",
+        "user": "用户",
+        "assistant": "助手",
+        "includeHeader": "包含标题头",
+        "includeTimestamp": "包含时间戳",
+        "preview": "预览",
+        "previewHint": "滚轮缩放，拖拽平移",
+        "noMessagesSelected": "未选择消息",
+        "saveAsPng": "保存为 PNG",
+        "copyToClipboard": "复制到剪贴板",
+        "savedToFile": "图片保存成功",
+        "copiedToClipboard": "图片已复制到剪贴板",
+        "exportFailed": "导出图片失败",
+        "copyFailed": "复制图片失败"
+    },
     "common": {
         "ok": "确定",
         "cancel": "取消",
@@ -1534,6 +1553,8 @@
         "setAsDefault": "设为默认",
         "clearDefault": "取消默认",
         "isDefault": "默认",
-        "noDefault": "无（使用临时目录）"
+        "noDefault": "无（使用临时目录）",
+        "autoWorktree": "自动工作树",
+        "autoWorktreeDescription": "为每个新对话自动创建 git 工作树"
     }
 }

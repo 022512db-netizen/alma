@@ -34,7 +34,7 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isOpen, setIsOpen] = useState(false);
 
-    // Load workspaces
+    // Load workspaces (backend already excludes worktrees by default)
     const loadWorkspaces = useCallback(async () => {
         try {
             const list = await workspaceApiClient.getWorkspaces();
@@ -69,10 +69,17 @@ export const WorkspaceSelectorAction = memo(function WorkspaceSelectorAction({
         }
     }, [currentWorkspaceId]);
 
-    // Load workspaces on mount
+    // Load workspaces on mount and when selector opens
     useEffect(() => {
         loadWorkspaces();
     }, [loadWorkspaces]);
+
+    // Refresh workspaces when selector opens
+    useEffect(() => {
+        if (isOpen) {
+            loadWorkspaces();
+        }
+    }, [isOpen, loadWorkspaces]);
 
     const handleSelectDirectory = useCallback(async () => {
         if (typeof window === 'undefined' || !window.selectDirectory) {

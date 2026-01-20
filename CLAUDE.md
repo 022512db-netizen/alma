@@ -104,6 +104,29 @@ The application uses SQLite for local data persistence:
 - **Chat Messages**: Individual messages within threads
 - **Database Location**: Local file in app data directory
 
+### Database Migrations (IMPORTANT)
+
+**When adding or modifying database schema fields, you MUST also add migration logic in `electron/database-sqlite.ts`.**
+
+The project uses a lightweight migration pattern with try-catch `ALTER TABLE` statements. Example:
+
+```typescript
+// Migration: Add new_column to some_table
+try {
+    this.sqlite.exec('ALTER TABLE some_table ADD COLUMN new_column TEXT');
+} catch {}
+try {
+    this.sqlite.exec('ALTER TABLE some_table ADD COLUMN another_column INTEGER NOT NULL DEFAULT 0');
+} catch {}
+```
+
+**Why this is critical:**
+- Users have existing databases with data they cannot lose
+- Without migrations, the app will crash with "no such column" errors
+- Schema changes in `database-schema.ts` alone are NOT enough - they only apply to new databases
+
+**Location:** Add migrations in the `runMigrations()` method in `electron/database-sqlite.ts`, following the existing pattern.
+
 ### Custom Window Controls & Cross-Platform UI
 
 - **Custom Title Bar**: Uses `titleBarStyle: 'hidden'` for unified cross-platform window chrome

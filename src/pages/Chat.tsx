@@ -2289,6 +2289,30 @@ export function Chat({
                 </Button>
             )}
 
+            {/* Share button - temporarily hidden until feature is complete */}
+            {/* {currentThread && currentThread.messages.length > 0 && (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <Button
+                            onClick={() => {
+                                window.ipcRenderer.invoke('share-window-open', {
+                                    messages: currentThread.messages,
+                                    title: currentThread.title,
+                                    threadId: currentThread.id,
+                                });
+                            }}
+                            size="icon"
+                            variant="outline"
+                            className="absolute w-9 h-9 rounded-full right-4 z-10 border border-border/60 bg-background/70 text-foreground/80 shadow-lg transition-transform duration-200 hover:scale-110 hover:text-foreground supports-[backdrop-filter]:backdrop-blur-lg dark:border-white/10 dark:bg-background/30 dark:text-white/80"
+                            style={{ bottom: `${inputHeight + 16 + 10}px` }}
+                        >
+                            <Share2 className="h-4 w-4" />
+                        </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="left">{t('share.title')}</TooltipContent>
+                </Tooltip>
+            )} */}
+
             <div
                 ref={inputContainerRef}
                 className="relative w-full transition-opacity ease-out pr-2.5"

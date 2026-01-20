@@ -1,5 +1,6 @@
 import type { APIServerInfo } from '@/types';
 import type { GitStatus, GitCommit, GitCommitDetail, GitBranch, GitStash, GitRemote } from '@/types/git';
+import type { GitWorktree, CreateWorktreeInput, CreateWorktreeResponse, WorktrunkStatus } from '@/types/worktree';
 
 export interface Workspace {
     id: string;
@@ -7,6 +8,11 @@ export interface Workspace {
     name: string;
     isTemporary: boolean;
     showInList: boolean;
+    // Worktree fields
+    isWorktree?: boolean;
+    parentWorkspaceId?: string | null;
+    worktreeBranch?: string | null;
+    autoWorktree?: boolean;
     createdAt: string;
     updatedAt: string;
     threadCount?: number;
@@ -21,6 +27,7 @@ export interface CreateWorkspaceInput {
 export interface UpdateWorkspaceInput {
     name?: string;
     showInList?: boolean;
+    autoWorktree?: boolean;
 }
 
 class WorkspaceAPIClient {
@@ -376,6 +383,41 @@ class WorkspaceAPIClient {
     async generateCommitMessage(workspaceId: string): Promise<{ message: string }> {
         return this.request(`/api/workspaces/${workspaceId}/git/generate-commit-message`, {
             method: 'POST',
+        });
+    }
+
+    // Git worktree operations
+    async getWorktrees(workspaceId: string): Promise<{ worktrees: GitWorktree[] }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/worktrees`);
+    }
+
+    async createWorktree(workspaceId: string, input: CreateWorktreeInput): Promise<CreateWorktreeResponse> {
+        return this.request(`/api/workspaces/${workspaceId}/git/worktrees`, {
+            method: 'POST',
+            body: JSON.stringify(input),
+        });
+    }
+
+    async deleteWorktree(workspaceId: string, worktreePath: string, options?: { force?: boolean; deleteWorkspace?: boolean }): Promise<{ success: boolean }> {
+        return this.request(`/api/workspaces/${workspaceId}/git/worktrees`, {
+            method: 'DELETE',
+            body: JSON.stringify({
+                worktreePath,
+                force: options?.force ?? false,
+                deleteWorkspace: options?.deleteWorkspace ?? true,
+            }),
+        });
+    }
+
+    // Worktrunk status and installation
+    async getWorktrunkStatus(): Promise<WorktrunkStatus> {
+        return this.request('/api/worktrunk/status');
+    }
+
+    async installWorktrunk(options?: { version?: string; forceReinstall?: boolean }): Promise<WorktrunkStatus> {
+        return this.request('/api/worktrunk/install', {
+            method: 'POST',
+            body: JSON.stringify(options || {}),
         });
     }
 }

@@ -1187,6 +1187,25 @@
         "maximize": "最大化",
         "close": "閉じる"
     },
+    "share": {
+        "title": "会話を共有",
+        "selectMessages": "{{selected}} / {{total}} 件のメッセージを選択",
+        "selectAll": "すべて選択",
+        "deselectAll": "選択解除",
+        "user": "ユーザー",
+        "assistant": "アシスタント",
+        "includeHeader": "ヘッダーを含める",
+        "includeTimestamp": "タイムスタンプを含める",
+        "preview": "プレビュー",
+        "previewHint": "スクロールで拡大縮小、ドラッグで移動",
+        "noMessagesSelected": "メッセージが選択されていません",
+        "saveAsPng": "PNGとして保存",
+        "copyToClipboard": "クリップボードにコピー",
+        "savedToFile": "画像を保存しました",
+        "copiedToClipboard": "画像をクリップボードにコピーしました",
+        "exportFailed": "画像のエクスポートに失敗しました",
+        "copyFailed": "画像のコピーに失敗しました"
+    },
     "common": {
         "ok": "OK",
         "cancel": "キャンセル",
@@ -1529,6 +1548,8 @@
         "setAsDefault": "デフォルトに設定",
         "clearDefault": "デフォルトを解除",
         "isDefault": "デフォルト",
-        "noDefault": "なし（一時を使用）"
+        "noDefault": "なし（一時を使用）",
+        "autoWorktree": "自動ワークツリー",
+        "autoWorktreeDescription": "新しい会話ごとにgitワークツリーを自動作成"
     }
 }

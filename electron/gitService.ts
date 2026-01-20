@@ -697,6 +697,15 @@ export interface GitCommitDetail {
     };
 }
 
+// Worktree types
+export interface GitWorktree {
+    path: string;
+    head: string;
+    branch: string | null;
+    isMain: boolean;
+    isLocked: boolean;
+}
+
 // Get detailed commit information including diff
 export async function getCommitDetail(workspacePath: string, hash: string): Promise<GitCommitDetail> {
     // Get commit metadata
@@ -744,4 +753,174 @@ export async function getCommitDetail(workspacePath: string, hash: string): Prom
         diff: patchOutput,
         stats,
     };
+}
+
+// ============================================================================
+// Worktree Operations
+// ============================================================================
+
+// Get all worktrees for a repository
+export async function getWorktrees(workspacePath: string): Promise<GitWorktree[]> {
+    try {
+        // git worktree list --porcelain gives machine-readable output
+        const output = await runGit(workspacePath, ['worktree', 'list', '--porcelain']);
+        const worktrees: GitWorktree[] = [];
+
+        // Parse porcelain output - each worktree is separated by a blank line
+        // Format:
+        // worktree /path/to/worktree
+        // HEAD <commit-hash>
+        // branch refs/heads/<branch-name>  (or "detached" if detached HEAD)
+        // [locked [reason]]  (optional)
+        // (blank line)
+        const blocks = output.split('\n\n').filter(block => block.trim());
+
+        for (const block of blocks) {
+            const lines = block.split('\n').filter(line => line.trim());
+            let worktreePath = '';
+            let head = '';
+            let branch: string | null = null;
+            let isLocked = false;
+            let isMain = false;
+
+            for (const line of lines) {
+                if (line.startsWith('worktree ')) {
+                    worktreePath = line.substring('worktree '.length);
+                    // The first worktree in the list is typically the main one
+                    if (worktrees.length === 0) {
+                        isMain = true;
+                    }
+                } else if (line.startsWith('HEAD ')) {
+                    head = line.substring('HEAD '.length);
+                } else if (line.startsWith('branch ')) {
+                    // Extract branch name from refs/heads/<branch-name>
+                    const refPath = line.substring('branch '.length);
+                    branch = refPath.startsWith('refs/heads/') ? refPath.substring('refs/heads/'.length) : refPath;
+                } else if (line === 'detached') {
+                    branch = null;
+                } else if (line.startsWith('locked')) {
+                    isLocked = true;
+                } else if (line === 'bare') {
+                    // Skip bare worktrees
+                    continue;
+                }
+            }
+
+            if (worktreePath && head) {
+                worktrees.push({
+                    path: worktreePath,
+                    head,
+                    branch,
+                    isMain,
+                    isLocked,
+                });
+            }
+        }
+
+        return worktrees;
+    } catch (error) {
+        // If the command fails, the repo might not have worktree support or isn't a git repo
+        console.error('Error getting worktrees:', error);
+        return [];
+    }
+}
+
+// Create a new worktree
+export async function createWorktree(
+    workspacePath: string,
+    branch: string,
+    targetPath?: string,
+    createBranch: boolean = true
+): Promise<{ path: string; branch: string }> {
+    // Default target path is sibling directory named after the branch
+    const finalPath = targetPath || path.join(path.dirname(workspacePath), branch.replace(/\//g, '-'));
+
+    const args = ['worktree', 'add'];
+
+    if (createBranch) {
+        // Create new branch with -b flag
+        args.push('-b', branch, finalPath);
+    } else {
+        // Checkout existing branch
+        args.push(finalPath, branch);
+    }
+
+    await runGit(workspacePath, args);
+
+    return {
+        path: finalPath,
+        branch,
+    };
+}
+
+// Delete a worktree
+export async function deleteWorktree(workspacePath: string, worktreePath: string, force: boolean = false): Promise<void> {
+    const args = ['worktree', 'remove'];
+
+    if (force) {
+        args.push('--force');
+    }
+
+    args.push(worktreePath);
+
+    await runGit(workspacePath, args);
+
+    // Prune any stale worktree entries
+    await runGit(workspacePath, ['worktree', 'prune']);
+}
+
+// Check if a path is a git worktree (not the main repo)
+export async function isWorktree(workspacePath: string): Promise<boolean> {
+    try {
+        // Check if .git is a file (worktrees have .git as a file pointing to the main repo)
+        const gitPath = path.join(workspacePath, '.git');
+        const stats = fs.statSync(gitPath);
+        return stats.isFile();
+    } catch {
+        return false;
+    }
+}
+
+// Get the main repository path from a worktree
+export async function getMainRepoPath(workspacePath: string): Promise<string | null> {
+    try {
+        const isWt = await isWorktree(workspacePath);
+        if (!isWt) {
+            return null;
+        }
+
+        // Read .git file which contains: gitdir: /path/to/main/.git/worktrees/<name>
+        const gitFilePath = path.join(workspacePath, '.git');
+        const gitFileContent = fs.readFileSync(gitFilePath, 'utf-8').trim();
+
+        if (gitFileContent.startsWith('gitdir: ')) {
+            const gitDir = gitFileContent.substring('gitdir: '.length);
+            // gitDir is like /path/to/main/.git/worktrees/<name>
+            // We need to go up to get the main .git directory
+            const mainGitDir = path.resolve(gitDir, '..', '..');
+            // Then get the parent to get the repo root
+            const mainRepoPath = path.dirname(mainGitDir);
+            return mainRepoPath;
+        }
+
+        return null;
+    } catch (error) {
+        console.error('Error getting main repo path:', error);
+        return null;
+    }
+}
+
+// Lock a worktree to prevent it from being pruned
+export async function lockWorktree(workspacePath: string, worktreePath: string, reason?: string): Promise<void> {
+    const args = ['worktree', 'lock'];
+    if (reason) {
+        args.push('--reason', reason);
+    }
+    args.push(worktreePath);
+    await runGit(workspacePath, args);
+}
+
+// Unlock a worktree
+export async function unlockWorktree(workspacePath: string, worktreePath: string): Promise<void> {
+    await runGit(workspacePath, ['worktree', 'unlock', worktreePath]);
 }

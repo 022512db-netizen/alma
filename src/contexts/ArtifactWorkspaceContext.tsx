@@ -546,11 +546,9 @@ export function ArtifactWorkspaceProvider({ children }: { children: ReactNode })
                     // Default: open sidebar in artifact mode for new workspaces
                     setIsOpenState(true);
                     setActiveTabState('files');
-                } else {
-                    // Default: close sidebar for non-artifact workspaces without saved state
-                    setIsOpenState(false);
-                    setActiveTabState('files');
                 }
+                // For non-artifact workspaces without saved state, keep current sidebar state
+                // This prevents sidebar from closing when switching to auto-created worktrees
 
                 // Fetch initial file tree via HTTP as a backup
                 // (WebSocket should send file_tree_sync, but this ensures we have data)

@@ -183,6 +183,8 @@ let quickChatWin: BrowserWindow | null = null;
 let galleryWin: BrowserWindow | null = null;
 let lightboxWin: BrowserWindow | null = null;
 let liveCodingWin: BrowserWindow | null = null;
+let shareWin: BrowserWindow | null = null;
+let pendingShareData: { messages: unknown[]; title?: string; threadId?: string } | null = null;
 let tray: Tray | null = null;
 const promptAppRunnerWindows: Map<string, BrowserWindow> = new Map();
 const pendingPromptApps: Map<number, unknown> = new Map(); // webContentsId -> promptApp
@@ -353,6 +355,86 @@ function openSettingsWindow(initialTab?: string): string {
 
     // Setup context menu for text selection
     setupContextMenu(settingsWin);
+
+    return 'opened';
+}
+
+function openShareWindow(data: { messages: unknown[]; title?: string; threadId?: string }): string {
+    if (shareWin && !shareWin.isDestroyed()) {
+        // Update the data and focus the window
+        shareWin.webContents.send('share-data', data);
+        if (shareWin.isMinimized()) {
+            shareWin.restore();
+        }
+        shareWin.show();
+        shareWin.focus();
+        return 'focused';
+    }
+
+    pendingShareData = data;
+
+    const shareWidth = 900;
+    const shareHeight = 700;
+    let x: number | undefined;
+    let y: number | undefined;
+
+    if (win && !win.isDestroyed()) {
+        const winBounds = win.getBounds();
+        const display = screen.getDisplayMatching(winBounds);
+        x = Math.round(display.bounds.x + (display.bounds.width - shareWidth) / 2);
+        y = Math.round(display.bounds.y + (display.bounds.height - shareHeight) / 2);
+    }
+
+    const isMacShare = process.platform === 'darwin';
+
+    shareWin = new BrowserWindow({
+        width: shareWidth,
+        height: shareHeight,
+        x,
+        y,
+        minWidth: 600,
+        minHeight: 500,
+        title: 'Share Conversation',
+        show: false,
+        transparent: isMacShare,
+        backgroundColor: isMacShare ? undefined : '#1a1a2e',
+        modal: false,
+        resizable: true,
+        autoHideMenuBar: true,
+        titleBarStyle: isMacShare ? 'hiddenInset' : 'hidden',
+        trafficLightPosition: isMacShare ? { x: 20, y: 18 } : undefined,
+        webPreferences: {
+            preload: path.join(__dirname, '../preload/index.js'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            devTools: !app.isPackaged,
+        },
+    });
+
+    shareWin.once('ready-to-show', () => {
+        if (shareWin && !shareWin.isDestroyed()) {
+            shareWin.show();
+        }
+    });
+
+    if (VITE_DEV_SERVER_URL) {
+        shareWin.loadURL(VITE_DEV_SERVER_URL + '/share.html');
+    } else {
+        shareWin.loadFile(path.join(RENDERER_DIST, 'share.html'));
+    }
+
+    shareWin.webContents.once('did-finish-load', () => {
+        if (shareWin && !shareWin.isDestroyed()) {
+            applyLiquidGlassEffect(shareWin);
+        }
+    });
+
+    shareWin.on('closed', () => {
+        shareWin = null;
+        pendingShareData = null;
+    });
+
+    setupContextMenu(shareWin);
 
     return 'opened';
 }
@@ -1109,6 +1191,24 @@ ipcMain.handle('gallery-navigate-to-thread', (_, threadId: string) => {
         return 'navigated';
     }
     return 'failed';
+});
+
+// Share window handlers
+ipcMain.handle('share-window-open', (_, data: { messages: unknown[]; title?: string; threadId?: string }) => {
+    return openShareWindow(data);
+});
+
+ipcMain.on('share-window-ready', event => {
+    // Send pending share data when the share window is ready
+    if (pendingShareData) {
+        event.sender.send('share-data', pendingShareData);
+    }
+});
+
+ipcMain.handle('share-window-close', () => {
+    if (shareWin && !shareWin.isDestroyed()) {
+        shareWin.close();
+    }
 });
 
 // Lightbox window management IPC handlers

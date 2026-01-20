@@ -1192,6 +1192,25 @@
         "maximize": "Maximize",
         "close": "Close"
     },
+    "share": {
+        "title": "Share Conversation",
+        "selectMessages": "{{selected}} of {{total}} messages selected",
+        "selectAll": "Select All",
+        "deselectAll": "Deselect All",
+        "user": "User",
+        "assistant": "Assistant",
+        "includeHeader": "Include header",
+        "includeTimestamp": "Include timestamps",
+        "preview": "Preview",
+        "previewHint": "Scroll to zoom, drag to pan",
+        "noMessagesSelected": "No messages selected",
+        "saveAsPng": "Save as PNG",
+        "copyToClipboard": "Copy to Clipboard",
+        "savedToFile": "Image saved successfully",
+        "copiedToClipboard": "Image copied to clipboard",
+        "exportFailed": "Failed to export image",
+        "copyFailed": "Failed to copy image"
+    },
     "common": {
         "ok": "OK",
         "cancel": "Cancel",
@@ -1534,6 +1553,8 @@
         "setAsDefault": "Set as Default",
         "clearDefault": "Clear Default",
         "isDefault": "Default",
-        "noDefault": "None (use temporary)"
+        "noDefault": "None (use temporary)",
+        "autoWorktree": "Auto Worktree",
+        "autoWorktreeDescription": "Automatically create a git worktree for each new conversation"
     }
 }

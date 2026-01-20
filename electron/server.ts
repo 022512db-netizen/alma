@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import express from 'express';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import JSZip from 'jszip';
 import { app } from 'electron';
@@ -104,12 +105,14 @@ import { terminalManager } from './terminalManager';
 import { previewServerManager } from './previewServerManager';
 import { bunRuntime } from './bunRuntime';
 import * as gitService from './gitService';
+import * as worktrunkService from './worktrunkService';
 import { acpSessionManager, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import { shouldCompact, estimateTotalContextTokens, isOverflow, type TokenUsage, OUTPUT_TOKEN_MAX } from './token-counter';
 import { compactContext, fallbackCompaction, compactModelMessages, type CompactionResult } from './context-compactor';
 import { getModelCapabilities, getModelPricing, getModelPricingSync } from './model-capabilities';
 import { generateApiSpec } from './api-spec-generator';
+import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 const AUTO_SKILL_SELECTION = '__auto_skill__';
@@ -1616,6 +1619,15 @@ export class APIServer {
         this.app.post('/api/workspaces/:id/git/stash/apply', this.gitStashApply.bind(this));
         this.app.post('/api/workspaces/:id/git/stash/drop', this.gitStashDrop.bind(this));
         this.app.post('/api/workspaces/:id/git/generate-commit-message', this.generateCommitMessage.bind(this));
+
+        // Git worktree routes
+        this.app.get('/api/workspaces/:id/git/worktrees', this.getGitWorktrees.bind(this));
+        this.app.post('/api/workspaces/:id/git/worktrees', this.createGitWorktree.bind(this));
+        this.app.delete('/api/workspaces/:id/git/worktrees', this.deleteGitWorktree.bind(this));
+
+        // Worktrunk status and install routes
+        this.app.get('/api/worktrunk/status', this.getWorktrunkStatus.bind(this));
+        this.app.post('/api/worktrunk/install', this.installWorktrunkRoute.bind(this));
 
         // Generic workspace CRUD routes - must come after specific routes
         this.app.get('/api/workspaces/:id', this.getWorkspace.bind(this));
@@ -6855,6 +6867,20 @@ export class APIServer {
             .join('\n');
     }
 
+    // Generate a human-readable random name for worktrees (adjective-noun pattern like Docker)
+    private generateWorktreeName(): string {
+        return uniqueNamesGenerator({
+            dictionaries: [adjectives, animals],
+            separator: '-',
+            length: 2,
+            style: 'lowerCase',
+        });
+    }
+
+    private getWorktreeBaseDir(): string {
+        return path.join(os.homedir(), 'alma', 'worktrees');
+    }
+
     // Get memory settings from app settings
     private getMemorySettings(): {
         enabled: boolean;
@@ -7688,6 +7714,8 @@ ${memoryList}`;
         const thread = databaseService.getThreadById(threadId);
         let workspacePath: string | null = null;
 
+        console.log(`[AutoWorktree] Thread info: id=${threadId}, workspaceId=${thread?.workspaceId}, enableArtifacts=${thread?.enableArtifacts}`);
+
         // If artifacts mode is enabled, use the artifact workspace
         if (thread?.enableArtifacts && thread?.artifactWorkspaceId) {
             const artifactWorkspace = databaseService.getWorkspaceById(thread.artifactWorkspaceId);
@@ -7695,7 +7723,80 @@ ${memoryList}`;
             console.log(`[Workspace] Using artifact workspace for thread ${threadId}: ${workspacePath}`);
         } else if (thread?.workspaceId) {
             const workspace = databaseService.getWorkspaceById(thread.workspaceId);
-            workspacePath = workspace?.path || null;
+
+            // Check if this is the first message and autoWorktree is enabled
+            const existingMessages = databaseService.getMessagesByThreadId(threadId);
+            const isFirstMessage = existingMessages.length <= 1;
+
+            console.log(
+                `[AutoWorktree] Check: workspaceId=${thread.workspaceId}, workspace=${JSON.stringify(workspace)}, isFirstMessage=${isFirstMessage}, messageCount=${existingMessages.length}`
+            );
+
+            if (workspace && workspace.autoWorktree && isFirstMessage && !workspace.isWorktree) {
+                // Auto-create a worktree for this thread
+                try {
+                    const isGitRepo = await gitService.isGitRepo(workspace.path);
+                    if (isGitRepo) {
+                        // Generate a human-readable random name for the worktree
+                        const worktreeName = this.generateWorktreeName();
+
+                        // Create worktree in organized directory: ~/.alma/worktrees/<workspace_name>/<worktree_name>/
+                        const sanitizedWorkspaceName = workspace.name
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, '-')
+                            .replace(/^-+|-+$/g, '');
+                        const worktreeBaseDir = this.getWorktreeBaseDir();
+                        const targetPath = path.join(worktreeBaseDir, sanitizedWorkspaceName, worktreeName);
+
+                        // Ensure parent directory exists
+                        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+
+                        console.log(`[AutoWorktree] Creating worktree at: ${targetPath}`);
+
+                        // Create worktree using native git with custom path
+                        const worktreeResult = await gitService.createWorktree(workspace.path, worktreeName, targetPath, true);
+
+                        // Run dependency setup in background (copies node_modules, .env, etc.)
+                        worktrunkService.runDependencySetup(worktreeResult.path).catch(err => {
+                            console.error('[AutoWorktree] Failed to run dependency setup:', err);
+                        });
+
+                        // Create a linked workspace entry for this worktree
+                        const now = new Date().toISOString();
+                        const displayName = `${workspace.name} (${worktreeName})`;
+                        const newWorkspace = databaseService.createWorkspace({
+                            path: worktreeResult.path,
+                            name: displayName,
+                            isTemporary: false,
+                            showInList: true,
+                            isWorktree: true,
+                            parentWorkspaceId: workspace.id,
+                            worktreeBranch: worktreeName,
+                            createdAt: now,
+                            updatedAt: now,
+                        });
+
+                        // Update the thread to use the new worktree workspace
+                        databaseService.updateThread(threadId, { workspaceId: newWorkspace.id });
+                        workspacePath = worktreeResult.path;
+
+                        // Broadcast thread update to clients so UI reflects the new workspace
+                        const updatedThread = databaseService.getThreadById(threadId);
+                        if (updatedThread) {
+                            this.broadcastThreadSync('thread_updated', updatedThread);
+                        }
+
+                        console.log(`[AutoWorktree] Created worktree for thread ${threadId}: ${worktreeResult.path} (branch: ${worktreeName})`);
+                    } else {
+                        workspacePath = workspace?.path || null;
+                    }
+                } catch (error) {
+                    console.error('[AutoWorktree] Failed to create worktree:', error);
+                    workspacePath = workspace?.path || null;
+                }
+            } else {
+                workspacePath = workspace?.path || null;
+            }
         }
 
         // If thread has no workspace and this appears to be the first user message, create a temporary workspace
@@ -11761,7 +11862,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
     private async getWorkspaces(req: express.Request, res: express.Response) {
         try {
             const includeHiddenTemporary = req.query.includeHiddenTemporary === 'true';
-            const workspacesList = databaseService.getAllWorkspaces({ includeHiddenTemporary });
+            const includeWorktrees = req.query.includeWorktrees === 'true';
+            const workspacesList = databaseService.getAllWorkspaces({ includeHiddenTemporary, includeWorktrees });
 
             // Add thread count to each workspace
             const workspacesWithCounts = workspacesList.map(ws => ({
@@ -12933,6 +13035,151 @@ Rules:
         } catch (error: any) {
             console.error('Error generating commit message:', error);
             res.status(500).json({ error: error.message || 'Failed to generate commit message' });
+        }
+    }
+
+    // Git worktree operations
+    private async getGitWorktrees(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            const worktrees = await gitService.getWorktrees(workspace.path);
+            res.json({ worktrees });
+        } catch (error: any) {
+            console.error('Error getting git worktrees:', error);
+            res.status(500).json({ error: error.message || 'Failed to get git worktrees' });
+        }
+    }
+
+    private async createGitWorktree(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { branch, path: targetPath, createBranch = true, useWorktrunk = false, runSetup = true } = req.body;
+
+            if (!branch) {
+                return res.status(400).json({ error: 'Branch name is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            let worktreePath: string;
+            let worktreeBranch: string;
+
+            if (useWorktrunk) {
+                // Use worktrunk CLI if available
+                const wtStatus = await worktrunkService.detectWorktrunk();
+                if (wtStatus.isInstalled) {
+                    const wtResult = await worktrunkService.wtCreateWorktree(workspace.path, branch);
+                    worktreePath = wtResult.path;
+                    worktreeBranch = wtResult.branch;
+                } else {
+                    // Fall back to native git worktree
+                    const result = await gitService.createWorktree(workspace.path, branch, targetPath, createBranch);
+                    worktreePath = result.path;
+                    worktreeBranch = result.branch;
+                }
+            } else {
+                // Use native git worktree
+                const result = await gitService.createWorktree(workspace.path, branch, targetPath, createBranch);
+                worktreePath = result.path;
+                worktreeBranch = result.branch;
+            }
+
+            // Create a linked workspace entry for this worktree
+            const now = new Date().toISOString();
+            const worktreeName = `${workspace.name} (${worktreeBranch})`;
+            const newWorkspace = databaseService.createWorkspace({
+                path: worktreePath,
+                name: worktreeName,
+                isTemporary: false,
+                showInList: true,
+                isWorktree: true,
+                parentWorkspaceId: id,
+                worktreeBranch: worktreeBranch,
+                createdAt: now,
+                updatedAt: now,
+            });
+
+            // Run dependency setup if requested
+            let setupResult: worktrunkService.DependencySetupResult | null = null;
+            if (runSetup) {
+                setupResult = await worktrunkService.runDependencySetup(worktreePath);
+            }
+
+            res.json({
+                workspace: newWorkspace,
+                worktreePath,
+                branch: worktreeBranch,
+                setupResult,
+            });
+        } catch (error: any) {
+            console.error('Error creating git worktree:', error);
+            res.status(500).json({ error: error.message || 'Failed to create git worktree' });
+        }
+    }
+
+    private async deleteGitWorktree(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const { worktreePath, force = false, deleteWorkspace: deleteWorkspaceEntry = true } = req.body;
+
+            if (!worktreePath) {
+                return res.status(400).json({ error: 'Worktree path is required' });
+            }
+
+            const workspace = databaseService.getWorkspaceById(id);
+
+            if (!workspace) {
+                return res.status(404).json({ error: 'Workspace not found' });
+            }
+
+            // Delete the git worktree
+            await gitService.deleteWorktree(workspace.path, worktreePath, force);
+
+            // Delete the linked workspace entry if requested
+            if (deleteWorkspaceEntry) {
+                // Find workspace with this path and parentWorkspaceId
+                const allWorkspaces = databaseService.getAllWorkspaces({ includeHiddenTemporary: true });
+                const worktreeWorkspace = allWorkspaces.find(w => w.path === worktreePath && w.parentWorkspaceId === id);
+                if (worktreeWorkspace) {
+                    databaseService.deleteWorkspace(worktreeWorkspace.id);
+                }
+            }
+
+            res.json({ success: true });
+        } catch (error: any) {
+            console.error('Error deleting git worktree:', error);
+            res.status(500).json({ error: error.message || 'Failed to delete git worktree' });
+        }
+    }
+
+    private async getWorktrunkStatus(_req: express.Request, res: express.Response) {
+        try {
+            const status = await worktrunkService.detectWorktrunk();
+            res.json(status);
+        } catch (error: any) {
+            console.error('Error getting worktrunk status:', error);
+            res.status(500).json({ error: error.message || 'Failed to get worktrunk status' });
+        }
+    }
+
+    private async installWorktrunkRoute(req: express.Request, res: express.Response) {
+        try {
+            const { version, forceReinstall } = req.body as { version?: string; forceReinstall?: boolean };
+            const status = await worktrunkService.installWorktrunk({ version, forceReinstall });
+            res.json(status);
+        } catch (error: any) {
+            console.error('Error installing worktrunk:', error);
+            res.status(500).json({ error: error.message || 'Failed to install worktrunk' });
         }
     }
 

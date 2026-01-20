@@ -110,6 +110,11 @@ export const workspaces = sqliteTable('workspaces', {
     name: text('name').notNull(), // Display name
     isTemporary: integer('is_temporary', { mode: 'boolean' }).default(false).notNull(), // Whether this is an auto-created temp workspace
     showInList: integer('show_in_list', { mode: 'boolean' }).default(true).notNull(), // Whether to show in workspace selector (for hiding temp workspaces)
+    // Worktree support
+    isWorktree: integer('is_worktree', { mode: 'boolean' }).default(false).notNull(), // Whether this workspace is a git worktree
+    parentWorkspaceId: text('parent_workspace_id'), // Reference to parent workspace if this is a worktree (self-referential, can't use .references() here)
+    worktreeBranch: text('worktree_branch'), // Branch name for worktree workspaces
+    autoWorktree: integer('auto_worktree', { mode: 'boolean' }).default(false).notNull(), // Auto-create worktrees for new threads
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
 });
@@ -297,9 +302,16 @@ export const chatThreadsRelations = relations(chatThreads, ({ many, one }) => ({
     }),
 }));
 
-export const workspacesRelations = relations(workspaces, ({ many }) => ({
+export const workspacesRelations = relations(workspaces, ({ many, one }) => ({
     threads: many(chatThreads),
     previewServers: many(previewServers),
+    // Worktree relations (self-referential)
+    parentWorkspace: one(workspaces, {
+        fields: [workspaces.parentWorkspaceId],
+        references: [workspaces.id],
+        relationName: 'worktreeParent',
+    }),
+    childWorktrees: many(workspaces, { relationName: 'worktreeParent' }),
 }));
 
 export const previewServersRelations = relations(previewServers, ({ one }) => ({

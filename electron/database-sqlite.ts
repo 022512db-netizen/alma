@@ -6,7 +6,7 @@ import fs from 'fs';
 import { app } from 'electron';
 import { createRequire } from 'module';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, desc, asc, isNull, isNotNull, inArray, and } from 'drizzle-orm';
+import { eq, desc, asc, isNull, isNotNull, inArray, and, or } from 'drizzle-orm';
 import imageSize from 'image-size';
 import {
     chatThreads,
@@ -669,6 +669,19 @@ export class DatabaseService {
                     updated_at TEXT NOT NULL
                 )
             `);
+        } catch {}
+        // Migration: Add worktree support columns to workspaces table
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN is_worktree INTEGER NOT NULL DEFAULT 0');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN parent_workspace_id TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN worktree_branch TEXT');
+        } catch {}
+        try {
+            this.sqlite.exec('ALTER TABLE workspaces ADD COLUMN auto_worktree INTEGER NOT NULL DEFAULT 0');
         } catch {}
         // Migration: Add api_version column to providers for Azure OpenAI
         try {
@@ -3169,17 +3182,34 @@ export class DatabaseService {
     }
 
     // Workspace CRUD operations
-    getAllWorkspaces(options?: { includeHiddenTemporary?: boolean }): Workspace[] {
+    getAllWorkspaces(options?: { includeHiddenTemporary?: boolean; includeWorktrees?: boolean }): Workspace[] {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
 
-        if (options?.includeHiddenTemporary) {
-            return this.db.select().from(workspaces).orderBy(desc(workspaces.createdAt)).all();
+        const conditions: (ReturnType<typeof eq> | ReturnType<typeof or>)[] = [];
+
+        // By default, exclude worktrees (they are auto-created per thread)
+        // Use or(eq, isNull) to handle existing rows where isWorktree might be NULL
+        if (!options?.includeWorktrees) {
+            conditions.push(or(eq(workspaces.isWorktree, false), isNull(workspaces.isWorktree)));
         }
 
         // By default, only return workspaces where showInList is true
-        return this.db.select().from(workspaces).where(eq(workspaces.showInList, true)).orderBy(desc(workspaces.createdAt)).all();
+        if (!options?.includeHiddenTemporary) {
+            conditions.push(eq(workspaces.showInList, true));
+        }
+
+        if (conditions.length === 0) {
+            return this.db.select().from(workspaces).orderBy(desc(workspaces.createdAt)).all();
+        }
+
+        return this.db
+            .select()
+            .from(workspaces)
+            .where(and(...conditions))
+            .orderBy(desc(workspaces.createdAt))
+            .all();
     }
 
     getWorkspaceById(id: string): Workspace | undefined {
@@ -3196,7 +3226,17 @@ export class DatabaseService {
         return this.db.select().from(workspaces).where(eq(workspaces.path, workspacePath)).get();
     }
 
-    createWorkspace(data: { path: string; name: string; isTemporary?: boolean; showInList?: boolean }): Workspace {
+    createWorkspace(data: {
+        path: string;
+        name: string;
+        isTemporary?: boolean;
+        showInList?: boolean;
+        isWorktree?: boolean;
+        parentWorkspaceId?: string;
+        worktreeBranch?: string;
+        createdAt?: string;
+        updatedAt?: string;
+    }): Workspace {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -3210,8 +3250,11 @@ export class DatabaseService {
             name: data.name,
             isTemporary: data.isTemporary ?? false,
             showInList: data.showInList ?? true,
-            createdAt: now,
-            updatedAt: now,
+            isWorktree: data.isWorktree ?? false,
+            parentWorkspaceId: data.parentWorkspaceId ?? null,
+            worktreeBranch: data.worktreeBranch ?? null,
+            createdAt: data.createdAt ?? now,
+            updatedAt: data.updatedAt ?? now,
         };
 
         return this.db.insert(workspaces).values(newWorkspace).returning().get();
