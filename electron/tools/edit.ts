@@ -8,10 +8,18 @@ import { resolveWorkspacePath, relativeToWorkspace, assertFileExists } from './u
 // ============================================================================
 
 /**
- * Remove trailing whitespace from a string
+ * Normalize line endings to Unix style (\n)
+ * This handles Windows (\r\n) vs Unix (\n) line ending differences
+ */
+function normalizeLineEndings(str: string): string {
+    return str.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+/**
+ * Remove trailing whitespace (including \r) from a string
  */
 function trimTrailingSpace(str: string): string {
-    return str.replace(/[ \t]+$/, '');
+    return str.replace(/[ \t\r]+$/, '');
 }
 
 /**
@@ -123,12 +131,24 @@ export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof edi
         const original = await fs.readFile(resolved, 'utf8');
 
         // First try exact match
-        const occurrences = original.split(old_string).length - 1;
+        let occurrences = original.split(old_string).length - 1;
+
+        // If exact match failed, try with normalized line endings (Windows \r\n vs Unix \n)
+        let normalizedOldString = old_string;
+        let useNormalized = false;
+        if (occurrences === 0) {
+            normalizedOldString = normalizeLineEndings(old_string);
+            const normalizedOriginal = normalizeLineEndings(original);
+            occurrences = normalizedOriginal.split(normalizedOldString).length - 1;
+            useNormalized = occurrences > 0;
+        }
 
         if (occurrences === 0) {
-            // Exact match failed, try fuzzy matching
-            const originalLines = original.split('\n');
-            const targetLines = old_string.split('\n');
+            // Exact match failed (even with normalized line endings), try fuzzy matching
+            // Split by \n after normalizing to handle both Windows and Unix line endings
+            const normalizedOriginal = normalizeLineEndings(original);
+            const originalLines = normalizedOriginal.split('\n');
+            const targetLines = normalizeLineEndings(old_string).split('\n');
             const matchResult = fuzzyMatch(originalLines, targetLines);
 
             if (!matchResult) {
@@ -144,14 +164,24 @@ export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof edi
             // Fuzzy match found - perform the replacement
             const { startLine, endLine } = matchResult;
 
+            // Detect original file's line ending style to preserve it
+            const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
+
             // Prepare new lines, removing trailing spaces from each line (like avante.nvim does)
-            const newLines = new_string.split('\n').map(line => line.replace(/\s+$/, ''));
+            const newLines = normalizeLineEndings(new_string)
+                .split('\n')
+                .map(line => line.replace(/\s+$/, ''));
 
             // Build the updated content
             const beforeLines = originalLines.slice(0, startLine);
             const afterLines = originalLines.slice(endLine + 1);
             const updatedLines = [...beforeLines, ...newLines, ...afterLines];
-            const updated = updatedLines.join('\n');
+            let updated = updatedLines.join('\n');
+
+            // Restore original line endings if the file used \r\n
+            if (originalLineEnding === '\r\n') {
+                updated = updated.replace(/\n/g, '\r\n');
+            }
 
             await fs.writeFile(resolved, updated, 'utf8');
 
@@ -174,15 +204,30 @@ export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof edi
         // Exact match found - use original logic
         let updated: string;
         let replacements = 1;
-        let changeIndex = original.indexOf(old_string);
+
+        // Determine which strings to use for matching and replacement
+        const searchString = useNormalized ? normalizedOldString : old_string;
+        const workingContent = useNormalized ? normalizeLineEndings(original) : original;
+
+        // Detect original file's line ending style to preserve it
+        const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
+        // Normalize new_string to use the same line ending as the original file
+        const normalizedNewString = useNormalized ? normalizeLineEndings(new_string).replace(/\n/g, originalLineEnding) : new_string;
+
+        let changeIndex = workingContent.indexOf(searchString);
         // Calculate start line number (1-indexed)
-        const startLine = original.slice(0, changeIndex).split('\n').length;
+        const startLine = workingContent.slice(0, changeIndex).split('\n').length;
         if (replace_all) {
-            updated = original.split(old_string).join(new_string);
+            updated = workingContent.split(searchString).join(normalizedNewString);
             replacements = occurrences;
-            changeIndex = new_string ? updated.indexOf(new_string) : changeIndex;
+            changeIndex = normalizedNewString ? updated.indexOf(normalizedNewString) : changeIndex;
         } else {
-            updated = `${original.slice(0, changeIndex)}${new_string}${original.slice(changeIndex + old_string.length)}`;
+            updated = `${workingContent.slice(0, changeIndex)}${normalizedNewString}${workingContent.slice(changeIndex + searchString.length)}`;
+        }
+        // If we normalized for matching, restore original line endings for unchanged parts
+        if (useNormalized && originalLineEnding === '\r\n') {
+            // The workingContent was normalized to \n, so we need to convert back to \r\n
+            updated = updated.replace(/\n/g, '\r\n');
         }
         await fs.writeFile(resolved, updated, 'utf8');
         const anchorCandidate = new_string ? updated.indexOf(new_string) : changeIndex;
