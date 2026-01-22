@@ -6,12 +6,17 @@ import { cn } from '@/lib/utils';
 import { SnowAccumulation } from '@/components/ChristmasEffects';
 
 export const PersistentSidebar = memo(function PersistentSidebar() {
-    const { collapsed, toggleCollapsed, width, setWidth, setIsResizing } = useSidebarContext();
+    const { collapsed, toggleCollapsed, width, setWidth, isResizing, setIsResizing } = useSidebarContext();
     const { sidebarVisible, fadeDuration, immediate } = useReveal();
 
     return (
         <div
-            className={cn('absolute left-0 top-0 h-screen z-10 ease-out', !immediate && 'transition-opacity', sidebarVisible ? 'opacity-100' : 'opacity-0')}
+            className={cn(
+                'absolute left-0 top-0 h-screen z-10 ease-out',
+                !immediate && 'transition-opacity',
+                !isResizing && 'transition-all duration-500 ease-in-out',
+                sidebarVisible ? 'opacity-100' : 'opacity-0'
+            )}
             style={{
                 width: collapsed ? 0 : width,
                 transitionDuration: immediate ? '0ms' : `${fadeDuration}ms`,

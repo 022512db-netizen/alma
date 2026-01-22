@@ -448,8 +448,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         <div
             ref={sidebarRef}
             className={cn(
-                // Container: restore light mode background
-                'm-2.5 bg-background/95 dark:bg-sidebar/80 backdrop-blur-sm shadow-lg flex flex-col relative overflow-hidden',
+                // Container: fully opaque background to hide overlap during transitions
+                'm-2.5 bg-background dark:bg-sidebar shadow-lg flex flex-col relative overflow-hidden',
                 isMac ? 'rounded-[18px]' : 'rounded-md', // macOS: 18px, Windows: ~6px (8px window corner - padding)
                 'h-[calc(100vh-1.25rem)]',
                 // Subtle bright edge to mimic macOS liquid glass
@@ -462,8 +462,7 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                 // Slightly dim and blend the highlight only in dark mode (macOS only)
                 isMac &&
                     'dark:after:bg-[linear-gradient(180deg,rgba(255,255,255,0)_0%,rgba(255,255,255,0.24)_20%,rgba(255,255,255,0.06)_68%,rgba(255,255,255,0)_100%)]',
-                'transition-opacity duration-500 ease-in-out',
-                !isResizing && !collapsed && 'transition-all duration-300',
+                !isResizing && 'transition-all duration-500 ease-in-out',
                 collapsed && 'opacity-0 pointer-events-none',
                 className
             )}

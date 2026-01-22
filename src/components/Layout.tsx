@@ -242,7 +242,7 @@ export function Layout({ children, chatThreadInfo, showBottomShadow = false, rig
 
             {/* Main content area: titlebar above (without control buttons), content below */}
             <div
-                className="flex-1 flex flex-col transition-all duration-500 ease-in-out min-w-0 relative z-10"
+                className={cn('flex-1 flex flex-col min-w-0 relative z-10', !isResizing && 'transition-all duration-500 ease-in-out')}
                 style={{ marginLeft: sidebarCollapsed ? 0 : sidebarWidth + 10 }}
             >
                 <div
