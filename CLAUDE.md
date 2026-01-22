@@ -78,6 +78,15 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
 
 - **Destructive/Delete buttons in dialogs**: Use `className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"` for all destructive action buttons (delete, uninstall, revoke, etc.) in AlertDialog components. This provides a consistent outline style that fills on hover.
 
+- **Flex container text alignment**: When using `flex-1` on text elements (spans, divs with text) inside flex containers, always add `text-left` to ensure text stays left-aligned. Without explicit alignment, text in flex-expanded elements can appear centered in some contexts. Example:
+  ```tsx
+  // ❌ Bad - text may appear centered
+  <span className="flex-1 truncate text-sm">{filename}</span>
+
+  // ✅ Good - explicitly left-aligned
+  <span className="flex-1 truncate text-left text-sm">{filename}</span>
+  ```
+
 ### AI Provider Management System
 
 This application serves as an AI provider management desktop app that provides unified access to multiple LLM providers:

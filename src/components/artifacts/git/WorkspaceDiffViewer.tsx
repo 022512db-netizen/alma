@@ -110,7 +110,7 @@ const FileWriteItem = memo(function FileWriteItem({ fileChange, isExpanded, onTo
                     <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" />
                 )}
                 <FileCode className="size-4 text-emerald-600/70 dark:text-emerald-400/70 shrink-0" />
-                <span className="flex-1 truncate text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
+                <span className="flex-1 truncate text-left text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium">write</span>
                 <span className="text-xs text-muted-foreground/70 shrink-0">{formatBytes(fileChange.bytesWritten)}</span>
                 <span className="text-xs text-muted-foreground/70 shrink-0 hidden sm:inline">{lineCount} lines</span>
@@ -210,7 +210,7 @@ const FileEditItem = memo(function FileEditItem({ fileChange, isExpanded, onTogg
                     <ChevronRight className="size-4 text-muted-foreground/70 shrink-0" />
                 )}
                 <FilePen className="size-4 text-sky-600/70 dark:text-sky-400/70 shrink-0" />
-                <span className="flex-1 truncate text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
+                <span className="flex-1 truncate text-left text-sm font-medium text-foreground/80">{getFileName(fileChange.filePath)}</span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground shrink-0 font-medium">edit</span>
                 {fileChange.replaceAll && <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-muted text-muted-foreground/70 shrink-0">all</span>}
                 <span className="text-xs text-muted-foreground/70 shrink-0">

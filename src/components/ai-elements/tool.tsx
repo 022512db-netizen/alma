@@ -343,7 +343,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
                 </span>
                 {showParamsPreview && (
                     <span
-                        className="flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground/70 font-mono"
+                        className="flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-left text-xs text-muted-foreground/70 font-mono"
                         title={paramsPreview}
                     >
                         {paramsPreview}
