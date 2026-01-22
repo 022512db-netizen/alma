@@ -331,7 +331,7 @@ export const ToolHeader = ({ className, type, state, durationLabel, toolName, in
                 <IconComponent className="size-4 shrink-0 text-muted-foreground" />
                 <span
                     className={cn(
-                        'text-sm',
+                        'text-sm text-left',
                         shouldTruncateDisplayName ? 'flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap font-medium' : 'shrink-0',
                         isBashTool && 'font-mono text-muted-foreground',
                         !isBashTool && !shouldTruncateDisplayName && 'font-medium',
