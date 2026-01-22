@@ -2,6 +2,108 @@ import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core';
 import { relations, InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import { UIMessage } from 'ai';
 
+// ============================================================================
+// Provider Type Constants
+// ============================================================================
+
+/**
+ * Provider types stored in the database.
+ * These are providers configured via the UI and stored in the providers table.
+ */
+export const DATABASE_PROVIDER_TYPES = [
+    'openai',
+    'anthropic',
+    'google',
+    'aihubmix',
+    'openrouter',
+    'deepseek',
+    'copilot',
+    'azure',
+    'moonshot',
+    'custom',
+    'acp',
+    'claude-subscription',
+    'zai-coding-plan',
+] as const;
+
+export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
+
+/**
+ * All supported provider types including plugin providers.
+ * This is the single source of truth for provider types throughout the application.
+ * Note: 'plugin' providers are not stored in the database - they come from the plugin registry.
+ */
+export const PROVIDER_TYPES = [...DATABASE_PROVIDER_TYPES, 'plugin'] as const;
+
+export type ProviderType = (typeof PROVIDER_TYPES)[number];
+
+/**
+ * Provider types that support embedding models.
+ * These are providers whose APIs can generate vector embeddings.
+ *
+ * Note: 'plugin' is not included here because plugin embedding support depends on
+ * the plugin's SDK type (openai/google/custom). Use isPluginEmbeddingCapable()
+ * to check if a specific plugin provider supports embeddings.
+ */
+export const EMBEDDING_CAPABLE_PROVIDER_TYPES = ['openai', 'google', 'aihubmix', 'openrouter', 'deepseek', 'azure', 'moonshot', 'custom'] as const;
+
+export type EmbeddingCapableProviderType = (typeof EMBEDDING_CAPABLE_PROVIDER_TYPES)[number];
+
+/**
+ * Check if a provider type supports embedding models.
+ * For plugin providers, use isPluginEmbeddingCapable() instead.
+ */
+export function isEmbeddingCapableProvider(type: string): type is EmbeddingCapableProviderType {
+    return (EMBEDDING_CAPABLE_PROVIDER_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * Check if a plugin provider supports embeddings based on its SDK type.
+ * Plugin providers use underlying SDK types (openai, google, custom) that determine
+ * their embedding capability.
+ * @param sdkType - The plugin's SDK type (from providerRegistry.getSDKType())
+ */
+export function isPluginEmbeddingCapable(sdkType: string | null | undefined): boolean {
+    if (!sdkType) return false;
+    // Only openai and google SDK types support embeddings
+    return sdkType === 'openai' || sdkType === 'google';
+}
+
+/**
+ * Map a provider type to its embedding SDK type.
+ * Used for creating embedding model instances.
+ */
+export function getEmbeddingSdkType(type: string): 'openai' | 'google' | 'custom' {
+    if (type === 'openai' || type === 'aihubmix' || type === 'openrouter' || type === 'deepseek' || type === 'azure' || type === 'moonshot') {
+        return 'openai';
+    }
+    if (type === 'google') {
+        return 'google';
+    }
+    return 'custom';
+}
+
+/**
+ * Get enabled models as full StoredProviderModel objects.
+ * This is a helper for transitioning from the old schema where models was StoredProviderModel[].
+ * @param enabledModelIds - Array of enabled model IDs (from provider.models)
+ * @param availableModels - Array of all available models (from provider.availableModels)
+ * @returns Array of StoredProviderModel objects for the enabled models
+ */
+export function getEnabledModels(enabledModelIds: string[], availableModels: StoredProviderModel[]): StoredProviderModel[] {
+    return enabledModelIds.map(id => availableModels.find(m => m.id === id)).filter((m): m is StoredProviderModel => m !== undefined);
+}
+
+/**
+ * Get a single model from availableModels by ID.
+ * @param modelId - The model ID to find
+ * @param availableModels - Array of all available models
+ * @returns The model or undefined if not found
+ */
+export function getModelById(modelId: string, availableModels: StoredProviderModel[]): StoredProviderModel | undefined {
+    return availableModels.find(m => m.id === modelId);
+}
+
 export interface ChatMessageUsageMetadata {
     inputTokens?: number;
     outputTokens?: number;
@@ -185,6 +287,8 @@ export interface StoredModelCapabilities {
     jsonMode?: boolean;
     streaming?: boolean;
     reasoning?: boolean;
+    /** Model is an embedding model (for generating vector embeddings) */
+    embedding?: boolean;
     contextWindow?: number;
     maxOutputTokens?: number;
     pricing?: StoredModelPricing;
@@ -193,7 +297,8 @@ export interface StoredModelCapabilities {
 export interface StoredProviderModel {
     id: string;
     name: string;
-    capabilities?: StoredModelCapabilities;
+    /** User-customized capability overrides (only stores fields explicitly set by user) */
+    capabilityOverrides?: StoredModelCapabilities;
     isManual?: boolean; // true if manually added by user, won't be overwritten by fetch
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     providerOptions?: Record<string, any>; // AI SDK provider-specific options (e.g., { thinking: { type: 'disabled' } })
@@ -219,8 +324,8 @@ export const providers = sqliteTable('providers', {
             'zai-coding-plan',
         ],
     }).notNull(),
-    models: text('models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull(), // Enabled models
-    availableModels: text('available_models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull().default([]), // All available models (fetched + manual)
+    models: text('models', { mode: 'json' }).$type<string[]>().notNull(), // Enabled model IDs (references availableModels)
+    availableModels: text('available_models', { mode: 'json' }).$type<StoredProviderModel[]>().notNull().default([]), // All available models with capabilities (single source of truth)
     apiKey: text('api_key').notNull(),
     baseURL: text('base_url'),
     apiVersion: text('api_version'), // API version for Azure OpenAI

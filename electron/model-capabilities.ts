@@ -428,6 +428,11 @@ function applyCapabilityOverrides(modelId: string, capabilities: ModelCapabiliti
  * Ensures cache is loaded, then looks up capabilities
  */
 export async function getModelCapabilities(modelId: string, providerType?: string): Promise<ModelCapabilities> {
+    // Defensive check for invalid modelId
+    if (!modelId || typeof modelId !== 'string') {
+        return DEFAULT_CAPABILITIES;
+    }
+
     // Check hardcoded capabilities first (regex matching)
     for (const { pattern, capabilities } of HARDCODED_CAPABILITIES) {
         if (pattern.test(modelId)) {
@@ -464,6 +469,11 @@ export async function getModelCapabilities(modelId: string, providerType?: strin
  * Skips database lookups and expensive extractKnownModelId for better performance
  */
 export function getModelCapabilitiesSync(modelId: string, providerType?: string): ModelCapabilities {
+    // Defensive check for invalid modelId
+    if (!modelId || typeof modelId !== 'string') {
+        return DEFAULT_CAPABILITIES;
+    }
+
     // Check hardcoded capabilities first (regex matching)
     for (const { pattern, capabilities } of HARDCODED_CAPABILITIES) {
         if (pattern.test(modelId)) {
@@ -660,15 +670,16 @@ export function getModelCapabilitiesWithOverridesSync(modelId: string, providerT
 }
 
 /**
- * Helper to find user capabilities for a model from a provider's models array
+ * Helper to find user capability overrides for a model from a provider's availableModels array.
+ * Returns only the user-customized overrides, not the full auto-detected capabilities.
  */
 export function findUserCapabilities(
     modelId: string,
-    providerModels?: Array<{ id: string; capabilities?: StoredModelCapabilities }>
+    providerModels?: Array<{ id: string; capabilityOverrides?: StoredModelCapabilities }>
 ): StoredModelCapabilities | undefined {
     if (!providerModels) return undefined;
     const model = providerModels.find(m => m.id === modelId);
-    return model?.capabilities && Object.keys(model.capabilities).length > 0 ? model.capabilities : undefined;
+    return model?.capabilityOverrides && Object.keys(model.capabilityOverrides).length > 0 ? model.capabilityOverrides : undefined;
 }
 
 /**

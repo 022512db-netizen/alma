@@ -7,6 +7,7 @@ import { useProviders, useI18n } from '@/hooks';
 import { ChevronDown, Check, Loader2 } from 'lucide-react';
 import { cn, extractModelId } from '@/lib/utils';
 import { apiClient, ModelWithCapabilities } from '@/services';
+import { isEmbeddingCapableProvider } from '@/lib/provider-constants';
 
 interface EmbeddingModelSelectorProps {
     value?: string; // Format: "providerId:modelId" or just "modelId" for backward compatibility
@@ -31,8 +32,17 @@ const GOOGLE_EMBEDDING_MODELS = ['text-embedding-004', 'embedding-001'];
 
 const DEFAULT_MODEL_ID = 'text-embedding-3-small';
 
-// Check if a model is likely an embedding model based on its name
-function isEmbeddingModel(modelId: string): boolean {
+// Check if a model is an embedding model based on capabilities or name pattern
+function isEmbeddingModel(modelId: string, capabilities?: { embedding?: boolean }): boolean {
+    // First check if the model has explicit embedding capability set
+    if (capabilities?.embedding === true) {
+        return true;
+    }
+    if (capabilities?.embedding === false) {
+        return false;
+    }
+
+    // Fallback to name-based detection
     const lowerModelId = modelId.toLowerCase();
     return (
         lowerModelId.includes('embed') ||
@@ -63,12 +73,9 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
     const [allProviderModels, setAllProviderModels] = useState<Record<string, ModelWithCapabilities[]>>({});
     const [isLoadingModels, setIsLoadingModels] = useState(false);
 
-    // Fetch all available models for each enabled provider that supports embeddings (OpenAI, Google, AiHubMix, OpenRouter, and custom)
+    // Fetch all available models for each enabled provider that supports embeddings
     useEffect(() => {
-        const embeddingProviders = providers.filter(
-            p =>
-                p.enabled && p.apiKey && (p.type === 'openai' || p.type === 'google' || p.type === 'aihubmix' || p.type === 'openrouter' || p.type === 'custom')
-        );
+        const embeddingProviders = providers.filter(p => p.enabled && p.apiKey && isEmbeddingCapableProvider(p.type));
         if (embeddingProviders.length === 0) {
             setAllProviderModels({});
             return;
@@ -81,12 +88,14 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     const resp = await apiClient.getProviderModels(provider.id);
                     return { providerId: provider.id, providerName: provider.name, providerType: provider.type, models: resp.models || [] };
                 } catch {
-                    // Fallback to stored models if API fails
+                    // Fallback to stored availableModels if API fails
+                    // provider.models is now string[] of enabled IDs, get full data from availableModels
+                    const availableModels = provider.availableModels || [];
                     return {
                         providerId: provider.id,
                         providerName: provider.name,
                         providerType: provider.type,
-                        models: provider.models.map(m => ({ id: m.id, name: m.name, capabilities: m.capabilities || {} })) as ModelWithCapabilities[],
+                        models: availableModels.map(m => ({ id: m.id, name: m.name, capabilities: m.capabilities || {} })) as ModelWithCapabilities[],
                     };
                 }
             })
@@ -106,21 +115,13 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
 
         for (const provider of providers) {
             if (!provider.enabled || !provider.apiKey) continue;
-            if (
-                provider.type !== 'openai' &&
-                provider.type !== 'google' &&
-                provider.type !== 'aihubmix' &&
-                provider.type !== 'openrouter' &&
-                provider.type !== 'custom'
-            )
-                continue;
+            if (!isEmbeddingCapableProvider(provider.type)) continue;
 
             const providerModels = allProviderModels[provider.id] || [];
+            const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id, m.capabilities));
 
-            // For OpenAI providers, filter to embedding models or use fallback list
+            // For OpenAI provider, use fallback models if no embedding models found
             if (provider.type === 'openai') {
-                const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id));
-
                 if (embeddingModels.length > 0) {
                     for (const model of embeddingModels) {
                         models.push({
@@ -146,9 +147,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     }
                 }
             } else if (provider.type === 'google') {
-                // For Google providers, filter to embedding models or use fallback list
-                const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id));
-
+                // For Google provider, use fallback models if no embedding models found
                 if (embeddingModels.length > 0) {
                     for (const model of embeddingModels) {
                         models.push({
@@ -174,9 +173,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                     }
                 }
             } else if (provider.type === 'aihubmix' || provider.type === 'openrouter') {
-                // For AiHubMix/OpenRouter providers (OpenAI-compatible), filter to embedding models or use fallback list
-                const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id));
-
+                // For AiHubMix/OpenRouter (OpenAI-compatible), use fallback models if no embedding models found
                 if (embeddingModels.length > 0) {
                     for (const model of embeddingModels) {
                         models.push({
@@ -189,7 +186,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                         });
                     }
                 } else {
-                    // Fallback to well-known OpenAI embedding models (AiHubMix/OpenRouter are OpenAI-compatible)
+                    // Fallback to well-known OpenAI embedding models
                     for (const modelId of OPENAI_EMBEDDING_MODELS) {
                         models.push({
                             modelId: modelId,
@@ -201,9 +198,8 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
                         });
                     }
                 }
-            } else if (provider.type === 'custom') {
-                // For custom providers, show all models that look like embedding models
-                const embeddingModels = providerModels.filter(m => isEmbeddingModel(m.id));
+            } else {
+                // For custom, deepseek, azure, moonshot - only show models marked as embedding
                 for (const model of embeddingModels) {
                     models.push({
                         modelId: model.id,
@@ -220,7 +216,7 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         return models;
     }, [providers, allProviderModels]);
 
-    // Find the first OpenAI or AiHubMix provider for default model
+    // Find the first OpenAI or compatible provider for default model
     const defaultValue = useMemo(() => {
         const openaiProvider = providers.find(p => p.type === 'openai' && p.enabled && p.apiKey);
         if (openaiProvider) {
@@ -231,11 +227,8 @@ export function EmbeddingModelSelector({ value, onChange, placeholder }: Embeddi
         if (compatibleProvider) {
             return `${compatibleProvider.id}:${DEFAULT_MODEL_ID}`;
         }
-        // Fallback to first available provider
-        const firstProvider = providers.find(
-            p =>
-                p.enabled && p.apiKey && (p.type === 'openai' || p.type === 'google' || p.type === 'aihubmix' || p.type === 'openrouter' || p.type === 'custom')
-        );
+        // Fallback to first available embedding provider
+        const firstProvider = providers.find(p => p.enabled && p.apiKey && isEmbeddingCapableProvider(p.type));
         if (firstProvider) {
             const defaultModelForProvider = firstProvider.type === 'google' ? GOOGLE_EMBEDDING_MODELS[0] : DEFAULT_MODEL_ID;
             return `${firstProvider.id}:${defaultModelForProvider}`;

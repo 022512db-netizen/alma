@@ -12,7 +12,6 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { createDeepSeek } from '@ai-sdk/deepseek';
 import { createAzure } from '@ai-sdk/azure';
 import { type Provider } from './database-sqlite';
-import { type StoredProviderModel } from './database-schema';
 import { networkFetch, wrapFetchWithProxy } from './network';
 import { copilotService, COPILOT_REQUEST_HEADERS } from './copilot-service';
 import { claudeSubscriptionService } from './claude-subscription-service';
@@ -358,7 +357,8 @@ export interface UnifiedProvider {
     id: string;
     type: string;
     enabled: boolean;
-    models?: StoredProviderModel[];
+    /** Enabled model IDs (references provider.availableModels for full data) */
+    models?: string[];
     /** True if this is a plugin provider */
     isPlugin: boolean;
     /** Original database provider (only available for database providers) */

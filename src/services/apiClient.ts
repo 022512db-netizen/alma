@@ -127,7 +127,7 @@ class APIClient {
         });
     }
 
-    async updateProviderModels(providerId: string, models: ProviderModel[], availableModels?: ProviderModel[]): Promise<ProviderConfig> {
+    async updateProviderModels(providerId: string, models: string[], availableModels?: ProviderModel[]): Promise<ProviderConfig> {
         return this.request<ProviderConfig>(`/api/providers/${providerId}/models`, {
             method: 'PUT',
             body: JSON.stringify({ models, availableModels }),

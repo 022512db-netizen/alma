@@ -77,10 +77,13 @@ export function ToolModelSelector({ value, onChange, placeholder, showProviderGu
                     const resp = await apiClient.getProviderModels(provider.id);
                     return { providerId: provider.id, providerName: provider.name, models: resp.models || [] };
                 } catch {
+                    // Fallback to stored availableModels if API fails
+                    // provider.models is now string[] of enabled IDs, get full data from availableModels
+                    const availableModels = provider.availableModels || [];
                     return {
                         providerId: provider.id,
                         providerName: provider.name,
-                        models: provider.models.map(m => ({ id: m.id, name: m.name, capabilities: m.capabilities || {} })) as ModelWithCapabilities[],
+                        models: availableModels.map(m => ({ id: m.id, name: m.name, capabilities: m.capabilities || {} })) as ModelWithCapabilities[],
                     };
                 }
             })

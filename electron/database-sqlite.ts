@@ -791,9 +791,16 @@ export class DatabaseService {
         // Migration: Add available_models column and migrate data from provider_models_cache
         this.migrateProviderAvailableModels();
 
+        // Migration: Convert models from StoredProviderModel[] to string[] (just IDs)
+        this.migrateProviderModelsToIds();
+
         // Migration: Remove foreign key constraint from mcp_oauth_tokens table
         // Servers can come from config file (not just database), so we can't enforce referential integrity
         this.migrateMCPOAuthTokensRemoveForeignKey();
+
+        // Migration: Rename 'capabilities' to 'capabilityOverrides' in availableModels
+        // This clarifies that it stores user overrides, not full auto-detected capabilities
+        this.migrateCapabilitiesToCapabilityOverrides();
     }
 
     private migrateProvidersTableRemoveTypeConstraint(): void {
@@ -1016,8 +1023,9 @@ export class DatabaseService {
                         currentAvailableModels = [];
                     }
 
-                    // Parse enabled models
-                    let enabledModels: StoredProviderModel[] = [];
+                    // Parse enabled models (old format may have 'capabilities' field)
+
+                    let enabledModels: any[] = [];
                     try {
                         enabledModels = JSON.parse(provider.models || '[]');
                     } catch {
@@ -1033,10 +1041,11 @@ export class DatabaseService {
                         for (const enabledModel of enabledModels) {
                             if (!availableModelIds.has(enabledModel.id)) {
                                 // Add enabled model to available_models (mark as manual since it was manually enabled)
+                                // Note: old format used 'capabilities', new format uses 'capabilityOverrides'
                                 currentAvailableModels.push({
                                     id: enabledModel.id,
                                     name: enabledModel.name || enabledModel.id,
-                                    capabilities: enabledModel.capabilities,
+                                    capabilityOverrides: enabledModel.capabilities || enabledModel.capabilityOverrides,
                                     isManual: true,
                                 });
                                 updated = true;
@@ -1074,10 +1083,11 @@ export class DatabaseService {
                     for (const enabledModel of enabledModels) {
                         if (!migratedModelIds.has(enabledModel.id)) {
                             // Add enabled model to available_models (mark as manual since it was manually enabled before migration)
+                            // Note: old format used 'capabilities', new format uses 'capabilityOverrides'
                             migratedModels.push({
                                 id: enabledModel.id,
                                 name: enabledModel.name || enabledModel.id,
-                                capabilities: enabledModel.capabilities,
+                                capabilityOverrides: enabledModel.capabilities || enabledModel.capabilityOverrides,
                                 isManual: true,
                             });
                             console.log(`Added enabled model ${enabledModel.id} as manual model for provider ${provider.id}`);
@@ -1097,6 +1107,110 @@ export class DatabaseService {
             console.log('Provider available_models migration completed');
         } catch (err) {
             console.error('Error during provider available_models migration:', err);
+        }
+    }
+
+    /**
+     * Migration: Convert models field from StoredProviderModel[] to string[] (just IDs).
+     *
+     * This migration changes the models field to only store model IDs, making availableModels
+     * the single source of truth for model data and capabilities.
+     *
+     * Old format: [{ id: "model-1", name: "Model 1", capabilities: {...} }, ...]
+     * New format: ["model-1", "model-2", ...]
+     */
+    private migrateProviderModelsToIds(): void {
+        if (!this.sqlite) return;
+
+        const MIGRATION_NAME = 'provider_models_to_ids_v1';
+
+        // Skip if migration has already been run
+        if (this.hasMigrationRun(MIGRATION_NAME)) {
+            return;
+        }
+
+        try {
+            const allProviders = this.sqlite.prepare('SELECT id, models, available_models FROM providers').all() as any[];
+
+            for (const provider of allProviders) {
+                try {
+                    // Parse current models
+                    let models: any[] = [];
+                    try {
+                        models = JSON.parse(provider.models || '[]');
+                    } catch {
+                        models = [];
+                    }
+
+                    // Check if migration is needed (first element is an object, not a string)
+                    if (models.length === 0 || typeof models[0] === 'string') {
+                        // Already migrated or empty, skip
+                        continue;
+                    }
+
+                    // Extract model IDs from objects
+                    const modelIds: string[] = models.map((m: any) => (typeof m === 'string' ? m : m.id)).filter(Boolean);
+
+                    // Parse availableModels to merge capabilities from old models format
+                    let availableModels: StoredProviderModel[] = [];
+                    try {
+                        availableModels = JSON.parse(provider.available_models || '[]');
+                    } catch {
+                        availableModels = [];
+                    }
+
+                    // Ensure any model-specific data (capabilities, providerOptions) from old models
+                    // is merged into availableModels before we lose it
+                    const availableModelMap = new Map(availableModels.map(m => [m.id, m]));
+                    let availableModelsUpdated = false;
+
+                    for (const oldModel of models) {
+                        if (typeof oldModel !== 'object' || !oldModel.id) continue;
+
+                        const existing = availableModelMap.get(oldModel.id);
+                        if (existing) {
+                            // Merge capabilityOverrides and providerOptions from old models format
+                            if (oldModel.capabilities && Object.keys(oldModel.capabilities).length > 0) {
+                                existing.capabilityOverrides = { ...existing.capabilityOverrides, ...oldModel.capabilities };
+                                availableModelsUpdated = true;
+                            }
+                            if (oldModel.providerOptions && Object.keys(oldModel.providerOptions).length > 0) {
+                                existing.providerOptions = { ...existing.providerOptions, ...oldModel.providerOptions };
+                                availableModelsUpdated = true;
+                            }
+                        } else {
+                            // Model exists in models but not in availableModels, add it
+                            availableModels.push({
+                                id: oldModel.id,
+                                name: oldModel.name || oldModel.id,
+                                capabilityOverrides: oldModel.capabilities,
+                                providerOptions: oldModel.providerOptions,
+                                isManual: true,
+                            });
+                            availableModelsUpdated = true;
+                        }
+                    }
+
+                    // Update the provider with new models format (string[]) and potentially updated availableModels
+                    if (availableModelsUpdated) {
+                        this.sqlite
+                            .prepare('UPDATE providers SET models = ?, available_models = ? WHERE id = ?')
+                            .run(JSON.stringify(modelIds), JSON.stringify(availableModels), provider.id);
+                    } else {
+                        this.sqlite.prepare('UPDATE providers SET models = ? WHERE id = ?').run(JSON.stringify(modelIds), provider.id);
+                    }
+
+                    console.log(`Migrated provider ${provider.id}: models converted from ${models.length} objects to ${modelIds.length} IDs`);
+                } catch (err) {
+                    console.error(`Error migrating models for provider ${provider.id}:`, err);
+                }
+            }
+
+            // Mark migration as complete
+            this.markMigrationComplete(MIGRATION_NAME);
+            console.log('Provider models to IDs migration completed');
+        } catch (err) {
+            console.error('Error during provider models to IDs migration:', err);
         }
     }
 
@@ -1190,6 +1304,63 @@ export class DatabaseService {
             }
         } catch (e) {
             console.error('Error during mcp_oauth_tokens foreign key migration:', e);
+        }
+    }
+
+    /**
+     * Migration: Rename 'capabilities' to 'capabilityOverrides' in availableModels JSON.
+     *
+     * This clarifies that availableModels[].capabilityOverrides stores USER customizations only,
+     * not the full auto-detected capabilities (which come from model_capabilities_cache).
+     */
+    private migrateCapabilitiesToCapabilityOverrides(): void {
+        if (!this.sqlite) return;
+
+        const MIGRATION_NAME = 'capabilities_to_capability_overrides_v1';
+
+        // Skip if migration has already been run
+        if (this.hasMigrationRun(MIGRATION_NAME)) {
+            return;
+        }
+
+        try {
+            const allProviders = this.sqlite.prepare('SELECT id, available_models FROM providers').all() as any[];
+
+            for (const provider of allProviders) {
+                try {
+                    let availableModels: any[] = [];
+                    try {
+                        availableModels = JSON.parse(provider.available_models || '[]');
+                    } catch {
+                        availableModels = [];
+                    }
+
+                    if (availableModels.length === 0) continue;
+
+                    // Check if any model has the old 'capabilities' field
+                    let needsUpdate = false;
+                    for (const model of availableModels) {
+                        if (model.capabilities !== undefined) {
+                            // Rename capabilities to capabilityOverrides
+                            model.capabilityOverrides = model.capabilities;
+                            delete model.capabilities;
+                            needsUpdate = true;
+                        }
+                    }
+
+                    if (needsUpdate) {
+                        this.sqlite.prepare('UPDATE providers SET available_models = ? WHERE id = ?').run(JSON.stringify(availableModels), provider.id);
+                        console.log(`Migrated provider ${provider.id}: renamed capabilities to capabilityOverrides`);
+                    }
+                } catch (err) {
+                    console.error(`Error migrating capabilities for provider ${provider.id}:`, err);
+                }
+            }
+
+            this.markMigrationComplete(MIGRATION_NAME);
+            console.log('Capabilities to capabilityOverrides migration completed');
+        } catch (err) {
+            console.error('Error during capabilities to capabilityOverrides migration:', err);
         }
     }
 
@@ -2308,7 +2479,12 @@ export class DatabaseService {
         return result.changes > 0;
     }
 
-    updateProviderModels(providerId: string, models: StoredProviderModel[]): Provider | undefined {
+    /**
+     * Update enabled model IDs for a provider.
+     * @param providerId - The provider ID
+     * @param modelIds - Array of enabled model IDs (references availableModels)
+     */
+    updateProviderModels(providerId: string, modelIds: string[]): Provider | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');
         }
@@ -2318,9 +2494,9 @@ export class DatabaseService {
             return undefined;
         }
 
-        this.db.update(providers).set({ models }).where(eq(providers.id, providerId)).run();
+        this.db.update(providers).set({ models: modelIds }).where(eq(providers.id, providerId)).run();
 
-        provider.models = models;
+        provider.models = modelIds;
         return provider;
     }
 
@@ -2334,9 +2510,12 @@ export class DatabaseService {
             return undefined;
         }
 
-        this.db.update(providers).set({ availableModels }).where(eq(providers.id, providerId)).run();
+        // Filter out invalid models (missing id) to prevent data corruption
+        const validModels = availableModels.filter(m => m && typeof m.id === 'string' && m.id.length > 0);
 
-        provider.availableModels = availableModels;
+        this.db.update(providers).set({ availableModels: validModels }).where(eq(providers.id, providerId)).run();
+
+        provider.availableModels = validModels;
         return provider;
     }
 

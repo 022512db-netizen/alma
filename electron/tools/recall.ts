@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { memoryService, formatMemoriesForContext, type EmbeddingProvider } from '../memory-service';
 import { databaseService } from '../database-sqlite';
 import { parseModelString } from '../model-utils';
+import { getEmbeddingSdkType } from '../database-schema';
 
 // Input schema for recall tool
 const recallInputSchema = z.object({
@@ -75,20 +76,13 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
         }
     }
 
-    // Helper to map provider type to EmbeddingProvider type
-    const mapProviderType = (type: string): 'openai' | 'google' | 'custom' => {
-        if (type === 'openai') return 'openai';
-        if (type === 'google') return 'google';
-        return 'custom';
-    };
-
     // If a specific provider is configured, try to use it
     if (configuredProviderId) {
         const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && p.apiKey);
         if (configuredProvider) {
             const baseURL = configuredProvider.baseURL && isValidUrl(configuredProvider.baseURL) ? configuredProvider.baseURL : undefined;
             return {
-                type: mapProviderType(configuredProvider.type),
+                type: getEmbeddingSdkType(configuredProvider.type),
                 apiKey: configuredProvider.apiKey,
                 baseURL,
                 model: embeddingModel,

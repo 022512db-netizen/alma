@@ -8,6 +8,8 @@ export interface ModelCapabilities {
     jsonMode?: boolean;
     streaming?: boolean;
     reasoning?: boolean;
+    /** Model is an embedding model (for generating vector embeddings) */
+    embedding?: boolean;
     contextWindow?: number;
     maxOutputTokens?: number;
 }
@@ -118,8 +120,8 @@ export interface ProviderConfig {
         haikuModel?: string; // ANTHROPIC_DEFAULT_HAIKU_MODEL
         subagentModel?: string; // CLAUDE_CODE_SUBAGENT_MODEL
     } | null;
-    models: ProviderModel[];
-    availableModels?: ProviderModel[]; // All available models (fetched + manual)
+    models: string[]; // Enabled model IDs (references availableModels)
+    availableModels?: ProviderModel[]; // All available models with full data (single source of truth)
     enabled: boolean;
     createdAt: string;
     updatedAt: string;

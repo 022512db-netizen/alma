@@ -54,7 +54,7 @@ import {
     type ParsedMemory,
 } from './memory-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
-import { isMCPStdioConfig, isMCPRemoteConfig } from './database-schema';
+import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType } from './database-schema';
 import { builtInTools, type BuiltInToolSet } from './tools/builtInTools';
 import { getPluginToolsForAISDK, isPluginToolId, getPluginToolForAISDK } from './tools/pluginTools';
 import { toolPermissionManager, type ToolPermissionRequest } from './tools/permissionManager';
@@ -75,7 +75,6 @@ import {
     getModelCapabilitiesForApi,
     getModelCapabilitiesWithOverrides,
     getModelCapabilitiesWithOverridesSync,
-    findUserCapabilities,
     supportsImageOutput,
     supportsReasoning,
     supportsFunctionCalling,
@@ -1719,11 +1718,11 @@ export class APIServer {
                     return providers.map(provider => {
                         const availableModels = (provider.availableModels || []) as StoredProviderModel[];
 
-                        // Process availableModels with user customizations from provider.models (sync)
+                        // Process availableModels with auto-detected capabilities merged with user customizations
+                        // User customizations are stored in capabilityOverrides field
                         const processedAvailableModels = availableModels.map(m => {
-                            const userCaps = findUserCapabilities(m.id, provider.models);
                             const mergedCapabilities = getModelCapabilitiesWithOverridesSync(m.id, provider.type, {
-                                userCapabilities: userCaps,
+                                userCapabilities: m.capabilityOverrides,
                                 forApiResponse: true,
                             });
                             return {
@@ -1816,15 +1815,34 @@ export class APIServer {
 
     /**
      * Get enabled models for a plugin provider from app settings
+     * Returns string[] (model IDs). Handles migration from old object format.
      */
-    private getPluginProviderEnabledModels(providerId: string): Array<{ id: string; name: string; capabilities?: Record<string, unknown> }> {
+    private getPluginProviderEnabledModels(providerId: string): string[] {
         try {
             const settings = databaseService.getSettings();
             if (!settings?.settingsData) return [];
 
             const parsed = JSON.parse(settings.settingsData);
             const key = this.getPluginProviderModelsKey(providerId);
-            return parsed[key] || [];
+            const stored = parsed[key];
+
+            if (!stored || !Array.isArray(stored)) return [];
+
+            // Handle migration from old object format to string[]
+            // Old format: [{ id: 'model-a', name: 'Model A', capabilities: {...} }]
+            // New format: ['model-a']
+            return stored
+                .map((item: unknown) => {
+                    if (typeof item === 'string') {
+                        return item;
+                    }
+                    if (item && typeof item === 'object' && 'id' in item) {
+                        const obj = item as { id: unknown };
+                        return typeof obj.id === 'string' ? obj.id : String(obj.id);
+                    }
+                    return '';
+                })
+                .filter((id: string) => id.length > 0);
         } catch (error) {
             console.error(`Failed to get enabled models for plugin provider ${providerId}:`, error);
             return [];
@@ -2180,7 +2198,8 @@ export class APIServer {
             };
 
             // Use requested modelId if provided, otherwise fall back to first enabled model or default
-            const testModelId = requestedModelId || provider.models?.[0]?.id || getDefaultTestModel(provider.type);
+            // provider.models is now string[] of enabled model IDs
+            const testModelId = requestedModelId || provider.models?.[0] || getDefaultTestModel(provider.type);
 
             try {
                 console.log(`[TestProvider] ${provider.type} - Testing with model: ${testModelId}`);
@@ -2274,21 +2293,22 @@ export class APIServer {
 
             const models = await Promise.all(
                 providersWithModels.flatMap(provider => {
-                    // Build a map of model id to display name from availableModels
+                    // Build a map of model id to model data from availableModels
                     const availableModels = (provider.availableModels || []) as StoredProviderModel[];
-                    const modelNameMap = new Map<string, string>();
+                    const modelDataMap = new Map<string, StoredProviderModel>();
                     for (const m of availableModels) {
-                        if (m.name && m.name !== m.id) {
-                            modelNameMap.set(m.id, m.name);
-                        }
+                        modelDataMap.set(m.id, m);
                     }
 
-                    return provider.models.map(async model => {
-                        // Prefer display name from availableModels, then from model itself, fallback to id
-                        const displayName = modelNameMap.get(model.id) || (model.name !== model.id ? model.name : model.id);
+                    // provider.models is now string[] of enabled model IDs
+                    const enabledModelIds = (provider.models || []) as string[];
+                    return enabledModelIds.map(async modelId => {
+                        // Get model data from availableModels
+                        const modelData = modelDataMap.get(modelId);
+                        const displayName = modelData?.name || modelId;
                         // Get capabilities with user customizations merged
-                        const mergedCapabilities = await getModelCapabilitiesWithOverrides(model.id, provider.type, {
-                            userCapabilities: model.capabilities,
+                        const mergedCapabilities = await getModelCapabilitiesWithOverrides(modelId, provider.type, {
+                            userCapabilities: modelData?.capabilityOverrides,
                             forApiResponse: true,
                         });
 
@@ -2296,7 +2316,7 @@ export class APIServer {
                             providerId: provider.id,
                             providerName: provider.name,
                             providerType: provider.type,
-                            id: model.id,
+                            id: modelId,
                             name: displayName,
                             capabilities: mergedCapabilities,
                         };
@@ -2330,17 +2350,16 @@ export class APIServer {
                         // Get all available models to merge capabilities
                         const allModels = await providerRegistry.getModels(info.id);
 
-                        for (const enabledModel of enabledModels) {
+                        for (const enabledModelId of enabledModels) {
                             // Find the full model info from available models
-                            const fullModelInfo = allModels.find(m => m.id === enabledModel.id);
-                            const model = fullModelInfo || enabledModel;
+                            const fullModelInfo = allModels.find(m => m.id === enabledModelId);
 
                             pluginProviderModels.push({
                                 providerId: info.id,
                                 providerName: info.name,
                                 providerType: 'plugin',
-                                id: model.id,
-                                name: model.name || enabledModel.name,
+                                id: enabledModelId,
+                                name: fullModelInfo?.name || enabledModelId,
                                 capabilities: {
                                     streaming: fullModelInfo?.capabilities?.streaming ?? true,
                                     reasoning: fullModelInfo?.capabilities?.reasoning ?? false,
@@ -2400,17 +2419,20 @@ export class APIServer {
                 return res.status(404).json({ error: 'Provider not found' });
             }
 
-            // Return stored availableModels from database, merged with user customizations
+            // Return stored availableModels from database, merged with auto-detected capabilities
+            // User customizations are now stored directly in availableModels
             const availableModels = (provider.availableModels || []) as StoredProviderModel[];
 
+            // Filter out invalid models (missing id) that might exist from corrupted data
+            const validModels = availableModels.filter(m => m && typeof m.id === 'string' && m.id.length > 0);
+
             const modelsWithCapabilities = await Promise.all(
-                availableModels.map(async m => {
-                    const userCaps = findUserCapabilities(m.id, provider.models);
+                validModels.map(async m => {
                     // Get auto-detected capabilities (without user overrides)
                     const autoDetectedCapabilities = await getModelCapabilitiesForApi(m.id, provider.type);
-                    // Get merged capabilities (auto-detected + user overrides)
+                    // Get merged capabilities (auto-detected + user overrides from capabilityOverrides)
                     const mergedCapabilities = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
-                        userCapabilities: userCaps,
+                        userCapabilities: m.capabilityOverrides,
                         forApiResponse: true,
                     });
 
@@ -3502,27 +3524,35 @@ export class APIServer {
                     return res.status(400).json({ error: 'Unsupported provider type' });
             }
 
-            // Get existing manual models from database (they should not be overwritten)
+            // Get existing models from database to preserve user-customized capabilities and providerOptions
             const existingAvailableModels = (provider.availableModels || []) as StoredProviderModel[];
+            const existingModelsMap = new Map(existingAvailableModels.map(m => [m.id, m]));
             const manualModels = existingAvailableModels.filter(m => m.isManual);
 
             // Merge fetched models with manual models
-            // Note: We don't store capabilities in availableModels anymore.
-            // Capabilities are fetched dynamically from model_capabilities_cache via getModelCapabilitiesWithOverrides.
+            // IMPORTANT: Preserve user-customized capabilities and providerOptions from existing models
             const fetchedModelIds = new Set(modelsWithCapabilities.map(m => m.id));
             const modelsToStore: StoredProviderModel[] = [
-                // Fetched models (without isManual flag, without capabilities)
-                ...modelsWithCapabilities.map(m => ({
-                    id: m.id,
-                    name: m.name,
-                })),
-                // Manual models that are not in fetched results (keep their existing fields but remove capabilities)
+                // Fetched models - preserve user-customized capabilities and providerOptions if they exist
+                ...modelsWithCapabilities.map(m => {
+                    const existing = existingModelsMap.get(m.id);
+                    return {
+                        id: m.id,
+                        name: m.name,
+                        // Preserve user-customized capability overrides (e.g., embedding: true)
+                        capabilityOverrides: existing?.capabilityOverrides,
+                        // Preserve providerOptions if set by user
+                        providerOptions: existing?.providerOptions,
+                    };
+                }),
+                // Manual models that are not in fetched results (keep all their existing fields)
                 ...manualModels
                     .filter(m => !fetchedModelIds.has(m.id))
                     .map(m => ({
                         id: m.id,
                         name: m.name,
                         isManual: m.isManual,
+                        capabilityOverrides: m.capabilityOverrides,
                         providerOptions: m.providerOptions,
                     })),
             ];
@@ -3537,23 +3567,27 @@ export class APIServer {
             // Broadcast provider update
             this.broadcastProviderSync('provider_updated', updatedProvider);
 
-            // Build a map of capabilities from the fetched models for response
-            const capsMap = new Map(modelsWithCapabilities.map(m => [m.id, m.capabilities]));
+            // Build a map of auto-detected capabilities from the fetched models for response
+            const autoDetectedCapsMap = new Map(modelsWithCapabilities.map(m => [m.id, m.capabilities]));
 
-            // Return the updated models with dynamically fetched capabilities
+            // Return the updated models with merged capabilities (auto-detected + user overrides)
             // Include autoDetectedCapabilities for the frontend Model Options dialog
             res.json({
                 data: modelsToStore.map(m => m.id),
                 models: await Promise.all(
                     modelsToStore.map(async m => {
-                        // Use capabilities from fetch result, or dynamically fetch for manual models
-                        const caps = capsMap.get(m.id) || (await getModelCapabilitiesForApi(m.id, provider.type));
+                        // Get auto-detected capabilities from fetch result, or dynamically fetch for manual models
+                        const autoDetectedCaps = autoDetectedCapsMap.get(m.id) || (await getModelCapabilitiesForApi(m.id, provider.type));
+                        // Merge with user overrides (capabilityOverrides from stored model)
+                        const mergedCaps = await getModelCapabilitiesWithOverrides(m.id, provider.type, {
+                            userCapabilities: m.capabilityOverrides,
+                            forApiResponse: true,
+                        });
                         return {
                             id: m.id,
                             name: m.name,
-                            capabilities: caps,
-                            // For fresh fetch, autoDetectedCapabilities equals capabilities (no user overrides yet)
-                            autoDetectedCapabilities: caps,
+                            capabilities: mergedCaps,
+                            autoDetectedCapabilities: autoDetectedCaps,
                             isManual: m.isManual,
                         };
                     })
@@ -3600,8 +3634,40 @@ export class APIServer {
             }
 
             // Also update availableModels if provided (for storing options on non-enabled models)
+            // IMPORTANT: Frontend may send either:
+            // - 'capabilityOverrides': explicit user overrides for a specific model
+            //   - null: means "reset to default" (clear all user overrides)
+            //   - object: means user has customized some capabilities
+            // - 'capabilities': merged value from API (should NOT be stored as overrides)
+            // We preserve existing capabilityOverrides unless frontend explicitly sends capabilityOverrides.
             if (availableModels && Array.isArray(availableModels)) {
-                updatedProvider = databaseService.updateProviderAvailableModels(providerId, availableModels) || updatedProvider;
+                // Get existing models from database to preserve capabilityOverrides
+                const existingProvider = databaseService.getProviderByIdFromDatabaseOnly(providerId);
+                const existingModelsMap = new Map(((existingProvider?.availableModels || []) as StoredProviderModel[]).map(m => [m.id, m]));
+
+                const convertedModels = availableModels.map((m: any) => {
+                    const existing = existingModelsMap.get(m.id);
+                    // Check if frontend explicitly sent capabilityOverrides (means user edited this model)
+                    // Note: 'capabilityOverrides' in m checks for property existence, works with null
+                    const hasExplicitOverrides = 'capabilityOverrides' in m;
+
+                    return {
+                        id: m.id,
+                        name: m.name,
+                        isManual: m.isManual,
+                        providerOptions: m.providerOptions,
+                        // If frontend explicitly set capabilityOverrides:
+                        // - null means "reset to default" (clear overrides) -> store undefined
+                        // - object means user customizations -> store the object
+                        // Otherwise, preserve existing capabilityOverrides from database.
+                        capabilityOverrides: hasExplicitOverrides
+                            ? m.capabilityOverrides === null
+                                ? undefined
+                                : m.capabilityOverrides
+                            : existing?.capabilityOverrides,
+                    };
+                });
+                updatedProvider = databaseService.updateProviderAvailableModels(providerId, convertedModels) || updatedProvider;
             }
 
             // Broadcast provider update to all connected clients
@@ -4074,8 +4140,9 @@ export class APIServer {
                     const linkedProvider = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId!);
                     if (provider.acpCommand === 'claude-code-acp') {
                         // Use model mapping for Claude Code ACP
+                        // linkedProvider.models is now string[] of enabled model IDs
                         const modelMapping = provider.acpModelMapping;
-                        actualTargetModelId = modelMapping?.defaultModel || linkedProvider?.models?.[0]?.id || modelId;
+                        actualTargetModelId = modelMapping?.defaultModel || linkedProvider?.models?.[0] || modelId;
                     } else {
                         // For Codex ACP, use modelId directly
                         actualTargetModelId = modelId;
@@ -4490,8 +4557,9 @@ export class APIServer {
                 }
 
                 // Verify the model is enabled for this provider
-                const enabledModel = provider.models.find(m => m.id === modelId);
-                if (!enabledModel) {
+                // provider.models is now string[] of enabled model IDs
+                const enabledModelIds = (provider.models || []) as string[];
+                if (!enabledModelIds.includes(modelId)) {
                     return res.status(400).json({ error: 'Model not found or not enabled for this provider' });
                 }
 
@@ -4798,7 +4866,8 @@ export class APIServer {
                 console.log(`[Responses API] Using request model: ${targetModel}`);
             } else if (provider.models && provider.models.length > 0) {
                 // Fallback: use first enabled model only when no model specified
-                targetModel = provider.models[0].id;
+                // provider.models is now string[] of enabled model IDs
+                targetModel = provider.models[0];
                 console.log(`[Responses API] No model specified, using first enabled model: ${targetModel}`);
             }
 
@@ -4923,7 +4992,8 @@ export class APIServer {
                 console.log(`[Anthropic API] Using request model: ${targetModel}`);
             } else if (provider.models && provider.models.length > 0) {
                 // Fallback: use first enabled model only when no model specified
-                targetModel = provider.models[0].id;
+                // provider.models is now string[] of enabled model IDs
+                targetModel = provider.models[0];
                 console.log(`[Anthropic API] No model specified, using first enabled model: ${targetModel}`);
             }
 
@@ -8088,10 +8158,15 @@ ${memoryList}`;
                     }
 
                     // Verify the model is enabled for this provider
-                    enabledModel = provider.models.find(m => m.id === modelId) ?? null;
-                    if (!enabledModel) {
+                    // provider.models is now string[] of enabled model IDs
+                    const enabledModelIds = (provider.models || []) as string[];
+                    if (!enabledModelIds.includes(modelId)) {
                         throw new Error('Model not found or not enabled for this provider');
                     }
+
+                    // Get full model data from availableModels for providerOptions and capabilities
+                    const availableModels = (provider.availableModels || []) as StoredProviderModel[];
+                    enabledModel = availableModels.find(m => m.id === modelId) ?? null;
                 }
 
                 // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
@@ -9328,14 +9403,17 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                 // Set maxOutputTokens from model capabilities to ensure full output
                 // Claude 3.5+ requires explicit max_tokens for outputs > 4096 tokens
-                // Check both enabledModel (from provider.models) and availableModels for capabilities
+                // Use getModelCapabilitiesWithOverrides to merge auto-detected and user overrides
                 // For plugin providers, use undefined (plugin handles this internally)
-                const availableModel = provider?.availableModels?.find(m => m.id === modelId);
-                const maxOutputTokens = enabledModel?.capabilities?.maxOutputTokens || availableModel?.capabilities?.maxOutputTokens;
+                const mergedModelCapabilities = provider
+                    ? await getModelCapabilitiesWithOverrides(modelId, provider.type, {
+                          userCapabilities: enabledModel?.capabilityOverrides,
+                          forApiResponse: false,
+                      })
+                    : undefined;
+                const maxOutputTokens = mergedModelCapabilities?.maxOutputTokens;
                 if (provider) {
-                    console.log(
-                        `[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId} (enabledModel: ${enabledModel?.capabilities?.maxOutputTokens}, availableModel: ${availableModel?.capabilities?.maxOutputTokens})`
-                    );
+                    console.log(`[Chat] maxOutputTokens=${maxOutputTokens} for model ${modelId}`);
                 }
 
                 // Capture broadcastThreadSync for use in prepareStep callback
@@ -10858,20 +10936,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
         }
 
-        // Helper to map provider type to EmbeddingProvider type
-        const mapProviderType = (type: string): 'openai' | 'google' | 'custom' => {
-            if (type === 'openai' || type === 'aihubmix' || type === 'openrouter') return 'openai'; // AiHubMix/OpenRouter are OpenAI-compatible
-            if (type === 'google') return 'google';
-            return 'custom';
-        };
-
         // If a specific provider is configured, try to use it
         if (configuredProviderId) {
             const configuredProvider = providers.find(p => p.id === configuredProviderId && p.enabled && p.apiKey);
             if (configuredProvider) {
                 const baseURL = configuredProvider.baseURL && this.isValidUrl(configuredProvider.baseURL) ? configuredProvider.baseURL : undefined;
                 return {
-                    type: mapProviderType(configuredProvider.type),
+                    type: getEmbeddingSdkType(configuredProvider.type),
                     apiKey: configuredProvider.apiKey,
                     baseURL,
                     model: embeddingModel,

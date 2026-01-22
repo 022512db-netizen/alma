@@ -47,6 +47,7 @@ import {
     LogOut,
     User,
     Clock,
+    Database,
 } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -148,6 +149,16 @@ function getModelCapabilityBadges(capabilities: ModelCapabilities | undefined) {
         });
     }
 
+    if (capabilities.embedding) {
+        badges.push({
+            key: 'embedding',
+            label: 'Embedding',
+            icon: <Database className="h-3 w-3 opacity-70" />,
+            color: badgeStyle,
+            tooltip: 'Embedding model for vector generation',
+        });
+    }
+
     if (capabilities.contextWindow) {
         const ctxLabel =
             capabilities.contextWindow >= 1000000
@@ -193,11 +204,50 @@ interface QuotaSummary {
     resetTime: string;
 }
 
+/**
+ * Safely extract a string ID from a value that might be a string, number, or object.
+ * Some APIs return model IDs as objects with nested properties.
+ */
+function extractModelId(value: unknown): string {
+    if (typeof value === 'string' && value.length > 0) {
+        return value;
+    }
+    if (typeof value === 'number') {
+        return String(value);
+    }
+    if (value && typeof value === 'object') {
+        // Some APIs return objects with nested id/name properties
+        const obj = value as Record<string, unknown>;
+        if (typeof obj.id === 'string') return obj.id;
+        if (typeof obj.name === 'string') return obj.name;
+        // Try to get the first string value
+        for (const key of Object.keys(obj)) {
+            if (typeof obj[key] === 'string') return obj[key] as string;
+        }
+    }
+    return '';
+}
+
+/**
+ * Safely get display name for a model.
+ * Handles cases where id/name might be objects (from some APIs) or non-strings.
+ */
+function getModelDisplayName(model: { id?: unknown; name?: unknown }): string {
+    const name = extractModelId(model.name);
+    const id = extractModelId(model.id);
+
+    // Prefer name if different from id, otherwise use id
+    if (name && name !== id) {
+        return name;
+    }
+    return id || 'Unknown Model';
+}
+
 function summarizeQuotaByFamily(models: Array<{ name: string; percentage: number; resetTime: string }>): QuotaSummary[] {
     const families: Record<string, { minPercentage: number; minModel: string; resetTime: string }> = {};
 
     for (const model of models) {
-        const modelName = model.name.toLowerCase();
+        const modelName = (model.name || '').toLowerCase();
         let family: string;
         if (modelName.includes('claude')) {
             family = 'Claude';
@@ -372,7 +422,7 @@ const PROVIDER_API_KEY_LINKS: Record<string, { url: string; label: string }> = {
 // Virtualized models list component for better performance
 interface VirtualModelsListProps {
     models: ProviderModel[];
-    enabledModels: ProviderModel[];
+    enabledModels: string[]; // Now just model IDs
     modelsWithCapabilities: ModelWithCapabilities[];
     onToggle: (modelId: string, enabled: boolean) => void;
     onDelete?: (modelId: string) => void;
@@ -407,14 +457,16 @@ const VirtualModelsList = memo(function VirtualModelsList({
             >
                 {virtualizer.getVirtualItems().map(virtualRow => {
                     const model = models[virtualRow.index];
-                    const isEnabled = enabledModels.some(m => m.id === model.id);
-                    const modelWithCaps = modelsWithCapabilities.find(m => m.id === model.id);
+                    const modelId = extractModelId(model.id);
+                    // enabledModels is now string[] of model IDs
+                    const isEnabled = enabledModels.includes(modelId);
+                    const modelWithCaps = modelsWithCapabilities.find(m => extractModelId(m.id) === modelId);
                     const isManual = modelWithCaps?.isManual;
                     const badges = getModelCapabilityBadges(modelWithCaps?.capabilities);
 
                     return (
                         <div
-                            key={model.id}
+                            key={modelId || virtualRow.index}
                             style={{
                                 position: 'absolute',
                                 top: 0,
@@ -427,7 +479,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
                             <div className="flex items-center gap-3 px-3 py-2 h-full border-b hover:bg-muted/50">
                                 <div className="flex flex-col gap-1 min-w-0 flex-1">
                                     <div className="flex items-center gap-2">
-                                        <span className="text-sm font-mono truncate">{model.name && model.name !== model.id ? model.name : model.id}</span>
+                                        <span className="text-sm font-mono truncate">{getModelDisplayName(model)}</span>
                                         {isManual && (
                                             <Badge variant="outline" className="text-[10px] px-1 py-0 h-4 shrink-0">
                                                 Manual
@@ -456,7 +508,7 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                                 </Tooltip>
                                             )
                                         )}
-                                        <span className="text-[10px] text-muted-foreground/50 font-mono ml-auto">{model.id}</span>
+                                        <span className="text-[10px] text-muted-foreground/50 font-mono ml-auto">{modelId}</span>
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1 flex-shrink-0">
@@ -467,9 +519,8 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                                     variant="ghost"
                                                     size="sm"
                                                     onClick={() => {
-                                                        // Use enabled model if available (has providerOptions), otherwise use model from list
-                                                        const enabledModel = enabledModels.find(m => m.id === model.id);
-                                                        onEditOptions(enabledModel || model);
+                                                        // Use model from the list (full data is in models or availableModels)
+                                                        onEditOptions(model);
                                                     }}
                                                     className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
                                                 >
@@ -485,13 +536,13 @@ const VirtualModelsList = memo(function VirtualModelsList({
                                         <Button
                                             variant="ghost"
                                             size="sm"
-                                            onClick={() => onDelete(model.id)}
+                                            onClick={() => onDelete(modelId)}
                                             className="h-6 w-6 p-0 text-muted-foreground hover:text-destructive"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </Button>
                                     )}
-                                    <Switch checked={isEnabled} onCheckedChange={enabled => onToggle(model.id, enabled)} />
+                                    <Switch checked={isEnabled} onCheckedChange={enabled => onToggle(modelId, enabled)} />
                                 </div>
                             </div>
                         </div>
@@ -1279,26 +1330,18 @@ export function NewProvidersSettings() {
         updatingProvidersRef.current.add(providerId);
 
         // Update local state immediately for responsive UI
-        let updatedModels: ProviderModel[] = [];
+        // provider.models is now string[] of enabled model IDs
+        let updatedModels: string[] = [];
         setProviders(prev =>
             prev.map(p => {
                 if (p.id === providerId) {
                     const currentModels = p.models || [];
                     if (enabled) {
-                        // Get model info from availableModels to preserve display name, providerOptions, and capabilities
-                        const modelInfo = p.availableModels?.find(m => m.id === modelId);
-                        const modelName = modelInfo?.name || modelId;
-                        updatedModels = [
-                            ...currentModels,
-                            {
-                                id: modelId,
-                                name: modelName,
-                                providerOptions: modelInfo?.providerOptions,
-                                capabilities: modelInfo?.capabilities,
-                            },
-                        ];
+                        // Add the model ID to enabled list
+                        updatedModels = [...currentModels, modelId];
                     } else {
-                        updatedModels = currentModels.filter(m => m.id !== modelId);
+                        // Remove the model ID from enabled list
+                        updatedModels = currentModels.filter(id => id !== modelId);
                     }
                     return { ...p, models: updatedModels };
                 }
@@ -1318,12 +1361,10 @@ export function NewProvidersSettings() {
                         const currentModels = p.models || [];
                         if (enabled) {
                             // Revert: remove the model we just added
-                            return { ...p, models: currentModels.filter(m => m.id !== modelId) };
+                            return { ...p, models: currentModels.filter(id => id !== modelId) };
                         } else {
                             // Revert: add back the model we just removed
-                            const modelInfo = p.availableModels?.find(m => m.id === modelId);
-                            const modelName = modelInfo?.name || modelId;
-                            return { ...p, models: [...currentModels, { id: modelId, name: modelName }] };
+                            return { ...p, models: [...currentModels, modelId] };
                         }
                     }
                     return p;
@@ -1345,10 +1386,10 @@ export function NewProvidersSettings() {
         // Get capabilities from availableModelsWithCapabilities
         const provider = providers.find(p => p.id === providerId);
 
-        // Get providerOptions from enabled model first, then fall back to availableModels
-        const enabledModel = provider?.models.find(m => m.id === model.id);
+        // Get providerOptions from availableModels (now the single source of truth)
+        // provider.models is now string[] of enabled IDs
         const availableModel = provider?.availableModels.find(m => m.id === model.id);
-        const existingOptions = enabledModel?.providerOptions || availableModel?.providerOptions || model.providerOptions;
+        const existingOptions = availableModel?.providerOptions || model.providerOptions;
         setModelOptionsJson(existingOptions ? JSON.stringify(existingOptions, null, 2) : '{\n  \n}');
         let modelWithCaps = provider?.availableModelsWithCapabilities.find(m => m.id === model.id);
 
@@ -1425,7 +1466,7 @@ export function NewProvidersSettings() {
 
         // Calculate user overrides - only save values that differ from auto-detected
         const userOverrides: ModelCapabilities = {};
-        const capKeys: (keyof ModelCapabilities)[] = ['vision', 'imageOutput', 'functionCalling', 'reasoning', 'contextWindow', 'maxOutputTokens'];
+        const capKeys: (keyof ModelCapabilities)[] = ['vision', 'imageOutput', 'functionCalling', 'reasoning', 'embedding', 'contextWindow', 'maxOutputTokens'];
         for (const key of capKeys) {
             const editedValue = editingCapabilities[key];
             const autoValue = autoDetectedCapabilities[key];
@@ -1436,33 +1477,37 @@ export function NewProvidersSettings() {
             }
         }
 
-        const newCapabilities = Object.keys(userOverrides).length > 0 ? userOverrides : undefined;
+        // Use null (not undefined) to explicitly clear capabilityOverrides when reset to default.
+        // undefined gets stripped by JSON.stringify, but null is preserved and signals "clear".
+        const newCapabilities = Object.keys(userOverrides).length > 0 ? userOverrides : null;
 
-        // Check if model is enabled
-        const isModelEnabled = provider.models.some(m => m.id === model.id);
-
-        // Update enabled models list (only if model is enabled)
-        const updatedModels = isModelEnabled
-            ? provider.models.map(m => (m.id === model.id ? { ...m, providerOptions: parsedOptions, capabilities: newCapabilities } : m))
-            : provider.models;
-
-        // Always update availableModels to persist options for non-enabled models
-        const updatedAvailableModels = provider.availableModels.map(m =>
-            m.id === model.id ? { ...m, providerOptions: parsedOptions, capabilities: newCapabilities } : m
-        );
+        // Update availableModels (now the single source of truth for model data)
+        // provider.models is now string[] of enabled IDs - no need to update it here
+        // Use 'capabilityOverrides' to explicitly mark this as user override (not merged value)
+        const updatedAvailableModels = provider.availableModels.map(m => {
+            if (m.id === model.id) {
+                // For the edited model, explicitly set capabilityOverrides
+                // null means "reset to default" (clear overrides), object means user customizations
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const updated: any = { ...m, providerOptions: parsedOptions, capabilityOverrides: newCapabilities };
+                // Remove the old capabilities field to avoid confusion
+                delete updated.capabilities;
+                return updated;
+            }
+            return m;
+        });
 
         // Also update availableModelsWithCapabilities for UI display (merged value)
         const updatedAvailableModelsWithCapabilities = provider.availableModelsWithCapabilities.map(m =>
             m.id === model.id ? { ...m, capabilities: editingCapabilities } : m
         );
 
-        // Update local state
+        // Update local state - models stays unchanged (it's just string[])
         setProviders(prev =>
             prev.map(p =>
                 p.id === providerId
                     ? {
                           ...p,
-                          models: updatedModels,
                           availableModels: updatedAvailableModels,
                           availableModelsWithCapabilities: updatedAvailableModelsWithCapabilities,
                       }
@@ -1470,9 +1515,9 @@ export function NewProvidersSettings() {
             )
         );
 
-        // Save to backend
+        // Save to backend - pass existing models (unchanged) and updated availableModels
         try {
-            await apiClient.updateProviderModels(providerId, updatedModels, updatedAvailableModels);
+            await apiClient.updateProviderModels(providerId, provider.models, updatedAvailableModels);
             setEditingModelOptions(null);
         } catch (error) {
             console.error('Failed to update model options:', error);
@@ -1588,23 +1633,35 @@ export function NewProvidersSettings() {
 
     const deferredSearchQuery = useDeferredValue(searchQuery);
     const filteredModels = useCallback(
-        (availableModels: ProviderModel[], enabledModels: ProviderModel[]) => {
-            // Merge availableModels with enabledModels that are not in availableModels
+        (availableModels: ProviderModel[], enabledModelIds: string[]) => {
+            // Merge availableModels with orphaned enabled models (IDs not in availableModels)
             // This ensures enabled models that are no longer available (e.g., after BaseURL change) can still be shown and disabled
-            const availableModelIds = new Set(availableModels.map(m => m.id));
-            const orphanedEnabledModels = enabledModels.filter(m => !availableModelIds.has(m.id));
-            const mergedModels = [...availableModels, ...orphanedEnabledModels];
+            // Filter out invalid models and extract proper string IDs - this handles:
+            // 1. Provider APIs returning malformed model data without id/name fields
+            // 2. APIs returning nested object IDs (e.g., { id: { name: "..." } })
+            // 3. Numeric IDs that need to be converted to strings
+            const validAvailableModels = availableModels.filter(m => m && extractModelId(m.id).length > 0);
+            const availableModelIdSet = new Set(validAvailableModels.map(m => extractModelId(m.id)));
+            // Filter and normalize enabledModelIds - some APIs may return numeric IDs
+            const validEnabledModelIds = enabledModelIds.filter(id => id != null).map(id => extractModelId(id));
+            const orphanedEnabledModelIds = validEnabledModelIds.filter(id => !availableModelIdSet.has(id));
+            // Create minimal ProviderModel objects for orphaned models
+            const orphanedModels: ProviderModel[] = orphanedEnabledModelIds.map(id => ({ id, name: id }));
+            const mergedModels = [...validAvailableModels, ...orphanedModels];
 
-            const filtered = mergedModels.filter(model => model.id.toLowerCase().includes(deferredSearchQuery.toLowerCase()));
+            const filtered = mergedModels.filter(model => extractModelId(model.id).toLowerCase().includes(deferredSearchQuery.toLowerCase()));
 
             // Sort models: enabled models first, then disabled models
+            const enabledIdSet = new Set(validEnabledModelIds);
             return filtered.sort((a, b) => {
-                const aEnabled = enabledModels.some(m => m.id === a.id);
-                const bEnabled = enabledModels.some(m => m.id === b.id);
+                const aId = extractModelId(a.id);
+                const bId = extractModelId(b.id);
+                const aEnabled = enabledIdSet.has(aId);
+                const bEnabled = enabledIdSet.has(bId);
 
                 if (aEnabled && !bEnabled) return -1;
                 if (!aEnabled && bEnabled) return 1;
-                return a.id.localeCompare(b.id); // Alphabetical order within same group
+                return aId.localeCompare(bId); // Alphabetical order within same group
             });
         },
         [deferredSearchQuery]
@@ -1674,7 +1731,8 @@ export function NewProvidersSettings() {
         const updatedAvailableModels = provider.availableModels.filter(m => m.id !== modelId);
 
         // Also remove from enabled models if it was enabled
-        const updatedEnabledModels = provider.models.filter(m => m.id !== modelId);
+        // provider.models is now string[] of enabled model IDs
+        const updatedEnabledModels = provider.models.filter(id => id !== modelId);
 
         try {
             await apiClient.updateProvider(providerId, {
@@ -1871,7 +1929,7 @@ export function NewProvidersSettings() {
                                                         providerId={provider.id}
                                                         providerName={provider.name}
                                                         providerType={predefinedProvider.type}
-                                                        enabledModels={provider.models.map(m => m.id)}
+                                                        enabledModels={provider.models}
                                                     />
 
                                                     {/* GitHub Copilot uses OAuth instead of API key */}
@@ -2579,7 +2637,7 @@ export function NewProvidersSettings() {
                                                     providerId={provider.id}
                                                     providerName={provider.name}
                                                     providerType={provider.type}
-                                                    enabledModels={provider.models.map(m => m.id)}
+                                                    enabledModels={provider.models}
                                                 />
 
                                                 <div>
@@ -3497,7 +3555,7 @@ export function NewProvidersSettings() {
                                                         providerId={provider.id}
                                                         providerName={provider.name}
                                                         providerType={provider.type}
-                                                        enabledModels={provider.models?.map(m => m.id)}
+                                                        enabledModels={provider.models}
                                                         sdkType={provider.sdkType}
                                                     />
                                                 </div>
@@ -3752,6 +3810,7 @@ export function NewProvidersSettings() {
                                     editingCapabilities.imageOutput !== autoDetectedCapabilities.imageOutput ||
                                     editingCapabilities.functionCalling !== autoDetectedCapabilities.functionCalling ||
                                     editingCapabilities.reasoning !== autoDetectedCapabilities.reasoning ||
+                                    editingCapabilities.embedding !== autoDetectedCapabilities.embedding ||
                                     editingCapabilities.contextWindow !== autoDetectedCapabilities.contextWindow ||
                                     editingCapabilities.maxOutputTokens !== autoDetectedCapabilities.maxOutputTokens) && (
                                     <Button
@@ -3816,6 +3875,19 @@ export function NewProvidersSettings() {
                                     <Switch
                                         checked={editingCapabilities.reasoning ?? false}
                                         onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, reasoning: checked }))}
+                                    />
+                                </div>
+                                <div className="flex items-center justify-between p-2 rounded-md bg-muted/50">
+                                    <div className="flex items-center gap-2">
+                                        <Database className="h-3.5 w-3.5 text-muted-foreground" />
+                                        <span className="text-sm">Embedding</span>
+                                        {editingCapabilities.embedding === autoDetectedCapabilities.embedding && autoDetectedCapabilities.embedding && (
+                                            <span className="text-[10px] text-muted-foreground/60">(auto)</span>
+                                        )}
+                                    </div>
+                                    <Switch
+                                        checked={editingCapabilities.embedding ?? false}
+                                        onCheckedChange={checked => setEditingCapabilities(prev => ({ ...prev, embedding: checked }))}
                                     />
                                 </div>
                             </div>
