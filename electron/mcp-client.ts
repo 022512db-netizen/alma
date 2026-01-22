@@ -494,10 +494,17 @@ class MCPClientManager extends EventEmitter {
             throw new Error(`MCP server not available: ${serverName}`);
         }
 
-        const result = await instance.client.callTool({
-            name: toolName,
-            arguments: args,
-        });
+        // 10 minute timeout for tool calls (default is 60s)
+        const TOOL_CALL_TIMEOUT = 10 * 60 * 1000;
+
+        const result = await instance.client.callTool(
+            {
+                name: toolName,
+                arguments: args,
+            },
+            undefined,
+            { timeout: TOOL_CALL_TIMEOUT }
+        );
 
         return result;
     }
