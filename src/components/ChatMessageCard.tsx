@@ -475,6 +475,10 @@ const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
  * This function converts them to "Edit src/file.jsx" for better readability.
  */
 function formatToolNameWithRelativePath(toolName: string): string {
+    // Guard against non-string input (can happen with dynamic tool parts)
+    if (typeof toolName !== 'string') {
+        return String(toolName ?? 'unknown');
+    }
     // Pattern: tool action followed by an absolute path
     // e.g., "Edit /Users/me/Library/Application Support/alma/artifacts/abc123/src/main.jsx"
     const match = toolName.match(/^(\w+)\s+(\/[^\s].*)$/);
