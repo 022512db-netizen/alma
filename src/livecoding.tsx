@@ -5,6 +5,7 @@ import { usePostHog } from 'posthog-js/react';
 import { Toaster } from 'sonner';
 import '@/index.css';
 import '@/lib/i18n';
+import '@/lib/clipboard-polyfill'; // Must be imported early to override navigator.clipboard
 import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { LiveCodingWindow } from '@/pages/LiveCodingWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';

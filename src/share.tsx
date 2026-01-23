@@ -4,6 +4,7 @@ import { SWRConfig } from 'swr';
 import { Toaster } from 'sonner';
 import '@/index.css';
 import '@/lib/i18n';
+import '@/lib/clipboard-polyfill'; // Must be imported early to override navigator.clipboard
 import { initObservability } from '@/lib/observability';
 import { ShareWindow } from '@/pages/ShareWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';

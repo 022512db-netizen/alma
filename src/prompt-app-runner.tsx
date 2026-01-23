@@ -4,6 +4,7 @@ import { SWRConfig } from 'swr';
 import { usePostHog } from 'posthog-js/react';
 import '@/index.css';
 import '@/lib/i18n';
+import '@/lib/clipboard-polyfill'; // Must be imported early to override navigator.clipboard
 import { initObservability, PostHogProvider, isPostHogConfigured, getPostHogConfig } from '@/lib/observability';
 import { PromptAppRunnerWindow } from '@/pages/PromptAppRunnerWindow';
 import { ThemeProvider } from '@/contexts/ThemeContext';
