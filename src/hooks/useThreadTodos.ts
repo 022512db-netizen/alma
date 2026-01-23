@@ -45,7 +45,7 @@ function extractTodosFromMessages(messages: UIMessage[] | undefined): TodoItem[]
                     const outputTodos = part.output?.todos;
                     const inputTodos = part.input?.todos;
                     const todos = outputTodos ?? inputTodos;
-                    if (todos && todos.length > 0) {
+                    if (Array.isArray(todos) && todos.length > 0) {
                         // Ensure todos have updatedAt field
                         return todos.map(t => ({
                             content: t.content,
