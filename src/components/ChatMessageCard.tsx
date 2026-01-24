@@ -38,7 +38,20 @@ import {
     Brain,
     Wrench,
     Wand2,
+    Undo2,
 } from 'lucide-react';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Label } from '@/components/ui/label';
 import { newChatThreadManager as chatThreadManager } from '@/lib/newChatThreads';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -1446,6 +1459,7 @@ interface ChatMessageProps {
     onEditRequest?: (payload: { text: string; messageId: string; fileParts: FileUIPart[] }) => void;
     onBranchRequest?: (messageId: string) => Promise<void> | void;
     onRetryStart?: (messageId: string) => void;
+    onRollbackRequest?: (messageId: string, mode: 'files-only' | 'files-and-messages') => Promise<void> | void;
     onPermissionDecision?: (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => void;
     isDeleting?: boolean;
 }
@@ -1466,6 +1480,7 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     onEditRequest,
     onBranchRequest,
     onRetryStart,
+    onRollbackRequest,
     onPermissionDecision,
     isDeleting = false,
 }: ChatMessageProps) {
@@ -1523,6 +1538,14 @@ export const ChatMessageCard = memo(function ChatMessageCard({
     const [copyPlainSuccess, setCopyPlainSuccess] = useState(false);
     const [branching, setBranching] = useState(false);
     const [branchSuccess, setBranchSuccess] = useState(false);
+    // Rollback states
+    const [rollbackDialogOpen, setRollbackDialogOpen] = useState(false);
+    const [rollbackMode, setRollbackMode] = useState<'files-only' | 'files-and-messages'>('files-only');
+    const [rollingBack, setRollingBack] = useState(false);
+    const [rollbackSuccess, setRollbackSuccess] = useState(false);
+    // Rollback button now shows on USER messages (not assistant messages)
+    // "Rollback to this message" = restore state BEFORE the assistant responded to this user message
+    const hasSnapshotId = isUser && !!message.metadata?.snapshotId;
     const usageButtonRef = useRef<HTMLButtonElement | null>(null);
     const usagePopoverRef = useRef<HTMLDivElement | null>(null);
     const usageHoverTimeoutRef = useRef<number | null>(null);
@@ -2401,6 +2424,25 @@ export const ChatMessageCard = memo(function ChatMessageCard({
                                                   : t('chat.messageMenu.createBranch')}
                                         </button>
                                     )}
+                                    {hasSnapshotId && onRollbackRequest && (
+                                        <button
+                                            role="menuitem"
+                                            className={`w-full text-left px-3 h-8 leading-8 hover:bg-primary/15 dark:hover:bg-primary/25 transition-all duration-200 flex items-center gap-2 ${
+                                                rollbackSuccess ? 'text-green-600 dark:text-green-400' : ''
+                                            }`}
+                                            onClick={() => {
+                                                setMenuOpen(false);
+                                                setRollbackDialogOpen(true);
+                                            }}
+                                        >
+                                            {rollbackSuccess ? (
+                                                <Check className="w-3.5 h-3.5 flex-shrink-0" />
+                                            ) : (
+                                                <Undo2 className="w-3.5 h-3.5 flex-shrink-0" />
+                                            )}
+                                            {t('chat.messageMenu.rollback')}
+                                        </button>
+                                    )}
                                     <div className="my-1 h-px bg-border" />
                                     <button
                                         role="menuitem"
@@ -2426,6 +2468,58 @@ export const ChatMessageCard = memo(function ChatMessageCard({
             </div>
             {usageDetailPortal}
             {memoryDetailPortal}
+            {/* Rollback Dialog */}
+            <AlertDialog open={rollbackDialogOpen} onOpenChange={setRollbackDialogOpen}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('chat.rollback.title')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('chat.rollback.description')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <div className="py-4">
+                        <RadioGroup value={rollbackMode} onValueChange={(value: 'files-only' | 'files-and-messages') => setRollbackMode(value)}>
+                            <div className="flex items-center space-x-2 mb-3">
+                                <RadioGroupItem value="files-only" id="files-only" />
+                                <Label htmlFor="files-only" className="cursor-pointer">
+                                    <div className="font-medium">{t('chat.rollback.filesOnly')}</div>
+                                    <div className="text-sm text-muted-foreground">{t('chat.rollback.filesOnlyDescription')}</div>
+                                </Label>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                                <RadioGroupItem value="files-and-messages" id="files-and-messages" />
+                                <Label htmlFor="files-and-messages" className="cursor-pointer">
+                                    <div className="font-medium">{t('chat.rollback.filesAndMessages')}</div>
+                                    <div className="text-sm text-muted-foreground">{t('chat.rollback.filesAndMessagesDescription')}</div>
+                                </Label>
+                            </div>
+                        </RadioGroup>
+                    </div>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={rollingBack}>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            disabled={rollingBack}
+                            onClick={async e => {
+                                e.preventDefault();
+                                if (!onRollbackRequest) return;
+                                setRollingBack(true);
+                                try {
+                                    await onRollbackRequest(message.id, rollbackMode);
+                                    setRollbackSuccess(true);
+                                    setTimeout(() => {
+                                        setRollbackSuccess(false);
+                                        setRollbackDialogOpen(false);
+                                    }, 800);
+                                } catch (err) {
+                                    console.error('Rollback failed:', err);
+                                } finally {
+                                    setRollingBack(false);
+                                }
+                            }}
+                        >
+                            {rollingBack ? t('chat.rollback.rollingBack') : t('chat.rollback.confirm')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }, isEqual);

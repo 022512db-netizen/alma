@@ -160,7 +160,18 @@
             "usedMemories": "使用的记忆",
             "createdMemories": "创建的记忆",
             "deletedMemories": "删除的记忆",
-            "noMemories": "无关联记忆"
+            "noMemories": "无关联记忆",
+            "rollback": "回滚文件"
+        },
+        "rollback": {
+            "title": "回滚到此消息",
+            "description": "这将把所有文件恢复到发送这条消息时的状态，撤销 AI 回复及之后所有消息的文件修改。",
+            "filesOnly": "仅回滚文件",
+            "filesOnlyDescription": "恢复文件到发送此消息时的状态，但保留所有对话历史",
+            "filesAndMessages": "回滚文件和消息",
+            "filesAndMessagesDescription": "恢复文件到发送此消息时的状态，并删除此消息之后的所有消息（包括 AI 回复）",
+            "confirm": "回滚",
+            "rollingBack": "正在回滚…"
         },
         "toolPermission": {
             "awaitingApproval": "等待批准",

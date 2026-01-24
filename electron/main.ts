@@ -31,6 +31,7 @@ import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
 import { applyProxyToSession } from './network';
 import { initializeSandbox, resetSandbox, isSandboxSupported } from './tools/sandboxRuntime';
+import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff, type RollbackResult } from './snapshotService';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -1985,6 +1986,50 @@ ipcMain.handle('whisper-transcribe', async (_, audioArray: number[], sampleRate:
 
 ipcMain.handle('whisper-dispose', async () => {
     whisperService.dispose();
+});
+
+// ============================================================================
+// Snapshot Service IPC Handlers
+// ============================================================================
+
+ipcMain.handle('snapshot-create', async (_, workspaceRoot: string, message: string): Promise<Snapshot> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.createSnapshot(message);
+});
+
+ipcMain.handle('snapshot-file', async (_, workspaceRoot: string, filePath: string): Promise<string | null> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.snapshotFile(filePath);
+});
+
+ipcMain.handle('snapshot-list', async (_, workspaceRoot: string): Promise<SnapshotMeta[]> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.listSnapshots();
+});
+
+ipcMain.handle('snapshot-get', async (_, workspaceRoot: string, snapshotId: string): Promise<Snapshot | null> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.getSnapshot(snapshotId);
+});
+
+ipcMain.handle('snapshot-diff', async (_, workspaceRoot: string, fromSnapshotId?: string, toSnapshotId?: string): Promise<SnapshotDiff> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.getDiff(fromSnapshotId, toSnapshotId);
+});
+
+ipcMain.handle('snapshot-rollback', async (_, workspaceRoot: string, snapshotId: string, createBackup?: boolean): Promise<RollbackResult> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.rollbackToSnapshot(snapshotId, createBackup ?? true);
+});
+
+ipcMain.handle('snapshot-rollback-file', async (_, workspaceRoot: string, filePath: string, snapshotId?: string): Promise<RollbackResult> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.rollbackFile(filePath, snapshotId);
+});
+
+ipcMain.handle('snapshot-cleanup', async (_, workspaceRoot: string, keepCount?: number): Promise<number> => {
+    const service = getSnapshotService(workspaceRoot);
+    return service.cleanup(keepCount ?? 50);
 });
 
 // WebFetch debug window - opens a browser window for logging into websites

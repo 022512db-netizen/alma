@@ -160,7 +160,18 @@
             "usedMemories": "Used Memories",
             "createdMemories": "Created Memories",
             "deletedMemories": "Deleted Memories",
-            "noMemories": "No memories associated"
+            "noMemories": "No memories associated",
+            "rollback": "Rollback Files"
+        },
+        "rollback": {
+            "title": "Rollback to this message",
+            "description": "This will restore all files to the state when you sent this message, undoing file changes from the AI response and all subsequent messages.",
+            "filesOnly": "Rollback files only",
+            "filesOnlyDescription": "Restore files to the state when you sent this message, but keep all conversation history",
+            "filesAndMessages": "Rollback files and messages",
+            "filesAndMessagesDescription": "Restore files to the state when you sent this message, and remove all subsequent messages (including AI response)",
+            "confirm": "Rollback",
+            "rollingBack": "Rolling back…"
         },
         "toolPermission": {
             "awaitingApproval": "Awaiting approval",

@@ -9,6 +9,8 @@ export interface BashAnalysisResult {
     needsPermission: boolean;
     description: string;
     riskLevel: 'safe' | 'low' | 'medium' | 'high';
+    /** Whether the command might modify files in the workspace */
+    mightModifyFiles: boolean;
 }
 
 // Get user's language preference from settings
@@ -121,6 +123,36 @@ const DANGEROUS_COMMAND_PATTERNS = [
     /^apt-get\s+install\s/,
 ];
 
+// Patterns that indicate file modification (for snapshot decision)
+const FILE_MODIFYING_PATTERNS = [
+    /^rm\s/,
+    /^mv\s/,
+    /^cp\s/,
+    /^mkdir\s/,
+    /^rmdir\s/,
+    /^touch\s/,
+    /^chmod\s/,
+    /^chown\s/,
+    /^ln\s/,
+    /\bsed\b.*-i/,
+    /\bperl\b.*-i/,
+    /\s*>\s*/,
+    /\s*>>\s*/, // redirection
+    /^git\s+(add|commit|checkout|merge|rebase|reset|clean|stash|cherry-pick|revert|restore)\b/,
+    /^(npm|pnpm|yarn|bun)\s+(install|add|remove|uninstall|update|ci)\b/,
+    /^pip\s+(install|uninstall)\b/,
+    /^cargo\s+(install|build)\b/,
+    /^go\s+(install|build)\b/,
+    /^(make|cmake|gcc|g\+\+|clang|rustc)\b/,
+    /^(tar|unzip|gunzip|bunzip2)\b/,
+    /^patch\b/,
+];
+
+function mightModifyFilesLocal(command: string): boolean {
+    const trimmed = command.trim().toLowerCase();
+    return FILE_MODIFYING_PATTERNS.some(pattern => pattern.test(trimmed));
+}
+
 // Patterns that represent file write operations that could be allowed in workspace
 const WRITE_OPERATION_PATTERNS = [
     /\s*>\s*/, // output redirection
@@ -221,6 +253,7 @@ function quickLocalAnalysis(command: string, workspaceRoot?: string): BashAnalys
                     needsPermission: false,
                     description: `Execute: ${trimmedCommand}`,
                     riskLevel: 'safe',
+                    mightModifyFiles: false,
                 };
             }
         }
@@ -236,12 +269,14 @@ function quickLocalAnalysis(command: string, workspaceRoot?: string): BashAnalys
                     needsPermission: false,
                     description: `Execute: ${trimmedCommand}`,
                     riskLevel: 'low', // Workspace write is low risk
+                    mightModifyFiles: true,
                 };
             }
             return {
                 needsPermission: true,
                 description: `Execute: ${trimmedCommand}`,
                 riskLevel: 'medium',
+                mightModifyFiles: mightModifyFilesLocal(trimmedCommand),
             };
         }
     }
@@ -256,6 +291,7 @@ function getBashAnalysisPrompt(language: string): string {
 1. Whether it needs user permission before execution
 2. A brief description of what the command does (IMPORTANT: write the description in ${languageName})
 3. The risk level of the command
+4. Whether the command might modify files in the workspace
 
 Commands that are SAFE and do NOT need permission (return needsPermission: false):
 - Read-only commands: ls, pwd, cat, head, tail, less, more, file, stat, wc, du, df, find (without -exec/-delete), locate, which, whereis, type, echo, printf
@@ -278,11 +314,22 @@ Commands that NEED permission (return needsPermission: true):
 - Any command with output redirection (>, >>)
 - Any unknown or complex commands
 
+Commands that MIGHT MODIFY FILES (return mightModifyFiles: true):
+- File operations: rm, mv, cp, mkdir, rmdir, touch, chmod, chown, ln
+- In-place editing: sed -i, perl -i
+- Output redirection: >, >>
+- Git operations that change working tree: checkout, reset, clean, merge, rebase, cherry-pick, restore, stash pop
+- Package managers: npm install, yarn add, pnpm install, pip install, cargo install, go install
+- Build tools: make, cmake, gcc, cargo build, go build
+- Archive extraction: tar x, unzip, gunzip
+- Patch: patch
+
 Respond with JSON only:
 {
   "needsPermission": boolean,
   "description": "Brief description of what this command does in ${languageName}",
-  "riskLevel": "safe" | "low" | "medium" | "high"
+  "riskLevel": "safe" | "low" | "medium" | "high",
+  "mightModifyFiles": boolean
 }
 
 Risk levels:
@@ -324,6 +371,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
             needsPermission: true,
             description: `Execute command: ${command}`,
             riskLevel: 'medium',
+            mightModifyFiles: mightModifyFilesLocal(command),
         };
     }
 
@@ -334,6 +382,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
             needsPermission: true,
             description: `Execute command: ${command}`,
             riskLevel: 'medium',
+            mightModifyFiles: mightModifyFilesLocal(command),
         };
     }
 
@@ -348,6 +397,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
             needsPermission: true,
             description: `Execute command: ${command}`,
             riskLevel: 'medium',
+            mightModifyFiles: mightModifyFilesLocal(command),
         };
     }
 
@@ -393,6 +443,10 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
                 if (!['safe', 'low', 'medium', 'high'].includes(parsed.riskLevel)) {
                     parsed.riskLevel = 'medium';
                 }
+                // Default mightModifyFiles based on needsPermission if not provided
+                if (typeof parsed.mightModifyFiles !== 'boolean') {
+                    parsed.mightModifyFiles = parsed.needsPermission && parsed.riskLevel !== 'safe';
+                }
 
                 console.log('[BashAnalyzer] Parsed AI result:', parsed);
                 return parsed;
@@ -402,6 +456,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
                     needsPermission: true,
                     description: `Execute command: ${command}`,
                     riskLevel: 'medium',
+                    mightModifyFiles: mightModifyFilesLocal(command),
                 };
             }
         } finally {
@@ -414,6 +469,7 @@ export async function analyzeBashCommand(command: string, workspaceRoot?: string
             needsPermission: true,
             description: `Execute command: ${command}`,
             riskLevel: 'medium',
+            mightModifyFiles: mightModifyFilesLocal(command),
         };
     }
 }

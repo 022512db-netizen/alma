@@ -22,6 +22,10 @@ export const writeTool = tool<z.infer<typeof writeInputSchema>, z.infer<typeof w
     outputSchema: zodSchema(writeOutputSchema),
     execute: async ({ file_path, content, create_directories = true }) => {
         const resolved = resolveWorkspacePath(file_path);
+
+        // Note: File snapshots are now created at the message level (before assistant generation)
+        // for a more intuitive rollback experience
+
         if (create_directories) {
             await fs.mkdir(path.dirname(resolved), { recursive: true });
         }

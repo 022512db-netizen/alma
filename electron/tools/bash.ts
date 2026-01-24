@@ -126,6 +126,10 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
             }
         }
 
+        // Note: File snapshots are now created at the message level (before assistant generation)
+        // for a more intuitive rollback experience. The mightModifyFiles analysis is still used
+        // for other purposes (e.g., permission dialogs).
+
         // Determine if sandbox should be used
         // Sandbox is enabled by default, but automatically disabled for:
         // 1. Commands explicitly requesting bypass via dangerouslyDisableSandbox

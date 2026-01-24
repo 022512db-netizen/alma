@@ -495,3 +495,66 @@ contextBridge.exposeInMainWorld('pluginNotification', {
         return () => ipcRenderer.removeListener('plugin-notification-show', handler);
     },
 });
+
+// ============================================================================
+// Snapshot Service API
+// ============================================================================
+
+export interface SnapshotMeta {
+    id: string;
+    timestamp: string;
+    message: string;
+    parentId: string | null;
+    stats: {
+        added: number;
+        modified: number;
+        deleted: number;
+    };
+}
+
+export interface Snapshot extends SnapshotMeta {
+    index: { [filePath: string]: string };
+}
+
+export interface SnapshotDiff {
+    added: string[];
+    modified: string[];
+    deleted: string[];
+}
+
+export interface RollbackResult {
+    success: boolean;
+    restoredFiles: string[];
+    backupPath?: string;
+    error?: string;
+}
+
+// Expose snapshot service API for file rollback functionality
+contextBridge.exposeInMainWorld('snapshot', {
+    // Create a full workspace snapshot
+    create: (workspaceRoot: string, message: string) => ipcRenderer.invoke('snapshot-create', workspaceRoot, message) as Promise<Snapshot>,
+
+    // Snapshot a single file before modification
+    snapshotFile: (workspaceRoot: string, filePath: string) => ipcRenderer.invoke('snapshot-file', workspaceRoot, filePath) as Promise<string | null>,
+
+    // List all snapshots
+    list: (workspaceRoot: string) => ipcRenderer.invoke('snapshot-list', workspaceRoot) as Promise<SnapshotMeta[]>,
+
+    // Get a specific snapshot by ID
+    get: (workspaceRoot: string, snapshotId: string) => ipcRenderer.invoke('snapshot-get', workspaceRoot, snapshotId) as Promise<Snapshot | null>,
+
+    // Get diff between snapshots or current state
+    diff: (workspaceRoot: string, fromSnapshotId?: string, toSnapshotId?: string) =>
+        ipcRenderer.invoke('snapshot-diff', workspaceRoot, fromSnapshotId, toSnapshotId) as Promise<SnapshotDiff>,
+
+    // Rollback to a specific snapshot
+    rollback: (workspaceRoot: string, snapshotId: string, createBackup?: boolean) =>
+        ipcRenderer.invoke('snapshot-rollback', workspaceRoot, snapshotId, createBackup) as Promise<RollbackResult>,
+
+    // Rollback a single file
+    rollbackFile: (workspaceRoot: string, filePath: string, snapshotId?: string) =>
+        ipcRenderer.invoke('snapshot-rollback-file', workspaceRoot, filePath, snapshotId) as Promise<RollbackResult>,
+
+    // Clean up old snapshots (keep last N)
+    cleanup: (workspaceRoot: string, keepCount?: number) => ipcRenderer.invoke('snapshot-cleanup', workspaceRoot, keepCount) as Promise<number>,
+});

@@ -925,6 +925,19 @@ export function Chat({
         [currentThread, navigate]
     );
 
+    // Handle rollback request from message menu
+    const handleRollbackRequest = useCallback(async (messageId: string, mode: 'files-only' | 'files-and-messages') => {
+        try {
+            const result = await chatApiClient.rollbackMessage(messageId, mode);
+            if (!result.success) {
+                console.error('Rollback failed:', result.error);
+            }
+            // If mode is 'files-and-messages', the messages will be updated via WebSocket broadcast
+        } catch (error) {
+            console.error('Failed to rollback:', error);
+        }
+    }, []);
+
     // Handle tool permission decision with optimistic update
     const handlePermissionDecision = useCallback(async (toolCallId: string, decision: PermissionDecisionAction, reason?: string) => {
         // Optimistic update: immediately update UI before API call completes
@@ -2183,6 +2196,7 @@ export function Chat({
                                     onBranchRequest={handleBranchRequest}
                                     onRetryStart={handleRetryStart}
                                     onPermissionDecision={handlePermissionDecision}
+                                    onRollbackRequest={handleRollbackRequest}
                                 />
                             </div>
                         );

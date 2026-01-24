@@ -160,7 +160,18 @@
             "usedMemories": "使用したメモリ",
             "createdMemories": "作成したメモリ",
             "deletedMemories": "削除したメモリ",
-            "noMemories": "関連メモリなし"
+            "noMemories": "関連メモリなし",
+            "rollback": "ファイルをロールバック"
+        },
+        "rollback": {
+            "title": "このメッセージにロールバック",
+            "description": "このメッセージ送信時の状態にすべてのファイルを復元し、AI応答および以降のメッセージによるファイル変更を取り消します。",
+            "filesOnly": "ファイルのみロールバック",
+            "filesOnlyDescription": "このメッセージ送信時の状態にファイルを復元しますが、会話履歴はすべて保持します",
+            "filesAndMessages": "ファイルとメッセージをロールバック",
+            "filesAndMessagesDescription": "このメッセージ送信時の状態にファイルを復元し、以降のすべてのメッセージ（AI応答を含む）を削除します",
+            "confirm": "ロールバック",
+            "rollingBack": "ロールバック中…"
         },
         "toolPermission": {
             "awaitingApproval": "承認待ち",

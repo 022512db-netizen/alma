@@ -125,6 +125,8 @@ export interface ChatMessageMemoryInfo {
 export interface ChatMessageMetadata {
     reasoningDuration?: number;
     usage?: ChatMessageUsageMetadata;
+    // Snapshot ID for file rollback - created before assistant message generation
+    snapshotId?: string;
     // Versioning/UI metadata (computed when reading)
     slotId?: string;
     depth?: number;

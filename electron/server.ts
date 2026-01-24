@@ -65,6 +65,7 @@ import { setSubagentContextForThread, clearSubagentContextForThread, type Subage
 import { setBashStreamingContextForThread, clearBashStreamingContextForThread, type BashStreamingContext } from './tools/bashStreamingContext';
 import type { SubagentStreamPayload, SubagentMessageAddedPayload, SubagentStreamEventType, ToolOutputStreamingDelta } from './streaming-delta-types';
 import { runWithWorkspaceAsync } from './tools/utils';
+import { getSnapshotService } from './snapshotService';
 import { resolveWindowsAcpCommand } from './acp-utils';
 import { ARTIFACTS_SYSTEM_PROMPT } from './artifacts-prompt';
 import { performance } from 'node:perf_hooks';
@@ -1401,6 +1402,7 @@ export class APIServer {
         this.app.get('/api/threads/:threadId/file-writes', this.getThreadFileWrites.bind(this));
         this.app.post('/api/messages/:messageId/switch-version', this.switchMessageVersion.bind(this));
         this.app.delete('/api/messages/:messageId', this.deleteMessage.bind(this));
+        this.app.post('/api/messages/:messageId/rollback', this.rollbackToMessage.bind(this));
 
         // Tool permission routes
         this.app.post('/api/tools/:toolCallId/permission', this.handleToolPermissionDecision.bind(this));
@@ -6066,6 +6068,106 @@ export class APIServer {
     }
 
     /**
+     * Rollback to a specific message.
+     * Supports two modes:
+     * - 'files-only': Only rollback file modifications, keep conversation history
+     * - 'files-and-messages': Rollback files AND remove all messages after this one
+     */
+    private async rollbackToMessage(req: express.Request, res: express.Response) {
+        try {
+            const { messageId } = req.params;
+            const { mode } = req.body as { mode: 'files-only' | 'files-and-messages' };
+
+            if (!mode || !['files-only', 'files-and-messages'].includes(mode)) {
+                return res.status(400).json({ error: 'Invalid mode. Must be "files-only" or "files-and-messages"' });
+            }
+
+            // Get the message and its snapshot ID
+            const message = databaseService.getMessageById(messageId);
+            if (!message) {
+                return res.status(404).json({ error: 'Message not found' });
+            }
+
+            const snapshotId = message.metadata?.snapshotId;
+            if (!snapshotId) {
+                return res.status(400).json({ error: 'No snapshot associated with this message. Cannot rollback.' });
+            }
+
+            // Get the thread to find the workspace path
+            const thread = databaseService.getThreadById(message.threadId);
+            if (!thread) {
+                return res.status(404).json({ error: 'Thread not found' });
+            }
+
+            // Get workspace path from thread settings or artifact workspace
+            let workspacePath: string | null = null;
+            if (thread.artifactWorkspaceId) {
+                const artifactWorkspace = databaseService.getWorkspaceById(thread.artifactWorkspaceId);
+                if (artifactWorkspace) {
+                    workspacePath = artifactWorkspace.path;
+                }
+            }
+            if (!workspacePath && thread.workspaceId) {
+                const workspace = databaseService.getWorkspaceById(thread.workspaceId);
+                workspacePath = workspace?.path || null;
+            }
+
+            if (!workspacePath) {
+                return res.status(400).json({ error: 'No workspace associated with this thread. Cannot rollback files.' });
+            }
+
+            // Rollback files to the snapshot
+            const snapshotService = getSnapshotService(workspacePath);
+            const rollbackResult = await snapshotService.rollbackToSnapshot(snapshotId, true); // createBackup=true
+
+            if (!rollbackResult.success) {
+                return res.status(500).json({ error: rollbackResult.error || 'Failed to rollback files' });
+            }
+
+            // If mode is 'files-and-messages', delete all messages after this one
+            const deletedMessageIds: string[] = [];
+            if (mode === 'files-and-messages') {
+                // Get all messages in the thread
+                const allMessages = databaseService.getMessagesByThreadId(message.threadId);
+
+                // Find messages that come after the target message
+                // Messages are sorted by timestamp, so we find the index and delete everything after
+                const targetTimestamp = message.timestamp;
+                const messagesToDelete = allMessages.filter((m: ChatMessage) => m.timestamp > targetTimestamp);
+
+                // Delete each message
+                for (const msgToDelete of messagesToDelete) {
+                    const success = databaseService.deleteMessage(msgToDelete.id);
+                    if (success) {
+                        deletedMessageIds.push(msgToDelete.id);
+                        this.broadcastThreadSync('message_deleted', { id: msgToDelete.id, threadId: message.threadId });
+                    }
+                }
+            }
+
+            // Broadcast rollback event
+            this.broadcastThreadSync('message_rollback', {
+                messageId,
+                threadId: message.threadId,
+                mode,
+                restoredFiles: rollbackResult.restoredFiles,
+                deletedMessageIds,
+            });
+
+            res.json({
+                success: true,
+                mode,
+                restoredFiles: rollbackResult.restoredFiles,
+                deletedMessageIds,
+                backupPath: rollbackResult.backupPath,
+            });
+        } catch (error) {
+            console.error('Error rolling back to message:', error);
+            res.status(500).json({ error: 'Failed to rollback to message' });
+        }
+    }
+
+    /**
      * Handle tool permission decision from the user.
      * Notifies the permission manager to resolve the waiting promise,
      * allowing the tool execution to proceed or be rejected.
@@ -7920,6 +8022,9 @@ ${memoryList}`;
             sourceClient?: WebSocket;
         }
     ) {
+        // Track user message ID for snapshot association later (declared here for proper scoping)
+        let savedUserMessageId: string | undefined;
+
         // Step 1: If new message mode, save the user message to the database
         if (userMessage) {
             const uiMessage: UIMessage = {
@@ -7959,6 +8064,9 @@ ${memoryList}`;
 
             const [savedUserMessage] = databaseService.addMessage(threadId, uiMessage, userInsertOptions);
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedUserMessage));
+
+            // Assign user message ID for snapshot association
+            savedUserMessageId = savedUserMessage.id;
 
             // Auto title generation when first user message is added
             if (userMessage.role === 'user' && !opts?.replaceMessageId) {
@@ -8031,7 +8139,9 @@ ${memoryList}`;
         const thread = databaseService.getThreadById(threadId);
         let workspacePath: string | null = null;
 
-        console.log(`[AutoWorktree] Thread info: id=${threadId}, workspaceId=${thread?.workspaceId}, enableArtifacts=${thread?.enableArtifacts}`);
+        console.log(
+            `[AutoWorktree] Thread info: id=${threadId}, workspaceId=${thread?.workspaceId}, enableArtifacts=${thread?.enableArtifacts}, artifactWorkspaceId=${thread?.artifactWorkspaceId}`
+        );
 
         // If artifacts mode is enabled, use the artifact workspace
         if (thread?.enableArtifacts && thread?.artifactWorkspaceId) {
@@ -8040,13 +8150,16 @@ ${memoryList}`;
             console.log(`[Workspace] Using artifact workspace for thread ${threadId}: ${workspacePath}`);
         } else if (thread?.workspaceId) {
             const workspace = databaseService.getWorkspaceById(thread.workspaceId);
+            console.log(
+                `[Workspace] Got workspace for thread ${threadId}: workspaceId=${thread.workspaceId}, workspace=${workspace ? `{id: ${workspace.id}, path: ${workspace.path}, isTemporary: ${workspace.isTemporary}}` : 'null'}`
+            );
 
             // Check if this is the first message and autoWorktree is enabled
             const existingMessages = databaseService.getMessagesByThreadId(threadId);
             const isFirstMessage = existingMessages.length <= 1;
 
             console.log(
-                `[AutoWorktree] Check: workspaceId=${thread.workspaceId}, workspace=${JSON.stringify(workspace)}, isFirstMessage=${isFirstMessage}, messageCount=${existingMessages.length}`
+                `[AutoWorktree] Check: workspaceId=${thread.workspaceId}, workspace=${workspace ? `{id: ${workspace.id}, path: ${workspace.path}}` : 'null'}, isFirstMessage=${isFirstMessage}, messageCount=${existingMessages.length}`
             );
 
             if (workspace && workspace.autoWorktree && isFirstMessage && !workspace.isWorktree) {
@@ -8113,6 +8226,7 @@ ${memoryList}`;
                 }
             } else {
                 workspacePath = workspace?.path || null;
+                console.log(`[Workspace] Using existing workspace path: ${workspacePath || 'null'}`);
             }
         }
 
@@ -8122,7 +8236,9 @@ ${memoryList}`;
             // Only create temp workspace if there's at most 1 message (the user message just added)
             if (existingMessages.length <= 1) {
                 const tempWorkspace = databaseService.createTemporaryWorkspace();
-                databaseService.updateThread(threadId, { workspaceId: tempWorkspace.id });
+                console.log(`[Workspace] Created temp workspace: id=${tempWorkspace.id}, path=${tempWorkspace.path}`);
+                const updateResult = databaseService.updateThread(threadId, { workspaceId: tempWorkspace.id });
+                console.log(`[Workspace] Thread update result: workspaceId=${updateResult?.workspaceId}`);
                 workspacePath = tempWorkspace.path;
                 // Broadcast workspace update to clients
                 this.broadcastThreadSync('thread_workspace_set', {
@@ -8131,7 +8247,38 @@ ${memoryList}`;
                     workspacePath: tempWorkspace.path,
                 });
                 console.log(`[Workspace] Created temporary workspace for thread ${threadId}: ${workspacePath}`);
+            } else {
+                console.log(
+                    `[Workspace] No workspace and not first message. Thread ${threadId} has ${existingMessages.length} messages, workspaceId=${thread?.workspaceId}`
+                );
             }
+        }
+
+        console.log(`[Workspace] Final workspacePath for thread ${threadId}: ${workspacePath || 'null'}`);
+
+        // Create a workspace snapshot BEFORE assistant generation
+        // Store snapshot ID on the USER message so "rollback to this message" means:
+        // - Restore to state BEFORE this user message's assistant response
+        // - Undo changes from the assistant response and all subsequent messages
+        console.log(
+            `[Snapshot] Pre-check: workspacePath=${workspacePath ? 'present' : 'null'}, userMessage=${userMessage ? 'present' : 'null'}, savedUserMessageId=${savedUserMessageId ?? 'undefined'}`
+        );
+        if (workspacePath && userMessage && typeof savedUserMessageId === 'string') {
+            try {
+                const snapshotService = getSnapshotService(workspacePath);
+                const snapshot = await snapshotService.createSnapshot(`before response to user message: ${savedUserMessageId}`);
+                console.log(`[Snapshot] Created pre-generation snapshot ${snapshot.id} for user message ${savedUserMessageId}`);
+
+                // Update the user message with the snapshot ID
+                const updatedUserMessage = databaseService.updateMessageMetadata(savedUserMessageId, { snapshotId: snapshot.id });
+                if (updatedUserMessage) {
+                    this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedUserMessage));
+                }
+            } catch (error) {
+                console.log(`[Snapshot] Failed to create pre-generation snapshot: ${error}`);
+            }
+        } else if (!workspacePath) {
+            console.log(`[Snapshot] Skipping snapshot creation - no workspace path available for thread ${threadId}`);
         }
 
         // Execute the generation within the workspace context
@@ -9679,6 +9826,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     // Set the current thread ID for todo management
                     setCurrentThreadId(threadId);
 
+                    // Note: Snapshot is now created BEFORE generation and stored on the USER message
+                    // This makes "rollback to this user message" semantically clear:
+                    // - Restore to state BEFORE this user message's assistant response
+                    // - Undo changes from the assistant response and all subsequent messages
+
                     const result = streamText(streamTextOptions as Parameters<typeof streamText>[0]);
 
                     // Set up subagent context for Task tool streaming
@@ -10188,6 +10340,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     // Consolidate all post-generation metadata updates into a single update
                     // to avoid multiple message_updated events causing UI flash
                     const postGenMetadata: Record<string, unknown> = {};
+
+                    // Note: Snapshot ID is now stored on the USER message (created before generation)
+                    // so "rollback to this user message" undoes the assistant response and all subsequent changes
 
                     // Add usage metrics
                     const hasUsageNumbers =

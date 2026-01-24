@@ -131,6 +131,7 @@ export interface BroadcastMessage {
         | 'message_delta'
         | 'message_sync'
         | 'message_deleted'
+        | 'message_rollback'
         | 'generation_error'
         | 'generation_completed'
         | 'tool_analysis_progress'

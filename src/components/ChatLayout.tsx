@@ -458,6 +458,32 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 return;
             }
 
+            // Handle message_rollback: remove all deleted messages immediately (no animation delay)
+            if (message.type === 'message_rollback') {
+                const data = message.data as {
+                    messageId: string;
+                    threadId: string;
+                    mode: 'files-only' | 'files-and-messages';
+                    deletedMessageIds: string[];
+                };
+                if (data.threadId !== threadId) return;
+
+                // For 'files-and-messages' mode, remove all deleted messages immediately
+                if (data.mode === 'files-and-messages' && data.deletedMessageIds?.length > 0) {
+                    const deletedSet = new Set(data.deletedMessageIds);
+                    // Update activePathRef
+                    activePathRef.current = activePathRef.current.filter(id => !deletedSet.has(id));
+                    // Remove messages from UI immediately
+                    setCurrentThread(prev => {
+                        if (!prev || prev.id !== data.threadId) return prev;
+                        const filteredMessages = prev.messages.filter(m => !deletedSet.has(m.id));
+                        if (filteredMessages.length === prev.messages.length) return prev;
+                        return { ...prev, messages: filteredMessages };
+                    });
+                }
+                return;
+            }
+
             // Handle message_added: preserve slotId from optimistic message at same position
             if (message.type === 'message_added') {
                 const newMessage = message.data as ChatMessage;
@@ -708,7 +734,10 @@ export function ChatLayout({ children }: ChatLayoutProps) {
                 // For message_updated after delta streaming, check if there are important updates
                 // that need immediate UI refresh (metadata changes or new parts like tool parts)
                 if (message.type === 'message_updated' && accumulatedMessageBeforeSync) {
+                    // Check for snapshotId change (needed for rollback button to appear)
+                    const snapshotIdChanged = messageData.metadata?.snapshotId !== accumulatedMessageBeforeSync.metadata?.snapshotId;
                     const hasImportantMetadata =
+                        snapshotIdChanged ||
                         messageData.metadata?.usedMemories?.length ||
                         messageData.metadata?.autoSelectedTools?.length ||
                         messageData.metadata?.autoSelectedSkills?.length ||

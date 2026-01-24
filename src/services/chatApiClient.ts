@@ -70,6 +70,8 @@ class ChatAPIClient {
                     rawData.includes('"type":"thread_generating"') ||
                     rawData.includes('"type":"todo_update"') ||
                     rawData.includes('"type":"message_added"') ||
+                    rawData.includes('"type":"message_deleted"') ||
+                    rawData.includes('"type":"message_rollback"') ||
                     rawData.includes('"type":"message_delta"'));
 
             const processMessage = () => {
@@ -259,6 +261,21 @@ class ChatAPIClient {
         return this.request<{ success: boolean }>(`/api/tools/${toolCallId}/permission`, {
             method: 'POST',
             body: JSON.stringify({ decision, reason }),
+        });
+    }
+
+    /**
+     * Rollback to a message's snapshot.
+     * @param messageId - The message ID to rollback to
+     * @param mode - 'files-only' to only restore files, 'files-and-messages' to also delete subsequent messages
+     */
+    async rollbackMessage(
+        messageId: string,
+        mode: 'files-only' | 'files-and-messages'
+    ): Promise<{ success: boolean; restoredFiles?: string[]; deletedMessages?: number; error?: string }> {
+        return this.request<{ success: boolean; restoredFiles?: string[]; deletedMessages?: number; error?: string }>(`/api/messages/${messageId}/rollback`, {
+            method: 'POST',
+            body: JSON.stringify({ mode }),
         });
     }
 

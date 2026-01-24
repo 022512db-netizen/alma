@@ -128,6 +128,10 @@ export const editTool = tool<z.infer<typeof editInputSchema>, z.infer<typeof edi
     execute: async ({ file_path, old_string, new_string = '', replace_all = false }) => {
         const resolved = resolveWorkspacePath(file_path);
         await assertFileExists(resolved);
+
+        // Note: File snapshots are now created at the message level (before assistant generation)
+        // for a more intuitive rollback experience
+
         const original = await fs.readFile(resolved, 'utf8');
 
         // First try exact match

@@ -84,6 +84,36 @@ interface MCPOAuthStatus {
     error?: string;
 }
 
+// Snapshot Service Types
+interface SnapshotMeta {
+    id: string;
+    timestamp: string;
+    message: string;
+    parentId: string | null;
+    stats: {
+        added: number;
+        modified: number;
+        deleted: number;
+    };
+}
+
+interface Snapshot extends SnapshotMeta {
+    index: { [filePath: string]: string };
+}
+
+interface SnapshotDiff {
+    added: string[];
+    modified: string[];
+    deleted: string[];
+}
+
+interface RollbackResult {
+    success: boolean;
+    restoredFiles: string[];
+    backupPath?: string;
+    error?: string;
+}
+
 interface Window {
     promptAppRunner?: {
         open: (promptApp: unknown) => Promise<string>;
@@ -200,5 +230,24 @@ interface Window {
         sendToChat: (code: string) => Promise<string>;
         onCodeReceived: (callback: (code: string) => void) => () => void;
         onShareCodeReceived: (callback: (code: string) => void) => () => void;
+    };
+    // Snapshot Service API for file rollback functionality
+    snapshot?: {
+        // Create a full workspace snapshot
+        create: (workspaceRoot: string, message: string) => Promise<Snapshot>;
+        // Snapshot a single file before modification
+        snapshotFile: (workspaceRoot: string, filePath: string) => Promise<string | null>;
+        // List all snapshots
+        list: (workspaceRoot: string) => Promise<SnapshotMeta[]>;
+        // Get a specific snapshot by ID
+        get: (workspaceRoot: string, snapshotId: string) => Promise<Snapshot | null>;
+        // Get diff between snapshots or current state
+        diff: (workspaceRoot: string, fromSnapshotId?: string, toSnapshotId?: string) => Promise<SnapshotDiff>;
+        // Rollback to a specific snapshot
+        rollback: (workspaceRoot: string, snapshotId: string, createBackup?: boolean) => Promise<RollbackResult>;
+        // Rollback a single file
+        rollbackFile: (workspaceRoot: string, filePath: string, snapshotId?: string) => Promise<RollbackResult>;
+        // Clean up old snapshots (keep last N)
+        cleanup: (workspaceRoot: string, keepCount?: number) => Promise<number>;
     };
 }
