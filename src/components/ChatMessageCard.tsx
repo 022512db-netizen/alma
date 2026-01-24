@@ -1189,7 +1189,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                     <TooltipContent side="top" className="max-w-xs">
                                         <div className="text-xs">
                                             <p className="font-medium mb-1">{t('chat.tools.autoSelectedTools')}</p>
-                                            <ul className="list-disc list-inside space-y-0.5">
+                                            <ul className="list-disc list-inside space-y-0.5 max-h-60 overflow-y-auto">
                                                 {autoSelectedTools.map(tool => (
                                                     <li key={tool}>{t(`chat.tools.items.${tool}.label`, tool)}</li>
                                                 ))}
