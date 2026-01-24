@@ -44,6 +44,7 @@
     }
   },
   "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "^0.0.30",
     "@ai-sdk-tool/parser": "^2.1.7",
     "@ai-sdk/anthropic": "^3.0.1",
     "@ai-sdk/azure": "^3.0.1",

@@ -30,6 +30,7 @@ import { mcpOAuthManager, setOAuthServerPort } from './mcp-oauth-service';
 import { whisperService } from './whisper-service';
 import { acpSessionManager } from './acp-session-manager';
 import { applyProxyToSession } from './network';
+import { initializeSandbox, resetSandbox, isSandboxSupported } from './tools/sandboxRuntime';
 
 // ESM compatibility shim for __dirname
 const __filename = fileURLToPath(import.meta.url);
@@ -2335,6 +2336,17 @@ app.whenReady().then(async () => {
     ensurePathFixed();
     logStartup('PATH fix completed');
 
+    // Initialize sandbox runtime for secure bash command execution
+    if (isSandboxSupported()) {
+        logStartup('Initializing sandbox runtime...');
+        initializeSandbox().catch(err => {
+            console.warn('[Sandbox] Failed to initialize sandbox:', err);
+        });
+        logStartup('Sandbox initialization started');
+    } else {
+        logStartup('Sandbox not supported on this platform');
+    }
+
     // Start API server
     logStartup('Creating APIServer...');
     apiServer = new APIServer();
@@ -2402,6 +2414,11 @@ app.on('before-quit', () => {
 
     // Stop periodic OAuth token refresh
     mcpOAuthManager.stopPeriodicRefresh();
+
+    // Clean up sandbox runtime
+    resetSandbox().catch(error => {
+        console.error('[Sandbox] Error cleaning up sandbox on quit:', error);
+    });
 
     // Clean up all ACP sessions
     acpSessionManager.cleanupAllSessions().catch(error => {
