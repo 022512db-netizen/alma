@@ -5,7 +5,7 @@
 import { createHighlighter, type BundledLanguage, type BundledTheme, type Highlighter, type ThemeRegistration } from 'shiki';
 
 // Common languages to preload
-const PRELOAD_LANGUAGES: BundledLanguage[] = ['html', 'css', 'javascript', 'typescript', 'json', 'go', 'python', 'markdown', 'tsx', 'jsx'];
+const PRELOAD_LANGUAGES: BundledLanguage[] = ['html', 'css', 'javascript', 'typescript', 'json', 'go', 'python', 'markdown', 'tsx', 'jsx', 'bash'];
 const PRELOAD_THEMES: BundledTheme[] = ['one-dark-pro', 'one-light'];
 
 // Cached highlighter instance

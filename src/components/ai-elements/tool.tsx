@@ -412,7 +412,21 @@ const getBashOutput = (output: unknown): BashOutput | null => {
     return null;
 };
 
-// Bash output display - shows stdout/stderr with line limit
+// Helper to detect if output is JSON
+const isJsonOutput = (text: string): boolean => {
+    const trimmed = text.trim();
+    if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        try {
+            JSON.parse(trimmed);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+    return false;
+};
+
+// Bash output display - shows stdout/stderr with line limit and syntax highlighting
 const BashOutputDisplay = ({
     output,
     streamingOutput,
@@ -442,6 +456,9 @@ const BashOutputDisplay = ({
     const hiddenLines = totalLines - STREAMING_LINE_LIMIT;
     const displayedOutput = isExpanded ? displayOutput : lines.slice(0, STREAMING_LINE_LIMIT).join('\n');
 
+    // Detect if output is JSON for syntax highlighting
+    const isJson = displayOutput ? isJsonOutput(displayOutput) : false;
+
     return (
         <div className="space-y-2 p-4 pt-2">
             <div className="flex items-center gap-2">
@@ -453,12 +470,12 @@ const BashOutputDisplay = ({
                     </span>
                 )}
             </div>
-            <div className="rounded-md border border-muted bg-muted/40 px-4 py-3 text-sm">
+            <div className="rounded-md border border-muted bg-muted/40 text-sm">
                 <div className={cn('overflow-auto', isExpanded ? 'max-h-[60vh]' : 'max-h-[200px]')}>
-                    <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-foreground">{displayedOutput}</pre>
+                    {displayedOutput && <CodeBlock code={displayedOutput} language={isJson ? 'json' : 'plaintext'} className="border-none bg-transparent" />}
                 </div>
                 {hasMoreLines && (
-                    <div className="mt-2 pt-2 border-t border-border/60">
+                    <div className="px-4 py-2 border-t border-border/60">
                         <button type="button" className="text-xs text-primary hover:underline" onClick={() => setIsExpanded(prev => !prev)}>
                             {isExpanded ? 'Collapse output' : `Show ${hiddenLines} more line${hiddenLines > 1 ? 's' : ''}...`}
                         </button>
@@ -479,9 +496,7 @@ export const BashToolContent = ({ input, output, errorText, streamingOutput, isS
             {command && (
                 <div className="space-y-2 p-4 pb-2">
                     <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">Command</h4>
-                    <div className="rounded-md border border-dashed border-border/60 bg-muted/40 p-3">
-                        <code className="block whitespace-pre-wrap font-mono text-sm text-foreground">{command}</code>
-                    </div>
+                    <CodeBlock code={command} language="bash" className="border border-dashed border-border/60 bg-muted/40" />
                 </div>
             )}
             {/* Output - use BashOutputDisplay for Bash-specific formatting */}
