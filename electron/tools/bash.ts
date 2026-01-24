@@ -86,13 +86,13 @@ export const bashTool = tool<z.infer<typeof bashInputSchema>, z.infer<typeof bas
         // Get the tool call ID from options
         const toolCallId = (options as { toolCallId?: string })?.toolCallId || `bash-${Date.now()}`;
 
-        // Analyze the command to determine if permission is needed
-        const analysis = await analyzeBashCommand(command);
-        // // DEBUG
-        // analysis.needsPermission = true;
         // Get the current workspace root (from AsyncLocalStorage context)
         const cwd = getWorkspaceRoot();
         console.log('[Bash] cwd:', cwd);
+
+        // Analyze the command to determine if permission is needed
+        // Pass workspace root so write operations within workspace can be allowed
+        const analysis = await analyzeBashCommand(command, cwd);
 
         if (analysis.needsPermission) {
             // Request permission before executing

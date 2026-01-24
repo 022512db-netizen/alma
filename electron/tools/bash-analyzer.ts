@@ -1,4 +1,5 @@
 import { generateText } from 'ai';
+import path from 'node:path';
 import { databaseService } from '../database-sqlite';
 import { getEffectiveToolModel } from '../tool-model';
 import { parseModelString } from '../model-utils';
@@ -120,7 +121,82 @@ const DANGEROUS_COMMAND_PATTERNS = [
     /^apt-get\s+install\s/,
 ];
 
-function quickLocalAnalysis(command: string): BashAnalysisResult | null {
+// Patterns that represent file write operations that could be allowed in workspace
+const WRITE_OPERATION_PATTERNS = [
+    /\s*>\s*/, // output redirection
+    /\s*>>\s*/, // append redirection
+];
+
+/**
+ * Extract write target paths from a command
+ * Handles: > file, >> file, sed -i file
+ */
+function extractWriteTargets(command: string): string[] {
+    const targets: string[] = [];
+
+    // Match > or >> followed by file path
+    // Supports: > file, > "file with space", > 'file'
+    const redirectMatches = command.matchAll(/(?:>>?)\s*["']?([^"'\s|&;><]+)["']?/g);
+    for (const match of redirectMatches) {
+        if (match[1] && !match[1].startsWith('&')) {
+            // Exclude &1, &2 etc (file descriptors)
+            targets.push(match[1]);
+        }
+    }
+
+    // Match sed -i file (last argument after patterns)
+    // sed -i 's/foo/bar/' file.txt
+    // sed -i.bak 's/foo/bar/' file.txt
+    const sedMatch = command.match(/\bsed\s+(?:-[^i\s]*\s+)*-i(?:\.[^\s]*)?\s+(?:["'][^"']*["']\s+)*["']?([^"'\s|&;><]+)["']?\s*$/);
+    if (sedMatch?.[1]) {
+        targets.push(sedMatch[1]);
+    }
+
+    return targets;
+}
+
+/**
+ * Check if a path is within the workspace
+ */
+function isPathInWorkspace(targetPath: string, workspaceRoot: string): boolean {
+    // Skip paths with variables or special chars that we can't resolve
+    if (targetPath.includes('$') || targetPath.includes('~')) {
+        return false;
+    }
+
+    // Resolve relative paths against workspace root
+    const absolutePath = path.isAbsolute(targetPath) ? targetPath : path.resolve(workspaceRoot, targetPath);
+
+    // Normalize paths for comparison
+    const normalizedTarget = path.normalize(absolutePath);
+    const normalizedWorkspace = path.normalize(workspaceRoot);
+
+    // Check if target is within workspace
+    return normalizedTarget.startsWith(normalizedWorkspace + path.sep) || normalizedTarget === normalizedWorkspace;
+}
+
+/**
+ * Check if all write targets in a command are within the workspace
+ */
+function areAllWriteTargetsInWorkspace(command: string, workspaceRoot: string): boolean {
+    const targets = extractWriteTargets(command);
+
+    // If no targets detected, be conservative
+    if (targets.length === 0) {
+        return false;
+    }
+
+    return targets.every(target => isPathInWorkspace(target, workspaceRoot));
+}
+
+/**
+ * Check if a dangerous pattern is a write operation that could be allowed in workspace
+ */
+function isWriteOperationPattern(pattern: RegExp): boolean {
+    return WRITE_OPERATION_PATTERNS.some(wp => wp.source === pattern.source);
+}
+
+function quickLocalAnalysis(command: string, workspaceRoot?: string): BashAnalysisResult | null {
     const trimmedCommand = command.trim();
 
     // Check for safe commands first
@@ -130,6 +206,12 @@ function quickLocalAnalysis(command: string): BashAnalysisResult | null {
             let hasDangerousPattern = false;
             for (const dangerousPattern of DANGEROUS_COMMAND_PATTERNS) {
                 if (dangerousPattern.test(trimmedCommand)) {
+                    // If workspace is provided and this is a write operation,
+                    // check if the target is within workspace
+                    if (workspaceRoot && isWriteOperationPattern(dangerousPattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot)) {
+                        // Write target is in workspace, allow it
+                        continue;
+                    }
                     hasDangerousPattern = true;
                     break;
                 }
@@ -147,6 +229,15 @@ function quickLocalAnalysis(command: string): BashAnalysisResult | null {
     // Check for definitely dangerous commands
     for (const pattern of DANGEROUS_COMMAND_PATTERNS) {
         if (pattern.test(trimmedCommand)) {
+            // If workspace is provided and this is a write operation,
+            // check if the target is within workspace
+            if (workspaceRoot && isWriteOperationPattern(pattern) && areAllWriteTargetsInWorkspace(trimmedCommand, workspaceRoot)) {
+                return {
+                    needsPermission: false,
+                    description: `Execute: ${trimmedCommand}`,
+                    riskLevel: 'low', // Workspace write is low risk
+                };
+            }
             return {
                 needsPermission: true,
                 description: `Execute: ${trimmedCommand}`,
@@ -206,12 +297,15 @@ const AI_ANALYSIS_TIMEOUT_MS = 10000;
 
 /**
  * Analyze a bash command to determine if it needs permission
+ * @param command - The bash command to analyze
+ * @param workspaceRoot - Optional workspace root path. If provided, write operations
+ *                        targeting files within the workspace will be allowed without permission.
  */
-export async function analyzeBashCommand(command: string): Promise<BashAnalysisResult> {
-    console.log('[BashAnalyzer] Analyzing command:', command);
+export async function analyzeBashCommand(command: string, workspaceRoot?: string): Promise<BashAnalysisResult> {
+    console.log('[BashAnalyzer] Analyzing command:', command, 'workspace:', workspaceRoot);
 
     // First try quick local analysis (no AI call needed)
-    const localResult = quickLocalAnalysis(command);
+    const localResult = quickLocalAnalysis(command, workspaceRoot);
     if (localResult) {
         console.log('[BashAnalyzer] Local analysis result:', localResult);
         return localResult;
