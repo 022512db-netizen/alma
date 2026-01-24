@@ -359,6 +359,27 @@ function getToolExecutionDuration(part: ToolUIPart | DynamicToolUIPart): number 
     return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
 }
 
+/**
+ * Safely extract raw tool name from a tool part.
+ * Some providers return toolName as an object with {id, name} instead of a string.
+ */
+function extractRawToolName(part: ToolUIPart | DynamicToolUIPart): string {
+    if (part.type === 'dynamic-tool') {
+        const rawToolName = part.toolName;
+        if (typeof rawToolName === 'string') {
+            return rawToolName || 'dynamic-tool';
+        }
+        // Handle case where toolName is an object with id/name
+        if (rawToolName && typeof rawToolName === 'object') {
+            const obj = rawToolName as Record<string, unknown>;
+            if (typeof obj.name === 'string') return obj.name;
+            if (typeof obj.id === 'string') return obj.id;
+        }
+        return 'dynamic-tool';
+    }
+    return part.type.replace(/^tool-/, '');
+}
+
 function getToolExecutionStartedAt(part: ToolUIPart | DynamicToolUIPart): number | undefined {
     const candidate = (part as { executionStartedAt?: unknown }).executionStartedAt;
     return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
@@ -474,9 +495,15 @@ const USER_MESSAGE_ENTRY_WINDOW_MS = 4000;
  * Tool names from ACP providers often include full paths like "Edit /Users/.../artifacts/{id}/src/file.jsx"
  * This function converts them to "Edit src/file.jsx" for better readability.
  */
-function formatToolNameWithRelativePath(toolName: string): string {
+function formatToolNameWithRelativePath(toolName: unknown): string {
     // Guard against non-string input (can happen with dynamic tool parts)
     if (typeof toolName !== 'string') {
+        // Handle case where toolName is an object with id/name (some providers return this)
+        if (toolName && typeof toolName === 'object') {
+            const obj = toolName as Record<string, unknown>;
+            if (typeof obj.name === 'string') return obj.name;
+            if (typeof obj.id === 'string') return obj.id;
+        }
         return String(toolName ?? 'unknown');
     }
     // Pattern: tool action followed by an absolute path
@@ -515,7 +542,7 @@ interface ToolCallBlockProps {
 }
 
 const ToolCallBlock = memo(function ToolCallBlock({ part, pendingPermissionRequests, onPermissionDecision }: ToolCallBlockProps) {
-    const rawToolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+    const rawToolName = extractRawToolName(part);
     const toolName = formatToolNameWithRelativePath(rawToolName);
     const metadata: Array<{ label: string; value: string }> = [{ label: 'Call ID', value: part.toolCallId }];
     if ('providerExecuted' in part && typeof part.providerExecuted === 'boolean') {
@@ -1240,7 +1267,7 @@ const ChatMessageContent = memo(function ChatMessageContent({
                                 const showCursor = isStreaming && isLastGroup && message.message.role === 'assistant';
 
                                 // Check if this is a Task tool
-                                const rawToolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+                                const rawToolName = extractRawToolName(part);
                                 if (rawToolName === 'Task') {
                                     // Find subagent message by taskId from tool output, or by parentToolCallId during streaming
                                     const toolOutput = 'output' in part ? part.output : undefined;

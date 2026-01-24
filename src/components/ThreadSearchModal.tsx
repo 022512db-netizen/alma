@@ -445,8 +445,29 @@ function renderPreviewPart(part: PreviewMessagePart, message: ChatMessage, index
     return null;
 }
 
+/**
+ * Safely extract tool name as a string.
+ * Some providers return toolName as an object with {id, name} instead of a string.
+ */
+function extractToolName(part: ToolUIPart | DynamicToolUIPart): string {
+    if (part.type === 'dynamic-tool') {
+        const rawToolName = part.toolName;
+        if (typeof rawToolName === 'string') {
+            return rawToolName || 'dynamic-tool';
+        }
+        // Handle case where toolName is an object with id/name
+        if (rawToolName && typeof rawToolName === 'object') {
+            const obj = rawToolName as Record<string, unknown>;
+            if (typeof obj.name === 'string') return obj.name;
+            if (typeof obj.id === 'string') return obj.id;
+        }
+        return 'dynamic-tool';
+    }
+    return part.type.replace(/^tool-/, '');
+}
+
 function PreviewToolCallBlock({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
-    const toolName = part.type === 'dynamic-tool' ? part.toolName || 'dynamic-tool' : part.type.replace(/^tool-/, '');
+    const toolName = extractToolName(part);
     const duration = getToolExecutionDuration(part);
     const durationLabel = typeof duration === 'number' ? formatDuration(duration) : undefined;
 
