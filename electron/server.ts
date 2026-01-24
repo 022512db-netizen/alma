@@ -9849,6 +9849,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                     // Track files we've already touched in this generation to avoid duplicate touch calls
                     const touchedFilesThisGeneration = new Set<string>();
+                    // Track file_path stability across streaming updates to avoid creating files with partial paths
+                    // Key: toolCallId or part index, Value: { path: last seen file_path, stableCount: number of consecutive same values }
+                    const writeToolPathTracker = new Map<string, { path: string; stableCount: number }>();
+                    const REQUIRED_STABLE_COUNT = 2; // file_path must be stable for this many consecutive updates
 
                     // Use custom stream processor for ACP providers to fix text/tool ordering issue
                     // The AI SDK's readUIMessageStream merges all text into one part, ignoring tool boundaries
@@ -9900,11 +9904,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     }
                                 }
 
-                                // Create empty file when Write tool's file_path is complete
-                                // When 'content' field has actual content, file_path is guaranteed to be complete
-                                // (JSON fields stream in order: file_path first, then content)
-                                // We check content.length > 0 because during streaming, the parser may return
-                                // an empty string for content while file_path is still being streamed
+                                // Create empty file when Write tool's file_path is stable
+                                // We track file_path stability across consecutive streaming updates to avoid
+                                // creating files with partial paths (e.g., "i", "in", "int", "inter"...)
+                                // Only create the file when file_path has been the same value for REQUIRED_STABLE_COUNT updates
                                 // Skip for ACP providers - they execute their own tools internally
                                 const writeInput = (part as { input?: { file_path?: string; content?: string } }).input;
                                 if (
@@ -9912,20 +9915,34 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     part.type === 'tool-Write' &&
                                     workspacePath &&
                                     writeInput?.file_path &&
-                                    writeInput.content // content has actual value = file_path is complete
+                                    writeInput.content // content has actual value
                                 ) {
                                     const filePath = writeInput.file_path;
-                                    if (!touchedFilesThisGeneration.has(filePath)) {
-                                        touchedFilesThisGeneration.add(filePath);
-                                        // Convert absolute path to relative if needed
-                                        let relativePath = filePath;
-                                        if (filePath.startsWith(workspacePath)) {
-                                            relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
+                                    // Use toolCallId if available, otherwise use part index as fallback
+                                    const toolCallId = (part as { toolCallId?: string }).toolCallId;
+                                    const trackerKey = toolCallId ?? `idx-${uiMessage.parts!.indexOf(part)}`;
+                                    const tracker = writeToolPathTracker.get(trackerKey);
+
+                                    if (!tracker || tracker.path !== filePath) {
+                                        // Path changed or first time seeing this tool call - reset counter
+                                        writeToolPathTracker.set(trackerKey, { path: filePath, stableCount: 1 });
+                                    } else {
+                                        // Same path as before - increment counter
+                                        tracker.stableCount++;
+
+                                        // Only touch file if path has been stable for enough updates and not already touched
+                                        if (tracker.stableCount >= REQUIRED_STABLE_COUNT && !touchedFilesThisGeneration.has(filePath)) {
+                                            touchedFilesThisGeneration.add(filePath);
+                                            // Convert absolute path to relative if needed
+                                            let relativePath = filePath;
+                                            if (filePath.startsWith(workspacePath)) {
+                                                relativePath = filePath.slice(workspacePath.length).replace(/^\//, '');
+                                            }
+                                            // Fire-and-forget: create empty file if it doesn't exist
+                                            touchFile(workspacePath, relativePath).catch(err => {
+                                                console.error('[Streaming] Failed to touch file:', err);
+                                            });
                                         }
-                                        // Fire-and-forget: create empty file if it doesn't exist
-                                        touchFile(workspacePath, relativePath).catch(err => {
-                                            console.error('[Streaming] Failed to touch file:', err);
-                                        });
                                     }
                                 }
                             }
