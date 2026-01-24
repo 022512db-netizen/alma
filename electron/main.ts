@@ -278,7 +278,10 @@ function saveQuickChatWindowState(window: BrowserWindow): void {
     }
 }
 
-function openSettingsWindow(initialTab?: string): string {
+async function openSettingsWindow(initialTab?: string): Promise<string> {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     if (settingsWin && !settingsWin.isDestroyed()) {
         // Restore if minimized, then show and focus
         if (settingsWin.isMinimized()) {
@@ -361,7 +364,10 @@ function openSettingsWindow(initialTab?: string): string {
     return 'opened';
 }
 
-function openShareWindow(data: { messages: unknown[]; title?: string; threadId?: string }): string {
+async function openShareWindow(data: { messages: unknown[]; title?: string; threadId?: string }): Promise<string> {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     if (shareWin && !shareWin.isDestroyed()) {
         // Update the data and focus the window
         shareWin.webContents.send('share-data', data);
@@ -579,7 +585,10 @@ function createTray() {
     });
 }
 
-function createWindow() {
+async function createWindow() {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     // Load saved window state
     const savedState = loadWindowState();
     const defaultWidth = 1200;
@@ -842,7 +851,10 @@ ipcMain.handle('settings-navigate-to-thread', (_, threadId: string) => {
 });
 
 // Prompt app runner window management
-ipcMain.handle('prompt-app-runner-open', (_, promptApp: unknown) => {
+ipcMain.handle('prompt-app-runner-open', async (_, promptApp: unknown) => {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     const appData = promptApp as { id: string; name: string; windowWidth?: number | null; windowHeight?: number | null };
 
     // Generate unique window ID to allow multiple instances of the same prompt app
@@ -946,7 +958,10 @@ ipcMain.handle('prompt-app-save-window-size', async (_, promptAppId: string, wid
 });
 
 // Quick chat window management
-function createQuickChatWindow() {
+async function createQuickChatWindow() {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     if (quickChatWin && !quickChatWin.isDestroyed()) {
         quickChatWin.focus();
         return;
@@ -1109,7 +1124,10 @@ ipcMain.handle('quick-chat-window-expand', (_, threadId?: string, options?: { se
 });
 
 // Gallery window management IPC handlers
-ipcMain.handle('gallery-window-open', (_, imageId?: string) => {
+ipcMain.handle('gallery-window-open', async (_, imageId?: string) => {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     if (galleryWin && !galleryWin.isDestroyed()) {
         galleryWin.focus();
         // If imageId is specified, send message to navigate to that image
@@ -1229,7 +1247,10 @@ interface GalleryImageMeta {
 // Store pending lightbox data to send after window loads
 let pendingLightboxData: { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean } | null = null;
 
-ipcMain.handle('lightbox-window-open', (_, params: { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean }) => {
+ipcMain.handle('lightbox-window-open', async (_, params: { images: GalleryImageMeta[]; currentIndex: number; totalCount?: number; hasMore?: boolean }) => {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     const { images, currentIndex, totalCount, hasMore } = params;
 
     if (lightboxWin && !lightboxWin.isDestroyed()) {
@@ -1327,7 +1348,10 @@ ipcMain.handle('lightbox-navigate-to-thread', (_, threadId: string) => {
 });
 
 // Live Coding window management IPC handlers
-ipcMain.handle('livecoding-window-open', (_, code?: string) => {
+ipcMain.handle('livecoding-window-open', async (_, code?: string) => {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     if (liveCodingWin && !liveCodingWin.isDestroyed()) {
         liveCodingWin.focus();
         // Send code to existing window if provided
@@ -1522,7 +1546,10 @@ function unregisterPromptAppShortcut(promptAppId: string): boolean {
     return true;
 }
 
-function openPromptAppRunnerFromShortcut(promptAppId: string, name: string) {
+async function openPromptAppRunnerFromShortcut(promptAppId: string, name: string) {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     // Fetch the full prompt app data from the API server
     const promptApp = apiServer?.getPromptAppById(promptAppId);
     if (!promptApp) {
@@ -2035,6 +2062,9 @@ ipcMain.handle('snapshot-cleanup', async (_, workspaceRoot: string, keepCount?: 
 // WebFetch debug window - opens a browser window for logging into websites
 // This allows WebFetch to access content that requires authentication
 ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const mainBounds = mainWindow?.getBounds();
 
@@ -2069,6 +2099,9 @@ ipcMain.handle('webfetch-open-debug-window', async (_, url?: string) => {
 // The search tool still uses UA spoofing for scraping, but login windows use native Electron UA.
 
 ipcMain.handle('websearch-open-debug-window', async () => {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const mainBounds = mainWindow?.getBounds();
 
@@ -2099,6 +2132,9 @@ ipcMain.handle('websearch-open-debug-window', async () => {
 
 // WebSearch debug window for Xiaohongshu - opens Xiaohongshu in a browser window for login and preferences
 ipcMain.handle('websearch-open-xiaohongshu-debug-window', async () => {
+    // Ensure app is ready before creating BrowserWindow
+    await app.whenReady();
+
     const mainWindow = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
     const mainBounds = mainWindow?.getBounds();
 
@@ -2187,6 +2223,9 @@ ipcMain.handle(
             value?: string;
         }
     ): Promise<string | undefined> => {
+        // Ensure app is ready before creating BrowserWindow
+        await app.whenReady();
+
         return new Promise(resolve => {
             inputBoxResolve = resolve;
 
