@@ -1649,7 +1649,8 @@ export function NewProvidersSettings() {
             const orphanedModels: ProviderModel[] = orphanedEnabledModelIds.map(id => ({ id, name: id }));
             const mergedModels = [...validAvailableModels, ...orphanedModels];
 
-            const filtered = mergedModels.filter(model => extractModelId(model.id).toLowerCase().includes(deferredSearchQuery.toLowerCase()));
+            const searchLower = (deferredSearchQuery ?? '').toLowerCase();
+            const filtered = mergedModels.filter(model => (extractModelId(model.id) ?? '').toLowerCase().includes(searchLower));
 
             // Sort models: enabled models first, then disabled models
             const enabledIdSet = new Set(validEnabledModelIds);
