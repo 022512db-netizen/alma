@@ -5607,8 +5607,14 @@ export class APIServer {
                 });
             }
 
-            // Get model capabilities for context window
-            const modelCapabilities = await getModelCapabilities(summaryParsed.modelId, summaryProvider.type);
+            // Get model capabilities for context window with user overrides
+            const enabledModel = summaryProvider.dbProvider
+                ? (summaryProvider.dbProvider.availableModels || []).find((m: StoredProviderModel) => m.id === summaryParsed.modelId)
+                : null;
+            const modelCapabilities = await getModelCapabilitiesWithOverrides(summaryParsed.modelId, summaryProvider.type, {
+                userCapabilities: enabledModel?.capabilityOverrides,
+                forApiResponse: false,
+            });
             const contextWindow = modelCapabilities.contextWindow || 128000; // Default to 128k if not specified
 
             // Get workspace path from thread
@@ -5969,8 +5975,12 @@ export class APIServer {
                     return res.status(404).json({ error: 'Provider not found' });
                 }
 
-                // Get model capabilities for context window
-                const capabilities = await getModelCapabilities(parsed.modelId, provider.type);
+                // Get model capabilities for context window with user overrides
+                const enabledModel = (provider.availableModels || []).find((m: StoredProviderModel) => m.id === parsed.modelId);
+                const capabilities = await getModelCapabilitiesWithOverrides(parsed.modelId, provider.type, {
+                    userCapabilities: enabledModel?.capabilityOverrides,
+                    forApiResponse: false,
+                });
                 contextWindow = capabilities.contextWindow || 128000;
             }
 
@@ -8968,8 +8978,11 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 let summaryAiModel: LanguageModel | undefined;
 
                 if (autoCompactSettings?.enabled) {
-                    // Get model's context window size (use 'openai' as fallback for plugin providers)
-                    const modelCapabilities = await getModelCapabilities(modelId, provider?.type ?? 'openai');
+                    // Get model's context window size with user overrides (use 'openai' as fallback for plugin providers)
+                    const modelCapabilities = await getModelCapabilitiesWithOverrides(modelId, provider?.type ?? 'openai', {
+                        userCapabilities: enabledModel?.capabilityOverrides,
+                        forApiResponse: false,
+                    });
                     contextWindow = modelCapabilities.contextWindow;
 
                     // Pre-initialize summary model for potential use in prepareStep
