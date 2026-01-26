@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '@/hooks/useSettings';
 import { useCustomThemes } from '@/hooks/useCustomThemes';
 import { usePluginThemes } from '@/hooks/usePluginThemes';
@@ -102,7 +102,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         return currentTheme;
     };
 
-    const effectiveTheme = getEffectiveTheme(theme);
+    // Use state for effectiveTheme so it can be updated when system preference changes
+    const [effectiveTheme, setEffectiveTheme] = useState<'light' | 'dark'>(() => getEffectiveTheme(theme));
+
+    // Update effectiveTheme when theme setting changes
+    useEffect(() => {
+        setEffectiveTheme(getEffectiveTheme(theme));
+    }, [theme]);
 
     const setTheme = async (newTheme: Theme) => {
         if (!settings) return;
@@ -160,10 +166,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
         const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
         const handleChange = () => {
-            const newEffectiveTheme = getEffectiveTheme(theme);
-            const root = document.documentElement;
-            root.classList.remove('light', 'dark');
-            root.classList.add(newEffectiveTheme);
+            // Update effectiveTheme state, which will trigger the DOM effect and other dependent effects
+            setEffectiveTheme(getEffectiveTheme(theme));
         };
 
         mediaQuery.addEventListener('change', handleChange);
