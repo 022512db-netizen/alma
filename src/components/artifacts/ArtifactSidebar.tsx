@@ -321,7 +321,10 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 } as React.CSSProperties
                             }
                         >
-                            <div className="flex items-center gap-0.5" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+                            <div
+                                className="flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1"
+                                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                            >
                                 {tabs.map(tab => {
                                     const Icon = tab.icon;
                                     const isActive = activeTab === tab.id;
@@ -353,7 +356,7 @@ export const ArtifactSidebar = memo(function ArtifactSidebar() {
                                 })}
                             </div>
                             <button
-                                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                                className="flex-shrink-0 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
                                 style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                                 onClick={() => setIsOpen(false)}
                             >
