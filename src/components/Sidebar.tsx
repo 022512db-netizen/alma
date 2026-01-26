@@ -595,7 +595,11 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                                 className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
                                                                 onClick={e => {
                                                                     e.stopPropagation();
-                                                                    setDeleteConfirmThread({ thread, isActive });
+                                                                    if (e.shiftKey) {
+                                                                        handleThreadDelete(thread, isActive);
+                                                                    } else {
+                                                                        setDeleteConfirmThread({ thread, isActive });
+                                                                    }
                                                                 }}
                                                                 title={t('common.delete')}
                                                             >
