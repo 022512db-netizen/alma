@@ -1,13 +1,20 @@
 import { memo } from 'react';
 import { Sidebar } from '@/components/Sidebar';
+import { GTDSidebar } from '@/components/GTDSidebar';
 import { useSidebarContext } from '@/contexts/useSidebarContext';
 import { useReveal } from '@/contexts/useRevealContext';
+import { useSettings } from '@/hooks';
 import { cn } from '@/lib/utils';
 import { SnowAccumulation } from '@/components/ChristmasEffects';
 
 export const PersistentSidebar = memo(function PersistentSidebar() {
     const { collapsed, toggleCollapsed, width, setWidth, isResizing, setIsResizing } = useSidebarContext();
     const { sidebarVisible, fadeDuration, immediate } = useReveal();
+    const { settings } = useSettings();
+
+    // Determine which sidebar to render based on settings
+    const sidebarMode = settings?.ui?.sidebarMode ?? 'simple';
+    const SidebarComponent = sidebarMode === 'gtd' ? GTDSidebar : Sidebar;
 
     return (
         <div
@@ -26,7 +33,7 @@ export const PersistentSidebar = memo(function PersistentSidebar() {
                 backfaceVisibility: 'hidden',
             }}
         >
-            <Sidebar
+            <SidebarComponent
                 collapsed={collapsed}
                 onToggle={toggleCollapsed}
                 width={width}

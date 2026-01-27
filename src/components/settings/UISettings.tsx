@@ -8,8 +8,23 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { AppSettings } from '@/types';
 import { useI18n, useTheme } from '@/hooks';
-import { LaptopMinimal, Moon, Sun, ChevronsUpDown, Check } from 'lucide-react';
+import { LaptopMinimal, Moon, Sun, ChevronsUpDown, Check, List, LayoutGrid, Plus, Pencil, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import useSWR from 'swr';
+import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
+import type { ThreadLabel } from '@/types/threadLabel';
+import { LABEL_COLORS } from '@/types/threadLabel';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface UISettingsProps {
     settings: AppSettings;
@@ -33,6 +48,20 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const [fontComboOpen, setFontComboOpen] = useState(false);
     const [globalFontComboOpen, setGlobalFontComboOpen] = useState(false);
     const [isLoadingFonts, setIsLoadingFonts] = useState(false);
+
+    // Label management state
+    const [labelDialogOpen, setLabelDialogOpen] = useState(false);
+    const [editingLabel, setEditingLabel] = useState<ThreadLabel | null>(null);
+    const [labelName, setLabelName] = useState('');
+    const [labelColor, setLabelColor] = useState<string>(LABEL_COLORS[0]);
+    const [deleteLabelConfirm, setDeleteLabelConfirm] = useState<ThreadLabel | null>(null);
+
+    // Fetch labels when GTD mode is enabled
+    const { data: labels = [], mutate: mutateLabels } = useSWR<ThreadLabel[]>(
+        settings.ui.sidebarMode === 'gtd' ? 'thread-labels' : null,
+        () => threadLabelsApiClient.getThreadLabels(),
+        { revalidateOnFocus: false, dedupingInterval: 5000 }
+    );
 
     // Fetch system fonts on mount
     useEffect(() => {
@@ -107,6 +136,54 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
     const globalFontFamily = settings.ui?.fontFamily ?? DEFAULT_GLOBAL_FONT_FAMILY;
     const terminalFontFamily = settings.terminal?.fontFamily ?? DEFAULT_TERMINAL_FONT_FAMILY;
     const terminalFontSize = settings.terminal?.fontSize ?? DEFAULT_TERMINAL_FONT_SIZE;
+
+    // Label management handlers
+    const openLabelDialog = (label?: ThreadLabel) => {
+        if (label) {
+            setEditingLabel(label);
+            setLabelName(label.name);
+            setLabelColor(label.color);
+        } else {
+            setEditingLabel(null);
+            setLabelName('');
+            setLabelColor(LABEL_COLORS[0]);
+        }
+        setLabelDialogOpen(true);
+    };
+
+    const handleSaveLabel = async () => {
+        if (!labelName.trim()) return;
+
+        try {
+            if (editingLabel) {
+                await threadLabelsApiClient.updateThreadLabel(editingLabel.id, {
+                    name: labelName.trim(),
+                    color: labelColor,
+                });
+            } else {
+                await threadLabelsApiClient.createThreadLabel({
+                    name: labelName.trim(),
+                    color: labelColor,
+                });
+            }
+            await mutateLabels();
+            setLabelDialogOpen(false);
+        } catch (error) {
+            console.error('Failed to save label:', error);
+        }
+    };
+
+    const handleDeleteLabel = async () => {
+        if (!deleteLabelConfirm) return;
+
+        try {
+            await threadLabelsApiClient.deleteThreadLabel(deleteLabelConfirm.id);
+            await mutateLabels();
+            setDeleteLabelConfirm(null);
+        } catch (error) {
+            console.error('Failed to delete label:', error);
+        }
+    };
 
     return (
         <div className="space-y-6">
@@ -272,6 +349,79 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                 </div>
             </Card>
 
+            {/* Sidebar Settings */}
+            <Card className="p-6">
+                <h3 className="text-lg font-medium mb-4">{t('settings.ui.sidebarSettings')}</h3>
+                <div className="space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium mb-2">{t('settings.ui.sidebarMode')}</label>
+                        <div className="grid grid-cols-2 gap-3">
+                            {[
+                                { value: 'simple', label: t('settings.ui.sidebarSimple'), icon: <List size={20} />, desc: t('settings.ui.sidebarSimpleDesc') },
+                                { value: 'gtd', label: t('settings.ui.sidebarGtd'), icon: <LayoutGrid size={20} />, desc: t('settings.ui.sidebarGtdDesc') },
+                            ].map(mode => (
+                                <button
+                                    key={mode.value}
+                                    onClick={() => handleUIUpdate('sidebarMode', mode.value)}
+                                    className={`flex flex-col items-center justify-center p-4 gap-2 border rounded-lg text-center transition-all ${
+                                        settings.ui.sidebarMode === mode.value
+                                            ? 'border-primary bg-primary/10 text-primary dark:border-primary dark:bg-primary/20 dark:text-primary'
+                                            : 'border-gray-200 hover:border-gray-300 dark:border-gray-700 dark:hover:border-gray-600'
+                                    }`}
+                                >
+                                    {mode.icon}
+                                    <div className="font-medium">{mode.label}</div>
+                                    <div className="text-xs text-muted-foreground">{mode.desc}</div>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Label Management - only shown in GTD mode */}
+                    {settings.ui.sidebarMode === 'gtd' && (
+                        <div className="pt-4 border-t">
+                            <div className="flex items-center justify-between mb-3">
+                                <label className="text-sm font-medium">{t('settings.ui.manageLabels')}</label>
+                                <Button variant="outline" size="sm" onClick={() => openLabelDialog()} className="gap-1">
+                                    <Plus size={14} />
+                                    {t('settings.ui.addLabel')}
+                                </Button>
+                            </div>
+                            <div className="space-y-2">
+                                {labels.length === 0 ? (
+                                    <p className="text-sm text-muted-foreground py-4 text-center">{t('settings.ui.noLabels')}</p>
+                                ) : (
+                                    labels.map(label => (
+                                        <div
+                                            key={label.id}
+                                            className="flex items-center justify-between p-2 rounded-lg border bg-background hover:bg-muted/50 transition-colors"
+                                        >
+                                            <div className="flex items-center gap-2">
+                                                <div className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: label.color }} />
+                                                <span className="text-sm font-medium">{label.name}</span>
+                                            </div>
+                                            <div className="flex items-center gap-1">
+                                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openLabelDialog(label)}>
+                                                    <Pencil size={14} />
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-7 w-7 text-destructive hover:text-destructive"
+                                                    onClick={() => setDeleteLabelConfirm(label)}
+                                                >
+                                                    <Trash2 size={14} />
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            </Card>
+
             {/* Editor Settings */}
             <Card className="p-6">
                 <h3 className="text-lg font-medium mb-4">{t('settings.ui.editorSettings')}</h3>
@@ -370,6 +520,65 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
                     </div>
                 </div>
             </Card>
+
+            {/* Label Dialog */}
+            <Dialog open={labelDialogOpen} onOpenChange={setLabelDialogOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>{editingLabel ? t('settings.ui.editLabel') : t('settings.ui.addLabel')}</DialogTitle>
+                        <DialogDescription>{t('settings.ui.labelDialogDesc')}</DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                        <div>
+                            <label className="block text-sm font-medium mb-2">{t('settings.ui.labelName')}</label>
+                            <Input value={labelName} onChange={e => setLabelName(e.target.value)} placeholder={t('settings.ui.labelNamePlaceholder')} />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium mb-2">{t('settings.ui.labelColor')}</label>
+                            <div className="flex flex-wrap gap-2">
+                                {LABEL_COLORS.map(color => (
+                                    <button
+                                        key={color}
+                                        onClick={() => setLabelColor(color)}
+                                        className={cn(
+                                            'w-8 h-8 rounded-full transition-all',
+                                            labelColor === color ? 'ring-2 ring-offset-2 ring-primary' : 'hover:scale-110'
+                                        )}
+                                        style={{ backgroundColor: color }}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setLabelDialogOpen(false)}>
+                            {t('common.cancel')}
+                        </Button>
+                        <Button onClick={handleSaveLabel} disabled={!labelName.trim()}>
+                            {t('common.save')}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Delete Label Confirmation */}
+            <AlertDialog open={!!deleteLabelConfirm} onOpenChange={() => setDeleteLabelConfirm(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('settings.ui.deleteLabelTitle')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('settings.ui.deleteLabelDesc')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                            onClick={handleDeleteLabel}
+                        >
+                            {t('common.delete')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

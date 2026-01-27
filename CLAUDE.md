@@ -87,6 +87,29 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
   <span className="flex-1 truncate text-left text-sm">{filename}</span>
   ```
 
+- **Dialog content padding**: When adding custom content between DialogHeader and DialogFooter, the content wrapper MUST have horizontal padding (`px-6`) to match the dialog's standard padding. DialogHeader and DialogFooter have their own padding, but custom content in between does NOT. Example:
+  ```tsx
+  // ❌ Bad - content extends to dialog edges
+  <DialogContent>
+      <DialogHeader>...</DialogHeader>
+      <div className="space-y-4 py-2">
+          <Input ... />
+          <div className="grid grid-cols-5 gap-3">...</div>
+      </div>
+      <DialogFooter>...</DialogFooter>
+  </DialogContent>
+
+  // ✅ Good - content wrapper has horizontal padding
+  <DialogContent>
+      <DialogHeader>...</DialogHeader>
+      <div className="space-y-4 py-2 px-6">
+          <Input ... />
+          <div className="grid grid-cols-5 gap-3">...</div>
+      </div>
+      <DialogFooter>...</DialogFooter>
+  </DialogContent>
+  ```
+
 ### AI Provider Management System
 
 This application serves as an AI provider management desktop app that provides unified access to multiple LLM providers:

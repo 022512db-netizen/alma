@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
-import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music } from 'lucide-react';
+import { CircleX, Cog, ImageIcon, MoreHorizontal, Pencil, Star, Trash2, ArrowUpCircle, Music, CheckSquare, X } from 'lucide-react';
 import { PromptAppsMenuItems } from '@/components/prompt-apps/PromptAppsMenu';
 import { usePromptAppsContext } from '@/contexts/PromptAppsContext';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -64,6 +65,8 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     // Use ref to store threads to avoid re-creating callbacks on every threads update
     const threadsRef = useRef(threads);
     threadsRef.current = threads;
+    // Ref for rendered threads (for selection mode range selection)
+    const renderedThreadsRef = useRef<ChatThread[]>([]);
 
     // Inline rename state
     const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
@@ -76,6 +79,12 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
     // Delete confirmation state
     const [deleteConfirmThread, setDeleteConfirmThread] = useState<{ thread: ChatThread; isActive: boolean } | null>(null);
+
+    // Selection mode state
+    const [isSelectionMode, setIsSelectionMode] = useState(false);
+    const [selectedThreadIds, setSelectedThreadIds] = useState<Set<string>>(new Set());
+    const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
+    const [batchDeleteConfirm, setBatchDeleteConfirm] = useState(false);
 
     // Auto-update state
     const [updateStatus, setUpdateStatus] = useState<AutoUpdateStatusPayload | null>(null);
@@ -112,6 +121,20 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
     }, []);
 
     const hasUpdate = updateStatus?.status === 'update-available' || updateStatus?.status === 'update-downloaded';
+
+    // Exit selection mode on Escape
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && isSelectionMode) {
+                setIsSelectionMode(false);
+                setSelectedThreadIds(new Set());
+                setLastSelectedIndex(null);
+            }
+        };
+
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [isSelectionMode]);
 
     // Focus input when inline editing starts
     useEffect(() => {
@@ -378,6 +401,77 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
         [mutate]
     );
 
+    // Enter selection mode
+    const enterSelectionMode = useCallback((threadId: string) => {
+        setIsSelectionMode(true);
+        setSelectedThreadIds(new Set([threadId]));
+        // Find the index of the thread to set as reference for range selection
+        const index = renderedThreadsRef.current.findIndex(t => t.id === threadId);
+        setLastSelectedIndex(index >= 0 ? index : null);
+    }, []);
+
+    // Handle selection toggle with shift-click support
+    const handleSelectionToggle = useCallback(
+        (thread: ChatThread, index: number, e?: React.MouseEvent) => {
+            if (e?.shiftKey && lastSelectedIndex !== null) {
+                // Range selection
+                const start = Math.min(lastSelectedIndex, index);
+                const end = Math.max(lastSelectedIndex, index);
+                const newSelection = new Set(selectedThreadIds);
+                for (let i = start; i <= end; i++) {
+                    const t = renderedThreadsRef.current[i];
+                    if (t) {
+                        newSelection.add(t.id);
+                    }
+                }
+                setSelectedThreadIds(newSelection);
+            } else {
+                // Single selection toggle
+                setSelectedThreadIds(prev => {
+                    const next = new Set(prev);
+                    if (next.has(thread.id)) {
+                        next.delete(thread.id);
+                    } else {
+                        next.add(thread.id);
+                    }
+                    return next;
+                });
+                setLastSelectedIndex(index);
+            }
+        },
+        [lastSelectedIndex, selectedThreadIds]
+    );
+
+    // Batch delete handler
+    const handleBatchDelete = useCallback(async () => {
+        const idsToDelete = Array.from(selectedThreadIds);
+        const activeThreadId = location.pathname.startsWith('/chat/') ? location.pathname.split('/chat/')[1] : null;
+        const hasActiveThread = activeThreadId && selectedThreadIds.has(activeThreadId);
+
+        // Mark all as deleting
+        idsToDelete.forEach(id => {
+            const thread = threads.find(t => t.id === id);
+            if (thread) {
+                const isActive = thread.id === activeThreadId;
+                markThreadDeleting(thread, undefined, isActive);
+            }
+        });
+
+        // Delete all
+        await Promise.all(idsToDelete.map(id => deleteThread(id, false)));
+
+        // Exit selection mode
+        setIsSelectionMode(false);
+        setSelectedThreadIds(new Set());
+        setLastSelectedIndex(null);
+        setBatchDeleteConfirm(false);
+
+        // Navigate away if active thread was deleted
+        if (hasActiveThread) {
+            navigate('/');
+        }
+    }, [selectedThreadIds, threads, deleteThread, markThreadDeleting, location.pathname, navigate]);
+
     const renderedThreads = useMemo(() => {
         // Filter out removed threads and threads that completed Web Animation deletion
         const filtered = threads.filter(thread => !removedThreadIds.has(thread.id) && !animationCompletedIdsRef.current.has(thread.id));
@@ -402,6 +496,9 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
 
         return nextThreads;
     }, [threads, removedThreadIds, deletingThreadIds]);
+
+    // Keep ref updated for selection handlers
+    renderedThreadsRef.current = renderedThreads;
 
     const rowVirtualizer = useVirtualizer({
         count: renderedThreads.length,
@@ -485,6 +582,38 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         canScrollUp ? 'opacity-100' : 'opacity-0'
                     )}
                 />
+                {/* Selection mode header */}
+                {isSelectionMode && (
+                    <div className="flex items-center justify-between mb-2 px-1">
+                        <div className="flex items-center gap-2">
+                            <span className="text-sm text-muted-foreground">{t('sidebar.selectionMode.selected', { count: selectedThreadIds.size })}</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                disabled={selectedThreadIds.size === 0}
+                                onClick={() => setBatchDeleteConfirm(true)}
+                            >
+                                <Trash2 size={14} className="mr-1" />
+                                {t('common.delete')}
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0"
+                                onClick={() => {
+                                    setIsSelectionMode(false);
+                                    setSelectedThreadIds(new Set());
+                                    setLastSelectedIndex(null);
+                                }}
+                            >
+                                <X size={14} />
+                            </Button>
+                        </div>
+                    </div>
+                )}
                 {/* Chat history list */}
                 <div ref={listParentRef} className="overflow-y-auto overflow-x-hidden max-h-full flex-1">
                     {renderedThreads.length === 0 ? (
@@ -518,94 +647,120 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                     data-thread-id={thread.id}
                                                     className={cn('group relative fleeting', isHighlighted && 'highlight', isDeleting && 'pointer-events-none')}
                                                 >
-                                                    <Button
-                                                        variant={isActive ? 'secondary' : 'ghost'}
-                                                        className={cn(
-                                                            'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
-                                                            collapsed && 'justify-center px-2 pr-2',
-                                                            !isActive && 'text-sidebar-foreground/80'
-                                                        )}
-                                                        onClick={() => {
-                                                            // Don't navigate if we're editing this thread
-                                                            if (editingThreadId !== thread.id) {
-                                                                navigate(`/chat/${thread.id}`);
-                                                            }
-                                                        }}
-                                                    >
-                                                        {!collapsed && (
-                                                            <div className="flex-1 text-left min-w-0 pr-4">
-                                                                <div
-                                                                    className={cn(
-                                                                        'truncate text-sm font-medium transition-all duration-200 flex items-center gap-1.5'
-                                                                    )}
-                                                                >
+                                                    {isSelectionMode ? (
+                                                        <div
+                                                            className={cn(
+                                                                'w-full flex items-center gap-2 py-2 px-3 rounded-md cursor-pointer transition-all duration-200 select-none',
+                                                                selectedThreadIds.has(thread.id) ? 'bg-primary/10' : 'hover:bg-muted'
+                                                            )}
+                                                            onClick={e => handleSelectionToggle(thread, virtualRow.index, e)}
+                                                        >
+                                                            <Checkbox
+                                                                checked={selectedThreadIds.has(thread.id)}
+                                                                onCheckedChange={() => handleSelectionToggle(thread, virtualRow.index)}
+                                                                onClick={e => e.stopPropagation()}
+                                                            />
+                                                            <div className="flex-1 text-left min-w-0">
+                                                                <div className="truncate text-sm font-medium flex items-center gap-1.5">
                                                                     {thread.isFavorited && (
                                                                         <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
                                                                     )}
-                                                                    {editingThreadId === thread.id ? (
-                                                                        <input
-                                                                            ref={renameInputRef}
-                                                                            type="text"
-                                                                            value={editingTitle}
-                                                                            onChange={e => setEditingTitle(e.target.value)}
-                                                                            onKeyDown={e => {
-                                                                                e.stopPropagation();
-                                                                                if (e.key === 'Enter') {
-                                                                                    e.preventDefault();
-                                                                                    void handleRenameSubmit();
-                                                                                } else if (e.key === 'Escape') {
-                                                                                    e.preventDefault();
-                                                                                    handleRenameCancel();
-                                                                                }
-                                                                            }}
-                                                                            onBlur={() => {
-                                                                                // Delay blur handling to avoid race conditions
-                                                                                setTimeout(() => {
-                                                                                    // Only submit if focus was established and the input is no longer active
-                                                                                    // This prevents spurious blur events during initial render from triggering submit
-                                                                                    if (
-                                                                                        isRenameFocusedRef.current &&
-                                                                                        document.activeElement !== renameInputRef.current
-                                                                                    ) {
-                                                                                        void handleRenameSubmit();
-                                                                                    }
-                                                                                }, 100);
-                                                                            }}
-                                                                            onClick={e => e.stopPropagation()}
-                                                                            onMouseDown={e => e.stopPropagation()}
-                                                                            className="w-full bg-transparent border-none outline-none text-sm font-medium p-0 m-0 focus:ring-0"
-                                                                        />
-                                                                    ) : (
-                                                                        <ThreadTitle
-                                                                            title={thread.title}
-                                                                            isGenerating={generatingTitleThreadIds.has(thread.id)}
-                                                                            newTitle={titleGeneratedMap.get(thread.id)}
-                                                                            onAnimationComplete={() => clearTitleGenerated(thread.id)}
-                                                                        />
-                                                                    )}
+                                                                    <span className="truncate">{thread.title}</span>
                                                                 </div>
                                                             </div>
-                                                        )}
-                                                    </Button>
-                                                    {!collapsed &&
-                                                        (thread.isGenerating ? (
-                                                            <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
-                                                        ) : (
-                                                            <button
-                                                                className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                                                                onClick={e => {
-                                                                    e.stopPropagation();
-                                                                    if (e.shiftKey) {
-                                                                        handleThreadDelete(thread, isActive);
-                                                                    } else {
-                                                                        setDeleteConfirmThread({ thread, isActive });
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            <Button
+                                                                variant={isActive ? 'secondary' : 'ghost'}
+                                                                className={cn(
+                                                                    'w-full justify-start h-auto py-2 px-3 overflow-hidden transition-all duration-200 dark:hover:text-sidebar-foreground',
+                                                                    collapsed && 'justify-center px-2 pr-2',
+                                                                    !isActive && 'text-sidebar-foreground/80'
+                                                                )}
+                                                                onClick={() => {
+                                                                    // Don't navigate if we're editing this thread
+                                                                    if (editingThreadId !== thread.id) {
+                                                                        navigate(`/chat/${thread.id}`);
                                                                     }
                                                                 }}
-                                                                title={t('common.delete')}
                                                             >
-                                                                <CircleX size={14} />
-                                                            </button>
-                                                        ))}
+                                                                {!collapsed && (
+                                                                    <div className="flex-1 text-left min-w-0 pr-4">
+                                                                        <div
+                                                                            className={cn(
+                                                                                'truncate text-sm font-medium transition-all duration-200 flex items-center gap-1.5'
+                                                                            )}
+                                                                        >
+                                                                            {thread.isFavorited && (
+                                                                                <Star size={12} className="text-amber-500/50 fill-amber-500/50 flex-shrink-0" />
+                                                                            )}
+                                                                            {editingThreadId === thread.id ? (
+                                                                                <input
+                                                                                    ref={renameInputRef}
+                                                                                    type="text"
+                                                                                    value={editingTitle}
+                                                                                    onChange={e => setEditingTitle(e.target.value)}
+                                                                                    onKeyDown={e => {
+                                                                                        e.stopPropagation();
+                                                                                        if (e.key === 'Enter') {
+                                                                                            e.preventDefault();
+                                                                                            void handleRenameSubmit();
+                                                                                        } else if (e.key === 'Escape') {
+                                                                                            e.preventDefault();
+                                                                                            handleRenameCancel();
+                                                                                        }
+                                                                                    }}
+                                                                                    onBlur={() => {
+                                                                                        // Delay blur handling to avoid race conditions
+                                                                                        setTimeout(() => {
+                                                                                            // Only submit if focus was established and the input is no longer active
+                                                                                            // This prevents spurious blur events during initial render from triggering submit
+                                                                                            if (
+                                                                                                isRenameFocusedRef.current &&
+                                                                                                document.activeElement !== renameInputRef.current
+                                                                                            ) {
+                                                                                                void handleRenameSubmit();
+                                                                                            }
+                                                                                        }, 100);
+                                                                                    }}
+                                                                                    onClick={e => e.stopPropagation()}
+                                                                                    onMouseDown={e => e.stopPropagation()}
+                                                                                    className="w-full bg-transparent border-none outline-none text-sm font-medium p-0 m-0 focus:ring-0"
+                                                                                />
+                                                                            ) : (
+                                                                                <ThreadTitle
+                                                                                    title={thread.title}
+                                                                                    isGenerating={generatingTitleThreadIds.has(thread.id)}
+                                                                                    newTitle={titleGeneratedMap.get(thread.id)}
+                                                                                    onAnimationComplete={() => clearTitleGenerated(thread.id)}
+                                                                                />
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+                                                            </Button>
+                                                            {!collapsed &&
+                                                                (thread.isGenerating ? (
+                                                                    <span className="absolute right-3 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-pulse" />
+                                                                ) : (
+                                                                    <button
+                                                                        className="absolute cursor-pointer right-2 top-1/2 -translate-y-1/2 text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                                                        onClick={e => {
+                                                                            e.stopPropagation();
+                                                                            if (e.shiftKey) {
+                                                                                handleThreadDelete(thread, isActive);
+                                                                            } else {
+                                                                                setDeleteConfirmThread({ thread, isActive });
+                                                                            }
+                                                                        }}
+                                                                        title={t('common.delete')}
+                                                                    >
+                                                                        <CircleX size={14} />
+                                                                    </button>
+                                                                ))}
+                                                        </>
+                                                    )}
                                                 </div>
                                             </ContextMenuTrigger>
                                             <ContextMenuContent className="w-48">
@@ -618,6 +773,10 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                                                     {thread.isFavorited ? t('sidebar.contextMenu.unfavorite') : t('sidebar.contextMenu.favorite')}
                                                 </ContextMenuItem>
                                                 <ContextMenuSeparator />
+                                                <ContextMenuItem onClick={() => enterSelectionMode(thread.id)} className="gap-2">
+                                                    <CheckSquare size={14} />
+                                                    {t('sidebar.contextMenu.selectMode')}
+                                                </ContextMenuItem>
                                                 <ContextMenuItem
                                                     onClick={() => setDeleteConfirmThread({ thread, isActive })}
                                                     className="gap-2 text-destructive focus:text-destructive"
@@ -793,6 +952,25 @@ export function Sidebar({ className, collapsed = false, width, onWidthChange, on
                         <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
                         <AlertDialogAction
                             onClick={handleDeleteConfirm}
+                            className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
+                        >
+                            {t('common.delete')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            {/* Batch delete confirmation dialog */}
+            <AlertDialog open={batchDeleteConfirm} onOpenChange={setBatchDeleteConfirm}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('sidebar.batchDeleteConfirm.title')}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('sidebar.batchDeleteConfirm.description', { count: selectedThreadIds.size })}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={handleBatchDelete}
                             className="border border-destructive bg-transparent text-destructive hover:bg-destructive hover:text-white"
                         >
                             {t('common.delete')}

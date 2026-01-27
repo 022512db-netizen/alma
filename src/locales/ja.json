@@ -712,7 +712,23 @@
             "terminalFontSize": "フォントサイズ",
             "selectFont": "フォントを選択...",
             "searchFonts": "フォントを検索...",
-            "noFontsFound": "フォントが見つかりません"
+            "noFontsFound": "フォントが見つかりません",
+            "sidebarSettings": "サイドバー設定",
+            "sidebarMode": "サイドバーモード",
+            "sidebarSimple": "シンプル",
+            "sidebarSimpleDesc": "時系列のリスト",
+            "sidebarGtd": "GTD",
+            "sidebarGtdDesc": "ステータス、ラベル、お気に入り",
+            "manageLabels": "ラベルを管理",
+            "addLabel": "ラベルを追加",
+            "editLabel": "ラベルを編集",
+            "noLabels": "ラベルがまだ作成されていません",
+            "labelDialogDesc": "会話を整理するためのラベルを作成します",
+            "labelName": "ラベル名",
+            "labelNamePlaceholder": "例：仕事、個人、研究",
+            "labelColor": "ラベルの色",
+            "deleteLabelTitle": "ラベルを削除",
+            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルを使用している会話はタグ付けされなくなります。"
         },
         "network": {
             "title": "ネットワーク",
@@ -1255,13 +1271,25 @@
         "expand": "サイドバーを展開",
         "collapse": "サイドバーを折りたたむ",
         "toggle": "サイドバーを切り替え",
+        "newChat": "新規チャット",
+        "settings": "設定",
+        "gallery": "ギャラリー",
+        "soundEffects": "サウンドエフェクト",
         "contextMenu": {
             "rename": "名前を変更",
             "favorite": "お気に入りに追加",
             "unfavorite": "お気に入りから削除",
             "incognito": "シークレットモードを有効化",
             "disableIncognito": "シークレットモードを無効化",
+            "selectMode": "選択モード",
             "delete": "削除"
+        },
+        "selectionMode": {
+            "selected": "{{count}} 件選択中"
+        },
+        "batchDeleteConfirm": {
+            "title": "選択したスレッドを削除",
+            "description": "選択した {{count}} 件のスレッドを削除してもよろしいですか？この操作は元に戻せません。"
         },
         "renameDialog": {
             "title": "会話の名前を変更",
@@ -1272,6 +1300,42 @@
         "deleteConfirm": {
             "title": "会話を削除",
             "description": "この会話を削除してもよろしいですか？この操作は元に戻せません。"
+        },
+        "gtd": {
+            "favorites": "お気に入り",
+            "status": "ステータス",
+            "labels": "ラベル",
+            "inbox": "受信トレイ",
+            "todo": "やること",
+            "inProgress": "進行中",
+            "done": "完了",
+            "archived": "アーカイブ済み",
+            "setStatus": "ステータスを設定",
+            "setLabels": "ラベルを設定",
+            "showMore": "さらに {{count}} 件を表示",
+            "showLess": "表示を減らす",
+            "selectMode": "選択モード",
+            "selected": "{{count}} 件選択中",
+            "selectAll": "すべて選択",
+            "deselectAll": "選択解除",
+            "batchActions": "一括操作",
+            "moveToStatus": "ステータスへ移動",
+            "toggleLabel": "ラベルを切替",
+            "deleteSelected": "選択を削除",
+            "batchDeleteTitle": "選択したスレッドを削除",
+            "batchDeleteDesc": "選択した {{count}} 件のスレッドを削除してもよろしいですか？この操作は元に戻せません。",
+            "addLabel": "ラベルを追加",
+            "addLabelDesc": "スレッドを整理するための新しいラベルを作成します。",
+            "labelName": "ラベル名",
+            "labelNamePlaceholder": "ラベル名を入力",
+            "labelColor": "ラベルの色",
+            "noLabelsHint": "クリックまたは右クリックでラベルを追加",
+            "renameLabel": "ラベル名を変更",
+            "deleteLabel": "ラベルを削除",
+            "editLabel": "ラベルを編集",
+            "editLabelDesc": "ラベル名と色を編集します。",
+            "deleteLabelTitle": "ラベルを削除",
+            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルが付いたスレッドは削除されません。"
         }
     },
     "windowControls": {

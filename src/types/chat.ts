@@ -214,9 +214,15 @@ export type ThreadFileChange = ThreadFileWriteChange | ThreadFileEditChange;
 // Legacy type for backwards compatibility
 export type ThreadFileWrite = ThreadFileWriteChange;
 
+// GTD status types for advanced sidebar mode
+export type GTDStatus = 'inbox' | 'todo' | 'in_progress' | 'done' | 'archived';
+
 // Thread metadata stored in JSON column
 export interface ChatThreadMetadata {
     showHiddenFiles?: boolean;
+    // GTD fields for advanced sidebar mode
+    gtdStatus?: GTDStatus;
+    labelIds?: string[]; // Array of label IDs assigned to this thread
 }
 
 export interface ChatThread {

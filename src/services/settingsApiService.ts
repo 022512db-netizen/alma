@@ -55,6 +55,16 @@ const defaultSettings: AppSettings = {
         wordWrap: true,
         showMinimap: false,
         useSystemCaret: false,
+        sidebarMode: 'simple',
+        gtdSidebarSections: {
+            favorites: false,
+            inbox: false,
+            todo: false,
+            in_progress: false,
+            done: false,
+            archived: false,
+            labels: {},
+        },
     },
     network: {
         proxy: {

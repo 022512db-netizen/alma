@@ -1509,6 +1509,14 @@ export class APIServer {
         this.app.put('/api/custom-themes/:id', this.updateCustomTheme.bind(this));
         this.app.delete('/api/custom-themes/:id', this.deleteCustomTheme.bind(this));
 
+        // Thread Labels routes (for GTD sidebar mode)
+        this.app.get('/api/thread-labels', this.getThreadLabels.bind(this));
+        this.app.post('/api/thread-labels', this.createThreadLabel.bind(this));
+        this.app.put('/api/thread-labels/reorder', this.reorderThreadLabels.bind(this)); // Must be before :id routes
+        this.app.get('/api/thread-labels/:id', this.getThreadLabel.bind(this));
+        this.app.put('/api/thread-labels/:id', this.updateThreadLabel.bind(this));
+        this.app.delete('/api/thread-labels/:id', this.deleteThreadLabel.bind(this));
+
         // MCP Server routes
         this.app.get('/api/mcp-servers', this.getMCPServers.bind(this));
         this.app.get('/api/mcp-servers/:id', this.getMCPServer.bind(this));
@@ -11966,6 +11974,99 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         } catch (error) {
             console.error('Error reordering prompts:', error);
             res.status(500).json({ error: 'Failed to reorder prompts' });
+        }
+    }
+
+    // Thread Labels API (for GTD sidebar mode)
+    private async getThreadLabels(_req: express.Request, res: express.Response) {
+        try {
+            const labels = databaseService.getAllThreadLabels();
+            res.json(labels);
+        } catch (error) {
+            console.error('Error getting thread labels:', error);
+            res.status(500).json({ error: 'Failed to get thread labels' });
+        }
+    }
+
+    private async getThreadLabel(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const label = databaseService.getThreadLabelById(id);
+
+            if (!label) {
+                return res.status(404).json({ error: 'Thread label not found' });
+            }
+
+            res.json(label);
+        } catch (error) {
+            console.error('Error getting thread label:', error);
+            res.status(500).json({ error: 'Failed to get thread label' });
+        }
+    }
+
+    private async createThreadLabel(req: express.Request, res: express.Response) {
+        try {
+            const { name, color } = req.body;
+
+            if (!name || !color) {
+                return res.status(400).json({ error: 'Missing required fields: name and color' });
+            }
+
+            const newLabel = databaseService.createThreadLabel({ name, color });
+            res.status(201).json(newLabel);
+        } catch (error) {
+            console.error('Error creating thread label:', error);
+            res.status(500).json({ error: 'Failed to create thread label' });
+        }
+    }
+
+    private async updateThreadLabel(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const updates = req.body;
+
+            const updatedLabel = databaseService.updateThreadLabel(id, updates);
+
+            if (!updatedLabel) {
+                return res.status(404).json({ error: 'Thread label not found' });
+            }
+
+            res.json(updatedLabel);
+        } catch (error) {
+            console.error('Error updating thread label:', error);
+            res.status(500).json({ error: 'Failed to update thread label' });
+        }
+    }
+
+    private async deleteThreadLabel(req: express.Request, res: express.Response) {
+        try {
+            const { id } = req.params;
+            const success = databaseService.deleteThreadLabel(id);
+
+            if (!success) {
+                return res.status(404).json({ error: 'Thread label not found' });
+            }
+
+            res.status(204).send();
+        } catch (error) {
+            console.error('Error deleting thread label:', error);
+            res.status(500).json({ error: 'Failed to delete thread label' });
+        }
+    }
+
+    private async reorderThreadLabels(req: express.Request, res: express.Response) {
+        try {
+            const { orderedIds } = req.body;
+
+            if (!Array.isArray(orderedIds)) {
+                return res.status(400).json({ error: 'orderedIds must be an array' });
+            }
+
+            databaseService.reorderThreadLabels(orderedIds);
+            res.json({ success: true });
+        } catch (error) {
+            console.error('Error reordering thread labels:', error);
+            res.status(500).json({ error: 'Failed to reorder thread labels' });
         }
     }
 

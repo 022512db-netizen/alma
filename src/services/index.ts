@@ -35,6 +35,9 @@ export {
     type InstallPluginInput,
     type UpdatePermissionInput,
 } from './pluginsApiClient';
+export { threadLabelsApiClient } from './threadLabelsApiClient';
+export type { ThreadLabel, CreateThreadLabelInput, UpdateThreadLabelInput, LabelColor } from '@/types/threadLabel';
+export { LABEL_COLORS } from '@/types/threadLabel';
 
 // Re-export types from centralized location
 export type {

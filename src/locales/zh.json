@@ -717,7 +717,23 @@
             "terminalFontSize": "字体大小",
             "selectFont": "选择字体...",
             "searchFonts": "搜索字体...",
-            "noFontsFound": "未找到字体"
+            "noFontsFound": "未找到字体",
+            "sidebarSettings": "侧边栏设置",
+            "sidebarMode": "侧边栏模式",
+            "sidebarSimple": "简洁",
+            "sidebarSimpleDesc": "按时间排序的列表",
+            "sidebarGtd": "GTD",
+            "sidebarGtdDesc": "状态、标签和收藏",
+            "manageLabels": "管理标签",
+            "addLabel": "添加标签",
+            "editLabel": "编辑标签",
+            "noLabels": "还没有创建标签",
+            "labelDialogDesc": "创建标签来组织你的对话",
+            "labelName": "标签名称",
+            "labelNamePlaceholder": "例如：工作、个人、研究",
+            "labelColor": "标签颜色",
+            "deleteLabelTitle": "删除标签",
+            "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。"
         },
         "network": {
             "title": "网络",
@@ -1260,13 +1276,25 @@
         "expand": "展开侧边栏",
         "collapse": "收起侧边栏",
         "toggle": "切换侧边栏",
+        "newChat": "新对话",
+        "settings": "设置",
+        "gallery": "图库",
+        "soundEffects": "声音效果",
         "contextMenu": {
             "rename": "重命名",
             "favorite": "添加到收藏",
             "unfavorite": "取消收藏",
             "incognito": "开启隐身模式",
             "disableIncognito": "关闭隐身模式",
+            "selectMode": "选择模式",
             "delete": "删除"
+        },
+        "selectionMode": {
+            "selected": "已选择 {{count}} 项"
+        },
+        "batchDeleteConfirm": {
+            "title": "删除所选对话",
+            "description": "确定要删除 {{count}} 个所选对话吗？此操作无法撤销。"
         },
         "renameDialog": {
             "title": "重命名对话",
@@ -1277,6 +1305,42 @@
         "deleteConfirm": {
             "title": "删除对话",
             "description": "确定要删除此对话吗？此操作无法撤销。"
+        },
+        "gtd": {
+            "favorites": "收藏",
+            "status": "状态",
+            "labels": "标签",
+            "inbox": "收件箱",
+            "todo": "待办",
+            "inProgress": "进行中",
+            "done": "已完成",
+            "archived": "已归档",
+            "setStatus": "设置状态",
+            "setLabels": "设置标签",
+            "showMore": "显示更多 {{count}} 项",
+            "showLess": "收起",
+            "selectMode": "选择模式",
+            "selected": "已选择 {{count}} 项",
+            "selectAll": "全选",
+            "deselectAll": "取消全选",
+            "batchActions": "批量操作",
+            "moveToStatus": "移动到状态",
+            "toggleLabel": "切换标签",
+            "deleteSelected": "删除所选",
+            "batchDeleteTitle": "删除所选对话",
+            "batchDeleteDesc": "确定要删除 {{count}} 个所选对话吗？此操作无法撤销。",
+            "addLabel": "添加标签",
+            "addLabelDesc": "创建新标签来组织你的对话。",
+            "labelName": "标签名称",
+            "labelNamePlaceholder": "输入标签名称",
+            "labelColor": "标签颜色",
+            "noLabelsHint": "点击或右键添加标签",
+            "renameLabel": "重命名标签",
+            "deleteLabel": "删除标签",
+            "editLabel": "编辑标签",
+            "editLabelDesc": "编辑标签名称和颜色。",
+            "deleteLabelTitle": "删除标签",
+            "deleteLabelDesc": "确定要删除此标签吗？带有此标签的对话不会被删除。"
         }
     },
     "windowControls": {

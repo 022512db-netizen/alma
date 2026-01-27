@@ -824,3 +824,34 @@ export const pluginStateRelations = relations(pluginState, ({ one }) => ({
         references: [plugins.id],
     }),
 }));
+
+// ============================================================================
+// Thread Labels Schema (for GTD sidebar mode)
+// ============================================================================
+
+// Preset colors for labels
+export const LABEL_COLORS = [
+    '#ef4444', // red
+    '#f97316', // orange
+    '#eab308', // yellow
+    '#22c55e', // green
+    '#14b8a6', // teal
+    '#3b82f6', // blue
+    '#8b5cf6', // purple
+    '#ec4899', // pink
+    '#6b7280', // gray
+] as const;
+
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+export const threadLabels = sqliteTable('thread_labels', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    color: text('color').notNull(), // Hex color code
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+});
+
+export type ThreadLabel = InferSelectModel<typeof threadLabels>;
+export type NewThreadLabel = InferInsertModel<typeof threadLabels>;

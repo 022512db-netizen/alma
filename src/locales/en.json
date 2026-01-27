@@ -717,7 +717,23 @@
             "terminalFontSize": "Font Size",
             "selectFont": "Select a font...",
             "searchFonts": "Search fonts...",
-            "noFontsFound": "No fonts found"
+            "noFontsFound": "No fonts found",
+            "sidebarSettings": "Sidebar Settings",
+            "sidebarMode": "Sidebar Mode",
+            "sidebarSimple": "Simple",
+            "sidebarSimpleDesc": "Clean chronological list",
+            "sidebarGtd": "GTD",
+            "sidebarGtdDesc": "Status, labels & favorites",
+            "manageLabels": "Manage Labels",
+            "addLabel": "Add Label",
+            "editLabel": "Edit Label",
+            "noLabels": "No labels created yet",
+            "labelDialogDesc": "Create a label to organize your conversations",
+            "labelName": "Label Name",
+            "labelNamePlaceholder": "e.g., Work, Personal, Research",
+            "labelColor": "Label Color",
+            "deleteLabelTitle": "Delete Label",
+            "deleteLabelDesc": "Are you sure you want to delete this label? Threads using this label will no longer be tagged with it."
         },
         "network": {
             "title": "Network",
@@ -1260,13 +1276,25 @@
         "expand": "Expand Sidebar",
         "collapse": "Collapse Sidebar",
         "toggle": "Toggle Sidebar",
+        "newChat": "New Chat",
+        "settings": "Settings",
+        "gallery": "Gallery",
+        "soundEffects": "Sound Effects",
         "contextMenu": {
             "rename": "Rename",
             "favorite": "Add to Favorites",
             "unfavorite": "Remove from Favorites",
             "incognito": "Enable Incognito",
             "disableIncognito": "Disable Incognito",
+            "selectMode": "Select Mode",
             "delete": "Delete"
+        },
+        "selectionMode": {
+            "selected": "{{count}} selected"
+        },
+        "batchDeleteConfirm": {
+            "title": "Delete Selected Threads",
+            "description": "Are you sure you want to delete {{count}} selected threads? This action cannot be undone."
         },
         "renameDialog": {
             "title": "Rename Thread",
@@ -1277,6 +1305,42 @@
         "deleteConfirm": {
             "title": "Delete Thread",
             "description": "Are you sure you want to delete this thread? This action cannot be undone."
+        },
+        "gtd": {
+            "favorites": "Favorites",
+            "status": "Status",
+            "labels": "Labels",
+            "inbox": "Inbox",
+            "todo": "To Do",
+            "inProgress": "In Progress",
+            "done": "Done",
+            "archived": "Archived",
+            "setStatus": "Set Status",
+            "setLabels": "Set Labels",
+            "showMore": "Show {{count}} more",
+            "showLess": "Show less",
+            "selectMode": "Select Mode",
+            "selected": "{{count}} selected",
+            "selectAll": "Select All",
+            "deselectAll": "Deselect All",
+            "batchActions": "Batch Actions",
+            "moveToStatus": "Move to Status",
+            "toggleLabel": "Toggle Label",
+            "deleteSelected": "Delete Selected",
+            "batchDeleteTitle": "Delete Selected Threads",
+            "batchDeleteDesc": "Are you sure you want to delete {{count}} selected threads? This action cannot be undone.",
+            "addLabel": "Add Label",
+            "addLabelDesc": "Create a new label to organize your threads.",
+            "labelName": "Label Name",
+            "labelNamePlaceholder": "Enter label name",
+            "labelColor": "Label Color",
+            "noLabelsHint": "Click or right-click to add a label",
+            "renameLabel": "Rename Label",
+            "deleteLabel": "Delete Label",
+            "editLabel": "Edit Label",
+            "editLabelDesc": "Edit the label name and color.",
+            "deleteLabelTitle": "Delete Label",
+            "deleteLabelDesc": "Are you sure you want to delete this label? Threads with this label will not be deleted."
         }
     },
     "windowControls": {

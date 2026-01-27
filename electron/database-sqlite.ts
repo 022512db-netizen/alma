@@ -73,6 +73,9 @@ import {
     usageMigrationStatus,
     type UsageMigrationStatus,
     type UsageMigrationStatusType,
+    threadLabels,
+    type ThreadLabel,
+    type NewThreadLabel,
 } from './database-schema';
 import { UIMessage } from 'ai';
 import { memoryService } from './memory-service';
@@ -426,6 +429,18 @@ export class DatabaseService {
             )
         `;
 
+        // Thread labels table for GTD sidebar mode
+        const createThreadLabelsTable = `
+            CREATE TABLE IF NOT EXISTS thread_labels (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                color TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        `;
+
         // Migrations tracking table
         const createMigrationsTable = `
             CREATE TABLE IF NOT EXISTS migrations (
@@ -529,6 +544,7 @@ export class DatabaseService {
         this.sqlite.exec(createPluginPermissionsTable);
         this.sqlite.exec(createMCPOAuthTokensTable);
         this.sqlite.exec(createCustomThemesTable);
+        this.sqlite.exec(createThreadLabelsTable);
         this.sqlite.exec(createMigrationsTable);
         this.sqlite.exec(createUsageRecordsTable);
         this.sqlite.exec(createUsageMigrationStatusTable);
@@ -3684,6 +3700,85 @@ export class DatabaseService {
 
         const now = new Date().toISOString();
         const updateStmt = this.sqlite.prepare('UPDATE prompts SET sort_order = ?, updated_at = ? WHERE id = ?');
+
+        const transaction = this.sqlite.transaction(() => {
+            orderedIds.forEach((id, index) => {
+                updateStmt.run(index, now, id);
+            });
+        });
+
+        transaction();
+    }
+
+    // Thread Labels CRUD (for GTD sidebar mode)
+    getAllThreadLabels(): ThreadLabel[] {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(threadLabels).orderBy(asc(threadLabels.sortOrder), desc(threadLabels.createdAt)).all();
+    }
+
+    getThreadLabelById(id: string): ThreadLabel | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+        return this.db.select().from(threadLabels).where(eq(threadLabels.id, id)).get();
+    }
+
+    createThreadLabel(data: { name: string; color: string }): ThreadLabel {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const id = this.generateId();
+        const now = new Date().toISOString();
+
+        // Get max sort order
+        const maxSortOrder = this.db.select({ maxSort: threadLabels.sortOrder }).from(threadLabels).orderBy(desc(threadLabels.sortOrder)).limit(1).get();
+        const sortOrder = (maxSortOrder?.maxSort ?? -1) + 1;
+
+        const newLabel: NewThreadLabel = {
+            id,
+            name: data.name,
+            color: data.color,
+            sortOrder,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        return this.db.insert(threadLabels).values(newLabel).returning().get();
+    }
+
+    updateThreadLabel(id: string, updates: Partial<Omit<ThreadLabel, 'id' | 'createdAt'>>): ThreadLabel | undefined {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateData: Partial<NewThreadLabel> = {
+            ...updates,
+            updatedAt: now,
+        };
+
+        return this.db.update(threadLabels).set(updateData).where(eq(threadLabels.id, id)).returning().get();
+    }
+
+    deleteThreadLabel(id: string): boolean {
+        if (!this.db) {
+            throw new Error('Database not initialized');
+        }
+
+        const result = this.db.delete(threadLabels).where(eq(threadLabels.id, id)).run();
+        return result.changes > 0;
+    }
+
+    reorderThreadLabels(orderedIds: string[]): void {
+        if (!this.db || !this.sqlite) {
+            throw new Error('Database not initialized');
+        }
+
+        const now = new Date().toISOString();
+        const updateStmt = this.sqlite.prepare('UPDATE thread_labels SET sort_order = ?, updated_at = ? WHERE id = ?');
 
         const transaction = this.sqlite.transaction(() => {
             orderedIds.forEach((id, index) => {

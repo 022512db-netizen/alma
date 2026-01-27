@@ -54,6 +54,17 @@ export interface AppSettings {
         wordWrap: boolean;
         showMinimap: boolean;
         useSystemCaret: boolean; // Use system caret instead of custom animated caret in prompt input
+        sidebarMode: 'simple' | 'gtd'; // Sidebar display mode: simple (default) or GTD (advanced with status/labels)
+        // GTD sidebar section collapse states (persisted across restarts)
+        gtdSidebarSections?: {
+            favorites?: boolean;
+            inbox?: boolean;
+            todo?: boolean;
+            in_progress?: boolean;
+            done?: boolean;
+            archived?: boolean;
+            labels?: Record<string, boolean>; // Label ID -> expanded state
+        };
     };
 
     // Network settings
