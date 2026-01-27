@@ -4,7 +4,6 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { skillsManager } from '../skills/skillsManager';
 
 // AsyncLocalStorage to store the current thread's workspace
 // This allows async tool executions to maintain correct workspace context
@@ -53,14 +52,6 @@ function expandTilde(targetPath: string): string {
     return targetPath;
 }
 
-// Check if path is inside Alma's config directory (~/.config/alma/)
-function isInsideAlmaConfigDir(resolved: string): boolean {
-    const almaConfigDir = path.join(os.homedir(), '.config', 'alma');
-    const normalizedConfig = path.resolve(almaConfigDir);
-    const configWithSep = normalizedConfig.endsWith(path.sep) ? normalizedConfig : `${normalizedConfig}${path.sep}`;
-    return resolved === normalizedConfig || resolved.startsWith(configWithSep);
-}
-
 export function resolveWorkspacePath(targetPath: string): string {
     if (!targetPath || !targetPath.trim()) {
         throw new Error('Path is required.');
@@ -69,22 +60,15 @@ export function resolveWorkspacePath(targetPath: string): string {
     // Expand ~ to home directory
     const expandedPath = expandTilde(targetPath);
 
-    // Check if the path is absolute and inside a skill directory
-    // This allows tools to access files in skill directories when skills are being used
+    // Allow absolute paths without workspace restriction
+    // This enables the AI to access files anywhere on the system (e.g., ~/.zshrc)
     if (path.isAbsolute(expandedPath)) {
-        const resolved = path.resolve(expandedPath);
-        if (skillsManager.isInsideSkillDirectory(resolved)) {
-            return resolved;
-        }
-        // Allow access to Alma's config directory (~/.config/alma/)
-        if (isInsideAlmaConfigDir(resolved)) {
-            return resolved;
-        }
+        return path.resolve(expandedPath);
     }
 
+    // For relative paths, resolve against workspace root
     const workspaceRoot = getWorkspaceRoot();
     const resolved = path.resolve(workspaceRoot, expandedPath);
-    ensureInsideWorkspace(resolved);
     return resolved;
 }
 
