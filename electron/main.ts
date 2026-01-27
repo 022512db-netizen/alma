@@ -2163,6 +2163,116 @@ ipcMain.handle('websearch-open-xiaohongshu-debug-window', async () => {
     return 'opened';
 });
 
+// Helper to get all Xiaohongshu-related sessions
+const getXiaohongshuSessions = () => [session.defaultSession, session.fromPartition('persist:websearch'), session.fromPartition('persist:webfetch')];
+
+// Export Xiaohongshu cookies - returns cookies in cookie-editor.com compatible JSON format
+// Exports from persist:websearch session since that's what WebSearch tool uses
+ipcMain.handle('xiaohongshu-export-cookies', async () => {
+    try {
+        // Export from websearch session since that's the primary session for Xiaohongshu
+        const webSearchSession = session.fromPartition('persist:websearch');
+        const cookies = await webSearchSession.cookies.get({ domain: 'xiaohongshu.com' });
+        // Convert to cookie-editor.com compatible format
+        const exportedCookies = cookies.map(cookie => ({
+            domain: cookie.domain,
+            expirationDate: cookie.expirationDate,
+            hostOnly: cookie.hostOnly,
+            httpOnly: cookie.httpOnly,
+            name: cookie.name,
+            path: cookie.path,
+            sameSite: cookie.sameSite === 'unspecified' ? 'no_restriction' : cookie.sameSite,
+            secure: cookie.secure,
+            session: cookie.session,
+            storeId: '0',
+            value: cookie.value,
+        }));
+        return { success: true, cookies: exportedCookies };
+    } catch (error) {
+        console.error('[Xiaohongshu] Failed to export cookies:', error);
+        return { success: false, error: String(error) };
+    }
+});
+
+// Import Xiaohongshu cookies - accepts cookies in cookie-editor.com compatible JSON format
+// Imports to ALL sessions: defaultSession, persist:websearch, persist:webfetch
+ipcMain.handle('xiaohongshu-import-cookies', async (_, cookiesJson: string) => {
+    try {
+        const cookies = JSON.parse(cookiesJson);
+        if (!Array.isArray(cookies)) {
+            throw new Error('Invalid cookie format: expected an array');
+        }
+
+        const sessions = getXiaohongshuSessions();
+        let importedCount = 0;
+
+        for (const cookie of cookies) {
+            // Validate required fields
+            if (!cookie.name || cookie.value === undefined || !cookie.domain) {
+                console.warn('[Xiaohongshu] Skipping invalid cookie:', cookie.name);
+                continue;
+            }
+
+            // Build the URL for the cookie
+            const protocol = cookie.secure ? 'https' : 'http';
+            const domain = cookie.domain.startsWith('.') ? cookie.domain.substring(1) : cookie.domain;
+            const url = `${protocol}://${domain}${cookie.path || '/'}`;
+
+            // Convert sameSite value
+            let sameSite: 'unspecified' | 'no_restriction' | 'lax' | 'strict' = 'unspecified';
+            if (cookie.sameSite === 'lax') sameSite = 'lax';
+            else if (cookie.sameSite === 'strict') sameSite = 'strict';
+            else if (cookie.sameSite === 'no_restriction') sameSite = 'no_restriction';
+
+            // Import to ALL sessions
+            for (const sess of sessions) {
+                await sess.cookies.set({
+                    url,
+                    name: cookie.name,
+                    value: cookie.value,
+                    domain: cookie.domain,
+                    path: cookie.path || '/',
+                    secure: cookie.secure ?? false,
+                    httpOnly: cookie.httpOnly ?? false,
+                    expirationDate: cookie.expirationDate,
+                    sameSite,
+                });
+            }
+            importedCount++;
+        }
+
+        return { success: true, importedCount };
+    } catch (error) {
+        console.error('[Xiaohongshu] Failed to import cookies:', error);
+        return { success: false, error: String(error) };
+    }
+});
+
+// Clear Xiaohongshu cookies from ALL sessions
+ipcMain.handle('xiaohongshu-clear-cookies', async () => {
+    try {
+        const sessions = getXiaohongshuSessions();
+        let totalCleared = 0;
+
+        for (const sess of sessions) {
+            const cookies = await sess.cookies.get({ domain: 'xiaohongshu.com' });
+            for (const cookie of cookies) {
+                if (!cookie.domain) continue;
+                const protocol = cookie.secure ? 'https' : 'http';
+                const domain = cookie.domain.startsWith('.') ? cookie.domain.substring(1) : cookie.domain;
+                const url = `${protocol}://${domain}${cookie.path || '/'}`;
+                await sess.cookies.remove(url, cookie.name);
+            }
+            totalCleared += cookies.length;
+        }
+
+        return { success: true, clearedCount: totalCleared };
+    } catch (error) {
+        console.error('[Xiaohongshu] Failed to clear cookies:', error);
+        return { success: false, error: String(error) };
+    }
+});
+
 // Open file in system's default application IPC handler
 ipcMain.handle('open-in-system-preview', async (_, filePath: string) => {
     try {

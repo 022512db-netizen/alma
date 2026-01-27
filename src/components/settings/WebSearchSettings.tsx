@@ -5,16 +5,84 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AppSettings } from '@/types';
 import { useI18n } from '@/hooks';
+import { Upload, Download, Trash2, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface WebSearchSettingsProps {
     settings: AppSettings;
     onUpdate: (updates: Partial<AppSettings>) => void;
 }
 
+type CookieStatus = 'idle' | 'loading' | 'success' | 'error';
+
 export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps) {
     const { t } = useI18n();
     const currentEngine = settings.webSearch?.engine || 'google';
     const [webFetchUrl, setWebFetchUrl] = useState('https://');
+    const [cookieStatus, setCookieStatus] = useState<CookieStatus>('idle');
+    const [cookieMessage, setCookieMessage] = useState<string>('');
+
+    const showStatus = (status: CookieStatus, message: string) => {
+        setCookieStatus(status);
+        setCookieMessage(message);
+        if (status === 'success' || status === 'error') {
+            setTimeout(() => {
+                setCookieStatus('idle');
+                setCookieMessage('');
+            }, 3000);
+        }
+    };
+
+    const handleExportCookies = async () => {
+        setCookieStatus('loading');
+        setCookieMessage('');
+        try {
+            const result = await window.webSearch?.exportXiaohongshuCookies();
+            if (result?.success && result.cookies) {
+                const cookiesJson = JSON.stringify(result.cookies, null, 2);
+                await window.electronClipboard?.writeText(cookiesJson);
+                showStatus('success', t('settings.webSearch.cookieExportSuccess', { count: result.cookies.length }));
+            } else {
+                showStatus('error', result?.error || t('settings.webSearch.cookieExportError'));
+            }
+        } catch (error) {
+            showStatus('error', String(error));
+        }
+    };
+
+    const handleImportCookies = async () => {
+        setCookieStatus('loading');
+        setCookieMessage('');
+        try {
+            const cookiesJson = await window.electronClipboard?.readText();
+            if (!cookiesJson?.trim()) {
+                showStatus('error', t('settings.webSearch.cookieImportEmpty'));
+                return;
+            }
+            const result = await window.webSearch?.importXiaohongshuCookies(cookiesJson);
+            if (result?.success) {
+                showStatus('success', t('settings.webSearch.cookieImportSuccess', { count: result.importedCount }));
+            } else {
+                showStatus('error', result?.error || t('settings.webSearch.cookieImportError'));
+            }
+        } catch (error) {
+            showStatus('error', String(error));
+        }
+    };
+
+    const handleClearCookies = async () => {
+        setCookieStatus('loading');
+        setCookieMessage('');
+        try {
+            const result = await window.webSearch?.clearXiaohongshuCookies();
+            if (result?.success) {
+                showStatus('success', t('settings.webSearch.cookieClearSuccess', { count: result.clearedCount }));
+            } else {
+                showStatus('error', result?.error || t('settings.webSearch.cookieClearError'));
+            }
+        } catch (error) {
+            showStatus('error', String(error));
+        }
+    };
 
     const handleEngineChange = (engine: 'google' | 'xiaohongshu') => {
         onUpdate({
@@ -67,6 +135,43 @@ export function WebSearchSettings({ settings, onUpdate }: WebSearchSettingsProps
                     <Button variant="outline" onClick={() => window.webSearch?.openXiaohongshuDebugWindow()}>
                         {t('settings.webSearch.openXiaohongshuSettings')}
                     </Button>
+
+                    {/* Cookie Import/Export Section */}
+                    <div className="border-t pt-4 mt-4">
+                        <h4 className="text-sm font-medium mb-2">{t('settings.webSearch.cookieManagement')}</h4>
+                        <p className="text-xs text-muted-foreground mb-3">{t('settings.webSearch.cookieManagementDesc')}</p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" size="sm" onClick={handleExportCookies} disabled={cookieStatus === 'loading'}>
+                                <Download className="w-4 h-4 mr-1.5" />
+                                {t('settings.webSearch.exportCookies')}
+                            </Button>
+                            <Button variant="outline" size="sm" onClick={handleImportCookies} disabled={cookieStatus === 'loading'}>
+                                <Upload className="w-4 h-4 mr-1.5" />
+                                {t('settings.webSearch.importCookies')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleClearCookies}
+                                disabled={cookieStatus === 'loading'}
+                                className="border-destructive text-destructive hover:bg-destructive hover:text-white"
+                            >
+                                <Trash2 className="w-4 h-4 mr-1.5" />
+                                {t('settings.webSearch.clearCookies')}
+                            </Button>
+                        </div>
+                        {cookieMessage && (
+                            <div
+                                className={`flex items-center gap-2 mt-3 text-sm ${
+                                    cookieStatus === 'success' ? 'text-green-600 dark:text-green-400' : ''
+                                } ${cookieStatus === 'error' ? 'text-red-600 dark:text-red-400' : ''}`}
+                            >
+                                {cookieStatus === 'success' && <CheckCircle2 className="w-4 h-4" />}
+                                {cookieStatus === 'error' && <AlertCircle className="w-4 h-4" />}
+                                {cookieMessage}
+                            </div>
+                        )}
+                    </div>
                 </div>
             </Card>
 

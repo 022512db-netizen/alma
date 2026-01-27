@@ -175,6 +175,33 @@ interface Window {
     webSearch?: {
         openDebugWindow: () => Promise<string>;
         openXiaohongshuDebugWindow: () => Promise<string>;
+        exportXiaohongshuCookies: () => Promise<{
+            success: boolean;
+            cookies?: Array<{
+                domain: string;
+                expirationDate?: number;
+                hostOnly?: boolean;
+                httpOnly?: boolean;
+                name: string;
+                path: string;
+                sameSite?: string;
+                secure?: boolean;
+                session?: boolean;
+                storeId?: string;
+                value: string;
+            }>;
+            error?: string;
+        }>;
+        importXiaohongshuCookies: (cookiesJson: string) => Promise<{
+            success: boolean;
+            importedCount?: number;
+            error?: string;
+        }>;
+        clearXiaohongshuCookies: () => Promise<{
+            success: boolean;
+            clearedCount?: number;
+            error?: string;
+        }>;
     };
     webFetch?: {
         openBrowser: (url?: string) => Promise<string>;

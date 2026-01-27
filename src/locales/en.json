@@ -773,7 +773,19 @@
             "openXiaohongshuSettings": "Open Xiaohongshu Settings",
             "webFetchBrowser": "WebFetch Browser",
             "webFetchBrowserDesc": "Open a browser window to log in to websites. After logging in, WebFetch can access content that requires authentication.",
-            "openWebFetchBrowser": "Open Browser"
+            "openWebFetchBrowser": "Open Browser",
+            "cookieManagement": "Cookie Management",
+            "cookieManagementDesc": "Import/export cookies to share login state with browser extensions like Cookie-Editor. This allows you to stay logged in on both Alma and your browser.",
+            "exportCookies": "Export",
+            "importCookies": "Import",
+            "clearCookies": "Clear",
+            "cookieExportSuccess": "Exported {{count}} cookies to clipboard",
+            "cookieExportError": "Failed to export cookies",
+            "cookieImportSuccess": "Imported {{count}} cookies successfully",
+            "cookieImportError": "Failed to import cookies",
+            "cookieImportEmpty": "No cookies found in clipboard. Copy cookies from Cookie-Editor first.",
+            "cookieClearSuccess": "Cleared {{count}} cookies",
+            "cookieClearError": "Failed to clear cookies"
         },
         "data": {
             "title": "Data",

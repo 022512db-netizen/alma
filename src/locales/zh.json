@@ -773,7 +773,19 @@
             "openXiaohongshuSettings": "打开小红书设置",
             "webFetchBrowser": "WebFetch 浏览器",
             "webFetchBrowserDesc": "打开浏览器窗口登录网站。登录后，WebFetch 可以访问需要身份验证的内容。",
-            "openWebFetchBrowser": "打开浏览器"
+            "openWebFetchBrowser": "打开浏览器",
+            "cookieManagement": "Cookie 管理",
+            "cookieManagementDesc": "导入/导出 Cookie 以与浏览器扩展（如 Cookie-Editor）共享登录状态。这样您可以同时在 Alma 和浏览器中保持登录。",
+            "exportCookies": "导出",
+            "importCookies": "导入",
+            "clearCookies": "清除",
+            "cookieExportSuccess": "已导出 {{count}} 个 Cookie 到剪贴板",
+            "cookieExportError": "导出 Cookie 失败",
+            "cookieImportSuccess": "成功导入 {{count}} 个 Cookie",
+            "cookieImportError": "导入 Cookie 失败",
+            "cookieImportEmpty": "剪贴板中没有 Cookie。请先从 Cookie-Editor 复制 Cookie。",
+            "cookieClearSuccess": "已清除 {{count}} 个 Cookie",
+            "cookieClearError": "清除 Cookie 失败"
         },
         "data": {
             "title": "数据",

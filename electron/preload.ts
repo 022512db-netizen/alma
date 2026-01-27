@@ -353,10 +353,46 @@ contextBridge.exposeInMainWorld('whisper', {
     openMicrophoneSettings: () => ipcRenderer.invoke('open-microphone-settings') as Promise<void>,
 });
 
+// Xiaohongshu cookie types
+export interface XiaohongshuCookie {
+    domain: string;
+    expirationDate?: number;
+    hostOnly?: boolean;
+    httpOnly?: boolean;
+    name: string;
+    path: string;
+    sameSite?: string;
+    secure?: boolean;
+    session?: boolean;
+    storeId?: string;
+    value: string;
+}
+
+export interface XiaohongshuExportResult {
+    success: boolean;
+    cookies?: XiaohongshuCookie[];
+    error?: string;
+}
+
+export interface XiaohongshuImportResult {
+    success: boolean;
+    importedCount?: number;
+    error?: string;
+}
+
+export interface XiaohongshuClearResult {
+    success: boolean;
+    clearedCount?: number;
+    error?: string;
+}
+
 // Expose WebSearch debug API
 contextBridge.exposeInMainWorld('webSearch', {
     openDebugWindow: () => ipcRenderer.invoke('websearch-open-debug-window') as Promise<string>,
     openXiaohongshuDebugWindow: () => ipcRenderer.invoke('websearch-open-xiaohongshu-debug-window') as Promise<string>,
+    exportXiaohongshuCookies: () => ipcRenderer.invoke('xiaohongshu-export-cookies') as Promise<XiaohongshuExportResult>,
+    importXiaohongshuCookies: (cookiesJson: string) => ipcRenderer.invoke('xiaohongshu-import-cookies', cookiesJson) as Promise<XiaohongshuImportResult>,
+    clearXiaohongshuCookies: () => ipcRenderer.invoke('xiaohongshu-clear-cookies') as Promise<XiaohongshuClearResult>,
 });
 
 // Expose WebFetch debug API

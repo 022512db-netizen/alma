@@ -768,7 +768,19 @@
             "openXiaohongshuSettings": "小红书設定を開く",
             "webFetchBrowser": "WebFetchブラウザ",
             "webFetchBrowserDesc": "ブラウザウィンドウを開いてウェブサイトにログインします。ログイン後、WebFetchは認証が必要なコンテンツにアクセスできます。",
-            "openWebFetchBrowser": "ブラウザを開く"
+            "openWebFetchBrowser": "ブラウザを開く",
+            "cookieManagement": "Cookie管理",
+            "cookieManagementDesc": "Cookie-Editorなどのブラウザ拡張機能とログイン状態を共有するためにCookieをインポート/エクスポートします。これにより、Almaとブラウザの両方でログイン状態を維持できます。",
+            "exportCookies": "エクスポート",
+            "importCookies": "インポート",
+            "clearCookies": "クリア",
+            "cookieExportSuccess": "{{count}}個のCookieをクリップボードにエクスポートしました",
+            "cookieExportError": "Cookieのエクスポートに失敗しました",
+            "cookieImportSuccess": "{{count}}個のCookieを正常にインポートしました",
+            "cookieImportError": "Cookieのインポートに失敗しました",
+            "cookieImportEmpty": "クリップボードにCookieがありません。先にCookie-EditorからCookieをコピーしてください。",
+            "cookieClearSuccess": "{{count}}個のCookieをクリアしました",
+            "cookieClearError": "Cookieのクリアに失敗しました"
         },
         "data": {
             "title": "データ",
