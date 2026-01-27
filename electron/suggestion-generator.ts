@@ -1,0 +1,277 @@
+/**
+ * Quick Reply Suggestion Extractor
+ *
+ * Analyzes AI responses to detect when the AI is asking the user to make a choice,
+ * and extracts the options as clickable suggestions.
+ *
+ * This does NOT call any AI API - it purely analyzes the text using patterns.
+ */
+
+import { UIMessage } from 'ai';
+
+// Maximum number of suggestions to extract
+const MAX_SUGGESTIONS = 5;
+
+// Maximum length for each suggestion (characters)
+const MAX_SUGGESTION_LENGTH = 80;
+
+/**
+ * Extract quick reply suggestions from an AI response.
+ * Detects patterns like:
+ * - Numbered lists: "1. Option A\n2. Option B"
+ * - Lettered lists: "a) Option A\nb) Option B"
+ * - Bullet lists with choices: "- Option A\n- Option B"
+ * - Binary questions: "是 or 否", "yes or no"
+ * - Choice patterns: "A 还是 B", "X or Y"
+ */
+export function extractSuggestionsFromResponse(assistantMessage: UIMessage): string[] {
+    if (assistantMessage.role !== 'assistant') {
+        return [];
+    }
+
+    const parts = assistantMessage.parts || [];
+
+    // Get text content
+    const textContent = parts
+        .filter((part): part is { type: 'text'; text: string } => part.type === 'text')
+        .map(part => part.text)
+        .join('\n');
+
+    if (textContent.length < 20) {
+        return [];
+    }
+
+    // Try different extraction strategies
+    let suggestions: string[] = [];
+
+    // Strategy 1: Numbered list (1. 2. 3. or 1) 2) 3))
+    suggestions = extractNumberedList(textContent);
+    if (suggestions.length >= 2) {
+        return suggestions.slice(0, MAX_SUGGESTIONS);
+    }
+
+    // Strategy 2: Lettered list (a. b. c. or a) b) c) or A. B. C.)
+    suggestions = extractLetteredList(textContent);
+    if (suggestions.length >= 2) {
+        return suggestions.slice(0, MAX_SUGGESTIONS);
+    }
+
+    // Strategy 3: Bullet list at the end (likely choices)
+    suggestions = extractBulletChoices(textContent);
+    if (suggestions.length >= 2) {
+        return suggestions.slice(0, MAX_SUGGESTIONS);
+    }
+
+    // Strategy 4: Binary choice in question (是/否, yes/no, A还是B)
+    suggestions = extractBinaryChoice(textContent);
+    if (suggestions.length >= 2) {
+        return suggestions.slice(0, MAX_SUGGESTIONS);
+    }
+
+    return [];
+}
+
+/**
+ * Extract numbered list items (1. xxx, 2. xxx or 1) xxx, 2) xxx)
+ */
+function extractNumberedList(text: string): string[] {
+    const lines = text.split('\n');
+    const suggestions: string[] = [];
+
+    // Look for patterns like "1. ", "1) ", "1、" at the start of lines
+    const numberedPattern = /^(\d+)[.)\uff09\u3001]\s*(.+)$/;
+
+    for (const line of lines) {
+        const trimmed = line.trim();
+        const match = trimmed.match(numberedPattern);
+        if (match) {
+            const content = match[2].trim();
+            // Skip if it's too long or looks like a code/path
+            if (content.length > 0 && content.length <= MAX_SUGGESTION_LENGTH && !looksLikeCode(content)) {
+                suggestions.push(content);
+            }
+        } else if (suggestions.length > 0) {
+            // Stop if we hit a non-numbered line after finding some
+            // (only if the gap is significant)
+            if (trimmed.length > 0 && !trimmed.match(/^\s/)) {
+                break;
+            }
+        }
+    }
+
+    return suggestions;
+}
+
+/**
+ * Extract lettered list items (a. xxx, a) xxx, A. xxx)
+ */
+function extractLetteredList(text: string): string[] {
+    const lines = text.split('\n');
+    const suggestions: string[] = [];
+
+    // Look for patterns like "a. ", "a) ", "A. ", "A) "
+    const letteredPattern = /^([a-zA-Z])[.)\uff09]\s*(.+)$/;
+
+    for (const line of lines) {
+        const trimmed = line.trim();
+        const match = trimmed.match(letteredPattern);
+        if (match) {
+            const content = match[2].trim();
+            if (content.length > 0 && content.length <= MAX_SUGGESTION_LENGTH && !looksLikeCode(content)) {
+                suggestions.push(content);
+            }
+        } else if (suggestions.length > 0 && trimmed.length > 0 && !trimmed.match(/^\s/)) {
+            break;
+        }
+    }
+
+    return suggestions;
+}
+
+/**
+ * Extract bullet list choices (- xxx or * xxx) near the end of the response
+ */
+function extractBulletChoices(text: string): string[] {
+    const lines = text.split('\n');
+    const suggestions: string[] = [];
+
+    // Only look at the last portion of the text (likely where choices are)
+    const lastLines = lines.slice(-15);
+
+    const bulletPattern = /^[-*•]\s+(.+)$/;
+
+    let foundBullets = false;
+    for (const line of lastLines) {
+        const trimmed = line.trim();
+        const match = trimmed.match(bulletPattern);
+        if (match) {
+            foundBullets = true;
+            const content = match[1].trim();
+            // For bullet choices, prefer shorter items (more likely to be actual choices)
+            if (content.length > 0 && content.length <= MAX_SUGGESTION_LENGTH && !looksLikeCode(content)) {
+                suggestions.push(content);
+            }
+        } else if (foundBullets && trimmed.length > 0) {
+            // Stop if we hit non-bullet after bullets
+            break;
+        }
+    }
+
+    // Only return if these look like actionable choices (not just a regular list)
+    // Check if the text before the bullets suggests a choice
+    const textBeforeBullets = text.substring(0, text.lastIndexOf(suggestions[0] || ''));
+    if (suggestions.length >= 2 && looksLikeChoiceContext(textBeforeBullets)) {
+        return suggestions;
+    }
+
+    return [];
+}
+
+/**
+ * Extract binary choices from questions
+ * Patterns: "是/否", "yes/no", "A还是B", "X or Y"
+ */
+function extractBinaryChoice(text: string): string[] {
+    // Get the last few sentences (where the question likely is)
+    const lastPart = text.slice(-500);
+
+    // Pattern: Chinese binary (是/否, 是还是否, etc.)
+    if (/[是要]\s*[/／或]\s*否/.test(lastPart) || /是否/.test(lastPart)) {
+        return ['是', '否'];
+    }
+
+    // Pattern: Yes/No questions
+    if (/\b(yes)\s*[/or]+\s*(no)\b/i.test(lastPart)) {
+        return ['Yes', 'No'];
+    }
+
+    // Pattern: Continue/Cancel
+    if (/继续\s*[/／或还是]\s*(取消|停止|放弃)/.test(lastPart)) {
+        return ['继续', '取消'];
+    }
+    if (/\b(continue)\s*[/or]+\s*(cancel|stop)\b/i.test(lastPart)) {
+        return ['Continue', 'Cancel'];
+    }
+
+    // Pattern: "A 还是 B" or "A or B" (extract the actual options)
+    const orPattern = /["""]?([^"""\n,，]{2,30})["""]?\s*(?:还是|或者|or)\s*["""]?([^"""\n,，]{2,30})["""]?\s*[?？]/i;
+    const orMatch = lastPart.match(orPattern);
+    if (orMatch) {
+        const optionA = orMatch[1].trim();
+        const optionB = orMatch[2].trim();
+        if (optionA.length <= MAX_SUGGESTION_LENGTH && optionB.length <= MAX_SUGGESTION_LENGTH) {
+            return [optionA, optionB];
+        }
+    }
+
+    return [];
+}
+
+/**
+ * Check if text looks like code (should not be a suggestion)
+ */
+function looksLikeCode(text: string): boolean {
+    // Contains code-like patterns
+    if (/[{}()[\]<>]/.test(text) && !/^[（）【】「」]/.test(text)) {
+        return true;
+    }
+    // Looks like a file path
+    if (/^[/\\]|[/\\]{2,}|\.{2,}[/\\]/.test(text)) {
+        return true;
+    }
+    // Looks like a command
+    if (/^(npm|yarn|pnpm|git|cd|ls|cat|rm|mkdir|curl|wget)\s/.test(text)) {
+        return true;
+    }
+    // Contains backticks (inline code)
+    if (/`/.test(text)) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Check if the context suggests the bullets are choices
+ */
+function looksLikeChoiceContext(text: string): boolean {
+    const lastPart = text.slice(-200).toLowerCase();
+
+    const choiceIndicators = [
+        '选择',
+        '选项',
+        '方案',
+        '可以',
+        '建议',
+        '推荐',
+        'choose',
+        'select',
+        'option',
+        'prefer',
+        'would you like',
+        'do you want',
+        'which',
+        '哪个',
+        '哪种',
+        '怎么',
+        '如何',
+        '?',
+        '？',
+    ];
+
+    return choiceIndicators.some(indicator => lastPart.includes(indicator));
+}
+
+// Legacy export for backward compatibility
+export const shouldGenerateSuggestions = (msg: UIMessage): boolean => {
+    return extractSuggestionsFromResponse(msg).length > 0;
+};
+
+// Legacy export - now just calls extractSuggestionsFromResponse
+export const generateSuggestions = async (_model: unknown, messages: UIMessage[]): Promise<string[]> => {
+    if (messages.length === 0) return [];
+    const lastMessage = messages[messages.length - 1];
+    if (lastMessage.role === 'assistant') {
+        return extractSuggestionsFromResponse(lastMessage);
+    }
+    return [];
+};

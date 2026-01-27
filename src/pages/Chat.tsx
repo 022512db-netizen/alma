@@ -42,6 +42,7 @@ import { ModelWithProvider } from '@/services';
 import { FileUIPart, TextUIPart, isToolUIPart, ToolUIPart } from 'ai';
 import { ToolPermission } from '@/components/ai-elements/tool-permission';
 import { Tool as ToolCollapsible, ToolContent, ToolHeader } from '@/components/ai-elements/tool';
+import { Suggestions, Suggestion } from '@/components/ai-elements/suggestion';
 import { Button } from '@/components/ui/button';
 import { filePartsToAttachments, type AttachmentDraft } from '@/lib/attachmentUtils';
 import { ToolSelectorAction } from '@/components/ToolSelectorAction';
@@ -308,6 +309,20 @@ export function Chat({
     // Todo list from hook - extracts from message history
     const uiMessages = useMemo(() => currentThread?.messages?.map(m => m.message), [currentThread?.messages]);
     const { todos, updateTodos, clearRealtimeTodos, clearTodos } = useThreadTodos(uiMessages, threadId);
+
+    // Quick reply suggestions from the last assistant message
+    const quickReplySuggestions = useMemo(() => {
+        if (!visibleMessages.length || localIsLoading) return [];
+        // Find the last assistant message
+        for (let i = visibleMessages.length - 1; i >= 0; i--) {
+            const msg = visibleMessages[i];
+            if (msg.message.role === 'assistant' && msg.metadata?.suggestions?.length) {
+                return msg.metadata.suggestions;
+            }
+        }
+        return [];
+    }, [visibleMessages, localIsLoading]);
+
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messagesContentRef = useRef<HTMLDivElement>(null);
     const textAreaRef = useRef<PromptInputTextareaRef>(null);
@@ -1889,6 +1904,18 @@ export function Chat({
         }
     }, [localIsLoading, queuedMessages.length, sendQueuedMessages]);
 
+    // Handle quick reply suggestion click
+    const handleSuggestionClick = useCallback((suggestion: string) => {
+        // Set the suggestion as pending content and send immediately
+        pendingPromptContentRef.current = suggestion;
+        setInput(suggestion);
+        // Trigger form submit via ref
+        const form = document.querySelector('form[data-slot="prompt-input"]');
+        if (form instanceof HTMLFormElement) {
+            form.requestSubmit();
+        }
+    }, []);
+
     const sendMessage = async () => {
         if (!currentThread) return;
 
@@ -2431,6 +2458,17 @@ export function Chat({
                                 </div>
                             ))}
                         </div>
+                    </div>
+                )}
+
+                {/* Quick reply suggestions */}
+                {quickReplySuggestions.length > 0 && !editingTargetId && (
+                    <div className="mb-2">
+                        <Suggestions className="py-1">
+                            {quickReplySuggestions.map((suggestion, index) => (
+                                <Suggestion key={index} suggestion={suggestion} onClick={handleSuggestionClick} disabled={localIsLoading} />
+                            ))}
+                        </Suggestions>
                     </div>
                 )}
 

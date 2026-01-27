@@ -1,9 +1,8 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ButtonHTMLAttributes } from 'react';
 
 export type SuggestionsProps = ComponentProps<typeof ScrollArea>;
 
@@ -14,19 +13,45 @@ export const Suggestions = ({ className, children, ...props }: SuggestionsProps)
     </ScrollArea>
 );
 
-export type SuggestionProps = Omit<ComponentProps<typeof Button>, 'onClick'> & {
+export type SuggestionProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
     suggestion: string;
     onClick?: (suggestion: string) => void;
 };
 
-export const Suggestion = ({ suggestion, onClick, className, variant = 'outline', size = 'sm', children, ...props }: SuggestionProps) => {
+export const Suggestion = ({ suggestion, onClick, className, children, disabled, ...props }: SuggestionProps) => {
     const handleClick = () => {
-        onClick?.(suggestion);
+        if (!disabled) {
+            onClick?.(suggestion);
+        }
     };
 
     return (
-        <Button className={cn('cursor-pointer rounded-full px-4', className)} onClick={handleClick} size={size} type="button" variant={variant} {...props}>
+        <button
+            type="button"
+            onClick={handleClick}
+            disabled={disabled}
+            className={cn(
+                // Base styles
+                'inline-flex items-center justify-center whitespace-nowrap',
+                'rounded-full px-4 py-1.5 text-sm font-medium',
+                // Colors - subtle glass effect
+                'bg-muted/50 text-foreground/80',
+                'border border-border/40',
+                // Hover & focus states
+                'transition-all duration-200 ease-out',
+                'hover:bg-muted hover:text-foreground hover:border-border/60',
+                'hover:shadow-sm',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                // Active state
+                'active:scale-[0.98]',
+                // Disabled state
+                'disabled:pointer-events-none disabled:opacity-50',
+                // Custom class
+                className
+            )}
+            {...props}
+        >
             {children || suggestion}
-        </Button>
+        </button>
     );
 };

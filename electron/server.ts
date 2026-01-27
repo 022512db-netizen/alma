@@ -89,6 +89,7 @@ import { parseModelString, extractModelId } from './model-utils';
 import { getProviderTypeById, getAIModelByProviderId, getUnifiedProvider } from './ai-model';
 import { analyzeToolsForMessage, type ToolAnalysisProgress, type ContextMessage, type AnalyzableToolKey, ALL_ANALYZABLE_TOOL_KEYS } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, skillsToSkillInfo } from './skill-analysis';
+import { extractSuggestionsFromResponse } from './suggestion-generator';
 import { mcpClientManager, toDnsFormat } from './mcp-client';
 import { mcpOAuthManager } from './mcp-oauth-service';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -10611,6 +10612,23 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                         .catch(err => {
                             console.error('Background memory summarization failed:', err);
                         });
+
+                    // === QUICK REPLY SUGGESTIONS: Extract choices from AI response ===
+                    // Analyzes the AI response to detect if it's asking the user to make a choice,
+                    // and extracts the options as clickable suggestions (no AI call needed)
+                    const assistantMessage = databaseService.getMessageById(messageStorageId);
+                    if (assistantMessage) {
+                        const suggestions = extractSuggestionsFromResponse(assistantMessage.message);
+                        if (suggestions.length > 0) {
+                            // Update message metadata with suggestions
+                            const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { suggestions });
+                            if (updatedMsg) {
+                                const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                                this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                                console.log(`[Suggestions] Extracted ${suggestions.length} choices from message ${messageStorageId}`);
+                            }
+                        }
+                    }
 
                     // Check if an error was captured during streaming but not thrown
                     // This can happen when the stream ends normally but onError was called
