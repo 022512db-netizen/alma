@@ -707,9 +707,23 @@ const MemoizedTextPart = memo(function MemoizedTextPart({ messageId, partIndex, 
         const { quote, remainingText } = parseQuoteFromText(text);
 
         return (
-            <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words">
+            <div key={`${messageId}-${partIndex}`} className="whitespace-pre-wrap break-words prose prose-sm dark:prose-invert max-w-none">
                 {quote && <UserMessageQuote quote={quote} />}
-                {remainingText}
+                <ReactMarkdown
+                    components={{
+                        p: ({ children }) => <span className="inline">{children}</span>,
+                        strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                        em: ({ children }) => <em>{children}</em>,
+                        code: ({ children }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm">{children}</code>,
+                        a: ({ href, children }) => (
+                            <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
+                                {children}
+                            </a>
+                        ),
+                    }}
+                >
+                    {remainingText}
+                </ReactMarkdown>
             </div>
         );
     }

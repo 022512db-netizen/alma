@@ -130,30 +130,52 @@ function extractLetteredList(text: string): string[] {
 
 /**
  * Extract bullet list choices (- xxx or * xxx) near the end of the response
+ * Parses from the END of the text to find the LAST bullet list (closest to the end)
  */
 function extractBulletChoices(text: string): string[] {
     const lines = text.split('\n');
-    const suggestions: string[] = [];
 
     // Only look at the last portion of the text (likely where choices are)
     const lastLines = lines.slice(-15);
 
     const bulletPattern = /^[-*•]\s+(.+)$/;
 
-    let foundBullets = false;
-    for (const line of lastLines) {
-        const trimmed = line.trim();
+    // Find all bullet groups by iterating backwards to get the last group
+    // We need to find the LAST contiguous group of bullets
+    let lastBulletGroupEnd = -1;
+    let lastBulletGroupStart = -1;
+
+    // First, find where the last bullet group ends (scan backwards)
+    for (let i = lastLines.length - 1; i >= 0; i--) {
+        const trimmed = lastLines[i].trim();
+        if (bulletPattern.test(trimmed)) {
+            if (lastBulletGroupEnd === -1) {
+                lastBulletGroupEnd = i;
+            }
+            lastBulletGroupStart = i;
+        } else if (lastBulletGroupEnd !== -1 && trimmed.length > 0) {
+            // We found a non-empty, non-bullet line after finding bullets
+            // This means we've found the start of the last bullet group
+            break;
+        }
+    }
+
+    // If no bullet group found, return empty
+    if (lastBulletGroupEnd === -1) {
+        return [];
+    }
+
+    // Extract suggestions from the last bullet group
+    const suggestions: string[] = [];
+    for (let i = lastBulletGroupStart; i <= lastBulletGroupEnd; i++) {
+        const trimmed = lastLines[i].trim();
         const match = trimmed.match(bulletPattern);
         if (match) {
-            foundBullets = true;
             const content = match[1].trim();
             // For bullet choices, prefer shorter items (more likely to be actual choices)
             if (content.length > 0 && content.length <= MAX_SUGGESTION_LENGTH && !looksLikeCode(content)) {
                 suggestions.push(content);
             }
-        } else if (foundBullets && trimmed.length > 0) {
-            // Stop if we hit non-bullet after bullets
-            break;
         }
     }
 

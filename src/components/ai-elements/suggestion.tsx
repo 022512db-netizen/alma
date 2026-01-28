@@ -3,6 +3,7 @@
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import type { ComponentProps, ButtonHTMLAttributes } from 'react';
+import ReactMarkdown from 'react-markdown';
 
 export type SuggestionsProps = ComponentProps<typeof ScrollArea>;
 
@@ -51,7 +52,20 @@ export const Suggestion = ({ suggestion, onClick, className, children, disabled,
             )}
             {...props}
         >
-            {children || suggestion}
+            {children || (
+                <ReactMarkdown
+                    components={{
+                        p: ({ children }) => <span>{children}</span>,
+                        strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+                        em: ({ children }) => <em>{children}</em>,
+                        code: ({ children }) => <code className="rounded bg-muted px-1 font-mono text-xs">{children}</code>,
+                    }}
+                    allowedElements={['p', 'strong', 'em', 'code']}
+                    unwrapDisallowed
+                >
+                    {suggestion}
+                </ReactMarkdown>
+            )}
         </button>
     );
 };

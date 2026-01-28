@@ -415,6 +415,8 @@ export function Chat({
     const { prompts } = usePrompts();
     // Ref to store pending prompt content for immediate submission (bypasses async state update)
     const pendingPromptContentRef = useRef<string | null>(null);
+    // Ref to store sendMessage function for stable callback reference
+    const sendMessageRef = useRef<() => void>(() => {});
 
     // Workspace files picker state
     const [filesPickerOpen, setFilesPickerOpen] = useState(false);
@@ -1904,18 +1906,6 @@ export function Chat({
         }
     }, [localIsLoading, queuedMessages.length, sendQueuedMessages]);
 
-    // Handle quick reply suggestion click
-    const handleSuggestionClick = useCallback((suggestion: string) => {
-        // Set the suggestion as pending content and send immediately
-        pendingPromptContentRef.current = suggestion;
-        setInput(suggestion);
-        // Trigger form submit via ref
-        const form = document.querySelector('form[data-slot="prompt-input"]');
-        if (form instanceof HTMLFormElement) {
-            form.requestSubmit();
-        }
-    }, []);
-
     const sendMessage = async () => {
         if (!currentThread) return;
 
@@ -2157,6 +2147,19 @@ export function Chat({
             }
         }, 100);
     };
+
+    // Keep sendMessageRef up to date with the latest sendMessage function
+    sendMessageRef.current = sendMessage;
+
+    // Handle quick reply suggestion click
+    const handleSuggestionClick = useCallback((suggestion: string) => {
+        // Set the suggestion as pending content and trigger send directly
+        pendingPromptContentRef.current = suggestion;
+        // Use setTimeout to ensure the ref is set before sendMessage reads it
+        setTimeout(() => {
+            sendMessageRef.current();
+        }, 0);
+    }, []);
 
     if (!threadId) {
         return (
