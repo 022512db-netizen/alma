@@ -17,10 +17,11 @@ export type TodoItem = {
 interface TodoListIndicatorProps {
     todos: TodoItem[];
     className?: string;
+    isGenerating?: boolean;
     onClear?: () => void;
 }
 
-export function TodoListIndicator({ todos, className, onClear }: TodoListIndicatorProps) {
+export function TodoListIndicator({ todos, className, isGenerating, onClear }: TodoListIndicatorProps) {
     const { t } = useI18n();
 
     const { completedCount, totalCount, currentTask, allCompleted } = useMemo(() => {
@@ -51,7 +52,12 @@ export function TodoListIndicator({ todos, className, onClear }: TodoListIndicat
             case 'completed':
                 return <CheckCircle2 className="size-4 text-primary shrink-0" />;
             case 'in_progress':
-                return <Loader2 className="size-4 text-muted-foreground animate-spin shrink-0" />;
+                // Only show spinner when actively generating
+                return isGenerating ? (
+                    <Loader2 className="size-4 text-muted-foreground animate-spin shrink-0" />
+                ) : (
+                    <Circle className="size-4 text-muted-foreground/50 shrink-0" />
+                );
             case 'pending':
             default:
                 return <Circle className="size-4 text-muted-foreground/50 shrink-0" />;
@@ -70,7 +76,11 @@ export function TodoListIndicator({ todos, className, onClear }: TodoListIndicat
                     {!isExpanded && currentTask ? (
                         /* Collapsed with current task: show task name + progress */
                         <div className="flex items-center gap-2.5 text-sm min-w-0">
-                            <Loader2 className="size-4 text-muted-foreground animate-spin shrink-0" />
+                            {isGenerating ? (
+                                <Loader2 className="size-4 text-muted-foreground animate-spin shrink-0" />
+                            ) : (
+                                <Circle className="size-4 text-muted-foreground/50 shrink-0" />
+                            )}
                             <span className="text-foreground truncate">{currentTask.activeForm || currentTask.content}</span>
                             <span className="text-muted-foreground shrink-0">
                                 ({completedCount}/{totalCount})

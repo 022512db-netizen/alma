@@ -2384,7 +2384,7 @@ export function Chat({
                 )}
 
                 {/* Todo list indicator */}
-                {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" onClear={clearTodos} />}
+                {todos.length > 0 && <TodoListIndicator todos={todos} className="mb-2" isGenerating={localIsLoading} onClear={clearTodos} />}
 
                 {/* Edit mode indicator */}
                 {editingTargetId && (
