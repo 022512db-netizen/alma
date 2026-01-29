@@ -10849,21 +10849,26 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                             });
 
                             if (compactionResult && compactionResult.success && compactionResult.compactedMessageCount > 0) {
-                                // Persist compaction to database
+                                // Mark compacted messages (don't delete them, just mark for LLM to skip)
                                 const dbMessages = databaseService.getMessagesByThreadId(threadId);
                                 const compactedIdSet = new Set(compactionResult.compactedMessageIds);
-                                const dbIdsToDelete: string[] = [];
+                                const compactedDbIds: string[] = [];
 
                                 for (const dbMsg of dbMessages) {
                                     const uiMsgId = dbMsg.id.replace(`${threadId}--`, '');
                                     if (compactedIdSet.has(uiMsgId)) {
-                                        dbIdsToDelete.push(dbMsg.id);
+                                        compactedDbIds.push(dbMsg.id);
+                                        // Mark message as compacted (will be skipped when sending to LLM)
+                                        databaseService.updateMessageMetadata(dbMsg.id, { isCompacted: true });
                                     }
                                 }
 
-                                // Delete compacted messages
-                                for (const dbId of dbIdsToDelete) {
-                                    databaseService.deleteMessage(dbId);
+                                // Broadcast metadata updates so frontend knows these messages are compacted
+                                for (const dbId of compactedDbIds) {
+                                    const updatedMsg = databaseService.getMessageById(dbId);
+                                    if (updatedMsg) {
+                                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsg));
+                                    }
                                 }
 
                                 // Add compaction indicator message
@@ -10883,31 +10888,13 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     metadata: {
                                         isCompactionIndicator: true,
                                         compactedMessageCount: compactionResult.compactedMessageCount,
+                                        compactedMessageIds: compactedDbIds, // Store which messages were compacted
+                                        compactionSummary: compactionResult.summary, // Store summary for LLM context
                                         originalTokens: compactionResult.originalTokenCount,
                                         compactedTokens: compactionResult.compactedTokenCount,
                                     },
                                 });
                                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
-
-                                // Add summary as context message if available
-                                if (compactionResult.summary && compactionResult.summaryMessage) {
-                                    const summaryUserMessage: UIMessage = {
-                                        id: `summary-context-${Date.now()}`,
-                                        role: 'user',
-                                        parts: [
-                                            {
-                                                type: 'text',
-                                                text: `<context_from_earlier_conversation>\n${compactionResult.summary}\n</context_from_earlier_conversation>`,
-                                            },
-                                        ],
-                                    };
-
-                                    const [summaryDbMsg] = databaseService.addMessage(threadId, summaryUserMessage, {
-                                        appendToActivePath: true,
-                                        metadata: { isCompactionSummary: true },
-                                    });
-                                    this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(summaryDbMsg));
-                                }
 
                                 // Broadcast compaction completion
                                 this.broadcastThreadSync('context_compacted', {
@@ -10927,9 +10914,8 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                                     contextWindow,
                                 });
 
-                                // Reload messages from database for retry
-                                const updatedThreadWithMessages = databaseService.getThreadWithMessages(threadId);
-                                messages = (updatedThreadWithMessages?.messages ?? []).map(m => m.message);
+                                // Use compacted messages for retry (don't reload from DB since we only marked messages, not deleted)
+                                messages = compactionResult.compactedMessages;
                                 console.log(`[TokenLimit] Compaction successful, retrying with ${messages.length} messages`);
 
                                 // Small delay before retry
