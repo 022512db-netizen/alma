@@ -41,34 +41,93 @@ export function extractSuggestionsFromResponse(assistantMessage: UIMessage): str
         return [];
     }
 
-    // Try different extraction strategies
+    // Only analyze the last segment of the message (split by double newlines)
+    const lastSegment = getLastSegment(textContent);
+
+    // If the last segment ends with a standalone question (not a choice question), skip
+    if (endsWithStandaloneQuestion(lastSegment)) {
+        return [];
+    }
+
+    // Try different extraction strategies on the last segment only
     let suggestions: string[] = [];
 
     // Strategy 1: Numbered list (1. 2. 3. or 1) 2) 3))
-    suggestions = extractNumberedList(textContent);
+    suggestions = extractNumberedList(lastSegment);
     if (suggestions.length >= 2) {
         return suggestions.slice(0, MAX_SUGGESTIONS);
     }
 
     // Strategy 2: Lettered list (a. b. c. or a) b) c) or A. B. C.)
-    suggestions = extractLetteredList(textContent);
+    suggestions = extractLetteredList(lastSegment);
     if (suggestions.length >= 2) {
         return suggestions.slice(0, MAX_SUGGESTIONS);
     }
 
     // Strategy 3: Bullet list at the end (likely choices)
-    suggestions = extractBulletChoices(textContent);
+    suggestions = extractBulletChoices(lastSegment);
     if (suggestions.length >= 2) {
         return suggestions.slice(0, MAX_SUGGESTIONS);
     }
 
     // Strategy 4: Binary choice in question (是/否, yes/no, A还是B)
-    suggestions = extractBinaryChoice(textContent);
+    suggestions = extractBinaryChoice(lastSegment);
     if (suggestions.length >= 2) {
         return suggestions.slice(0, MAX_SUGGESTIONS);
     }
 
     return [];
+}
+
+/**
+ * Get the last meaningful segment of text (separated by double newlines)
+ * This ensures we only parse options that are at the end of the response
+ */
+function getLastSegment(text: string): string {
+    // Split by double newlines (paragraph breaks)
+    const segments = text.split(/\n\s*\n/).filter(s => s.trim().length > 0);
+
+    if (segments.length === 0) {
+        return text;
+    }
+
+    // Return the last segment, but include a bit more context if it's very short
+    // (the last segment might just be a single line)
+    if (segments.length >= 2 && segments[segments.length - 1].trim().length < 50) {
+        // Include the last two segments for better context
+        return segments.slice(-2).join('\n\n');
+    }
+
+    return segments[segments.length - 1];
+}
+
+/**
+ * Check if the segment ends with a standalone question (not a choice question)
+ * A standalone question is one that doesn't contain options/choices
+ */
+function endsWithStandaloneQuestion(text: string): boolean {
+    const trimmed = text.trim();
+
+    // Must end with a question mark
+    if (!/[?？]$/.test(trimmed)) {
+        return false;
+    }
+
+    // Check if this segment contains any list patterns (numbered, lettered, bullet)
+    const hasNumberedList = /^\d+[.)\uff09\u3001]\s*.+$/m.test(trimmed);
+    const hasLetteredList = /^[a-zA-Z][.)\uff09]\s*.+$/m.test(trimmed);
+    const hasBulletList = /^[-*•]\s+.+$/m.test(trimmed);
+
+    // Check for binary choice patterns embedded in the question
+    const hasBinaryChoice =
+        /[是要]\s*[/／或]\s*否/.test(trimmed) ||
+        /\b(yes)\s*[/or]+\s*(no)\b/i.test(trimmed) ||
+        /继续\s*[/／或还是]\s*(取消|停止|放弃)/.test(trimmed) ||
+        /\b(continue)\s*[/or]+\s*(cancel|stop)\b/i.test(trimmed) ||
+        /["""]?[^"""\n,，]{2,30}["""]?\s*(?:还是|或者|or)\s*["""]?[^"""\n,，]{2,30}["""]?\s*[?？]/i.test(trimmed);
+
+    // If no choice patterns found but ends with question, it's a standalone question
+    return !hasNumberedList && !hasLetteredList && !hasBulletList && !hasBinaryChoice;
 }
 
 /**
