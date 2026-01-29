@@ -850,8 +850,11 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
     };
 
     const handleRenameClick = useCallback((thread: ChatThread) => {
-        setEditingThreadId(thread.id);
         setEditingTitle(thread.title);
+        // Delay to let context menu fully close and focus settle
+        setTimeout(() => {
+            setEditingThreadId(thread.id);
+        }, 150);
     }, []);
 
     const handleRenameSubmit = useCallback(async () => {
