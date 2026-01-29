@@ -123,9 +123,14 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
             task = createTask(description, prompt, subagent_type as SubagentType, model, undefined, run_in_background);
         }
 
+        // Get streaming context if available (needed for abort signal in both foreground and background)
+        const subagentInfo = getSubagentExecutionInfo();
+
         // If running in background, start the agent and return immediately
         if (run_in_background) {
-            const started = executeAgentInBackgroundWithCurrentModel(task);
+            const started = executeAgentInBackgroundWithCurrentModel(task, {
+                abortSignal: subagentInfo?.abortSignal,
+            });
             return {
                 taskId: task.id,
                 status: started ? 'running' : 'failed',
@@ -136,14 +141,12 @@ export const taskTool = tool<z.infer<typeof taskInputSchema>, z.infer<typeof tas
             };
         }
 
-        // Get streaming context if available
-        const subagentInfo = getSubagentExecutionInfo();
-
         // Execute the agent synchronously and wait for result
         const result = await executeAgentWithCurrentModel(task, {
             threadId: subagentInfo?.threadId,
             parentMessageId: subagentInfo?.parentMessageId,
             parentToolCallId,
+            abortSignal: subagentInfo?.abortSignal,
             onStreamProgress: subagentInfo?.onStreamProgress,
         });
 

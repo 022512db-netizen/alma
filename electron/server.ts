@@ -9859,6 +9859,7 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     const subagentRuntimeContext: SubagentRuntimeContext = {
                         threadId,
                         currentMessageId: messageStorageId,
+                        abortSignal: abortController.signal,
                         broadcastSubagentEvent: (eventType: SubagentStreamEventType, payload: SubagentStreamPayload | SubagentMessageAddedPayload) => {
                             this.broadcastThreadSync(eventType, payload);
 

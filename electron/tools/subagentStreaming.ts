@@ -16,6 +16,7 @@ export interface SubagentExecutionOptions {
     threadId?: string;
     parentMessageId?: string;
     parentToolCallId?: string;
+    abortSignal?: AbortSignal;
     onStreamProgress?: SubagentStreamCallback;
 }
 

@@ -305,7 +305,7 @@ export async function executeAgent(
     result: string;
     error?: string;
 }> {
-    const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId } = options || {};
+    const { maxSteps = 10, onStreamProgress, threadId, parentMessageId, parentToolCallId, abortSignal } = options || {};
 
     // Save and clear tool hooks context so tools in subagent bypass permission checks
     // When context is null/undefined, permissionManager auto-approves all requests
@@ -338,6 +338,7 @@ export async function executeAgent(
             ],
             tools,
             stopWhen: stepCountIs(maxSteps),
+            abortSignal,
         });
 
         // If we have streaming context, process the stream
@@ -404,9 +405,11 @@ export async function executeAgent(
             result: finalText,
         };
     } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : 'Unknown error occurred';
+        // Check if this was an abort error (generation was stopped)
+        const isAbortError = error instanceof Error && (error.name === 'AbortError' || error.message.includes('aborted'));
+        const errorMessage = isAbortError ? 'Generation stopped' : error instanceof Error ? error.message : 'Unknown error occurred';
 
-        // Update task with error
+        // Update task with error/stopped status
         updateTaskResult(task.id, {
             success: false,
             result: '',

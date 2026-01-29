@@ -9,6 +9,7 @@ import { toolHooksContext } from './toolHooks';
 export interface SubagentRuntimeContext {
     threadId: string;
     currentMessageId: string; // The assistant message being streamed (database ID)
+    abortSignal?: AbortSignal; // Signal to abort subagent execution when main generation is stopped
     broadcastSubagentEvent: (
         eventType: 'subagent_message_added' | 'subagent_message_delta' | 'subagent_message_completed',
         payload: SubagentStreamPayload | SubagentMessageAddedPayload
@@ -46,6 +47,7 @@ export function clearSubagentContextForThread(threadId: string): void {
 export interface SubagentExecutionInfo {
     threadId: string;
     parentMessageId: string;
+    abortSignal?: AbortSignal;
     onStreamProgress: SubagentStreamCallback;
 }
 
@@ -81,6 +83,7 @@ export function getSubagentExecutionInfo(): SubagentExecutionInfo | null {
     return {
         threadId,
         parentMessageId: threadContext.currentMessageId,
+        abortSignal: threadContext.abortSignal,
         onStreamProgress,
     };
 }
