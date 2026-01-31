@@ -37,6 +37,11 @@ import { getSnapshotService, type SnapshotMeta, type Snapshot, type SnapshotDiff
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Enable remote debugging for Electron MCP (development only)
+if (process.env.ELECTRON_RENDERER_URL) {
+    app.commandLine.appendSwitch('remote-debugging-port', '9222');
+}
+
 // Startup timing helper
 const startupTime = Date.now();
 function logStartup(msg: string) {
