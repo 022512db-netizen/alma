@@ -5,7 +5,6 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // Lazy load heavier renderers
-const HtmlRenderer = lazy(() => import('./renderers/HtmlRenderer').then(m => ({ default: m.HtmlRenderer })));
 const ReactRenderer = lazy(() => import('./renderers/ReactRenderer').then(m => ({ default: m.ReactRenderer })));
 const MermaidRenderer = lazy(() => import('./renderers/MermaidRenderer').then(m => ({ default: m.MermaidRenderer })));
 const SvgRenderer = lazy(() => import('./renderers/SvgRenderer').then(m => ({ default: m.SvgRenderer })));
@@ -28,7 +27,6 @@ function LoadingFallback() {
 const PreviewRenderer = memo(function PreviewRenderer({ artifact }: { artifact: Artifact }) {
     return (
         <Suspense fallback={<LoadingFallback />}>
-            {artifact.type === 'html' && <HtmlRenderer artifact={artifact} />}
             {artifact.type === 'react' && <ReactRenderer artifact={artifact} />}
             {artifact.type === 'mermaid' && <MermaidRenderer artifact={artifact} />}
             {artifact.type === 'svg' && <SvgRenderer artifact={artifact} />}

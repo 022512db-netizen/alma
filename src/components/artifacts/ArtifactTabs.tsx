@@ -11,7 +11,6 @@ interface ArtifactTabsProps {
 
 const typeIcons: Record<ArtifactType, typeof Code2> = {
     code: Code2,
-    html: FileCode,
     react: FileCode,
     mermaid: GitBranch,
     svg: Image,
