@@ -2318,7 +2318,7 @@ export function Chat({
                 ) : null}
             </div>
 
-            {!followBottom && (
+            {!followBottom && inputHeight > 0 && (
                 <Button
                     onClick={() => {
                         setFollowBottom(true);
