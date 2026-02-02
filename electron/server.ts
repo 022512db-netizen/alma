@@ -19,6 +19,7 @@ import { createACPProvider, acpTools } from '@mcpc-tech/acp-ai-provider';
 import {
     streamText,
     generateText,
+    generateImage,
     UIMessage,
     convertToModelMessages,
     readUIMessageStream,
@@ -9308,6 +9309,20 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                     modelSupportsReasoning = await supportsReasoning(modelId, providerTypeForCapabilities);
                 }
 
+                // For custom providers with imageOutput capability, use generateImage API
+                // This handles dedicated image generation models like xAI grok-imagine-image that require
+                // /v1/images/generations endpoint instead of /v1/chat/completions
+                if (modelSupportsImageOutput && provider?.type === 'custom' && provider.baseURL) {
+                    return await this.handleImageGenerationRequest(
+                        threadId,
+                        modelId,
+                        provider,
+                        messagesWithMemory,
+                        savedUserMessageId,
+                        opts
+                    );
+                }
+
                 // Determine effective reasoning effort based on model capability and user preference
                 const effectiveReasoningEffort = modelSupportsReasoning ? (opts?.reasoningEffort ?? 'medium') : 'off';
                 const reasoningEnabled = effectiveReasoningEffort !== 'off';
@@ -10961,6 +10976,103 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
         };
 
         await executeWithRetry();
+    }
+
+    /**
+     * Handle image generation request for dedicated image models (e.g., xAI grok-imagine-image)
+     * These models use /v1/images/generations endpoint instead of chat completions
+     */
+    private async handleImageGenerationRequest(
+        threadId: string,
+        modelId: string,
+        provider: Provider,
+        messages: UIMessage[],
+        savedUserMessageId: string | undefined,
+        _opts?: {
+            sourceClient?: WebSocket;
+        }
+    ): Promise<void> {
+        try {
+            // Extract prompt from the last user message
+            const lastUserMsg = messages.findLast(m => m.role === 'user');
+            const prompt =
+                lastUserMsg?.parts
+                    ?.filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+                    .map(p => p.text)
+                    .join('\n') || '';
+
+            if (!prompt) {
+                throw new Error('No prompt provided for image generation');
+            }
+
+            console.log(`[ImageGeneration] Generating image with model ${modelId}, prompt: "${prompt.substring(0, 100)}..."`);
+
+            // Create image model using AI SDK's OpenAI-compatible provider
+            const imageProvider = createOpenAICompatible({
+                name: provider.name,
+                apiKey: provider.apiKey,
+                baseURL: provider.baseURL!,
+                fetch: networkFetch,
+            });
+
+            // Generate image using AI SDK
+            const { image } = await generateImage({
+                model: imageProvider.imageModel(modelId),
+                prompt,
+            });
+
+            console.log(`[ImageGeneration] Image generated successfully`);
+
+            // Create assistant message with base64 image
+            const uiMessageId = databaseService.generateId();
+            const assistantMessage: UIMessage = {
+                id: uiMessageId,
+                role: 'assistant',
+                parts: [
+                    {
+                        type: 'file',
+                        filename: `generated-${Date.now()}.png`,
+                        mediaType: 'image/png',
+                        url: `data:image/png;base64,${image.base64}`,
+                    },
+                ],
+            };
+
+            // Get parent message for proper tree structure
+            const threadForPath = databaseService.getThreadById(threadId);
+            const meta = (threadForPath?.metadata || {}) as Record<string, unknown>;
+            const activePath: string[] = Array.isArray(meta.activePath) ? (meta.activePath as string[]) : [];
+
+            // Save and broadcast the generated image message
+            const [savedMsg] = databaseService.addMessage(threadId, assistantMessage, {
+                parentId: savedUserMessageId || (activePath.length > 0 ? activePath[activePath.length - 1] : null),
+                appendToActivePath: true,
+            });
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMsg));
+        } catch (error: any) {
+            console.error(`[ImageGeneration] Failed to generate image:`, error);
+
+            // Create error message
+            const errorMsg: UIMessage = {
+                id: databaseService.generateId(),
+                role: 'assistant',
+                parts: [{ type: 'text', text: `Image generation failed: ${error.message}` }],
+            };
+
+            const [savedError] = databaseService.addMessage(threadId, errorMsg, {
+                appendToActivePath: true,
+            });
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedError));
+            this.broadcastThreadSync('generation_error', {
+                threadId,
+                error: error.message,
+            });
+        } finally {
+            // Clean up and notify completion
+            this.activeGenerations.delete(threadId);
+            databaseService.updateThread(threadId, { isGenerating: false });
+            this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: false });
+        }
     }
 
     // Memory API handlers

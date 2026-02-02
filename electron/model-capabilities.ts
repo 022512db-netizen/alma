@@ -409,6 +409,16 @@ const HARDCODED_CAPABILITIES: Array<{ pattern: RegExp; capabilities: ModelCapabi
             functionCalling: false, // Image generation models typically don't support function calling
         },
     },
+    {
+        // xAI image generation models (e.g., grok-imagine-image, grok-2-image)
+        // These are dedicated image generation models that use /v1/images/generations endpoint
+        pattern: /grok.*imag(e|ine)/i,
+        capabilities: {
+            imageOutput: true,
+            streaming: false,
+            functionCalling: false,
+        },
+    },
 ];
 
 /**
