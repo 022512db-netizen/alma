@@ -1254,6 +1254,17 @@
         "exportFailed": "Failed to export image",
         "copyFailed": "Failed to copy image"
     },
+    "label": {
+        "dialog": {
+            "addTitle": "Add Label",
+            "addDesc": "Create a label to organize your conversations",
+            "editTitle": "Edit Label",
+            "editDesc": "Update the label name or color",
+            "name": "Label Name",
+            "namePlaceholder": "e.g., Work, Personal, Research",
+            "color": "Label Color"
+        }
+    },
     "common": {
         "ok": "OK",
         "cancel": "Cancel",

@@ -54,11 +54,10 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { LABEL_COLORS } from '@/types/threadLabel';
+import { LabelDialog } from '@/components/LabelDialog';
 import useSWR from 'swr';
 import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
+import { settingsSyncClient } from '@/lib/settingsSync';
 import type { ThreadLabel } from '@/types/threadLabel';
 import type { GTDStatus, ChatThreadMetadata } from '@/types/chat';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -434,15 +433,9 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
     // Sticky header state
     const [stickyHeaderIndex, setStickyHeaderIndex] = useState<number | null>(null);
 
-    // Label creation dialog state
+    // Label dialog state
     const [labelDialogOpen, setLabelDialogOpen] = useState(false);
-    const [newLabelName, setNewLabelName] = useState('');
-    const [newLabelColor, setNewLabelColor] = useState<string>(LABEL_COLORS[0]);
-
-    // Label editing state
     const [editingLabel, setEditingLabel] = useState<ThreadLabel | null>(null);
-    const [editLabelName, setEditLabelName] = useState('');
-    const [editLabelColor, setEditLabelColor] = useState<string>(LABEL_COLORS[0]);
     const [deleteLabelConfirm, setDeleteLabelConfirm] = useState<ThreadLabel | null>(null);
 
     // Fetch thread labels
@@ -450,6 +443,16 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
         revalidateOnFocus: false,
         dedupingInterval: 5000,
     });
+
+    // Listen for labels sync from other windows (e.g., Settings window)
+    useEffect(() => {
+        const unsubscribe = settingsSyncClient.addSettingsListener(message => {
+            if (message.type === 'labels_updated') {
+                mutateLabels();
+            }
+        });
+        return unsubscribe;
+    }, [mutateLabels]);
 
     // Listen for auto-update status
     useEffect(() => {
@@ -1069,48 +1072,30 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
         [selectedThreadIds, threads, mutate]
     );
 
-    // Label creation handler
-    const handleCreateLabel = useCallback(async () => {
-        if (!newLabelName.trim()) return;
+    // Label save handler (create or update)
+    const handleSaveLabel = useCallback(
+        async (name: string, color: string) => {
+            try {
+                if (editingLabel) {
+                    await threadLabelsApiClient.updateThreadLabel(editingLabel.id, { name, color });
+                } else {
+                    await threadLabelsApiClient.createThreadLabel({ name, color });
+                }
+                await mutateLabels();
+                setLabelDialogOpen(false);
+                setEditingLabel(null);
+            } catch (error) {
+                console.error('Failed to save label:', error);
+            }
+        },
+        [editingLabel, mutateLabels]
+    );
 
-        try {
-            await threadLabelsApiClient.createThreadLabel({
-                name: newLabelName.trim(),
-                color: newLabelColor,
-            });
-            await mutateLabels();
-            setLabelDialogOpen(false);
-            setNewLabelName('');
-            setNewLabelColor(LABEL_COLORS[0]);
-        } catch (error) {
-            console.error('Failed to create label:', error);
-        }
-    }, [newLabelName, newLabelColor, mutateLabels]);
-
-    // Label edit handler
+    // Open label dialog for editing
     const handleEditLabel = useCallback((label: ThreadLabel) => {
         setEditingLabel(label);
-        setEditLabelName(label.name);
-        setEditLabelColor(label.color);
+        setLabelDialogOpen(true);
     }, []);
-
-    // Label update handler
-    const handleUpdateLabel = useCallback(async () => {
-        if (!editingLabel || !editLabelName.trim()) return;
-
-        try {
-            await threadLabelsApiClient.updateThreadLabel(editingLabel.id, {
-                name: editLabelName.trim(),
-                color: editLabelColor,
-            });
-            await mutateLabels();
-            setEditingLabel(null);
-            setEditLabelName('');
-            setEditLabelColor(LABEL_COLORS[0]);
-        } catch (error) {
-            console.error('Failed to update label:', error);
-        }
-    }, [editingLabel, editLabelName, editLabelColor, mutateLabels]);
 
     // Label delete handler
     const handleDeleteLabel = useCallback(async () => {
@@ -1652,115 +1637,16 @@ export function GTDSidebar({ className, collapsed = false, width, onWidthChange,
                 </AlertDialogContent>
             </AlertDialog>
 
-            {/* Label creation dialog */}
-            <Dialog open={labelDialogOpen} onOpenChange={setLabelDialogOpen}>
-                <DialogContent className="sm:max-w-[400px]">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">
-                            <div className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: newLabelColor }} />
-                            {t('sidebar.gtd.addLabel')}
-                        </DialogTitle>
-                        <DialogDescription>{t('sidebar.gtd.addLabelDesc')}</DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-5 py-2 px-6">
-                        <div>
-                            <label className="block text-sm font-medium mb-2">{t('sidebar.gtd.labelName')}</label>
-                            <Input
-                                value={newLabelName}
-                                onChange={e => setNewLabelName(e.target.value)}
-                                placeholder={t('sidebar.gtd.labelNamePlaceholder')}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter' && newLabelName.trim()) {
-                                        handleCreateLabel();
-                                    }
-                                }}
-                                autoFocus
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium mb-3">{t('sidebar.gtd.labelColor')}</label>
-                            <div className="grid grid-cols-5 gap-3">
-                                {LABEL_COLORS.map(color => (
-                                    <button
-                                        key={color}
-                                        onClick={() => setNewLabelColor(color)}
-                                        className={cn(
-                                            'w-10 h-10 rounded-full transition-all border-2 shadow-sm',
-                                            newLabelColor === color
-                                                ? 'border-foreground scale-110 shadow-md'
-                                                : 'border-transparent hover:scale-105 hover:shadow-md'
-                                        )}
-                                        style={{ backgroundColor: color }}
-                                    />
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                    <DialogFooter className="gap-2 sm:gap-0">
-                        <Button variant="outline" onClick={() => setLabelDialogOpen(false)}>
-                            {t('common.cancel')}
-                        </Button>
-                        <Button onClick={handleCreateLabel} disabled={!newLabelName.trim()}>
-                            {t('common.create')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
-
-            {/* Label edit dialog */}
-            <Dialog open={!!editingLabel} onOpenChange={open => !open && setEditingLabel(null)}>
-                <DialogContent className="sm:max-w-[400px]">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2">
-                            <div className="w-4 h-4 rounded-full shrink-0" style={{ backgroundColor: editLabelColor }} />
-                            {t('sidebar.gtd.editLabel')}
-                        </DialogTitle>
-                        <DialogDescription>{t('sidebar.gtd.editLabelDesc')}</DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-5 py-2 px-6">
-                        <div>
-                            <label className="block text-sm font-medium mb-2">{t('sidebar.gtd.labelName')}</label>
-                            <Input
-                                value={editLabelName}
-                                onChange={e => setEditLabelName(e.target.value)}
-                                placeholder={t('sidebar.gtd.labelNamePlaceholder')}
-                                onKeyDown={e => {
-                                    if (e.key === 'Enter' && editLabelName.trim()) {
-                                        handleUpdateLabel();
-                                    }
-                                }}
-                                autoFocus
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium mb-3">{t('sidebar.gtd.labelColor')}</label>
-                            <div className="grid grid-cols-5 gap-3">
-                                {LABEL_COLORS.map(color => (
-                                    <button
-                                        key={color}
-                                        onClick={() => setEditLabelColor(color)}
-                                        className={cn(
-                                            'w-10 h-10 rounded-full transition-all border-2 shadow-sm',
-                                            editLabelColor === color
-                                                ? 'border-foreground scale-110 shadow-md'
-                                                : 'border-transparent hover:scale-105 hover:shadow-md'
-                                        )}
-                                        style={{ backgroundColor: color }}
-                                    />
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                    <DialogFooter className="gap-2 sm:gap-0">
-                        <Button variant="outline" onClick={() => setEditingLabel(null)}>
-                            {t('common.cancel')}
-                        </Button>
-                        <Button onClick={handleUpdateLabel} disabled={!editLabelName.trim()}>
-                            {t('common.save')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            {/* Label dialog (create/edit) */}
+            <LabelDialog
+                open={labelDialogOpen}
+                onOpenChange={open => {
+                    setLabelDialogOpen(open);
+                    if (!open) setEditingLabel(null);
+                }}
+                label={editingLabel}
+                onSave={handleSaveLabel}
+            />
 
             {/* Label delete confirmation dialog */}
             <AlertDialog open={!!deleteLabelConfirm} onOpenChange={open => !open && setDeleteLabelConfirm(null)}>

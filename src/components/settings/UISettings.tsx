@@ -13,8 +13,7 @@ import { cn } from '@/lib/utils';
 import useSWR from 'swr';
 import { threadLabelsApiClient } from '@/services/threadLabelsApiClient';
 import type { ThreadLabel } from '@/types/threadLabel';
-import { LABEL_COLORS } from '@/types/threadLabel';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { LabelDialog } from '@/components/LabelDialog';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -52,8 +51,6 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
     // Label management state
     const [labelDialogOpen, setLabelDialogOpen] = useState(false);
     const [editingLabel, setEditingLabel] = useState<ThreadLabel | null>(null);
-    const [labelName, setLabelName] = useState('');
-    const [labelColor, setLabelColor] = useState<string>(LABEL_COLORS[0]);
     const [deleteLabelConfirm, setDeleteLabelConfirm] = useState<ThreadLabel | null>(null);
 
     // Fetch labels when GTD mode is enabled
@@ -139,35 +136,20 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
 
     // Label management handlers
     const openLabelDialog = (label?: ThreadLabel) => {
-        if (label) {
-            setEditingLabel(label);
-            setLabelName(label.name);
-            setLabelColor(label.color);
-        } else {
-            setEditingLabel(null);
-            setLabelName('');
-            setLabelColor(LABEL_COLORS[0]);
-        }
+        setEditingLabel(label ?? null);
         setLabelDialogOpen(true);
     };
 
-    const handleSaveLabel = async () => {
-        if (!labelName.trim()) return;
-
+    const handleSaveLabel = async (name: string, color: string) => {
         try {
             if (editingLabel) {
-                await threadLabelsApiClient.updateThreadLabel(editingLabel.id, {
-                    name: labelName.trim(),
-                    color: labelColor,
-                });
+                await threadLabelsApiClient.updateThreadLabel(editingLabel.id, { name, color });
             } else {
-                await threadLabelsApiClient.createThreadLabel({
-                    name: labelName.trim(),
-                    color: labelColor,
-                });
+                await threadLabelsApiClient.createThreadLabel({ name, color });
             }
             await mutateLabels();
             setLabelDialogOpen(false);
+            setEditingLabel(null);
         } catch (error) {
             console.error('Failed to save label:', error);
         }
@@ -522,44 +504,15 @@ export function UISettings({ settings, onUpdate }: UISettingsProps) {
             </Card>
 
             {/* Label Dialog */}
-            <Dialog open={labelDialogOpen} onOpenChange={setLabelDialogOpen}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle>{editingLabel ? t('settings.ui.editLabel') : t('settings.ui.addLabel')}</DialogTitle>
-                        <DialogDescription>{t('settings.ui.labelDialogDesc')}</DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-4 py-4">
-                        <div>
-                            <label className="block text-sm font-medium mb-2">{t('settings.ui.labelName')}</label>
-                            <Input value={labelName} onChange={e => setLabelName(e.target.value)} placeholder={t('settings.ui.labelNamePlaceholder')} />
-                        </div>
-                        <div>
-                            <label className="block text-sm font-medium mb-2">{t('settings.ui.labelColor')}</label>
-                            <div className="flex flex-wrap gap-2">
-                                {LABEL_COLORS.map(color => (
-                                    <button
-                                        key={color}
-                                        onClick={() => setLabelColor(color)}
-                                        className={cn(
-                                            'w-8 h-8 rounded-full transition-all',
-                                            labelColor === color ? 'ring-2 ring-offset-2 ring-primary' : 'hover:scale-110'
-                                        )}
-                                        style={{ backgroundColor: color }}
-                                    />
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setLabelDialogOpen(false)}>
-                            {t('common.cancel')}
-                        </Button>
-                        <Button onClick={handleSaveLabel} disabled={!labelName.trim()}>
-                            {t('common.save')}
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            <LabelDialog
+                open={labelDialogOpen}
+                onOpenChange={open => {
+                    setLabelDialogOpen(open);
+                    if (!open) setEditingLabel(null);
+                }}
+                label={editingLabel}
+                onSave={handleSaveLabel}
+            />
 
             {/* Delete Label Confirmation */}
             <AlertDialog open={!!deleteLabelConfirm} onOpenChange={() => setDeleteLabelConfirm(null)}>

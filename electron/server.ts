@@ -12116,6 +12116,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
 
             const newLabel = databaseService.createThreadLabel({ name, color });
+
+            // Broadcast labels update to all connected clients
+            this.broadcastSettingsSync('labels_updated', null);
+
             res.status(201).json(newLabel);
         } catch (error) {
             console.error('Error creating thread label:', error);
@@ -12134,6 +12138,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
                 return res.status(404).json({ error: 'Thread label not found' });
             }
 
+            // Broadcast labels update to all connected clients
+            this.broadcastSettingsSync('labels_updated', null);
+
             res.json(updatedLabel);
         } catch (error) {
             console.error('Error updating thread label:', error);
@@ -12149,6 +12156,9 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             if (!success) {
                 return res.status(404).json({ error: 'Thread label not found' });
             }
+
+            // Broadcast labels update to all connected clients
+            this.broadcastSettingsSync('labels_updated', null);
 
             res.status(204).send();
         } catch (error) {
@@ -12166,6 +12176,10 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
             }
 
             databaseService.reorderThreadLabels(orderedIds);
+
+            // Broadcast labels update to all connected clients
+            this.broadcastSettingsSync('labels_updated', null);
+
             res.json({ success: true });
         } catch (error) {
             console.error('Error reordering thread labels:', error);

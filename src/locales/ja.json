@@ -1249,6 +1249,17 @@
         "exportFailed": "画像のエクスポートに失敗しました",
         "copyFailed": "画像のコピーに失敗しました"
     },
+    "label": {
+        "dialog": {
+            "addTitle": "ラベルを追加",
+            "addDesc": "会話を整理するためのラベルを作成",
+            "editTitle": "ラベルを編集",
+            "editDesc": "ラベル名または色を更新",
+            "name": "ラベル名",
+            "namePlaceholder": "例：仕事、個人、研究",
+            "color": "ラベルの色"
+        }
+    },
     "common": {
         "ok": "OK",
         "cancel": "キャンセル",

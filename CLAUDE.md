@@ -87,24 +87,25 @@ This is a React + TypeScript Electron desktop application built with Vite. The p
   <span className="flex-1 truncate text-left text-sm">{filename}</span>
   ```
 
-- **Dialog content padding**: When adding custom content between DialogHeader and DialogFooter, the content wrapper MUST have horizontal padding (`px-6`) to match the dialog's standard padding. DialogHeader and DialogFooter have their own padding, but custom content in between does NOT. Example:
+- **⚠️ Dialog content padding (CRITICAL - DO NOT FORGET)**: When adding custom content between `DialogHeader` and `DialogFooter`, the content wrapper **MUST** have horizontal padding (`px-6`). This is the #1 most commonly forgotten rule. DialogHeader and DialogFooter have their own padding, but **custom content in between does NOT** - it will touch the dialog edges without `px-6`.
+
+  **EVERY TIME you write a Dialog, immediately add `px-6` to the content wrapper.**
+
   ```tsx
-  // ❌ Bad - content extends to dialog edges
+  // ❌ BAD - content extends to dialog edges (THIS IS WRONG)
   <DialogContent>
       <DialogHeader>...</DialogHeader>
-      <div className="space-y-4 py-2">
+      <div className="space-y-4 py-2">        // ← MISSING px-6!
           <Input ... />
-          <div className="grid grid-cols-5 gap-3">...</div>
       </div>
       <DialogFooter>...</DialogFooter>
   </DialogContent>
 
-  // ✅ Good - content wrapper has horizontal padding
+  // ✅ GOOD - content wrapper has horizontal padding
   <DialogContent>
       <DialogHeader>...</DialogHeader>
-      <div className="space-y-4 py-2 px-6">
+      <div className="space-y-4 py-2 px-6">   // ← px-6 is REQUIRED
           <Input ... />
-          <div className="grid grid-cols-5 gap-3">...</div>
       </div>
       <DialogFooter>...</DialogFooter>
   </DialogContent>

@@ -1254,6 +1254,17 @@
         "exportFailed": "导出图片失败",
         "copyFailed": "复制图片失败"
     },
+    "label": {
+        "dialog": {
+            "addTitle": "添加标签",
+            "addDesc": "创建标签以整理你的对话",
+            "editTitle": "编辑标签",
+            "editDesc": "更新标签名称或颜色",
+            "name": "标签名称",
+            "namePlaceholder": "例如：工作、个人、研究",
+            "color": "标签颜色"
+        }
+    },
     "common": {
         "ok": "确定",
         "cancel": "取消",

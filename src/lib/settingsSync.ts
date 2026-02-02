@@ -20,7 +20,12 @@ export interface PluginSettingsUpdatedMessage {
     };
 }
 
-export type SettingsBroadcastMessage = SettingsUpdatedMessage | ThemePreviewMessage | PluginSettingsUpdatedMessage;
+export interface LabelsUpdatedMessage {
+    type: 'labels_updated';
+    timestamp: string;
+}
+
+export type SettingsBroadcastMessage = SettingsUpdatedMessage | ThemePreviewMessage | PluginSettingsUpdatedMessage | LabelsUpdatedMessage;
 
 class SettingsSyncClient {
     private baseURL: string | null = null;
