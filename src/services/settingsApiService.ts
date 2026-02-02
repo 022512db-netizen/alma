@@ -45,6 +45,9 @@ const defaultSettings: AppSettings = {
             threshold: 80,
             keepRecentMessages: 4,
         },
+        autoSuggestions: {
+            enabled: true,
+        },
     },
     ui: {
         fontFamily: undefined,

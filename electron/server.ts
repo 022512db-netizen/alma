@@ -10639,23 +10639,30 @@ I've found some existing telemetry code. Let me mark the first todo as in_progre
 
                     // === QUICK REPLY SUGGESTIONS: Analyze AI response using tool model ===
                     // Uses the tool model (fast LLM) to intelligently detect choices and generate suggestions
-                    const assistantMessage = databaseService.getMessageById(messageStorageId);
-                    if (assistantMessage) {
-                        generateSuggestionsWithToolModel(assistantMessage.message)
-                            .then(suggestions => {
-                                if (suggestions.length > 0) {
-                                    // Update message metadata with suggestions
-                                    const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { suggestions });
-                                    if (updatedMsg) {
-                                        const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
-                                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
-                                        console.log(`[Suggestions] Generated ${suggestions.length} suggestions for message ${messageStorageId}`);
+                    // Check if auto suggestions are enabled in settings
+                    const suggestionsSettingsResult = databaseService.getSettings();
+                    const suggestionsParsedSettings = suggestionsSettingsResult ? JSON.parse(suggestionsSettingsResult.settingsData) : null;
+                    const autoSuggestionsEnabled = suggestionsParsedSettings?.chat?.autoSuggestions?.enabled ?? true;
+
+                    if (autoSuggestionsEnabled) {
+                        const assistantMessage = databaseService.getMessageById(messageStorageId);
+                        if (assistantMessage) {
+                            generateSuggestionsWithToolModel(assistantMessage.message)
+                                .then(suggestions => {
+                                    if (suggestions.length > 0) {
+                                        // Update message metadata with suggestions
+                                        const updatedMsg = databaseService.updateMessageMetadata(messageStorageId, { suggestions });
+                                        if (updatedMsg) {
+                                            const updatedMsgForBroadcast = this.extractAndPersistImages(updatedMsg);
+                                            this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updatedMsgForBroadcast));
+                                            console.log(`[Suggestions] Generated ${suggestions.length} suggestions for message ${messageStorageId}`);
+                                        }
                                     }
-                                }
-                            })
-                            .catch(err => {
-                                console.error('[Suggestions] Failed to generate suggestions:', err);
-                            });
+                                })
+                                .catch(err => {
+                                    console.error('[Suggestions] Failed to generate suggestions:', err);
+                                });
+                        }
                     }
 
                     // Check if an error was captured during streaming but not thrown

@@ -681,6 +681,10 @@
                 "allDesc": "Enable all available skills for every conversation",
                 "none": "No Skills",
                 "noneDesc": "Disable skills by default (pure conversation mode)"
+            },
+            "autoSuggestions": {
+                "enable": "Enable Quick Reply Suggestions",
+                "enableDesc": "Show suggested quick replies after AI responses to help continue the conversation"
             }
         },
         "ui": {

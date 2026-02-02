@@ -42,6 +42,13 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
         });
     };
 
+    const handleAutoSuggestionsUpdate = (newConfig: Partial<AppSettings['chat']['autoSuggestions']>) => {
+        handleChatUpdate('autoSuggestions', {
+            ...settings.chat.autoSuggestions,
+            ...newConfig,
+        });
+    };
+
     const handlePlayDemo = async (preset: string) => {
         await chatSynthManager.initialize();
         chatSynthManager.setVolume(settings.chat.soundEffects.volume);
@@ -138,6 +145,15 @@ export function ChatSettings({ settings, onUpdate }: ChatSettingsProps) {
                             <p className="text-xs text-gray-500 ml-11">{t('settings.chat.infographicEnabledDesc')}</p>
                         </>
                     )}
+
+                    <label className="flex items-center gap-3">
+                        <Checkbox
+                            checked={settings.chat.autoSuggestions?.enabled ?? true}
+                            onCheckedChange={checked => handleAutoSuggestionsUpdate({ enabled: !!checked })}
+                        />
+                        <span className="text-sm font-medium">{t('settings.chat.autoSuggestions.enable')}</span>
+                    </label>
+                    <p className="text-xs text-gray-500 ml-7">{t('settings.chat.autoSuggestions.enableDesc')}</p>
                 </div>
             </Card>
 

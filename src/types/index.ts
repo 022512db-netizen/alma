@@ -41,6 +41,10 @@ export interface AppSettings {
             keepRecentMessages: number; // Number of recent messages to always keep (2-20)
             summaryModel?: string; // Model for generating summaries (format: providerId:modelId)
         };
+        // Auto suggestions settings
+        autoSuggestions: {
+            enabled: boolean; // Enable automatic quick reply suggestions
+        };
     };
 
     // UI settings

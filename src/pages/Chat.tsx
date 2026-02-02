@@ -2466,7 +2466,7 @@ export function Chat({
                 )}
 
                 {/* Quick reply suggestions */}
-                {quickReplySuggestions.length > 0 && !editingTargetId && (
+                {quickReplySuggestions.length > 0 && !editingTargetId && (settings?.chat?.autoSuggestions?.enabled ?? true) && (
                     <div className="mb-2">
                         <Suggestions className="py-1">
                             {quickReplySuggestions.map((suggestion, index) => (
