@@ -4,6 +4,7 @@ export type AttachmentDraft = {
     file: File;
     dataUrl?: string;
     mediaType?: string;
+    filePath?: string;
 };
 
 const FALLBACK_FILENAME = 'attachment';

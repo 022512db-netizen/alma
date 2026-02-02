@@ -281,6 +281,7 @@ export interface QueuedMessage {
         file: File;
         dataUrl?: string;
         mediaType?: string;
+        filePath?: string;
     }>;
     timestamp: string;
 }

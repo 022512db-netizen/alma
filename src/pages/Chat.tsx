@@ -1012,9 +1012,9 @@ export function Chat({
 
     // Handle file upload
     const handleFileSelect = useCallback(
-        (file: File, dataUrl?: string, mediaType?: string) => {
+        (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => {
             const actualMediaType = mediaType || file.type || 'application/octet-stream';
-            const newAttachment = { file, dataUrl, mediaType: actualMediaType };
+            const newAttachment = { file, dataUrl, mediaType: actualMediaType, filePath };
             setAttachedFiles(prev => {
                 const newFiles = [...prev, newAttachment];
                 if (threadId) {
@@ -1795,17 +1795,36 @@ export function Chat({
             });
         }
 
-        // Add file parts
+        // Add file parts: images as FileUIPart, non-images with filePath as text
         for (const attachment of combinedFiles) {
-            if (!attachment.dataUrl) continue;
             const mt = attachment.mediaType || 'application/octet-stream';
-            const filePart: FileUIPart = {
-                type: 'file',
-                mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
-                url: attachment.dataUrl,
-                filename: attachment.file.name,
-            };
-            contentParts.push(filePart);
+            const isImage = mt.startsWith('image/');
+
+            if (isImage && attachment.dataUrl) {
+                // Images: send as FileUIPart with data URL
+                const filePart: FileUIPart = {
+                    type: 'file',
+                    mediaType: mt,
+                    url: attachment.dataUrl,
+                    filename: attachment.file.name,
+                };
+                contentParts.push(filePart);
+            } else if (!isImage && attachment.filePath) {
+                // Non-images with file path: send filepath as text
+                contentParts.push({
+                    type: 'text',
+                    text: attachment.filePath,
+                });
+            } else if (attachment.dataUrl) {
+                // Fallback: send as FileUIPart with data URL
+                const filePart: FileUIPart = {
+                    type: 'file',
+                    mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                    url: attachment.dataUrl,
+                    filename: attachment.file.name,
+                };
+                contentParts.push(filePart);
+            }
         }
 
         if (contentParts.length === 0) return;
@@ -1994,17 +2013,36 @@ export function Chat({
             });
         }
 
-        // Add file parts as FileUIPart (do not flatten)
+        // Add file parts: images as FileUIPart, non-images with filePath as text
         for (const attachment of attachedFiles) {
-            if (!attachment.dataUrl) continue;
             const mt = attachment.mediaType || 'application/octet-stream';
-            const filePart: FileUIPart = {
-                type: 'file',
-                mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
-                url: attachment.dataUrl,
-                filename: attachment.file.name,
-            };
-            contentParts.push(filePart);
+            const isImage = mt.startsWith('image/');
+
+            if (isImage && attachment.dataUrl) {
+                // Images: send as FileUIPart with data URL
+                const filePart: FileUIPart = {
+                    type: 'file',
+                    mediaType: mt,
+                    url: attachment.dataUrl,
+                    filename: attachment.file.name,
+                };
+                contentParts.push(filePart);
+            } else if (!isImage && attachment.filePath) {
+                // Non-images with file path: send filepath as text
+                contentParts.push({
+                    type: 'text',
+                    text: attachment.filePath,
+                });
+            } else if (attachment.dataUrl) {
+                // Fallback: send as FileUIPart with data URL
+                const filePart: FileUIPart = {
+                    type: 'file',
+                    mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                    url: attachment.dataUrl,
+                    filename: attachment.file.name,
+                };
+                contentParts.push(filePart);
+            }
         }
 
         const userMessage = {

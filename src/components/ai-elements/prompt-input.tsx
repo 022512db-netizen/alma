@@ -16,7 +16,7 @@ import type { ChangeEvent, ComponentProps, HTMLAttributes, KeyboardEventHandler,
 import { Children, forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 
 export type PromptInputProps = HTMLAttributes<HTMLFormElement> & {
-    onFileDrop?: (file: File, dataUrl?: string, mediaType?: string) => void;
+    onFileDrop?: (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => void;
     accept?: string;
     maxSizeInMB?: number;
 };
@@ -54,9 +54,11 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
             try {
                 let dataUrl: string | undefined;
                 const mediaType = file.type || 'application/octet-stream';
+                // In Electron, File objects have a path property with the absolute file path
+                const filePath = (file as File & { path?: string }).path;
 
                 if (file.type.startsWith('image/')) {
-                    // Compress images
+                    // Compress images and send as data URL
                     dataUrl = await new Promise<string>(resolve => {
                         const canvas = document.createElement('canvas');
                         const ctx = canvas.getContext('2d');
@@ -80,27 +82,33 @@ export const PromptInput = ({ className, onFileDrop, accept = '*/*', maxSizeInMB
                         };
                         img.src = URL.createObjectURL(file);
                     });
-                } else if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
-                    // For text files, read as text
-                    const text = await new Promise<string>((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = e => resolve((e.target?.result as string) ?? '');
-                        reader.onerror = reject;
-                        reader.readAsText(file);
-                    });
-                    const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
-                    dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
+                    onFileDrop?.(file, dataUrl, mediaType);
+                } else if (filePath) {
+                    // For non-image files with a file path (Electron), only send the filepath
+                    onFileDrop?.(file, undefined, mediaType, filePath);
                 } else {
-                    // For other files, create data URL
-                    dataUrl = await new Promise<string>((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = e => resolve(e.target?.result as string);
-                        reader.onerror = reject;
-                        reader.readAsDataURL(file);
-                    });
+                    // Fallback for web context without file path: read the content
+                    if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
+                        // For text files, read as text
+                        const text = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = e => resolve((e.target?.result as string) ?? '');
+                            reader.onerror = reject;
+                            reader.readAsText(file);
+                        });
+                        const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
+                        dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
+                    } else {
+                        // For other files, create data URL
+                        dataUrl = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = e => resolve(e.target?.result as string);
+                            reader.onerror = reject;
+                            reader.readAsDataURL(file);
+                        });
+                    }
+                    onFileDrop?.(file, dataUrl, mediaType);
                 }
-
-                onFileDrop?.(file, dataUrl, mediaType);
             } catch (error) {
                 console.error('Error processing dropped file:', error);
                 onFileDrop?.(file, undefined, file.type || 'application/octet-stream');
@@ -1127,7 +1135,7 @@ export const PromptInputModelCombobox = memo(function PromptInputModelCombobox({
 });
 
 export type PromptInputFileUploadProps = {
-    onFileSelect?: (file: File, dataUrl?: string, mediaType?: string) => void;
+    onFileSelect?: (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => void;
     className?: string;
     disabled?: boolean;
     accept?: string;
@@ -1140,6 +1148,7 @@ export type AttachmentPreviewItem = {
     file: File;
     dataUrl?: string;
     mediaType?: string;
+    filePath?: string;
 };
 
 export type PromptInputAttachmentsProps = {
@@ -1350,21 +1359,29 @@ export const PromptInputFileUpload = ({ onFileSelect, className, disabled, accep
         try {
             let dataUrl: string | undefined;
             const mediaType = getFileMediaType(file);
+            // In Electron, File objects have a path property with the absolute file path
+            const filePath = (file as File & { path?: string }).path;
 
             if (file.type.startsWith('image/')) {
-                // Compress images
+                // Compress images and send as data URL
                 dataUrl = await compressImage(file);
-            } else if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
-                // For text files, read as text and create percent-encoded data URL (not base64)
-                const text = await readFileAsText(file);
-                const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
-                dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
+                onFileSelect?.(file, dataUrl, mediaType);
+            } else if (filePath) {
+                // For non-image files with a file path (Electron), only send the filepath
+                onFileSelect?.(file, undefined, mediaType, filePath);
             } else {
-                // For other files (PDF, etc.), create data URL
-                dataUrl = await readFileAsDataUrl(file);
+                // Fallback for web context without file path: read the content
+                if (file.type.startsWith('text/') || file.type === 'application/json' || file.name.match(/\.(md|txt|csv|json)$/i)) {
+                    // For text files, read as text and create percent-encoded data URL (not base64)
+                    const text = await readFileAsText(file);
+                    const mt = mediaType.startsWith('text/') || mediaType === 'application/json' ? mediaType : 'text/plain';
+                    dataUrl = `data:${mt};charset=utf-8,${encodeURIComponent(text)}`;
+                } else {
+                    // For other files (PDF, etc.), create data URL
+                    dataUrl = await readFileAsDataUrl(file);
+                }
+                onFileSelect?.(file, dataUrl, mediaType);
             }
-
-            onFileSelect?.(file, dataUrl, mediaType);
         } catch (error) {
             console.error('Error processing file:', error);
             // Fallback without data URL

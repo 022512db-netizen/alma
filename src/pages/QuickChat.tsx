@@ -535,9 +535,9 @@ export function QuickChat() {
         return () => window.removeEventListener('blur', handleBlur);
     }, [settings?.general?.quickChatHideOnBlur]);
 
-    const handleFileSelect = (file: File, dataUrl?: string, mediaType?: string) => {
+    const handleFileSelect = (file: File, dataUrl?: string, mediaType?: string, filePath?: string) => {
         const actualMediaType = mediaType || file.type || 'application/octet-stream';
-        setAttachedFiles(prev => [...prev, { file, dataUrl, mediaType: actualMediaType }]);
+        setAttachedFiles(prev => [...prev, { file, dataUrl, mediaType: actualMediaType, filePath }]);
     };
 
     const handleRemoveFile = (index: number) => {
@@ -637,29 +637,49 @@ export function QuickChat() {
             });
         }
 
-        // Add file parts as FileUIPart (do not flatten)
+        // Add file parts: images as FileUIPart, non-images with filePath as text
         for (const attachment of attachedFiles) {
             console.log('Processing attachment:', {
                 name: attachment.file.name,
                 mediaType: attachment.mediaType,
                 hasDataUrl: !!attachment.dataUrl,
                 dataUrlLength: attachment.dataUrl?.length,
+                filePath: attachment.filePath,
             });
 
-            if (!attachment.dataUrl) {
-                console.warn('Attachment has no dataUrl:', attachment.file.name);
-                continue;
-            }
-
             const mt = attachment.mediaType || 'application/octet-stream';
-            const filePart: FileUIPart = {
-                type: 'file',
-                mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
-                url: attachment.dataUrl,
-                filename: attachment.file.name,
-            };
-            console.log('Adding file part:', filePart);
-            contentParts.push(filePart);
+            const isImage = mt.startsWith('image/');
+
+            if (isImage && attachment.dataUrl) {
+                // Images: send as FileUIPart with data URL
+                const filePart: FileUIPart = {
+                    type: 'file',
+                    mediaType: mt,
+                    url: attachment.dataUrl,
+                    filename: attachment.file.name,
+                };
+                console.log('Adding image file part:', filePart);
+                contentParts.push(filePart);
+            } else if (!isImage && attachment.filePath) {
+                // Non-images with file path: send filepath as text
+                console.log('Adding file path as text:', attachment.filePath);
+                contentParts.push({
+                    type: 'text',
+                    text: attachment.filePath,
+                });
+            } else if (attachment.dataUrl) {
+                // Fallback: send as FileUIPart with data URL
+                const filePart: FileUIPart = {
+                    type: 'file',
+                    mediaType: mt === 'application/json' || mt.startsWith('text/') ? 'text/plain' : mt,
+                    url: attachment.dataUrl,
+                    filename: attachment.file.name,
+                };
+                console.log('Adding fallback file part:', filePart);
+                contentParts.push(filePart);
+            } else {
+                console.warn('Attachment has no dataUrl or filePath:', attachment.file.name);
+            }
         }
 
         const userMessage = {
